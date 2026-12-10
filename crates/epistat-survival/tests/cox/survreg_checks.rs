@@ -2,8 +2,9 @@
 //! rows of weight zero.
 
 use epistat_linalg::Mat;
-use epistat_survival::survreg::{Distribution, SurvregOptions, fit};
-use epistat_survival::{IntervalKind, Outcome, SurvData};
+use crate::common::survreg_fit;
+use epistat_survival::survreg::{Distribution, Survreg};
+use epistat_survival::engine::{IntervalKind, Outcome, SurvBuf, SurvData};
 
 const INF: f64 = f64::INFINITY;
 
@@ -90,7 +91,7 @@ fn sample() -> (Vec<f64>, Vec<i32>, Mat<f64>) {
 fn rows_of_weight_zero_are_left_out_and_counted() {
     let (time, status, x) = sample();
     let plain = SurvData::builder(&time, &status).build().unwrap();
-    let reference = fit(&plain, x.as_ref(), &SurvregOptions::default()).unwrap();
+    let reference = survreg_fit(&plain, x.as_ref(), &crate::common::survreg()).unwrap();
     // Four extra rows, whose times would be refused if they were used.
     let mut time2 = time.clone();
     let mut status2 = status.clone();
@@ -106,16 +107,16 @@ fn rows_of_weight_zero_are_left_out_and_counted() {
         |i, j| if i < 20 { x[(i, j)] } else { 100.0 * j as f64 },
     );
     let data = SurvData::builder(&time2, &status2)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
-    let got = fit(&data, x2.as_ref(), &SurvregOptions::default()).unwrap();
-    assert_eq!((got.n_rows, got.n_used), (24, 20));
-    assert_eq!(got.coefficients, reference.coefficients);
-    assert_eq!(got.covariance, reference.covariance);
+    let got = survreg_fit(&data, x2.as_ref(), &crate::common::survreg()).unwrap();
+    assert_eq!((got.n_rows(), got.n_used()), (24, 20));
+    assert_eq!(got.estimates(), reference.estimates());
+    assert_eq!(got.covariance(), reference.covariance());
     assert_eq!(
-        got.log_likelihood.to_bits(),
-        reference.log_likelihood.to_bits()
+        got.log_likelihood().to_bits(),
+        reference.log_likelihood().to_bits()
     );
 }
 
@@ -123,64 +124,52 @@ fn rows_of_weight_zero_are_left_out_and_counted() {
 fn bad_input_is_refused() {
     let (time, status, x) = sample();
     let data = SurvData::builder(&time, &status).build().unwrap();
-    let go = |opts: &SurvregOptions, x: &Mat<f64>| message(fit(&data, x.as_ref(), opts));
-    let base = SurvregOptions::default();
+    let go = |opts: &Survreg, x: &Mat<f64>| message(survreg_fit(&data, x.as_ref(), opts));
+    let base = crate::common::survreg();
     assert!(go(&base, &Mat::zeros(19, 2)).contains("x has length 19, expected 20"));
     assert!(go(&base, &Mat::zeros(20, 0)).contains("no columns"));
     let mut bad = x.clone();
     bad[(3, 1)] = f64::NAN;
     assert!(go(&base, &bad).contains("not finite"));
-    let fixed = |scale| SurvregOptions {
-        scale: Some(scale),
-        ..base
-    };
+    let fixed = |scale| base.clone().scale(scale);
     assert!(go(&fixed(-1.0), &x).contains("positive"));
-    let exponential = SurvregOptions {
-        distribution: Distribution::Exponential,
-        scale: Some(2.0),
-        ..base
-    };
+    let exponential = base.clone().distribution(Distribution::Exponential).scale(2.0);
     assert!(go(&exponential, &x).contains("fixed scale"));
-    let none = SurvregOptions {
-        max_iterations: 0,
-        ..base
-    };
+    let none = base.clone().max_iterations(0);
     assert!(go(&none, &x).contains("max_iterations"));
     // Strata with a fixed scale.
     let stratum: Vec<u32> = (0..20).map(|i| i % 2).collect();
     let strata = SurvData::builder(&time, &status)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
-    assert!(message(fit(&strata, x.as_ref(), &fixed(1.0))).contains("strata"));
+    assert!(message(survreg_fit(&strata, x.as_ref(), &fixed(1.0))).contains("strata"));
     // A time that is not positive under a log distribution.
     let mut t = time.clone();
     t[2] = 0.0;
     let zero = SurvData::builder(&t, &status).build().unwrap();
-    assert!(message(fit(&zero, x.as_ref(), &base)).contains("first at row 2"));
+    assert!(message(survreg_fit(&zero, x.as_ref(), &base)).contains("first at row 2"));
     // Delayed entry and several codes.
     let start = vec![0.0; 20];
     let entry = SurvData::builder(&time, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
-    assert!(message(fit(&entry, x.as_ref(), &base)).contains("delayed entry"));
+    assert!(message(survreg_fit(&entry, x.as_ref(), &base)).contains("delayed entry"));
     let multi = SurvData::builder(&time, &status)
         .n_codes(2)
         .build()
         .unwrap();
-    assert!(message(fit(&multi, x.as_ref(), &base)).contains("event codes"));
+    assert!(message(survreg_fit(&multi, x.as_ref(), &base)).contains("one event code"));
     // No row used.
     let w = vec![0.0; 20];
-    #[expect(
-        deprecated,
-        reason = "the estimator's own refusal of weights that are zero in every row, which CaseWeights refuses where it is made"
-    )]
-    let none_used = SurvData::builder(&time, &status)
-        .weight(&w)
+    // The estimator's own refusal of weights that are zero in every row,
+    // which CaseWeights refuses where it is made and owned data keeps.
+    let none_used = SurvBuf::builder(time.clone(), status.clone())
+        .weights(w)
         .build()
         .unwrap();
-    assert!(message(fit(&none_used, x.as_ref(), &base)).contains("no row"));
+    assert!(message(survreg_fit(&none_used.as_data(), x.as_ref(), &base)).contains("no row"));
 }
 
 #[test]
@@ -193,11 +182,8 @@ fn an_interval_from_zero_is_left_censored_for_every_log_distribution() {
     let left = SurvData::interval_builder(&as_left_lower, &upper)
         .build()
         .unwrap();
-    let options = SurvregOptions {
-        distribution: Distribution::LogLogistic,
-        ..SurvregOptions::default()
-    };
-    let a = fit(&zero, x.as_ref(), &options).unwrap();
-    let b = fit(&left, x.as_ref(), &options).unwrap();
-    assert_eq!(a.log_likelihood.to_bits(), b.log_likelihood.to_bits());
+    let options = crate::common::survreg().distribution(Distribution::LogLogistic);
+    let a = survreg_fit(&zero, x.as_ref(), &options).unwrap();
+    let b = survreg_fit(&left, x.as_ref(), &options).unwrap();
+    assert_eq!(a.log_likelihood().to_bits(), b.log_likelihood().to_bits());
 }

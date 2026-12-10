@@ -54,11 +54,11 @@
 use std::collections::{BTreeMap, HashMap};
 
 use epistat_linalg::{Mat, Side};
-use epistat_survival::SurvData;
-use epistat_survival::cox::predict::{
-    ConfType, CoxSurvfitOptions, CurveType, FittedModel, NewData, PathData, survfit, survfit_paths,
-};
-use epistat_survival::cox::{CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::cox::predict::{ConfType, CurveType};
+use epistat_survival::engine::cox::{CoxSurvfitOptions, FittedModel, NewData, PathData, survfit, survfit_paths};
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{NanRule, load_json, worst_deviation, worst_deviation_defined_each};
 use serde::Deserialize;
 
@@ -482,22 +482,22 @@ fn from_curves(
     i: usize,
     ll: &epistat_survival::cox::predict::SurvCurves,
 ) -> Got {
-    let curve = &c.curves[i];
+    let curve = &c.curves()[i];
     let t = c.times_of(i).unwrap();
-    let len = t.time.len();
+    let len = t.time().len();
     Got {
-        time: t.time.clone(),
-        stratum_code: vec![t.code.unwrap_or(0); len],
-        n_risk: t.n_risk.clone(),
-        n_event: t.n_event.clone(),
-        n_censor: t.n_censor.clone(),
-        cumhaz: curve.cumulative_hazard.clone(),
-        surv: curve.survival.clone(),
-        std_err: curve.se.clone().unwrap(),
-        log: (curve.lower.clone().unwrap(), curve.upper.clone().unwrap()),
+        time: t.time().to_vec(),
+        stratum_code: vec![t.code().unwrap_or(0); len],
+        n_risk: t.n_risk().to_vec(),
+        n_event: t.n_event().to_vec(),
+        n_censor: t.n_censor().to_vec(),
+        cumhaz: curve.cumulative_hazard().to_vec(),
+        surv: curve.survival().to_vec(),
+        std_err: curve.se().clone().unwrap().to_vec(),
+        log: (curve.lower().clone().unwrap().to_vec(), curve.upper().clone().unwrap().to_vec()),
         loglog: (
-            ll.curves[i].lower.clone().unwrap(),
-            ll.curves[i].upper.clone().unwrap(),
+            ll.curves()[i].lower().clone().unwrap().to_vec(),
+            ll.curves()[i].upper().clone().unwrap().to_vec(),
         ),
     }
 }
@@ -526,26 +526,23 @@ fn curves_match_r() {
         let status = r.event.clone();
         let mut builder = SurvData::builder(&r.stop, &status);
         if r.entry {
-            builder = builder.start(&r.start);
+            builder = builder.entry(&r.start);
         }
         if r.strata {
-            builder = builder.stratum(&r.stratum);
+            builder = builder.strata(&r.stratum);
         }
         if r.weights {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
         }
         if r.offset {
             builder = builder.offset(&r.offset_values);
         }
         let data = builder.build().unwrap();
-        let opts = CoxOptions {
-            ties: if r.ties == "efron" {
-                Ties::Efron
+        let opts = crate::common::cox().ties(if r.ties == "efron" {
+                CoxTies::Efron
             } else {
-                Ties::Breslow
-            },
-            ..CoxOptions::default()
-        };
+                CoxTies::Breslow
+            });
         let mut model = fit(&data, x.as_ref(), &opts).unwrap();
         let new_coefficients: Vec<Option<f64>> = r.coefficients.iter().copied().map(Some).collect();
         model = model
@@ -731,14 +728,14 @@ fn curves_match_r() {
             };
             let log = survfit_paths(&fitted, &data, &mk(ConfType::Log)).unwrap();
             let ll = survfit_paths(&fitted, &data, &mk(ConfType::LogLog)).unwrap();
-            assert_eq!(log.curves.len(), sc.ids.len());
+            assert_eq!(log.curves().len(), sc.ids.len());
             for (k, rc) in sc.ids.iter().enumerate() {
-                let c = &log.curves[k];
-                assert_eq!(c.id, rc.id);
+                let c = &log.curves()[k];
+                assert_eq!(c.id(), rc.id);
                 // The interval of each point, for its relative risk.
-                let rows: Vec<usize> = (0..path.id.len()).filter(|&i| path.id[i] == c.id).collect();
+                let rows: Vec<usize> = (0..path.id.len()).filter(|&i| path.id[i] == c.id()).collect();
                 let thetas: Vec<f64> = c
-                    .time
+                    .time()
                     .iter()
                     .map(|&t| {
                         let i = rows
@@ -778,18 +775,18 @@ fn curves_match_r() {
                     }
                 }
                 let got = Got {
-                    time: c.time.clone(),
-                    stratum_code: c.stratum.iter().map(|&s| s.unwrap_or(0)).collect(),
-                    n_risk: c.n_risk.clone(),
-                    n_event: c.n_event.clone(),
-                    n_censor: c.n_censor.clone(),
-                    cumhaz: c.cumulative_hazard.clone(),
-                    surv: c.survival.clone(),
-                    std_err: c.se.clone().unwrap(),
-                    log: (c.lower.clone().unwrap(), c.upper.clone().unwrap()),
+                    time: c.time().to_vec(),
+                    stratum_code: c.stratum().iter().map(|&s| s.unwrap_or(0)).collect(),
+                    n_risk: c.n_risk().to_vec(),
+                    n_event: c.n_event().to_vec(),
+                    n_censor: c.n_censor().to_vec(),
+                    cumhaz: c.cumulative_hazard().to_vec(),
+                    surv: c.survival().to_vec(),
+                    std_err: c.se().clone().unwrap().to_vec(),
+                    log: (c.lower().clone().unwrap().to_vec(), c.upper().clone().unwrap().to_vec()),
                     loglog: (
-                        ll.curves[k].lower.clone().unwrap(),
-                        ll.curves[k].upper.clone().unwrap(),
+                        ll.curves()[k].lower().clone().unwrap().to_vec(),
+                        ll.curves()[k].upper().clone().unwrap().to_vec(),
                     ),
                 };
                 let tag = format!(

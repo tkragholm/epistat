@@ -7,20 +7,21 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_core::StandardErrors;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::predict::{
-    BaselineOptions, ConfType, CoxPredictOptions, CoxPredictType, CoxSurvfitOptions, FittedModel,
-    NewData, basehaz, predict, survfit,
-};
-use epistat_survival::cox::{CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict, survfit};
+use epistat_survival::cox::predict::{ConfType, CoxPredictType};
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn model_without_covariates() {
     let n = 1907;
-    let mut rng = Stream::seeded(59);
+    let mut rng = Stream::seeded(Seed(59));
     let mut stop = Vec::new();
     let mut start = Vec::new();
     let mut status = Vec::new();
@@ -43,18 +44,15 @@ fn model_without_covariates() {
     let new_stratum = [0u32, 1, 2];
     let new_offset = [0.1, 0.0, -0.1];
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .entry(&start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .cluster(&cluster)
         .offset(&offset)
         .build()
         .unwrap();
-    for ties in [Ties::Breslow, Ties::Efron] {
-        let opts = CoxOptions {
-            ties,
-            ..CoxOptions::default()
-        };
+    for ties in [CoxTies::Breslow, CoxTies::Efron] {
+        let opts = crate::common::cox().ties(ties);
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &opts).unwrap();
             let mut out = vec![
@@ -64,16 +62,16 @@ fn model_without_covariates() {
             ];
             let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
             let b = basehaz(&fitted, &BaselineOptions::default()).unwrap();
-            for s in &b.strata {
-                out.extend(&s.time);
-                out.extend(&s.cumulative_hazard);
-                out.extend(&s.cumulative_variance);
+            for s in b.strata() {
+                out.extend(s.time());
+                out.extend(s.cumulative_hazard());
+                out.extend(s.cumulative_variance());
             }
             let mut new = NewData::new(new_x.as_ref());
             new.stratum = Some(&new_stratum);
             new.offset = Some(&new_offset);
             let popts = CoxPredictOptions {
-                se_fit: true,
+                se: StandardErrors::Compute,
                 ..CoxPredictOptions::default()
             };
             for kind in [
@@ -83,8 +81,8 @@ fn model_without_covariates() {
                 CoxPredictType::Survival,
             ] {
                 let p = predict(&fitted, kind, None, &popts).unwrap();
-                out.extend(&p.fit);
-                out.extend(p.se.unwrap());
+                out.extend(p.fit());
+                out.extend(p.se().unwrap());
             }
             for conf_type in [ConfType::Log, ConfType::LogLog] {
                 let c = survfit(
@@ -96,10 +94,10 @@ fn model_without_covariates() {
                     },
                 )
                 .unwrap();
-                for curve in &c.curves {
-                    out.extend(&curve.cumulative_hazard);
-                    out.extend(&curve.survival);
-                    out.extend(curve.se.clone().unwrap());
+                for curve in c.curves() {
+                    out.extend(curve.cumulative_hazard());
+                    out.extend(curve.survival());
+                    out.extend(curve.se().clone().unwrap());
                 }
             }
             out

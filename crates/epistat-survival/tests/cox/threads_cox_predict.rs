@@ -6,26 +6,25 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_core::StandardErrors;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::predict::{
-    BaselineOptions, ConfType, CoxPredictOptions, CoxPredictType, CoxSurvfitOptions, FittedModel,
-    NewData, Reference, basehaz, predict, predict_terms, survfit,
-};
-use epistat_survival::cox::{CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict, predict_terms, survfit};
+use epistat_survival::cox::predict::{ConfType, CoxPredictType, PredictReference};
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
-fn options(value: Option<Vec<Option<f64>>>) -> Vec<f64> {
-    value.map_or_else(Vec::new, |v| {
-        v.into_iter().map(|x| x.unwrap_or(-1.0)).collect()
-    })
+fn options(value: Option<&[Option<f64>]>) -> Vec<f64> {
+    value.map_or_else(Vec::new, |v| v.iter().map(|x| x.unwrap_or(-1.0)).collect())
 }
 
 #[test]
 fn predictions_and_curves() {
     let n = 1907;
-    let mut rng = Stream::seeded(53);
+    let mut rng = Stream::seeded(Seed(53));
     let mut stop = Vec::new();
     let mut start = Vec::new();
     let mut status = Vec::new();
@@ -55,27 +54,24 @@ fn predictions_and_curves() {
     let new_stop = [1.0, 2.0, 3.0, 4.0];
     let new_offset = [0.1, 0.0, -0.1, 0.2];
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .entry(&start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .offset(&offset)
         .build()
         .unwrap();
-    for ties in [Ties::Breslow, Ties::Efron] {
-        let opts = CoxOptions {
-            ties,
-            ..CoxOptions::default()
-        };
+    for ties in [CoxTies::Breslow, CoxTies::Efron] {
+        let opts = crate::common::cox().ties(ties);
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &opts).unwrap();
             let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
             let mut out = Vec::new();
             let b = basehaz(&fitted, &BaselineOptions::default()).unwrap();
-            for s in &b.strata {
-                out.extend(&s.time);
-                out.extend(&s.cumulative_hazard);
-                out.extend(&s.cumulative_variance);
-                out.extend(&s.cumulative_xbar);
+            for s in b.strata() {
+                out.extend(s.time());
+                out.extend(s.cumulative_hazard());
+                out.extend(s.cumulative_variance());
+                out.extend(s.cumulative_xbar());
             }
             let mut new = NewData::new(new_x.as_ref());
             new.stratum = Some(&new_stratum);
@@ -83,7 +79,7 @@ fn predictions_and_curves() {
             new.stop = Some(&new_stop);
             new.offset = Some(&new_offset);
             let popts = CoxPredictOptions {
-                se_fit: true,
+                se: StandardErrors::Compute,
                 ..CoxPredictOptions::default()
             };
             for kind in [
@@ -93,21 +89,21 @@ fn predictions_and_curves() {
                 CoxPredictType::Survival,
             ] {
                 for newdata in [None, Some(&new)] {
-                    for reference in [Reference::Strata, Reference::Sample, Reference::Zero] {
+                    for reference in [PredictReference::Strata, PredictReference::Sample, PredictReference::Zero] {
                         let o = CoxPredictOptions {
                             reference: Some(reference),
                             ..popts.clone()
                         };
                         let p = predict(&fitted, kind, newdata, &o).unwrap();
-                        out.extend(&p.fit);
-                        out.extend(p.se.unwrap());
+                        out.extend(p.fit());
+                        out.extend(p.se().unwrap());
                     }
                 }
             }
             let t = predict_terms(&fitted, &[&[0, 1], &[2]], Some(&new), &popts).unwrap();
-            out.extend(&t.fit);
-            out.extend(t.se.unwrap());
-            out.push(t.constant);
+            out.extend(t.fit());
+            out.extend(t.se().unwrap());
+            out.push(t.constant());
             for conf_type in [ConfType::Log, ConfType::LogLog, ConfType::Arcsin] {
                 let c = survfit(
                     &fitted,
@@ -118,12 +114,12 @@ fn predictions_and_curves() {
                     },
                 )
                 .unwrap();
-                for curve in &c.curves {
-                    out.extend(&curve.cumulative_hazard);
-                    out.extend(&curve.survival);
-                    out.extend(curve.se.clone().unwrap());
-                    out.extend(options(curve.lower.clone()));
-                    out.extend(options(curve.upper.clone()));
+                for curve in c.curves() {
+                    out.extend(curve.cumulative_hazard());
+                    out.extend(curve.survival());
+                    out.extend(curve.se().clone().unwrap());
+                    out.extend(options(curve.lower()));
+                    out.extend(options(curve.upper()));
                 }
             }
             out

@@ -13,12 +13,13 @@
 )]
 #![expect(clippy::type_complexity, reason = "a local table of names and numbers")]
 
+use epistat_core::Fitted;
+use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
-use epistat_survival::survreg::{
-    Distribution, SurvregFit, SurvregOptions, SurvregPredictOptions, SurvregPredictType,
-    SurvregResidualKind, fit,
-};
-use epistat_survival::{AnyOutcome, SurvData};
+use crate::common::survreg_fit;
+use epistat_survival::survreg::{Distribution, SurvregFit, SurvregPredictType, SurvregResidualKind};
+use epistat_survival::engine::survreg::SurvregPredictOptions;
+use epistat_survival::engine::{AnyOutcome, SurvData};
 use epistat_testkit::{NanRule, load_json, na_f64_vec, none_as_nan, worst_deviation};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -178,10 +179,10 @@ fn build<'a>(c: &'a Columns, route: Route, r: &RFit) -> SurvData<'a, AnyOutcome>
         Route::Right => {
             let mut b = SurvData::builder(&c.time, &c.status);
             if r.use_strata {
-                b = b.stratum(&c.stratum);
+                b = b.strata(&c.stratum);
             }
             if r.use_weights {
-                b = b.case_weights(epistat_survival::CaseWeights::new(&c.weight).unwrap());
+                b = b.weights(epistat_survival::CaseWeights::new(&c.weight).unwrap());
             }
             b.build().unwrap().erase()
         }
@@ -232,16 +233,15 @@ fn fits_match_r() {
             "left" => vec![Route::Left],
             _ => vec![Route::Right],
         };
-        let options = SurvregOptions {
-            distribution: distribution(&r.distribution),
-            scale: (r.fixed_scale > 0.0).then_some(r.fixed_scale),
-            ..SurvregOptions::default()
-        };
+        let mut options = crate::common::survreg().distribution(distribution(&r.distribution));
+        if r.fixed_scale > 0.0 {
+            options = options.scale(r.fixed_scale);
+        }
         let mut fits: Vec<SurvregFit> = Vec::new();
         for route in &routes {
             let data = build(&c, *route, r);
             fits.push(
-                fit(&data, x.as_ref(), &options).unwrap_or_else(|e| panic!("{}: {e}", r.name)),
+                survreg_fit(&data, x.as_ref(), &options).unwrap_or_else(|e| panic!("{}: {e}", r.name)),
             );
         }
         if fits.len() == 2 {
@@ -253,9 +253,9 @@ fn fits_match_r() {
         }
         let f = &fits[0];
         let data = build(&c, routes[0], r);
-        let n = f.n_used as f64;
+        let n = f.n_used() as f64;
         let p = r.coefficients.len();
-        let q = f.coefficients.len() + if f.scale_estimated { f.n_strata } else { 0 };
+        let q = f.estimates().len() + if f.scale_estimated() { f.n_strata() } else { 0 };
         let rank_deficient = r.coefficients.iter().any(Option::is_none);
         // The Newton iteration is a sequence of solves with the information
         // matrix, each off by about its condition number times the machine
@@ -263,27 +263,27 @@ fn fits_match_r() {
         // epsilon, so a value that follows from the final point differs from
         // R's by (8 + n) kappa eps relative to its size or to 1.
         let bound = (8.0 + n) * r.information_condition * f64::EPSILON;
-        assert!(f.converged, "{}", r.name);
-        assert_eq!(f.iterations, r.iterations, "{}", r.name);
-        assert_eq!(f.n_rows, r.x.len());
-        assert_eq!(f.df() + (p - f.rank), r.df, "{}", r.name);
-        for (a, b) in r.coefficients.iter().zip(&f.coefficients) {
+        assert!(f.diagnostics().converged().unwrap(), "{}", r.name);
+        assert_eq!(f.diagnostics().convergence().unwrap().iterations, r.iterations, "{}", r.name);
+        assert_eq!(f.n_rows(), r.x.len());
+        assert_eq!(f.df() + (p - f.rank()), r.df, "{}", r.name);
+        for (a, b) in r.coefficients.iter().zip(f.estimates()) {
             assert_eq!(a.is_none(), b.is_none(), "{} aliased", r.name);
         }
         let coefficient = worst_deviation(
-            &none_as_nan(&f.coefficients),
+            &none_as_nan(&f.estimates()),
             &none_as_nan(&r.coefficients),
             bound,
             1.0,
             NanRule::Coincide,
         );
-        let log_scale = worst_deviation(&f.log_scale, &r.log_scale, bound, 1.0, NanRule::Coincide);
+        let log_scale = worst_deviation(&f.log_scale(), &r.log_scale, bound, 1.0, NanRule::Coincide);
         let variance_r: Vec<Vec<f64>> = r.variance.clone();
         assert_eq!(variance_r.len(), q, "{}", r.name);
         let mut variance = 0.0f64;
         for a in 0..q {
             for b in 0..q {
-                let got = f.covariance.get(a, b);
+                let got = f.covariance().get(a, b);
                 let e = variance_r[a][b];
                 let aliased = (a < p && r.coefficients[a].is_none())
                     || (b < p && r.coefficients[b].is_none());
@@ -298,21 +298,21 @@ fn fits_match_r() {
         // A sum of n terms, each with a few ulps of error.
         let ll_bound = 4.0 * n * f64::EPSILON;
         let loglik = worst_deviation(
-            &[f.log_likelihood],
+            &[f.log_likelihood()],
             &[r.loglik],
             ll_bound,
             1.0,
             NanRule::Coincide,
         );
         let null = worst_deviation(
-            &[f.null_log_likelihood],
+            &[f.null_log_likelihood()],
             &[r.loglik_null],
             ll_bound,
             1.0,
             NanRule::Coincide,
         );
         let lp = worst_deviation(
-            &f.linear_predictors,
+            &f.linear_predictors(),
             &r.linear_predictors,
             bound * p as f64,
             1.0,
@@ -337,7 +337,7 @@ fn fits_match_r() {
                     xm.as_ref(),
                     &SurvregPredictOptions {
                         kind,
-                        se_fit: true,
+                        se: StandardErrors::Compute,
                         strata: r.use_strata.then(|| strata.clone()),
                         ..SurvregPredictOptions::default()
                     },
@@ -353,12 +353,12 @@ fn fits_match_r() {
             let eq: Vec<f64> = r.quantile.iter().flatten().map(|v| v.unwrap()).collect();
             let eqs: Vec<f64> = r.quantile_se.iter().flatten().map(|v| v.unwrap()).collect();
             for (what, got, want) in [
-                ("lp", &lp_pred.fit, &r.lp),
-                ("lp se", lp_pred.se.as_ref().unwrap(), &r.lp_se),
-                ("response", &resp.fit, &r.response),
-                ("response se", resp.se.as_ref().unwrap(), &r.response_se),
-                ("quantile", &quant.fit, &eq),
-                ("quantile se", quant.se.as_ref().unwrap(), &eqs),
+                ("lp", &lp_pred.fit(), &r.lp),
+                ("lp se", lp_pred.se().as_ref().unwrap(), &r.lp_se),
+                ("response", &resp.fit(), &r.response),
+                ("response se", resp.se().as_ref().unwrap(), &r.response_se),
+                ("quantile", &quant.fit(), &eq),
+                ("quantile se", quant.se().as_ref().unwrap(), &eqs),
             ] {
                 let u = worst_deviation(got, want, pb, 1.0, NanRule::Coincide);
                 worst.push((what, u * pb));
@@ -409,7 +409,7 @@ fn fits_match_r() {
                     let displaced = match kind {
                         SurvregResidualKind::LdShape => interval,
                         SurvregResidualKind::LdCase | SurvregResidualKind::LdResp => {
-                            interval && f.scale_estimated
+                            interval && f.scale_estimated()
                         }
                         _ => false,
                     };

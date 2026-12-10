@@ -10,12 +10,12 @@
     reason = "statuses and clusters are small whole numbers written by R as doubles"
 )]
 
+use epistat_core::Fitted;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::flexpar::{
-    FlexParFit, FlexParOptions, FlexparContrast, FlexparPredictOptions, FlexparScale, Predict,
-    TimeVarying, contrast, fit, predict,
-};
+use epistat_survival::engine::SurvData;
+use crate::common::flexpar_fit as fit;
+use epistat_survival::flexpar::{FlexParFit, FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying};
+use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
@@ -165,10 +165,10 @@ fn run(reference: &Reference, r: &RFit) -> Run {
     let cluster: Vec<u32> = d.cluster.iter().map(|&c| c as u32).collect();
     let mut builder = SurvData::builder(&d.time, &status);
     if r.dataset != "A" {
-        builder = builder.start(&d.start);
+        builder = builder.entry(&d.start);
     }
     if r.weighted {
-        builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
+        builder = builder.weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
     }
     if r.source == "transcription" {
         builder = builder.cluster(&cluster);
@@ -188,20 +188,14 @@ fn run(reference: &Reference, r: &RFit) -> Run {
     let tvc: Vec<TimeVarying> = r
         .tvc
         .iter()
-        .map(|t| TimeVarying {
-            column: t.column,
-            df: t.df,
-        })
+        .map(|t| TimeVarying::new(format!("x{}", t.column), t.df))
         .collect();
-    let options = FlexParOptions {
-        scale: scale_of(&r.scale),
-        df: r.df,
-        knots: r.knots.clone(),
-        tvc: tvc.clone(),
-        ..FlexParOptions::default()
-    };
+    let mut options = crate::common::flexpar(scale_of(&r.scale), r.df).tvc(tvc.clone());
+    if let Some(knots) = r.knots.clone() {
+        options = options.knots(knots);
+    }
     let f = fit(&data, x.as_ref(), None, &options).unwrap();
-    assert!(f.converged, "{} did not converge", r.name);
+    assert!(f.diagnostics().converged().unwrap(), "{} did not converge", r.name);
     Run { fit: f, x }
 }
 
@@ -243,7 +237,7 @@ fn flexpar_against_r() {
         let out = run(&reference, r);
         let f = &out.fit;
         let q = f.dimension();
-        let cov = f.covariance.as_ref().unwrap();
+        let cov = f.covariance().unwrap();
         let se = |k: usize| cov.get(k, k).unwrap().sqrt();
         // the log likelihood
         // The packages stop their optimisers at a relative change of 1e-14 in the
@@ -262,7 +256,7 @@ fn flexpar_against_r() {
         };
         worst.rel(
             &format!("{} loglik", r.source),
-            f.log_likelihood,
+            f.log_likelihood(),
             r.loglik,
             1.0,
             tol_ll,
@@ -270,7 +264,7 @@ fn flexpar_against_r() {
         // the coefficients of the covariates, where they do not depend on the basis
         if let (Some(b), Some(bse)) = (&r.beta, &r.beta_se) {
             for (j, (&bj, &sj)) in b.iter().zip(bse).enumerate() {
-                let got = f.beta[j].unwrap();
+                let got = f.beta()[j].unwrap();
                 worst.note(
                     &format!("{} beta in se", r.source),
                     (got - bj).abs() / sj,
@@ -287,10 +281,10 @@ fn flexpar_against_r() {
         }
         if let (Some(b), Some(g)) = (&r.beta, &r.gamma) {
             // survreg: gamma_1 = 1 / scale, beta = -coef / scale
-            worst.rel("survreg gamma1", f.gamma[1], g[1], 1.0, 1e-6);
-            worst.rel("survreg gamma0", f.gamma[0], g[0], 1.0, 1e-6);
+            worst.rel("survreg gamma1", f.gamma()[1], g[1], 1.0, 1e-6);
+            worst.rel("survreg gamma0", f.gamma()[0], g[0], 1.0, 1e-6);
             for (j, &bj) in b.iter().enumerate() {
-                worst.rel("survreg beta", f.beta[j].unwrap(), bj, 1.0, 1e-6);
+                worst.rel("survreg beta", f.beta()[j].unwrap(), bj, 1.0, 1e-6);
             }
         }
         // the survivor function and other curves against the packages
@@ -299,34 +293,34 @@ fn flexpar_against_r() {
         for p in 0..2 {
             let x = profile_matrix(profiles, p);
             if let Some(c) = &r.surv {
-                let got = predict(f, x.as_ref(), times, Predict::Survival, &options).unwrap();
+                let got = predict(f, x.as_ref(), times, FlexparPredictType::Survival, &options).unwrap();
                 for (i, pr) in got[0].iter().enumerate() {
                     worst.note(
                         &format!("{} survival", r.source),
-                        (pr.estimate - c.estimate(p)[i]).abs(),
+                        (pr.estimate().unwrap() - c.estimate(p)[i]).abs(),
                         1e-7 * loose,
                     );
                     if let Some((lo, hi)) = c.band(p) {
                         worst.note(
                             &format!("{} survival limits", r.source),
-                            (pr.lower.unwrap() - lo[i])
+                            (pr.lower().unwrap() - lo[i])
                                 .abs()
-                                .max((pr.upper.unwrap() - hi[i]).abs()),
+                                .max((pr.upper().unwrap() - hi[i]).abs()),
                             1e-6,
                         );
                     }
                 }
             }
             for (name, what, curves) in [
-                ("hazard", Predict::Hazard, &r.hazard),
-                ("cumhaz", Predict::CumulativeHazard, &r.cumhaz),
+                ("hazard", FlexparPredictType::Hazard, &r.hazard),
+                ("cumhaz", FlexparPredictType::CumulativeHazard, &r.cumhaz),
             ] {
                 if let Some(c) = curves {
                     let got = predict(f, x.as_ref(), times, what, &options).unwrap();
                     for (i, pr) in got[0].iter().enumerate() {
                         worst.rel(
                             &format!("{} {name}", r.source),
-                            pr.estimate,
+                            pr.estimate().unwrap(),
                             c.estimate(p)[i],
                             1e-6,
                             1e-6 * loose,
@@ -334,14 +328,14 @@ fn flexpar_against_r() {
                         if let Some((lo, hi)) = c.band(p) {
                             worst.rel(
                                 &format!("{} {name} limits", r.source),
-                                pr.lower.unwrap(),
+                                pr.lower().unwrap(),
                                 lo[i],
                                 1e-6,
                                 1e-5,
                             );
                             worst.rel(
                                 &format!("{} {name} limits", r.source),
-                                pr.upper.unwrap(),
+                                pr.upper().unwrap(),
                                 hi[i],
                                 1e-6,
                                 1e-5,
@@ -366,21 +360,21 @@ fn flexpar_against_r() {
             for (i, pr) in got[0].iter().enumerate() {
                 worst.rel(
                     "rstpm2 hazard ratio",
-                    pr.estimate,
+                    pr.estimate().unwrap(),
                     hr.estimate[i],
                     1e-6,
                     1e-6,
                 );
                 worst.rel(
                     "rstpm2 hazard ratio limits",
-                    pr.lower.unwrap(),
+                    pr.lower().unwrap(),
                     hr.lower[i],
                     1e-6,
                     1e-6,
                 );
                 worst.rel(
                     "rstpm2 hazard ratio limits",
-                    pr.upper.unwrap(),
+                    pr.upper().unwrap(),
                     hr.upper[i],
                     1e-6,
                     1e-6,
@@ -403,7 +397,7 @@ fn flexpar_against_r() {
                     1e-7,
                 );
             }
-            let rob = f.robust_covariance.as_ref().unwrap();
+            let rob = f.robust_covariance().unwrap();
             let rr = r.robust_cov.as_ref().unwrap();
             let scale_rob: f64 = (0..q).map(|k| rr[k * q + k]).fold(0.0, f64::max);
             for (c, want) in rob.as_slice().iter().zip(rr) {
@@ -426,9 +420,9 @@ fn flexpar_against_r() {
 }
 
 fn full_theta(f: &FlexParFit) -> Vec<f64> {
-    let mut t = f.gamma.clone();
-    t.extend(f.beta.iter().map(|b| b.unwrap()));
-    for c in &f.tvc_coefficients {
+    let mut t = f.gamma().to_vec();
+    t.extend(f.beta().iter().map(|b| b.unwrap()));
+    for c in f.tvc_coefficients() {
         t.extend(c);
     }
     t
@@ -446,23 +440,23 @@ fn delta_checks(
     for p in 0..2 {
         let x = profile_matrix(profiles, p);
         for (key, what) in [
-            ("surv", Predict::Survival),
-            ("cumhaz", Predict::CumulativeHazard),
-            ("hazard", Predict::Hazard),
+            ("surv", FlexparPredictType::Survival),
+            ("cumhaz", FlexparPredictType::CumulativeHazard),
+            ("hazard", FlexparPredictType::Hazard),
         ] {
             let reference = &preds[&format!("{key}_{}", p + 1)];
             let got = predict(f, x.as_ref(), times, what, options).unwrap();
             for (i, pr) in got[0].iter().enumerate() {
                 worst.rel(
                     &format!("delta {key} estimate"),
-                    pr.estimate,
+                    pr.estimate().unwrap(),
                     reference.estimate[i],
                     1e-6,
                     1e-9,
                 );
                 worst.rel(
                     &format!("delta {key} se"),
-                    pr.se.unwrap(),
+                    pr.se().unwrap(),
                     reference.se.as_ref().unwrap()[i],
                     1e-6,
                     1e-6,
@@ -482,7 +476,7 @@ fn delta_checks(
         for (i, pr) in got[0].iter().enumerate() {
             worst.rel(
                 &format!("delta {key} estimate"),
-                pr.estimate,
+                pr.estimate().unwrap(),
                 reference.estimate[i],
                 1e-6,
                 1e-9,
@@ -490,7 +484,7 @@ fn delta_checks(
             if let Some(se_log) = &reference.se_log {
                 worst.rel(
                     "delta hazard_ratio se_log",
-                    pr.se.unwrap() / pr.estimate,
+                    pr.se().unwrap() / pr.estimate().unwrap(),
                     se_log[i],
                     1e-6,
                     1e-6,
@@ -498,7 +492,7 @@ fn delta_checks(
             } else {
                 worst.rel(
                     &format!("delta {key} se"),
-                    pr.se.unwrap(),
+                    pr.se().unwrap(),
                     reference.se.as_ref().unwrap()[i],
                     1e-6,
                     1e-6,

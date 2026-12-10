@@ -6,17 +6,19 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::predict::{FittedModel, predict_expected_martingale};
-use epistat_survival::cox::{CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{FittedModel, predict_expected_martingale};
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn martingale_form_is_the_same_on_every_pool() {
     let n = 1800;
-    let mut rng = Stream::seeded(59);
+    let mut rng = Stream::seeded(Seed(59));
     let mut stop = Vec::new();
     let mut status = Vec::new();
     let mut stratum = Vec::new();
@@ -30,13 +32,10 @@ fn martingale_form_is_the_same_on_every_pool() {
     }
     let x = Mat::from_fn(n, 1, |i, _| a[i]);
     let data = SurvData::builder(&stop, &status)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
-    let opts = CoxOptions {
-        ties: Ties::Efron,
-        ..CoxOptions::default()
-    };
+    let opts = crate::common::cox().ties(CoxTies::Efron);
     let model = fit(&data, x.as_ref(), &opts).unwrap();
     let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     assert_same_on_pools(&POOLS, || predict_expected_martingale(&fitted).unwrap());

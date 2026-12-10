@@ -6,17 +6,18 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::anova::anova_terms;
-use epistat_survival::cox::{CoxOptions, Ties};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::anova_terms;
+use epistat_survival::CoxTies;
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]
 fn anova_terms_is_the_same_on_every_pool() {
     let n = 1500;
-    let mut rng = Stream::seeded(53);
+    let mut rng = Stream::seeded(Seed(53));
     let mut stop = Vec::new();
     let mut status = Vec::new();
     let mut stratum = Vec::new();
@@ -36,24 +37,21 @@ fn anova_terms_is_the_same_on_every_pool() {
         _ => a[i] * b[i],
     });
     let data = SurvData::builder(&stop, &status)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
     let g0: &[usize] = &[0];
     let g1: &[usize] = &[1, 2];
-    for ties in [Ties::Breslow, Ties::Efron] {
-        let opts = CoxOptions {
-            ties,
-            ..CoxOptions::default()
-        };
+    for ties in [CoxTies::Breslow, CoxTies::Efron] {
+        let opts = crate::common::cox().ties(ties);
         assert_same_on_pools(&POOLS, || {
             let table = anova_terms(&data, x.as_ref(), &[g0, g1], &opts).unwrap();
             let mut out = Vec::new();
-            for row in &table.rows {
-                for v in [row.log_likelihood, row.chisq, row.p_value] {
+            for row in table.rows() {
+                for v in [row.log_likelihood(), row.chisq(), row.p_value()] {
                     out.push(absent(v));
                 }
-                out.push(row.df.map_or(absent(None), |d| d as f64));
+                out.push(row.df().map_or(absent(None), |d| d as f64));
             }
             out
         });

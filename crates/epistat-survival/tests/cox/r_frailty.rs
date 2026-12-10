@@ -33,12 +33,12 @@
 //! parameters, plus `nu G` times twice the machine epsilon for R's
 //! `log(nu / (nu + d))` near 1, plus rounding.
 
+use epistat_core::Fitted;
 use epistat_linalg::Mat;
-use epistat_survival::SurvBuf;
-use epistat_survival::cox::Ties;
-use epistat_survival::frailty::{
-    FrailtyFit, FrailtyMethod, FrailtyOptions, Theta, ThetaStatus, fit,
-};
+use epistat_survival::engine::SurvBuf;
+use epistat_survival::CoxTies;
+use epistat_survival::frailty::{FrailtyFit, FrailtyMethod, Theta, ThetaStatus};
+use crate::common::frailty_fit as fit;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -107,11 +107,11 @@ fn reference() -> Reference {
     ))
 }
 
-fn ties(name: &str) -> Ties {
+fn ties(name: &str) -> CoxTies {
     if name == "breslow" {
-        Ties::Breslow
+        CoxTies::Breslow
     } else {
-        Ties::Efron
+        CoxTies::Efron
     }
 }
 
@@ -120,32 +120,26 @@ fn ties(name: &str) -> Ties {
     clippy::cast_sign_loss,
     reason = "statuses, clusters and strata are small whole numbers written by R as doubles"
 )]
-fn run(d: &Dataset, ties: Ties, theta: Theta, method: FrailtyMethod) -> FrailtyFit {
+fn run(d: &Dataset, ties: CoxTies, theta: Theta, method: FrailtyMethod) -> FrailtyFit {
     let n = d.time.len();
     let status: Vec<i32> = d.status.iter().map(|&s| s as i32).collect();
     let mut b = SurvBuf::builder(d.time.clone(), status)
         .cluster(d.cluster.iter().map(|&c| c as u32).collect());
     if d.start.iter().any(|&s| s > 0.0) {
-        b = b.start(d.start.clone());
+        b = b.entry(d.start.clone());
     }
     if d.stratum.iter().any(|&s| s != 0.0) {
-        b = b.stratum(d.stratum.iter().map(|&s| s as u32).collect());
+        b = b.strata(d.stratum.iter().map(|&s| s as u32).collect());
     }
     if d.weight.iter().any(|&w| w - 1.0 != 0.0) {
-        b = b.weight(d.weight.clone());
+        b = b.weights(d.weight.clone());
     }
     if d.offset.iter().any(|&o| o != 0.0) {
         b = b.offset(d.offset.clone());
     }
     let buf = b.build().unwrap();
     let x = Mat::from_fn(n, 2, |i, j| [d.x1[i], d.x2[i]][j]);
-    let opts = FrailtyOptions {
-        ties,
-        theta,
-        method,
-        theta_tolerance: 1e-9,
-        ..FrailtyOptions::default()
-    };
+    let opts = crate::common::frailty().ties(ties).theta(theta).method(method).theta_tolerance(1e-9);
     fit(&buf.as_data(), x.as_ref(), &opts).unwrap()
 }
 
@@ -191,23 +185,23 @@ fn compare_fit(f: &RFit, got: &FrailtyFit) -> Worst {
         let se = f.var[a * p + a].sqrt();
         worst.check(
             "coefficient",
-            (got.coefficients[a].unwrap() - f.coef[a]).abs() / se,
+            (got.estimates()[a].unwrap() - f.coef[a]).abs() / se,
             b,
         );
     }
     let frail_se: Vec<f64> = got
-        .frailty_variances
+        .frailty_variances()
         .iter()
         .map(|v| v.unwrap().sqrt())
         .collect();
-    for ((w, &want), se) in got.frailties.iter().zip(&f.frail).zip(&frail_se) {
+    for ((w, &want), se) in got.frailties().iter().zip(&f.frail).zip(&frail_se) {
         worst.check("log frailty", (w.unwrap() - want).abs() / se, b);
     }
-    let weighted = got.marginal_log_likelihood.is_none();
+    let weighted = got.marginal_log_likelihood().is_none();
     let (cov, cov2) = if f.sparse {
-        (&got.diagonal_covariance, &got.diagonal_covariance_sandwich)
+        (&got.diagonal_covariance(), &got.diagonal_covariance_sandwich())
     } else {
-        (&got.covariance, &got.covariance_sandwich)
+        (&got.covariance(), &got.covariance_sandwich())
     };
     let scale = f.var[0].abs().max(f.var[3].abs());
     let var_bound = if f.transcribed { 1e-5 } else { b + 1e-10 };
@@ -221,27 +215,27 @@ fn compare_fit(f: &RFit, got: &FrailtyFit) -> Worst {
         }
     }
     if let Some(fvar) = &f.fvar {
-        for (v, &want) in got.frailty_variances.iter().zip(fvar) {
+        for (v, &want) in got.frailty_variances().iter().zip(fvar) {
             worst.check("fvar", (v.unwrap() - want).abs() / want, b + 1e-10);
         }
     }
     let nu = 1.0 / f.theta;
     let slope: f64 = got
-        .frailties
+        .frailties()
         .iter()
         .zip(&frail_se)
         .map(|(w, se)| nu * (w.unwrap().exp() - 1.0).abs() * se)
         .sum();
     worst.check(
         "partial log likelihood",
-        (got.log_partial_likelihood - f.loglik[1]).abs(),
+        (got.log_partial_likelihood() - f.loglik[1]).abs(),
         b * slope + 4e-16 * l + 1e-12,
     );
     if let (Some(c), false) = (f.c_loglik, weighted) {
         let rounding = 2.0 * f64::EPSILON * nu * g as f64 + 4e-16 * l;
         worst.check(
             "c.loglik",
-            (got.marginal_log_likelihood.unwrap() - c).abs(),
+            (got.marginal_log_likelihood().unwrap() - c).abs(),
             0.5 * b * b * (p + g) as f64 + rounding + 1e-12,
         );
     }
@@ -262,7 +256,7 @@ fn fits_equal_coxph() {
             Theta::Fixed(f.theta),
             FrailtyMethod::Penalised,
         );
-        assert!(got.converged, "{}", f.name);
+        assert!(got.diagnostics().converged().unwrap(), "{}", f.name);
         let worst = compare_fit(f, &got);
         println!("{:36} worst {:.3} ({})", f.name, worst.ratio, worst.what);
     }
@@ -279,8 +273,8 @@ fn profile_equals_optimize() {
     for f in &r.profiles {
         let d = &r.datasets[&f.dataset];
         let got = run(d, ties(&f.ties), Theta::Profile, FrailtyMethod::Penalised);
-        assert_eq!(got.theta_status, ThetaStatus::Interior, "{}", f.name);
-        let m = got.marginal_log_likelihood.unwrap();
+        assert_eq!(got.theta_status(), ThetaStatus::Interior, "{}", f.name);
+        let m = got.marginal_log_likelihood().unwrap();
         let bound = 2.0 * R_EPS * (1.0 + m.abs()) + 1e-10;
         assert!(
             (m - f.c_loglik).abs() <= bound,
@@ -288,15 +282,15 @@ fn profile_equals_optimize() {
             f.name,
             f.c_loglik
         );
-        let t = (got.theta.ln() - f.theta.ln()).abs();
-        assert!(t <= 1e-3, "{}: theta {} {}", f.name, got.theta, f.theta);
-        let lr = got.likelihood_ratio.unwrap();
-        let m0 = got.cox_log_likelihood.unwrap();
-        assert!((lr.statistic - 2.0 * (m - m0)).abs() <= 1e-9 * (1.0 + m.abs()));
+        let t = (got.theta().ln() - f.theta.ln()).abs();
+        assert!(t <= 1e-3, "{}: theta {} {}", f.name, got.theta(), f.theta);
+        let lr = got.likelihood_ratio().unwrap();
+        let m0 = got.cox_log_likelihood().unwrap();
+        assert!((lr.statistic() - 2.0 * (m - m0)).abs() <= 1e-9 * (1.0 + m.abs()));
         println!(
             "{:36} theta {:.9} vs {:.9}, c {:.3e}",
             f.name,
-            got.theta,
+            got.theta(),
             f.theta,
             m - f.c_loglik
         );
@@ -309,17 +303,17 @@ fn profile_equals_optimize() {
 fn profile_on_the_boundary() {
     let r = reference();
     let d = &r.datasets["sim50_none"];
-    let got = run(d, Ties::Breslow, Theta::Profile, FrailtyMethod::Penalised);
-    assert_eq!(got.theta_status, ThetaStatus::Boundary);
-    assert_eq!(got.theta.to_bits(), 0.0_f64.to_bits());
-    assert!(got.frailties.iter().all(|w| w == &Some(0.0)));
+    let got = run(d, CoxTies::Breslow, Theta::Profile, FrailtyMethod::Penalised);
+    assert_eq!(got.theta_status(), ThetaStatus::Boundary);
+    assert_eq!(got.theta().to_bits(), 0.0_f64.to_bits());
+    assert!(got.frailties().iter().all(|w| w == &Some(0.0)));
     assert_eq!(
-        got.likelihood_ratio.unwrap().p_value.to_bits(),
+        got.likelihood_ratio().unwrap().p_value().to_bits(),
         1.0_f64.to_bits()
     );
     assert_eq!(
-        got.marginal_log_likelihood.unwrap().to_bits(),
-        got.cox_log_likelihood.unwrap().to_bits()
+        got.marginal_log_likelihood().unwrap().to_bits(),
+        got.cox_log_likelihood().unwrap().to_bits()
     );
 }
 
@@ -341,36 +335,36 @@ fn em_equals_penalised() {
         let d = &r.datasets[dataset];
         let a = run(
             d,
-            Ties::Breslow,
+            CoxTies::Breslow,
             Theta::Fixed(theta),
             FrailtyMethod::Penalised,
         );
-        let b = run(d, Ties::Breslow, Theta::Fixed(theta), em);
-        assert!(b.converged, "{dataset}: EM in {} steps", b.iterations);
-        let bound = (2e-14 * a.marginal_log_likelihood.unwrap().abs() / 1e-3).sqrt();
+        let b = run(d, CoxTies::Breslow, Theta::Fixed(theta), em);
+        assert!(b.diagnostics().converged().unwrap(), "{dataset}: EM in {} steps", b.diagnostics().convergence().unwrap().iterations);
+        let bound = (2e-14 * a.marginal_log_likelihood().unwrap().abs() / 1e-3).sqrt();
         let mut worst: f64 = 0.0;
         for k in 0..2 {
             let dev =
-                (a.coefficients[k].unwrap() - b.coefficients[k].unwrap()).abs() / a.se[k].unwrap();
+                (a.estimates()[k].unwrap() - b.estimates()[k].unwrap()).abs() / a.se()[k].unwrap();
             worst = worst.max(dev);
         }
         for ((wa, wb), v) in a
-            .frailties
+            .frailties()
             .iter()
-            .zip(&b.frailties)
-            .zip(&a.frailty_variances)
+            .zip(b.frailties())
+            .zip(a.frailty_variances())
         {
             worst = worst.max((wa.unwrap() - wb.unwrap()).abs() / v.unwrap().sqrt());
         }
         assert!(worst <= bound, "{dataset}: {worst:e} against {bound:e}");
         let (ma, mb) = (
-            a.marginal_log_likelihood.unwrap(),
-            b.marginal_log_likelihood.unwrap(),
+            a.marginal_log_likelihood().unwrap(),
+            b.marginal_log_likelihood().unwrap(),
         );
         assert!((ma - mb).abs() <= 1e-9, "{dataset}: {ma} {mb}");
         println!(
             "{dataset}: EM {} steps, worst {worst:.2e} of bound {bound:.2e}, marginal {:.2e}",
-            b.iterations,
+            b.diagnostics().convergence().unwrap().iterations,
             ma - mb
         );
     }

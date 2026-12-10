@@ -2,9 +2,12 @@
 //! cases `coxph` refuses, and `clogit`'s input rules.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::clogit::{ClogitMethod, ClogitOptions, MatchedSets};
-use epistat_survival::cox::{CoxOptions, Ties, fit, score_residuals};
+use epistat_survival::engine::SurvData;
+use epistat_survival::clogit::ClogitMethod;
+use epistat_survival::engine::clogit::MatchedSets;
+use crate::common::fit;
+use epistat_survival::CoxTies;
+use epistat_survival::engine::cox::score_residuals;
 
 /// The log partial likelihood at `beta` by listing every subset of the risk
 /// set at each event time, which shares no code with the recursion.
@@ -81,17 +84,12 @@ fn loglik_equals_the_enumeration() {
     });
     let status: Vec<i32> = event.iter().map(|&e| i32::from(e)).collect();
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
-        .stratum(&stratum)
+        .entry(&start)
+        .strata(&stratum)
         .build()
         .unwrap();
     for beta in [[0.0, 0.0], [0.4, -0.3], [-1.2, 0.8]] {
-        let options = CoxOptions {
-            ties: Ties::Exact,
-            start: Some(beta.to_vec()),
-            max_iterations: 0,
-            ..CoxOptions::default()
-        };
+        let options = crate::common::cox().ties(CoxTies::Exact).start(beta.to_vec()).max_iterations(0);
         let model = fit(&data, x.as_ref(), &options).unwrap();
         let expected = enumerated_loglik(&start, &stop, &event, &stratum, &x, &beta);
         let got = model.log_likelihood().unwrap();
@@ -113,16 +111,13 @@ fn one_event_per_time_is_the_breslow_fit() {
         fit(
             &data,
             x.as_ref(),
-            &CoxOptions {
-                ties,
-                ..CoxOptions::default()
-            },
+            &crate::common::cox().ties(ties),
         )
         .unwrap()
     };
-    let exact = run(Ties::Exact);
-    let breslow = run(Ties::Breslow);
-    assert_eq!(exact.coefficients(), breslow.coefficients());
+    let exact = run(CoxTies::Exact);
+    let breslow = run(CoxTies::Breslow);
+    assert_eq!(exact.estimates(), breslow.estimates());
     assert_eq!(exact.log_likelihood(), breslow.log_likelihood());
 }
 
@@ -133,12 +128,9 @@ fn what_coxph_refuses_is_an_error() {
     let weight = [1.0, 2.0, 1.0, 1.0];
     let cluster = [0, 0, 1, 1];
     let x = Mat::from_fn(4, 1, |i, _| i as f64);
-    let exact = CoxOptions {
-        ties: Ties::Exact,
-        ..CoxOptions::default()
-    };
+    let exact = crate::common::cox().ties(CoxTies::Exact);
     let weighted = SurvData::builder(&stop, &status)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     assert!(fit(&weighted, x.as_ref(), &exact).is_err());
@@ -152,7 +144,7 @@ fn what_coxph_refuses_is_an_error() {
     // A weight of 0 drops the row; weights of 1 are fine.
     let zero = [1.0, 1.0, 1.0, 0.0];
     let dropped = SurvData::builder(&stop, &status)
-        .case_weights(epistat_survival::CaseWeights::new(&zero).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&zero).unwrap())
         .build()
         .unwrap();
     let model = fit(&dropped, x.as_ref(), &exact).unwrap();
@@ -164,42 +156,39 @@ fn clogit_rules() {
     let case = [true, false, false, true, false];
     let set = [1, 1, 1, 2, 2];
     let x = Mat::from_fn(5, 1, |i, _| [0.5, -0.2, 1.1, 0.9, 0.1][i]);
-    let model = epistat_survival::clogit::fit(
+    let model = crate::common::clogit_fit(
         &MatchedSets::new(&case, &set),
         x.as_ref(),
-        &ClogitOptions::default(),
+        &crate::common::clogit(),
     )
     .unwrap();
     assert_eq!((model.n_rows(), model.n_events()), (5, 2.0));
     assert!(
-        epistat_survival::clogit::fit(
+        crate::common::clogit_fit(
             &MatchedSets::new(&case[..4], &set),
             x.as_ref(),
-            &ClogitOptions::default()
+            &crate::common::clogit()
         )
         .is_err()
     );
     let weight = [1.0, 1.0, 1.0, 2.0, 1.0];
     let weighted = MatchedSets::new(&case, &set).weight(&weight);
     assert!(
-        epistat_survival::clogit::fit(&weighted, x.as_ref(), &ClogitOptions::default()).is_err()
+        crate::common::clogit_fit(&weighted, x.as_ref(), &crate::common::clogit()).is_err()
     );
-    let approximate = ClogitOptions {
-        method: ClogitMethod::Approximate,
-        ..ClogitOptions::default()
-    };
-    assert!(epistat_survival::clogit::fit(&weighted, x.as_ref(), &approximate).is_ok());
+    let approximate = crate::common::clogit().method(ClogitMethod::Approximate);
+    assert!(crate::common::clogit_fit(&weighted, x.as_ref(), &approximate).is_ok());
     let cluster = [0, 0, 0, 1, 1];
     let clustered = MatchedSets::new(&case, &set).cluster(&cluster);
     assert!(
-        epistat_survival::clogit::fit(&clustered, x.as_ref(), &ClogitOptions::default()).is_err()
+        crate::common::clogit_fit(&clustered, x.as_ref(), &crate::common::clogit()).is_err()
     );
     // No case at all gives no estimate, as in the Cox fit.
-    let none = epistat_survival::clogit::fit(
+    let none = crate::common::clogit_fit(
         &MatchedSets::new(&[false; 5], &set),
         x.as_ref(),
-        &ClogitOptions::default(),
+        &crate::common::clogit(),
     )
     .unwrap();
-    assert!(none.coefficients()[0].is_none());
+    assert!(none.estimates()[0].is_none());
 }

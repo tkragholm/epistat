@@ -13,20 +13,20 @@
     reason = "the grid values are far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::cox::fit;
-use epistat_survival::metrics::royston::{
-    FitOptions, RoystonAdjustment, RoystonOptions, estimate, from_fit,
-};
+use epistat_survival::engine::SurvData;
+use crate::common::fit;
+use epistat_survival::engine::metrics::royston::{FitOptions, RoystonOptions, from_fit};
+use epistat_survival::metrics::royston::{RankTies, RoystonAdjustment};
+use epistat_survival::engine::metrics::royston::estimate;
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]
 fn royston_does_not_depend_on_the_number_of_threads() {
     let n = 6001usize;
-    let mut rng = Stream::seeded(4242);
+    let mut rng = Stream::seeded(Seed(4242));
     let mut stop = Vec::new();
     let mut start = Vec::new();
     let mut status = Vec::new();
@@ -47,19 +47,16 @@ fn royston_does_not_depend_on_the_number_of_threads() {
         x[(i, 1)] = rng.below(30) as f64 / 10.0;
     }
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .entry(&start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .n_codes(2)
         .build()
         .unwrap();
-    let cox = CoxOptions {
-        cause: Some(1),
-        ..CoxOptions::default()
-    };
+    let cox = crate::common::cox().cause(1);
     let model = fit(&data, x.as_ref(), &cox).unwrap();
     let eta: Vec<f64> = (0..n).map(|i| 0.4 * x[(i, 0)] + 0.3 * x[(i, 1)]).collect();
-    let pack = |r: &epistat_survival::metrics::royston::Royston| {
-        [r.d, r.se_d, r.r_d, r.r_ko, r.r_n, r.c_gh, r.beta]
+    let pack = |r: &epistat_survival::metrics::royston::RoystonFit| {
+        [r.d(), r.se_d(), r.r_d(), r.r_ko(), r.r_n(), r.c_gh(), r.beta()]
             .map(absent)
             .to_vec()
     };
@@ -71,11 +68,12 @@ fn royston_does_not_depend_on_the_number_of_threads() {
                 &eta,
                 &RoystonOptions {
                     cause: Some(1),
-                    ties,
-                    adjust: Some(RoystonAdjustment {
-                        n_events: 900.0,
-                        n_coef: 2,
-                    }),
+                    ties: if ties {
+                        RankTies::MeanScore
+                    } else {
+                        RankTies::MeanRank
+                    },
+                    adjust: Some(RoystonAdjustment::new(900.0, 2)),
                     ..RoystonOptions::default()
                 },
             )

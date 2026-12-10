@@ -7,18 +7,18 @@
     reason = "the inputs are a few thousand rows"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::standardise::Counterfactual;
-use epistat_survival::standardise::yates::{
-    InverseLink, YatesLevel, YatesOptions, YatesTest, yates,
-};
+use epistat_survival::standardise::yates::{InverseLink, YatesLevel, YatesTest};
+use epistat_survival::engine::standardise::{YatesOptions, yates};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn population_means_are_the_same_on_every_pool() {
     let n = 5003;
-    let mut rng = Stream::seeded(11);
+    let mut rng = Stream::seeded(Seed(11));
     let base = Mat::from_fn(n, 4, |_, j| if j == 0 { 1.0 } else { rng.normal() });
     let weights: Vec<f64> = (0..n).map(|i| 1.0 + (i % 7) as f64).collect();
     let beta = [0.2, -0.4, 0.3, 0.1];
@@ -41,11 +41,7 @@ fn population_means_are_the_same_on_every_pool() {
             assert_same_on_pools(&POOLS, || {
                 let levels: Vec<YatesLevel<'_>> = [&set_a[..], &set_b[..], &set_c[..]]
                     .into_iter()
-                    .map(|set| YatesLevel {
-                        population: Counterfactual::Columns(set),
-                        base: Some(base.as_ref()),
-                        weights: Some(&weights),
-                    })
+                    .map(|set| YatesLevel::new(Counterfactual::Columns(set)).with_base(base.as_ref()).with_weights(&weights))
                     .collect();
                 let out = yates(
                     &beta,
@@ -59,13 +55,13 @@ fn population_means_are_the_same_on_every_pool() {
                     },
                 )
                 .unwrap();
-                let mut all = out.estimate.clone();
-                all.extend(out.se.iter().map(|v| v.unwrap_or(f64::NAN)));
-                all.extend(out.covariance.as_slice().iter().map(|v| v.unwrap()));
-                for t in &out.tests {
-                    all.push(t.chi_square);
-                    all.push(t.df as f64);
-                    all.push(t.p_value.unwrap_or(-1.0));
+                let mut all = out.estimate().to_vec();
+                all.extend(out.se().iter().map(|v| v.unwrap_or(f64::NAN)));
+                all.extend(out.covariance().as_slice().iter().map(|v| v.unwrap()));
+                for t in out.tests() {
+                    all.push(t.chi_square());
+                    all.push(t.df() as f64);
+                    all.push(t.p_value().unwrap_or(-1.0));
                 }
                 all
             });

@@ -51,12 +51,14 @@
 use std::collections::BTreeMap;
 
 use epistat_linalg::Mat;
-use epistat_survival::cox::predict::{CoxPredictOptions, CoxPredictType, FittedModel, predict};
-use epistat_survival::cox::{CoxOptions, fit};
-use epistat_survival::metrics::royston::{
-    FitOptions, RoystonAdjustment, RoystonOptions, estimate, from_fit,
-};
-use epistat_survival::{SurvData, timefix::TimeFix};
+use epistat_survival::engine::cox::{CoxPredictOptions, FittedModel, predict};
+use epistat_survival::cox::predict::CoxPredictType;
+use crate::common::fit;
+use epistat_survival::engine::metrics::royston::{FitOptions, RoystonOptions, from_fit};
+use epistat_survival::metrics::royston::{GonenHeller, Overfitting, RankTies, RoystonAdjustment};
+use epistat_survival::engine::metrics::royston::estimate;
+use epistat_survival::engine::SurvData;
+use epistat_survival::timefix::TimeFix;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -132,13 +134,13 @@ impl Worst {
 fn data_of(c: &Case) -> SurvData<'_> {
     let mut b = SurvData::builder(&c.stop, &c.status);
     if let Some(s) = &c.start {
-        b = b.start(s);
+        b = b.entry(s);
     }
     if let Some(w) = &c.weight {
-        b = b.case_weights(epistat_survival::CaseWeights::new(w).unwrap());
+        b = b.weights(epistat_survival::CaseWeights::new(w).unwrap());
     }
     if let Some(s) = &c.stratum {
-        b = b.stratum(s);
+        b = b.strata(s);
     }
     b.build().unwrap()
 }
@@ -169,18 +171,15 @@ fn estimate_matches_r() {
                 &data,
                 &c.eta,
                 &RoystonOptions {
-                    ties: res.ties,
-                    adjust: res.adjust.then_some(RoystonAdjustment {
-                        n_events: c.nevent,
-                        n_coef: c.coefficients.len(),
-                    }),
+                    ties: if res.ties { RankTies::MeanScore } else { RankTies::MeanRank },
+                    adjust: res.adjust.then_some(RoystonAdjustment::new(c.nevent, c.coefficients.len())),
                     ..RoystonOptions::default()
                 },
             )
             .unwrap();
-            assert_eq!(got.n_rows, n);
-            assert_eq!(got.n_used, n);
-            assert!(got.r_n.is_none());
+            assert_eq!(got.n_rows(), n);
+            assert_eq!(got.n_used(), n);
+            assert!(got.r_n().is_none());
             compare(&mut worst, &got, res, c, range, 0.0, 0.0);
         }
     }
@@ -191,7 +190,7 @@ fn estimate_matches_r() {
 
 fn compare(
     worst: &mut Worst,
-    got: &epistat_survival::metrics::royston::Royston,
+    got: &epistat_survival::metrics::royston::RoystonFit,
     res: &Result,
     c: &Case,
     range: f64,
@@ -201,7 +200,7 @@ fn compare(
     let n = c.stop.len();
     let b = cox_bound(n);
     let want = &res.values;
-    let beta = got.beta.unwrap();
+    let beta = got.beta().unwrap();
     let (d_bound, se_bound, rd_bound) = if res.adjust {
         let r = c.nevent / (c.nevent - c.coefficients.len() as f64);
         let a = 2.0 * beta * beta / (1.0 + beta * beta - r).abs();
@@ -213,19 +212,19 @@ fn compare(
     } else {
         (b * want.d.abs(), b * want.se_d, 3.0 * b * want.r_d)
     };
-    worst.put("D", got.d.unwrap(), want.d, d_bound);
-    worst.put("se(D)", got.se_d.unwrap(), want.se_d, se_bound);
-    worst.put("R.D", got.r_d.unwrap(), want.r_d, rd_bound);
+    worst.put("D", got.d().unwrap(), want.d, d_bound);
+    worst.put("se(D)", got.se_d().unwrap(), want.se_d, se_bound);
+    worst.put("R.D", got.r_d().unwrap(), want.r_d, rd_bound);
     let n_f = n as f64;
     worst.put(
         "R.KO",
-        got.r_ko.unwrap(),
+        got.r_ko().unwrap(),
         want.r_ko,
         4.0 * (n_f + 4.0) * f64::EPSILON * want.r_ko + 4.0 * delta * (sd + delta),
     );
     worst.put(
         "C.GH",
-        got.c_gh.unwrap(),
+        got.c_gh().unwrap(),
         want.c_gh,
         2.0 * (n_f + 5.0 + range) * f64::EPSILON * want.c_gh + delta / 2.0,
     );
@@ -243,7 +242,7 @@ fn from_fit_matches_r() {
         let n = c.stop.len();
         let p = c.x.len();
         let x = Mat::from_fn(n, p, |i, j| c.x[j][i]);
-        let cox = CoxOptions::default();
+        let cox = crate::common::cox();
         let model = fit(&data, x.as_ref(), &cox).unwrap();
         // The predictor of the fit against R's, after R's centring.
         let eta_ours = predict(
@@ -253,7 +252,8 @@ fn from_fit_matches_r() {
             &CoxPredictOptions::default(),
         )
         .unwrap()
-        .fit;
+        .fit()
+        .to_vec();
         let mean = |v: &[f64]| v.iter().sum::<f64>() / n as f64;
         let shift = (0..n)
             .map(|i| (eta_ours[i] - c.eta[i]).abs())
@@ -280,14 +280,14 @@ fn from_fit_matches_r() {
                 &model,
                 &cox,
                 &FitOptions {
-                    ties: res.ties,
-                    adjust: res.adjust,
-                    gonen_heller: true,
+                    ties: if res.ties { RankTies::MeanScore } else { RankTies::MeanRank },
+                    adjust: if res.adjust { Overfitting::Correct } else { Overfitting::None },
+                    gonen_heller: GonenHeller::Compute,
                     ..Default::default()
                 },
             )
             .unwrap();
-            assert_eq!(got.n_rows, n);
+            assert_eq!(got.n_rows(), n);
             compare(&mut worst, &got, res, c, range, delta, sd);
             // Nagelkerke from the log likelihoods.
             let (l0, l1) = (c.loglik[0], c.loglik[1]);
@@ -301,7 +301,7 @@ fn from_fit_matches_r() {
             let rel = dx * (-x_lr).exp() / num + dy * (2.0 * l0 / nf).exp() / den;
             worst.put(
                 "R.N",
-                got.r_n.unwrap(),
+                got.r_n().unwrap(),
                 res.values.r_n,
                 rel * res.values.r_n + 4.0 * f64::EPSILON,
             );
@@ -332,7 +332,7 @@ fn timefix_is_applied_to_the_times() {
         ..opts
     };
     assert_ne!(
-        estimate(&a, &eta, &exact).unwrap().beta,
-        estimate(&a, &eta, &opts).unwrap().beta
+        estimate(&a, &eta, &exact).unwrap().beta(),
+        estimate(&a, &eta, &opts).unwrap().beta()
     );
 }

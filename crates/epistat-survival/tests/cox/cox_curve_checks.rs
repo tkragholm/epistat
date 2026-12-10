@@ -10,12 +10,13 @@
 )]
 
 use epistat_linalg::Mat;
-use epistat_survival::cox::predict::{
-    CoxHazardType, CoxSurvfitOptions, CurveType, FittedModel, NewData, PathData, survfit,
-    survfit_paths,
-};
-use epistat_survival::cox::{CoxModelFit, CoxOptions, Ties, fit};
-use epistat_survival::{Covariance, SurvData};
+use epistat_survival::cox::predict::{CoxHazardType, CurveType};
+use epistat_survival::engine::cox::{CoxSurvfitOptions, FittedModel, NewData, PathData, survfit, survfit_paths};
+use epistat_survival::cox::CoxModelFit;
+use crate::common::fit;
+use epistat_survival::CoxTies;
+use epistat_survival::Covariance;
+use epistat_survival::engine::SurvData;
 
 fn with_coefficients(model: CoxModelFit, beta: &[f64], variance: &[f64]) -> CoxModelFit {
     model
@@ -44,7 +45,7 @@ fn zero_coefficients_give_kaplan_meier() {
     let status = [1, 1, 1, 1, 0, 0, 1, 1, 0, 0];
     let data = SurvData::builder(&stop, &status).build().unwrap();
     let x = Mat::from_fn(10, 1, |i, _| (i as f64 * 0.37).sin());
-    let opts = CoxOptions::default();
+    let opts = crate::common::cox();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[0.0], &[0.0]);
     let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let new_x = Mat::from_fn(1, 1, |_, _| 0.7);
@@ -58,11 +59,11 @@ fn zero_coefficients_give_kaplan_meier() {
         },
     )
     .unwrap();
-    let times = &c.strata[0];
-    assert_eq!(times.time, [2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
-    assert_eq!(times.n_event, [3.0, 1.0, 0.0, 2.0, 0.0, 0.0]);
-    assert_eq!(times.n_censor, [0.0, 1.0, 1.0, 0.0, 1.0, 1.0]);
-    assert_eq!(times.n_risk, [10.0, 7.0, 5.0, 4.0, 2.0, 1.0]);
+    let times = &c.strata()[0];
+    assert_eq!(times.time(), [2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
+    assert_eq!(times.n_event(), [3.0, 1.0, 0.0, 2.0, 0.0, 0.0]);
+    assert_eq!(times.n_censor(), [0.0, 1.0, 1.0, 0.0, 1.0, 1.0]);
+    assert_eq!(times.n_risk(), [10.0, 7.0, 5.0, 4.0, 2.0, 1.0]);
     let expected = [
         0.7,
         0.7 * (1.0 - 1.0 / 7.0),
@@ -71,14 +72,14 @@ fn zero_coefficients_give_kaplan_meier() {
         0.7 * (1.0 - 1.0 / 7.0) * 0.5,
         0.7 * (1.0 - 1.0 / 7.0) * 0.5,
     ];
-    for (got, want) in c.curves[0].survival.iter().zip(expected) {
+    for (got, want) in c.curves()[0].survival().iter().zip(expected) {
         assert!((got - want).abs() <= 1e-15, "{got} against {want}");
     }
     // The cumulative hazard is the Breslow one, not minus the log of the curve.
-    let h = c.curves[0].cumulative_hazard[3];
+    let h = c.curves()[0].cumulative_hazard()[3];
     assert!((h - (0.3 + 1.0 / 7.0 + 0.5)).abs() < 1e-15, "{h}");
     // Greenwood's sum of d / (n (n - d)), the coefficient being known.
-    let se = c.curves[0].se.as_ref().unwrap();
+    let se = c.curves()[0].se().unwrap();
     let first = 3.0 / (10.0 * 7.0);
     let second = first + 1.0 / (7.0 * 6.0);
     let third = second + 2.0 / (4.0 * 2.0);
@@ -95,11 +96,11 @@ fn tied_increment_solves_the_estimating_equation() {
     let status = [1, 1, 0];
     let x = Mat::from_fn(3, 1, |i, _| [(0.5f64).ln(), (2.0f64).ln(), 0.0][i]);
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let opts = CoxOptions::default();
+    let opts = crate::common::cox();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[1.0], &[1.0]);
     let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     // The curve of a row with risk 1 relative to the centre.
-    let centre = epistat_survival::cox::predict::reference_means(
+    let centre = epistat_survival::engine::cox::reference_means(
         &fitted,
         &epistat_survival::cox::predict::Centring::Given(vec![0.0]),
     )
@@ -116,7 +117,7 @@ fn tied_increment_solves_the_estimating_equation() {
         },
     )
     .unwrap();
-    let a = c.curves[0].survival[0];
+    let a = c.curves()[0].survival()[0];
     // The risk set at time 1 is 0.5 + 2 + 1 = 3.5.
     let f = 0.5 / (1.0 - a.powf(0.5)) + 2.0 / (1.0 - a.powf(2.0));
     assert!((f - 3.5).abs() < 1e-12 * 3.5, "{f}");
@@ -132,15 +133,12 @@ fn constant_path_equals_the_curve() {
     let stratum: Vec<u32> = (0..n).map(|i| (i % 2) as u32).collect();
     let weight: Vec<f64> = (0..n).map(|i| 1.0 + (i % 4) as f64 * 0.5).collect();
     let data = SurvData::builder(&stop, &status)
-        .stratum(&stratum)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let x = Mat::from_fn(n, 2, |i, j| ((i * (j + 3)) % 11) as f64 / 5.0);
-    let opts = CoxOptions {
-        ties: Ties::Efron,
-        ..CoxOptions::default()
-    };
+    let opts = crate::common::cox().ties(CoxTies::Efron);
     let model = with_coefficients(
         fit(&data, x.as_ref(), &opts).unwrap(),
         &[0.4, -0.3],
@@ -160,7 +158,7 @@ fn constant_path_equals_the_curve() {
             ..CoxSurvfitOptions::default()
         };
         let c = survfit(&fitted, &new, &o).unwrap();
-        let curve = &c.curves[0];
+        let curve = &c.curves()[0];
         // One interval, and the same split in three.
         let px = Mat::from_fn(3, 2, |_, j| [0.6, 1.1][j]);
         let split = PathData {
@@ -181,16 +179,16 @@ fn constant_path_equals_the_curve() {
         };
         for paths in [&one, &split] {
             let q = survfit_paths(&fitted, paths, &o).unwrap();
-            let got = &q.curves[0];
-            assert_eq!(got.time, c.times_of(0).unwrap().time);
-            assert_eq!(got.n_censor, c.times_of(0).unwrap().n_censor);
-            for k in 0..got.time.len() {
+            let got = &q.curves()[0];
+            assert_eq!(got.time(), c.times_of(0).unwrap().time());
+            assert_eq!(got.n_censor(), c.times_of(0).unwrap().n_censor());
+            for k in 0..got.time().len() {
                 let close = |a: f64, b: f64| (a - b).abs() <= 1e-13 * b.abs().max(1e-3);
-                assert!(close(got.cumulative_hazard[k], curve.cumulative_hazard[k]));
-                assert!(close(got.survival[k], curve.survival[k]));
+                assert!(close(got.cumulative_hazard()[k], curve.cumulative_hazard()[k]));
+                assert!(close(got.survival()[k], curve.survival()[k]));
                 assert!(close(
-                    got.se.as_ref().unwrap()[k],
-                    curve.se.as_ref().unwrap()[k]
+                    got.se().as_ref().unwrap()[k],
+                    curve.se().as_ref().unwrap()[k]
                 ));
             }
         }
@@ -206,7 +204,7 @@ fn start_time_restarts_the_curve() {
     let status: Vec<i32> = (0..n).map(|i| i32::from(i % 4 != 0)).collect();
     let data = SurvData::builder(&stop, &status).build().unwrap();
     let x = Mat::from_fn(n, 1, |i, _| ((i * 3) % 7) as f64 / 3.0);
-    let opts = CoxOptions::default();
+    let opts = crate::common::cox();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[0.5], &[0.02]);
     let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let new_x = Mat::from_fn(1, 1, |_, _| 0.8);
@@ -221,15 +219,15 @@ fn start_time_restarts_the_curve() {
         },
     )
     .unwrap();
-    let (tf, tp) = (&full.strata[0], &from.strata[0]);
-    assert!(tp.time.iter().all(|&t| t >= 6.0));
-    let skip = tf.time.iter().filter(|&&t| t < 6.0).count();
+    let (tf, tp) = (&full.strata()[0], &from.strata()[0]);
+    assert!(tp.time().iter().all(|&t| t >= 6.0));
+    let skip = tf.time().iter().filter(|&&t| t < 6.0).count();
     assert!(skip > 0);
-    assert_eq!(tf.time[skip..], tp.time);
-    assert_eq!(tf.n_risk[skip..], tp.n_risk);
-    let before = full.curves[0].survival[skip - 1];
-    for (k, s) in from.curves[0].survival.iter().enumerate() {
-        let want = full.curves[0].survival[skip + k] / before;
+    assert_eq!(&tf.time()[skip..], tp.time());
+    assert_eq!(&tf.n_risk()[skip..], tp.n_risk());
+    let before = full.curves()[0].survival()[skip - 1];
+    for (k, s) in from.curves()[0].survival().iter().enumerate() {
+        let want = full.curves()[0].survival()[skip + k] / before;
         assert!((s - want).abs() < 1e-14, "{s} against {want}");
     }
 }
@@ -240,7 +238,7 @@ fn refusals() {
     let status = [1, 1, 0, 1];
     let data = SurvData::builder(&stop, &status).build().unwrap();
     let x = Mat::from_fn(4, 1, |i, _| i as f64);
-    let opts = CoxOptions::default();
+    let opts = crate::common::cox();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[0.1], &[0.2]);
     let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
     let new = NewData::new(x.as_ref().subrows(0, 1));
@@ -317,5 +315,5 @@ fn refusals() {
         ..ok
     })
     .unwrap();
-    assert_eq!(gap.curves[0].time, [1.0, 4.0]);
+    assert_eq!(gap.curves()[0].time(), [1.0, 4.0]);
 }

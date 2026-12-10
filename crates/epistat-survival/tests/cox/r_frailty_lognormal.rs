@@ -30,13 +30,14 @@
 //! frailty block by as much, so the integrated likelihood may differ by
 //! `G b` more. Each value also carries rounding of `1e-12 (1 + |l|)`.
 
+use epistat_core::Fitted;
 use epistat_linalg::Mat;
-use epistat_survival::SurvBuf;
-use epistat_survival::cox::Ties;
+use epistat_survival::frailty::ThetaInterval;
+use epistat_survival::engine::SurvBuf;
+use epistat_survival::CoxTies;
 use epistat_survival::frailty::ThetaStatus;
-use epistat_survival::frailty::lognormal::{
-    Criterion, LogDeterminant, LogNormalFit, LogNormalOptions, Variance, fit,
-};
+use epistat_survival::frailty::lognormal::{Criterion, LogDeterminant, LogNormalFit, Variance};
+use crate::common::lognormal_fit as fit;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -115,11 +116,11 @@ fn reference() -> (Reference, BTreeMap<String, Dataset>) {
     (r, d.datasets)
 }
 
-fn ties(name: &str) -> Ties {
+fn ties(name: &str) -> CoxTies {
     if name == "breslow" {
-        Ties::Breslow
+        CoxTies::Breslow
     } else {
-        Ties::Efron
+        CoxTies::Efron
     }
 }
 
@@ -130,7 +131,7 @@ fn ties(name: &str) -> Ties {
 )]
 fn run(
     d: &Dataset,
-    ties: Ties,
+    ties: CoxTies,
     variance: Variance,
     criterion: Criterion,
     sparse: bool,
@@ -140,32 +141,24 @@ fn run(
     let mut b = SurvBuf::builder(d.time.clone(), status)
         .cluster(d.cluster.iter().map(|&c| c as u32).collect());
     if d.start.iter().any(|&s| s > 0.0) {
-        b = b.start(d.start.clone());
+        b = b.entry(d.start.clone());
     }
     if d.stratum.iter().any(|&s| s != 0.0) {
-        b = b.stratum(d.stratum.iter().map(|&s| s as u32).collect());
+        b = b.strata(d.stratum.iter().map(|&s| s as u32).collect());
     }
     if d.weight.iter().any(|&w| w - 1.0 != 0.0) {
-        b = b.weight(d.weight.clone());
+        b = b.weights(d.weight.clone());
     }
     if d.offset.iter().any(|&o| o != 0.0) {
         b = b.offset(d.offset.clone());
     }
     let buf = b.build().unwrap();
     let x = Mat::from_fn(n, 2, |i, j| [d.x1[i], d.x2[i]][j]);
-    let opts = LogNormalOptions {
-        ties,
-        variance,
-        criterion,
-        log_determinant: if sparse {
+    let opts = crate::common::lognormal().ties(ties).variance(variance).criterion(criterion).log_determinant(if sparse {
             LogDeterminant::Diagonal
         } else {
             LogDeterminant::Exact
-        },
-        variance_tolerance: 1e-9,
-        level: None,
-        ..LogNormalOptions::default()
-    };
+        }).variance_tolerance(1e-9).variance_interval(ThetaInterval::None);
     fit(&buf.as_data(), x.as_ref(), &opts).unwrap()
 }
 
@@ -210,50 +203,50 @@ fn compare_fit(f: &RFit, got: &LogNormalFit) -> Worst {
         let se = f.var[a * p + a].sqrt();
         worst.check(
             "coefficient",
-            (got.coefficients[a].unwrap() - f.coef[a]).abs() / se,
+            (got.estimates()[a].unwrap() - f.coef[a]).abs() / se,
             b,
         );
     }
     let frail_se: Vec<f64> = got
-        .frailty_variances
+        .frailty_variances()
         .iter()
         .map(|v| v.unwrap().sqrt())
         .collect();
-    for ((w, &want), se) in got.frailties.iter().zip(&f.frail).zip(&frail_se) {
+    for ((w, &want), se) in got.frailties().iter().zip(&f.frail).zip(&frail_se) {
         worst.check("log frailty", (w.unwrap() - want).abs() / se, b);
     }
     let cov = if f.sparse {
-        &got.diagonal_covariance
+        &got.diagonal_covariance()
     } else {
-        &got.covariance
+        &got.covariance()
     };
     let scale = f.var[0].abs().max(f.var[3].abs());
     for (c, &want) in cov.as_slice().iter().zip(&f.var) {
         worst.check("var", (c.unwrap() - want).abs() / scale, b + 1e-10);
     }
     let slope: f64 = got
-        .frailties
+        .frailties()
         .iter()
         .zip(&frail_se)
         .map(|(w, se)| w.unwrap().abs() / f.variance * se)
         .sum();
     worst.check(
         "partial log likelihood",
-        (got.log_partial_likelihood - f.partial).abs(),
+        (got.log_partial_likelihood() - f.partial).abs(),
         b * slope + rounding,
     );
     let stationary = 0.5 * b * b * (p + g) as f64;
     if let Some(ppl) = f.penalised {
         worst.check(
             "penalised log likelihood",
-            (got.penalised_log_likelihood - ppl).abs(),
+            (got.penalised_log_likelihood() - ppl).abs(),
             stationary + rounding,
         );
     }
     if let Some(ipl) = f.integrated {
         worst.check(
             "integrated log likelihood",
-            (got.integrated_log_likelihood - ipl).abs(),
+            (got.integrated_log_likelihood() - ipl).abs(),
             g as f64 * b + stationary + rounding,
         );
     }
@@ -277,8 +270,8 @@ fn fits_equal_coxme_and_coxph() {
             Criterion::MaximumLikelihood,
             f.sparse,
         );
-        assert!(got.converged, "{}", f.name);
-        assert_eq!(got.variance_status, ThetaStatus::Fixed);
+        assert!(got.diagnostics().converged().unwrap(), "{}", f.name);
+        assert_eq!(got.variance_status(), ThetaStatus::Fixed);
         let worst = compare_fit(f, &got);
         println!("{:36} worst {:.3} ({})", f.name, worst.ratio, worst.what);
     }
@@ -304,12 +297,12 @@ fn estimates_equal_optimize() {
             Criterion::MaximumLikelihood
         };
         let got = run(d, ties(&e.ties), Variance::Estimated, criterion, e.sparse);
-        assert_eq!(got.variance_status, ThetaStatus::Interior, "{}", e.name);
-        let m = got.integrated_log_likelihood;
+        assert_eq!(got.variance_status(), ThetaStatus::Interior, "{}", e.name);
+        let m = got.integrated_log_likelihood();
         let mut noise = 2e-12 * (1.0 + m.abs());
         if e.sparse {
             let b = (2.0 * R_EPS * (1.0 + m.abs())).sqrt();
-            let g = got.n_clusters as f64;
+            let g = got.n_clusters() as f64;
             noise += g * b + 0.5 * b * b * (2.0 + g);
         }
         assert!(
@@ -327,9 +320,9 @@ fn estimates_equal_optimize() {
                 criterion,
                 e.sparse,
             )
-            .integrated_log_likelihood
+            .integrated_log_likelihood()
         };
-        let t = got.variance.ln();
+        let t = got.variance().ln();
         let curvature = -(at(t + h) - 2.0 * m + at(t - h)) / (h * h);
         assert!(curvature > 0.0, "{}", e.name);
         let bound = (2.0 * noise / curvature).sqrt() + 1e-8;
@@ -338,17 +331,17 @@ fn estimates_equal_optimize() {
             dt <= bound,
             "{}: variance {} {}, bound on log {bound:e}",
             e.name,
-            got.variance,
+            got.variance(),
             e.variance
         );
-        let lr = got.likelihood_ratio.unwrap();
+        let lr = got.likelihood_ratio().unwrap();
         assert!(
-            (lr.statistic - 2.0 * (m - got.cox_log_likelihood)).abs() <= 1e-9 * (1.0 + m.abs())
+            (lr.statistic() - 2.0 * (m - got.cox_log_likelihood())).abs() <= 1e-9 * (1.0 + m.abs())
         );
         println!(
             "{:36} variance {:.9} vs {:.9} (bound on log {bound:.1e}), integrated {:.3e}",
             e.name,
-            got.variance,
+            got.variance(),
             e.variance,
             m - e.integrated
         );

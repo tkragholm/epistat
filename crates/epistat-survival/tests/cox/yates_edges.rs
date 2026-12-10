@@ -9,13 +9,14 @@
     reason = "small counts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{self, CoxOptions};
-use epistat_survival::standardise::yates::{
-    InverseLink, YatesLevel, YatesOptions, YatesTest, wald_tests, yates,
-};
-use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions};
+use epistat_survival::engine::SurvData;
+use epistat_core::StandardErrors;
+use epistat_survival::standardise::yates::{InverseLink, YatesLevel, YatesTest};
+use epistat_survival::engine::standardise::{YatesOptions, wald_tests, yates};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel};
+use epistat_survival::engine::standardise::StandardiseOptions;
 
 fn design() -> Mat<f64> {
     Mat::from_fn(6, 3, |i, j| match j {
@@ -30,11 +31,7 @@ fn refused_input() {
     let x = design();
     let beta = [0.1, 0.2, 0.3];
     let var = [0.01, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.01];
-    let level = YatesLevel {
-        population: Counterfactual::Design(x.as_ref()),
-        base: None,
-        weights: None,
-    };
+    let level = YatesLevel::new(Counterfactual::Design(x.as_ref()));
     let opts = YatesOptions::default();
     assert!(yates(&beta, &var, &[], &opts).is_err(), "no levels");
     assert!(
@@ -46,28 +43,15 @@ fn refused_input() {
     asym[1] = 0.5;
     assert!(yates(&beta, &asym, &[level, level], &opts).is_err());
     let narrow = Mat::<f64>::zeros(6, 2);
-    let bad = YatesLevel {
-        population: Counterfactual::Design(narrow.as_ref()),
-        ..level
-    };
+    let bad = YatesLevel::new(Counterfactual::Design(narrow.as_ref()));
     assert!(yates(&beta, &var, &[level, bad], &opts).is_err());
     let negative = [1.0, 1.0, 1.0, 1.0, 1.0, -1.0];
-    let bad = YatesLevel {
-        weights: Some(&negative),
-        ..level
-    };
+    let bad = level.with_weights(&negative);
     assert!(yates(&beta, &var, &[level, bad], &opts).is_err());
     let zeros = [0.0; 6];
-    let bad = YatesLevel {
-        weights: Some(&zeros),
-        ..level
-    };
+    let bad = level.with_weights(&zeros);
     assert!(yates(&beta, &var, &[level, bad], &opts).is_err());
-    let columns_without_base = YatesLevel {
-        population: Counterfactual::Columns(&[(1, 1.0)]),
-        base: None,
-        weights: None,
-    };
+    let columns_without_base = YatesLevel::new(Counterfactual::Columns(&[(1, 1.0)]));
     assert!(yates(&beta, &var, &[level, columns_without_base], &opts).is_err());
     assert!(
         yates(&beta, &var, &[level], &opts).is_err(),
@@ -88,10 +72,7 @@ fn refused_input() {
     );
     // An inverse link that is not finite at a row.
     let zero_eta = Mat::<f64>::zeros(6, 3);
-    let bad = YatesLevel {
-        population: Counterfactual::Design(zero_eta.as_ref()),
-        ..level
-    };
+    let bad = YatesLevel::new(Counterfactual::Design(zero_eta.as_ref()));
     assert!(
         yates(
             &beta,
@@ -111,10 +92,10 @@ fn by_columns<'a>(
     set: &'a [(usize, f64)],
     weights: Option<&'a [f64]>,
 ) -> YatesLevel<'a> {
-    YatesLevel {
-        population: Counterfactual::Columns(set),
-        base: Some(x.as_ref()),
-        weights,
+    let level = YatesLevel::new(Counterfactual::Columns(set)).with_base(x.as_ref());
+    match weights {
+        Some(w) => level.with_weights(w),
+        None => level,
     }
 }
 
@@ -162,16 +143,8 @@ fn weights_columns_and_matrices_agree() {
         &beta,
         &var,
         &[
-            YatesLevel {
-                population: Counterfactual::Design(m0.as_ref()),
-                base: None,
-                weights: None,
-            },
-            YatesLevel {
-                population: Counterfactual::Design(m1.as_ref()),
-                base: None,
-                weights: None,
-            },
+            YatesLevel::new(Counterfactual::Design(m0.as_ref())),
+            YatesLevel::new(Counterfactual::Design(m1.as_ref())),
         ],
         &opts,
     )
@@ -181,16 +154,16 @@ fn weights_columns_and_matrices_agree() {
     let bound = 8.0 * (8.0 + 3.0 + 4.0) * f64::EPSILON;
     for l in 0..2 {
         assert!(
-            (weighted.estimate[l] - repeated.estimate[l]).abs() <= bound * repeated.estimate[l]
+            (weighted.estimate()[l] - repeated.estimate()[l]).abs() <= bound * repeated.estimate()[l]
         );
-        let (a, b) = (weighted.se[l].unwrap(), repeated.se[l].unwrap());
+        let (a, b) = (weighted.se()[l].unwrap(), repeated.se()[l].unwrap());
         assert!((a - b).abs() <= bound * b);
     }
     for (a, b) in weighted
-        .covariance
+        .covariance()
         .as_slice()
         .iter()
-        .zip(repeated.covariance.as_slice())
+        .zip(repeated.covariance().as_slice())
     {
         let (a, b) = (a.unwrap(), b.unwrap());
         assert!((a - b).abs() <= bound * b.abs());
@@ -203,33 +176,33 @@ fn global_test_of_two_levels_is_the_squared_contrast_over_its_variance() {
     let cov = [0.5, 0.1, 0.1, 0.4];
     let tests = wald_tests(&estimate, &cov, YatesTest::Global).unwrap();
     assert_eq!(tests.len(), 1);
-    assert_eq!(tests[0].label, "global");
-    assert_eq!(tests[0].df, 1);
+    assert_eq!(tests[0].label(), "global");
+    assert_eq!(tests[0].df(), 1);
     let want = 4.0 / (0.5 + 0.4 - 0.2);
-    assert!((tests[0].chi_square - want).abs() <= 8.0 * f64::EPSILON * want);
+    assert!((tests[0].chi_square() - want).abs() <= 8.0 * f64::EPSILON * want);
     // Pairwise with two levels is one test labelled as the global one, and
     // three levels give three pairs and three tests against the mean.
     let pair = wald_tests(&estimate, &cov, YatesTest::Pairwise).unwrap();
-    assert_eq!(pair[0].label, "global");
-    assert_eq!(pair[0].chi_square.to_bits(), tests[0].chi_square.to_bits());
+    assert_eq!(pair[0].label(), "global");
+    assert_eq!(pair[0].chi_square().to_bits(), tests[0].chi_square().to_bits());
     let e3 = [1.0, 2.0, 4.0];
     let c3 = [0.3, 0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.3];
     let labels: Vec<String> = wald_tests(&e3, &c3, YatesTest::Pairwise)
         .unwrap()
         .into_iter()
-        .map(|t| t.label)
+        .map(|t| t.label().to_string())
         .collect();
     assert_eq!(labels, ["1 vs 2", "1 vs 3", "2 vs 3"]);
     let mean = wald_tests(&e3, &c3, YatesTest::VersusMean).unwrap();
-    assert_eq!(mean[2].label, "3 vs mean");
+    assert_eq!(mean[2].label(), "3 vs mean");
     // 3 vs mean: the contrast is 4 - 7/3 = 5/3 and its variance 0.3 (4/9 + 1/9 + 1/9).
     let want = (5.0f64 / 3.0).powi(2) / (0.3 * (4.0 / 9.0 + 1.0 / 9.0 + 1.0 / 9.0));
-    assert!((mean[2].chi_square - want).abs() <= 8.0 * f64::EPSILON * want);
+    assert!((mean[2].chi_square() - want).abs() <= 8.0 * f64::EPSILON * want);
     assert!(wald_tests(&[1.0], &[1.0], YatesTest::Global).is_err());
     // A covariance of rank 0 has no degrees of freedom and no p-value.
     let flat = wald_tests(&estimate, &[0.0; 4], YatesTest::Global).unwrap();
-    assert_eq!(flat[0].df, 0);
-    assert_eq!(flat[0].p_value, None);
+    assert_eq!(flat[0].df(), 0);
+    assert_eq!(flat[0].p_value(), None);
 }
 
 #[test]
@@ -238,7 +211,7 @@ fn standardised_risks_are_tested_with_their_covariance() {
     let mut stop = Vec::new();
     let mut status = Vec::new();
     let mut cols = Vec::new();
-    let mut rng = epistat_rng::Stream::seeded(5);
+    let mut rng = epistat_rng::Stream::seeded(Seed(5));
     for _ in 0..n {
         let x = rng.normal();
         let a = rng.below(3);
@@ -250,8 +223,8 @@ fn standardised_risks_are_tested_with_their_covariance() {
     }
     let design = Mat::from_fn(n, 3, |i, j| cols[i][j]);
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let options = CoxOptions::default();
-    let fit = cox::fit(&data, design.as_ref(), &options).unwrap();
+    let options = crate::common::cox();
+    let fit = crate::common::fit(&data, design.as_ref(), &options).unwrap();
     let sets = [
         vec![(0, 0.0), (1, 0.0)],
         vec![(0, 1.0), (1, 0.0)],
@@ -262,7 +235,7 @@ fn standardised_risks_are_tested_with_their_covariance() {
         .map(|s| ExposureLevel::single(Counterfactual::Columns(s)))
         .collect();
     let times = [2.0, 5.0];
-    let with = epistat_survival::standardise::cox(
+    let with = epistat_survival::engine::standardise::cox(
         &data,
         design.as_ref(),
         &fit,
@@ -270,17 +243,17 @@ fn standardised_risks_are_tested_with_their_covariance() {
         &levels,
         &times,
         &StandardiseOptions {
-            se: true,
+            se: StandardErrors::Compute,
             ..StandardiseOptions::default()
         },
     )
     .unwrap();
     let global = with.tests(1, YatesTest::Global).unwrap();
-    assert_eq!(global[0].df, 2);
-    assert!(global[0].chi_square.is_finite() && global[0].chi_square >= 0.0);
+    assert_eq!(global[0].df(), 2);
+    assert!(global[0].chi_square().is_finite() && global[0].chi_square() >= 0.0);
     assert_eq!(with.tests(1, YatesTest::Pairwise).unwrap().len(), 3);
     assert!(with.tests(5, YatesTest::Global).is_err());
-    let without = epistat_survival::standardise::cox(
+    let without = epistat_survival::engine::standardise::cox(
         &data,
         design.as_ref(),
         &fit,

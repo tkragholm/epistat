@@ -15,11 +15,17 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::cox::{CoxModelFit, CoxOptions, Ties, fit, score_residuals};
+use epistat_survival::cox::CoxModelFit;
+use crate::common::fit;
+use epistat_survival::Cox;
+use epistat_survival::CoxTies;
+use epistat_survival::engine::cox::score_residuals;
 use epistat_survival::timefix::TimeFix;
-use epistat_survival::{Error, SurvBuf};
+use epistat_survival::Error;
+use epistat_survival::engine::SurvBuf;
 use epistat_testkit::Fingerprint;
 
 fn opts(hash: Fingerprint, values: &[Option<f64>]) -> Fingerprint {
@@ -30,7 +36,7 @@ fn opts(hash: Fingerprint, values: &[Option<f64>]) -> Fingerprint {
 
 fn hash_fit(fit: &CoxModelFit) -> Fingerprint {
     let mut h = Fingerprint::new();
-    h = opts(h, fit.coefficients());
+    h = opts(h, fit.estimates());
     h = opts(h, fit.se(epistat_core::VarianceKind::ModelBased).unwrap());
     h = opts(
         h,
@@ -89,7 +95,7 @@ struct Sample {
 /// Times on a grid of tenths so that they tie, three columns of which the
 /// third is the first plus the second (aliased), entry times before the exit.
 fn sample(n: usize, seed: u64) -> Sample {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut s = Sample {
         x: Mat::zeros(n, 3),
         is_event: Vec::new(),
@@ -131,30 +137,26 @@ struct Case {
 }
 
 /// The options of every fit here: exact times, the tie rule of the case.
-fn options(ties: Ties) -> CoxOptions {
-    CoxOptions {
-        ties,
-        timefix: TimeFix::Exact,
-        ..CoxOptions::default()
-    }
+fn options(ties: CoxTies) -> Cox {
+    crate::common::cox().ties(ties).timefix(TimeFix::Exact)
 }
 
 fn status(is_event: &[bool]) -> Vec<i32> {
     is_event.iter().map(|&e| i32::from(e)).collect()
 }
 
-fn run(s: &Sample, case: &Case, ties: Ties) -> (u64, u64) {
+fn run(s: &Sample, case: &Case, ties: CoxTies) -> (u64, u64) {
     let n = s.stop.len();
     let x = Mat::from_fn(n, case.columns, |i, j| s.x[(i, j)]);
     let mut builder = SurvBuf::builder(s.stop.clone(), status(&s.is_event));
     if case.use_start {
-        builder = builder.start(s.start.clone());
+        builder = builder.entry(s.start.clone());
     }
     if case.use_strata {
-        builder = builder.stratum(s.stratum.clone());
+        builder = builder.strata(s.stratum.clone());
     }
     if case.use_weights {
-        builder = builder.weight(s.weight.clone());
+        builder = builder.weights(s.weight.clone());
     }
     if let Some(k) = case.clusters {
         builder = builder.cluster(s.cluster.iter().map(|&c| (c as usize % k) as u32).collect());
@@ -165,7 +167,7 @@ fn run(s: &Sample, case: &Case, ties: Ties) -> (u64, u64) {
     let fit = fit(&data, x.as_ref(), &opts).unwrap();
     assert!(fit.converged(), "{}", case.name);
     assert_eq!(fit.rank(), 2, "{}", case.name);
-    let residuals = score_residuals(&data, x.as_ref(), fit.coefficients(), &opts).unwrap();
+    let residuals = score_residuals(&data, x.as_ref(), fit.estimates(), &opts).unwrap();
     // Residuals away from the estimate, with the last column left out.
     let mut other: Vec<Option<f64>> = (0..case.columns).map(|j| Some(0.1 * j as f64)).collect();
     *other.last_mut().unwrap() = None;
@@ -239,7 +241,7 @@ fn bits_are_pinned() {
     ];
     let mut lines: Vec<Line> = Vec::new();
     for case in &cases {
-        for (label, ties) in [("breslow", Ties::Breslow), ("efron", Ties::Efron)] {
+        for (label, ties) in [("breslow", CoxTies::Breslow), ("efron", CoxTies::Efron)] {
             let (fit, residuals) = run(&s, case, ties);
             lines.push((format!("{} {label}", case.name), fit, residuals));
         }
@@ -261,15 +263,15 @@ fn diverging_coefficient() {
         }
     });
     let buf = SurvBuf::builder(s.stop.clone(), status(&s.is_event))
-        .start(s.start.clone())
-        .weight(s.weight.clone())
-        .stratum(s.stratum.clone())
+        .entry(s.start.clone())
+        .weights(s.weight.clone())
+        .strata(s.stratum.clone())
         .cluster(s.cluster.clone())
         .build()
         .unwrap();
     let data = buf.as_data();
     let mut lines: Vec<Line> = Vec::new();
-    for (label, ties) in [("breslow", Ties::Breslow), ("efron", Ties::Efron)] {
+    for (label, ties) in [("breslow", CoxTies::Breslow), ("efron", CoxTies::Efron)] {
         let opts = options(ties);
         let model = fit(&data, x.as_ref(), &opts).unwrap();
         assert_ne!(model.monotone_columns().len(), 0);
@@ -291,12 +293,12 @@ fn edge_cases() {
     let s = sample(60, 22);
     let n = s.stop.len();
     let x = Mat::from_fn(n, 1, |i, _| s.x[(i, 0)]);
-    let opts = options(Ties::Efron);
+    let opts = options(CoxTies::Efron);
     let builder = |event: &[bool], start: &[f64], weight: &[f64], stop: &[f64]| {
         SurvBuf::builder(stop.to_vec(), status(event))
-            .start(start.to_vec())
-            .weight(weight.to_vec())
-            .stratum(s.stratum.clone())
+            .entry(start.to_vec())
+            .weights(weight.to_vec())
+            .strata(s.stratum.clone())
             .cluster(s.cluster.clone())
             .build()
     };
@@ -311,7 +313,7 @@ fn edge_cases() {
     let buf = builder(&s.is_event, &s.start, &zeros, &s.stop).unwrap();
     let data = buf.as_data();
     let model = fit(&data, x.as_ref(), &opts).unwrap();
-    let residuals = score_residuals(&data, x.as_ref(), model.coefficients(), &opts).unwrap();
+    let residuals = score_residuals(&data, x.as_ref(), model.estimates(), &opts).unwrap();
     lines.push((
         "no weight".to_string(),
         hash_fit(&model).finish(),
@@ -331,7 +333,7 @@ fn edge_cases() {
     let buf = builder(&s.is_event, &s.start, &weight, &s.stop).unwrap();
     let data = buf.as_data();
     let model = fit(&data, x.as_ref(), &opts).unwrap();
-    let residuals = score_residuals(&data, x.as_ref(), model.coefficients(), &opts).unwrap();
+    let residuals = score_residuals(&data, x.as_ref(), model.estimates(), &opts).unwrap();
     lines.push((
         "empty cluster".to_string(),
         hash_fit(&model).finish(),

@@ -3,8 +3,10 @@
 //! agree, and the refusals.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, TimeTransform, TtColumn, TtOptions, fit, fit_tt};
+use epistat_survival::engine::SurvData;
+use crate::common::fit;
+use epistat_survival::cox::{TimeTransform, TtColumn};
+use epistat_survival::engine::cox::{TtOptions, fit_tt};
 
 struct Rows {
     stop: Vec<f64>,
@@ -51,9 +53,9 @@ fn an_identity_transform_is_the_plain_fit() {
         x,
     } = data();
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .entry(&start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .build()
         .unwrap();
     let identity = |v: f64, _t: f64| v;
@@ -62,13 +64,13 @@ fn an_identity_transform_is_the_plain_fit() {
         transform: TimeTransform::Function(&identity),
     }];
     let tt = fit_tt(&data, x.as_ref(), &transforms, &TtOptions::default()).unwrap();
-    let plain = fit(&data, x.as_ref(), &CoxOptions::default()).unwrap();
+    let plain = fit(&data, x.as_ref(), &crate::common::cox()).unwrap();
     // The two sum the same terms in another order.
-    for (a, b) in tt.fit.coefficients().iter().zip(plain.coefficients()) {
+    for (a, b) in tt.fit().estimates().iter().zip(plain.estimates()) {
         assert!((a.unwrap() - b.unwrap()).abs() < 1e-12, "{a:?} {b:?}");
     }
     for (a, b) in tt
-        .fit
+        .fit()
         .se(epistat_core::VarianceKind::ModelBased)
         .unwrap()
         .iter()
@@ -76,10 +78,10 @@ fn an_identity_transform_is_the_plain_fit() {
     {
         assert!((a.unwrap() - b.unwrap()).abs() < 1e-12);
     }
-    assert_eq!(tt.fit.n_rows(), 12);
-    assert_eq!(tt.fit.n_used(), 11);
-    assert!(tt.n_expanded > 11);
-    assert!((tt.fit.n_events() - plain.n_events()).abs() < 1e-12);
+    assert_eq!(tt.fit().n_rows(), 12);
+    assert_eq!(tt.fit().n_used(), 11);
+    assert!(tt.n_expanded() > 11);
+    assert!((tt.fit().n_events() - plain.n_events()).abs() < 1e-12);
 }
 
 #[test]
@@ -93,8 +95,8 @@ fn the_named_transforms_agree_with_their_closures() {
         ..
     } = data();
     let data = SurvData::builder(&stop, &status)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .build()
         .unwrap();
     let product = |v: f64, t: f64| v * t;
@@ -157,9 +159,9 @@ fn no_events_gives_the_fit_without_an_expansion() {
         &TtOptions::default(),
     )
     .unwrap();
-    assert_eq!(tt.n_expanded, 0);
-    assert_eq!(tt.n_risk_sets, 0);
-    assert!(tt.fit.coefficients()[0].is_none());
+    assert_eq!(tt.n_expanded(), 0);
+    assert_eq!(tt.n_risk_sets(), 0);
+    assert!(tt.fit().estimates()[0].is_none());
 }
 
 #[test]

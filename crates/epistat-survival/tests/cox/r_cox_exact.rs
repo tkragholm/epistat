@@ -23,9 +23,13 @@
 //! fit counts them once.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::clogit::{ClogitMethod, ClogitOptions, MatchedSets};
-use epistat_survival::cox::{ChiSquareTest, CoxModelFit, CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::clogit::ClogitMethod;
+use epistat_survival::engine::clogit::MatchedSets;
+use epistat_core::Test;
+use epistat_survival::cox::CoxModelFit;
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{NanRule, load_json, na_f64_vec, none_as_nan, worst_deviation};
 use serde::Deserialize;
 
@@ -121,14 +125,14 @@ fn covariance_deviation(got: &[Option<f64>], expected: &[Vec<Option<f64>>], boun
 
 fn test_value(
     name: &str,
-    got: Option<ChiSquareTest>,
+    got: Option<Test>,
     expected: f64,
     rank: usize,
     bound: f64,
 ) -> f64 {
     let got = got.unwrap_or_else(|| panic!("{name}: the test is missing"));
-    assert_eq!(got.df, rank, "{name}");
-    (got.statistic - expected).abs() / (bound * expected.abs().max(1.0))
+    assert_eq!(got.df(), Some(rank as f64), "{name}");
+    (got.statistic().unwrap() - expected).abs() / (bound * expected.abs().max(1.0))
 }
 
 fn run(reference: &Reference, r: &RFit) -> CoxModelFit {
@@ -150,49 +154,47 @@ fn run(reference: &Reference, r: &RFit) -> CoxModelFit {
     let start = (!r.init.is_empty()).then(|| r.init.clone());
     if r.kind == "clogit" {
         let case: Vec<bool> = dataset.event.iter().map(|&e| e == 1).collect();
-        let opts = ClogitOptions {
-            method: match r.method.as_str() {
-                "exact" => ClogitMethod::Exact,
-                "approximate" => ClogitMethod::Approximate,
-                "efron" => ClogitMethod::Efron,
-                "breslow" => ClogitMethod::Breslow,
-                other => panic!("unknown method {other}"),
-            },
-            start: start.clone(),
-            max_iterations: r.iter_max,
-            tolerance: r.eps,
-            ..Default::default()
+        let method = match r.method.as_str() {
+            "exact" => ClogitMethod::Exact,
+            "approximate" => ClogitMethod::Approximate,
+            "efron" => ClogitMethod::Efron,
+            "breslow" => ClogitMethod::Breslow,
+            other => panic!("unknown method {other}"),
         };
+        let mut opts = crate::common::clogit()
+            .method(method)
+            .max_iterations(r.iter_max)
+            .tolerance(r.eps);
+        if let Some(start) = &start {
+            opts = opts.start(start.clone());
+        }
         let sets = MatchedSets {
             offset,
             ..MatchedSets::new(&case, &dataset.stratum)
         };
-        return epistat_survival::clogit::fit(&sets, x.as_ref(), &opts).unwrap();
+        return crate::common::clogit_fit(&sets, x.as_ref(), &opts).unwrap();
     }
     let status: Vec<i32> = dataset.event.iter().map(|&e| i32::from(e)).collect();
     let mut builder = SurvData::builder(&dataset.stop, &status);
     if r.use_start {
-        builder = builder.start(&dataset.start);
+        builder = builder.entry(&dataset.start);
     }
     if r.use_strata {
-        builder = builder.stratum(&dataset.stratum);
+        builder = builder.strata(&dataset.stratum);
     }
     if let Some(offset) = offset {
         builder = builder.offset(offset);
     }
     let data = builder.build().unwrap();
-    let opts = CoxOptions {
-        ties: match r.method.as_str() {
-            "exact" => Ties::Exact,
-            "efron" => Ties::Efron,
-            "breslow" => Ties::Breslow,
-            other => panic!("unknown method {other}"),
-        },
-        start,
-        max_iterations: r.iter_max,
-        tolerance: r.eps,
-        ..CoxOptions::default()
+    let ties = match r.method.as_str() {
+        "exact" => CoxTies::Exact,
+        "efron" => CoxTies::Efron,
+        "breslow" => CoxTies::Breslow,
+        other => panic!("unknown method {other}"),
     };
+    let opts = crate::common::with_start(crate::common::cox().ties(ties), start)
+        .max_iterations(r.iter_max)
+        .tolerance(r.eps);
     fit(&data, x.as_ref(), &opts).unwrap()
 }
 
@@ -224,18 +226,20 @@ fn fits_match_r() {
         let rank = r.rank;
         let mut worst = vec![(
             "score",
-            test_value(name, model.tests().score, r.score, rank, score_bound),
+            test_value(name, model.tests().score(), r.score, rank, score_bound),
         )];
 
         assert_eq!(model.n_rows(), r.n, "{name}");
         assert_eq!(model.n_events().to_bits(), r.nevent.to_bits(), "{name}");
         if !r.monotone_columns.is_empty() && r.iter_max > 1 {
             // R reports a finite coefficient with a warning; the fit reports
-            // none, names the same columns and keeps only the score tests.
+            // none for it, names the same columns, keeps R's values at the
+            // stop for the other columns and keeps only the score tests.
             let columns: Vec<usize> = r.monotone_columns.iter().map(|c| c - 1).collect();
             assert_eq!(model.monotone_columns(), columns, "{name}");
-            assert!(model.coefficients().iter().all(Option::is_none), "{name}");
-            assert!(model.tests().wald.is_none(), "{name}");
+            let bound = 8.0 * r.kappa_fit.unwrap_or(1.0).max(kappa_init) * eps + recursion;
+            crate::r_cox::kept_columns(name, model.estimates(), &r.coefficients, &columns, bound);
+            assert!(model.tests().wald().is_none(), "{name}");
         } else {
             let kappa_fit = r.kappa_fit.unwrap_or(1.0);
             let bound = if model.converged() || r.iter_max == 0 {
@@ -252,7 +256,7 @@ fn fits_match_r() {
             }
             assert_eq!(model.iterations(), r.iterations, "{name}");
             let coefficient = {
-                let got = none_as_nan(model.coefficients());
+                let got = none_as_nan(model.estimates());
                 let mut worst = 0.0f64;
                 for (a, (g, e)) in got.iter().zip(&r.coefficients).enumerate() {
                     assert_eq!(g.is_nan(), e.is_nan(), "{name}");
@@ -298,12 +302,12 @@ fn fits_match_r() {
             };
             let lr_tolerance = 2.0 * bound * r.loglik.abs().max(1.0)
                 + 2.0 * (n * eps + recursion) * r.loglik_init.abs().max(1.0);
-            let lr = model.tests().likelihood_ratio.expect("likelihood ratio");
-            assert_eq!(lr.df, r.rank, "{name}");
-            let lr_value = (lr.statistic - 2.0 * (r.loglik - r.loglik_init)).abs() / lr_tolerance;
+            let lr = model.tests().likelihood_ratio().expect("likelihood ratio");
+            assert_eq!(lr.df(), Some(r.rank as f64), "{name}");
+            let lr_value = (lr.statistic().unwrap() - 2.0 * (r.loglik - r.loglik_init)).abs() / lr_tolerance;
             let wald = test_value(
                 name,
-                model.tests().wald,
+                model.tests().wald(),
                 r.wald.unwrap(),
                 r.rank,
                 2.0 * p * bound,

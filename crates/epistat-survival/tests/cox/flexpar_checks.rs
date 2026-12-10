@@ -2,13 +2,15 @@
 //! delayed entry, the hazard ratio of a proportional hazards model and the
 //! flags of a fit.
 
+use epistat_core::Fitted;
+use epistat_core::Vcov;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::flexpar::{
-    FlexParOptions, FlexparContrast, FlexparPredictOptions, FlexparScale, Predict, TimeVarying,
-    contrast, fit, predict,
-};
+use epistat_survival::engine::SurvData;
+use crate::common::flexpar_fit as fit;
+use epistat_survival::flexpar::{FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying};
+use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
 
 struct Sim {
     time: Vec<f64>,
@@ -21,7 +23,7 @@ struct Sim {
 /// and delayed entry for about a third of the rows. Times are rounded to two
 /// decimals so that some tie.
 fn simulate(n: usize, seed: u64) -> Sim {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let (mut time, mut start, mut status) = (Vec::new(), Vec::new(), Vec::new());
     let mut x = Mat::<f64>::zeros(n, 2);
     for i in 0..n {
@@ -54,7 +56,7 @@ fn simulate(n: usize, seed: u64) -> Sim {
 fn data(s: &Sim, entry: bool) -> SurvData<'_> {
     let mut b = SurvData::builder(&s.time, &s.status);
     if entry {
-        b = b.start(&s.start);
+        b = b.entry(&s.start);
     }
     b.build().unwrap()
 }
@@ -62,7 +64,7 @@ fn data(s: &Sim, entry: bool) -> SurvData<'_> {
 #[test]
 fn refusals() {
     let s = simulate(200, 1);
-    let opts = FlexParOptions::new(FlexparScale::Hazard, 3);
+    let opts = crate::common::flexpar(FlexparScale::Hazard, 3);
     let d = data(&s, false);
     // a time of 0
     let mut zero = s.time.clone();
@@ -83,17 +85,14 @@ fn refusals() {
     assert!(fit(&df, s.x.as_ref(), None, &opts).is_err());
     // a time-varying column out of range, a repeated one, df 0
     for tvc in [
-        vec![TimeVarying { column: 2, df: 1 }],
+        vec![TimeVarying::new("x2", 1)],
         vec![
-            TimeVarying { column: 0, df: 1 },
-            TimeVarying { column: 0, df: 2 },
+            TimeVarying::new("x0", 1),
+            TimeVarying::new("x0", 2),
         ],
-        vec![TimeVarying { column: 0, df: 0 }],
+        vec![TimeVarying::new("x0", 0)],
     ] {
-        let o = FlexParOptions {
-            tvc: tvc.clone(),
-            ..opts.clone()
-        };
+        let o = opts.clone().tvc(tvc.clone());
         assert!(fit(&d, s.x.as_ref(), None, &o).is_err());
     }
     assert!(
@@ -101,15 +100,12 @@ fn refusals() {
             &d,
             s.x.as_ref(),
             None,
-            &FlexParOptions::new(FlexparScale::Hazard, 0)
+            &crate::common::flexpar(FlexparScale::Hazard, 0)
         )
         .is_err()
     );
     // knots of the wrong number
-    let o = FlexParOptions {
-        knots: Some(vec![0.0, 1.0]),
-        ..opts.clone()
-    };
+    let o = opts.clone().knots(vec![0.0, 1.0]);
     assert!(fit(&d, s.x.as_ref(), None, &o).is_err());
     // covariates of another length
     let short = Mat::<f64>::zeros(10, 2);
@@ -129,7 +125,7 @@ fn refusals() {
     // split follow-up of a subject is accepted on the hazard scale only
     let ids: Vec<u32> = (0..200).map(|i| i / 2).collect();
     let di = SurvData::builder(&s.time, &s.status)
-        .start(&s.start)
+        .entry(&s.start)
         .id(&ids)
         .build()
         .unwrap();
@@ -138,7 +134,7 @@ fn refusals() {
             &di,
             s.x.as_ref(),
             None,
-            &FlexParOptions::new(FlexparScale::Odds, 2)
+            &crate::common::flexpar(FlexparScale::Odds, 2)
         )
         .is_err()
     );
@@ -147,14 +143,14 @@ fn refusals() {
             &di,
             s.x.as_ref(),
             None,
-            &FlexParOptions::new(FlexparScale::Hazard, 2)
+            &crate::common::flexpar(FlexparScale::Hazard, 2)
         )
         .is_ok()
     );
     // a stratified follow-up
     let strata: Vec<u32> = (0..200).map(|i| i % 2).collect();
     let ds = SurvData::builder(&s.time, &s.status)
-        .stratum(&strata)
+        .strata(&strata)
         .build()
         .unwrap();
     assert!(fit(&ds, s.x.as_ref(), None, &opts).is_err());
@@ -167,20 +163,20 @@ fn prediction_refusals() {
         &data(&s, false),
         s.x.as_ref(),
         None,
-        &FlexParOptions::new(FlexparScale::Hazard, 3),
+        &crate::common::flexpar(FlexparScale::Hazard, 3),
     )
     .unwrap();
     let x = Mat::from_fn(1, 2, |_, j| if j == 0 { 0.3 } else { 1.0 });
     let ok = FlexparPredictOptions::default();
-    assert!(predict(&f, x.as_ref(), &[1.0], Predict::Survival, &ok).is_ok());
-    assert!(predict(&f, x.as_ref(), &[0.0], Predict::Survival, &ok).is_err());
-    assert!(predict(&f, x.as_ref(), &[f64::INFINITY], Predict::Survival, &ok).is_err());
+    assert!(predict(&f, x.as_ref(), &[1.0], FlexparPredictType::Survival, &ok).is_ok());
+    assert!(predict(&f, x.as_ref(), &[0.0], FlexparPredictType::Survival, &ok).is_err());
+    assert!(predict(&f, x.as_ref(), &[f64::INFINITY], FlexparPredictType::Survival, &ok).is_err());
     let wide = Mat::<f64>::zeros(1, 3);
-    assert!(predict(&f, wide.as_ref(), &[1.0], Predict::Survival, &ok).is_err());
+    assert!(predict(&f, wide.as_ref(), &[1.0], FlexparPredictType::Survival, &ok).is_err());
     // no clusters, so no robust covariance
-    let robust = FlexparPredictOptions { robust: true, ..ok };
-    assert!(f.robust_covariance.is_none());
-    assert!(predict(&f, x.as_ref(), &[1.0], Predict::Survival, &robust).is_err());
+    let robust = FlexparPredictOptions { vcov: Vcov::Robust, ..ok };
+    assert!(f.robust_covariance().is_none());
+    assert!(predict(&f, x.as_ref(), &[1.0], FlexparPredictType::Survival, &robust).is_err());
     let two = Mat::<f64>::zeros(2, 2);
     assert!(
         contrast(
@@ -206,37 +202,34 @@ fn an_aliased_column_has_no_coefficient_and_changes_nothing_else() {
         2 => 2.0 * s.x[(i, 0)] - 1.0,
         _ => 3.0,
     });
-    let opts = FlexParOptions::new(FlexparScale::Probit, 3);
+    let opts = crate::common::flexpar(FlexparScale::Probit, 3);
     let d = data(&s, true);
     let full = fit(&d, wide.as_ref(), None, &opts).unwrap();
     let base = fit(&d, s.x.as_ref(), None, &opts).unwrap();
-    assert_eq!(full.beta[2], None);
-    assert_eq!(full.beta[3], None);
-    assert!((full.log_likelihood - base.log_likelihood).abs() < 1e-9);
+    assert_eq!(full.beta()[2], None);
+    assert_eq!(full.beta()[3], None);
+    assert!((full.log_likelihood() - base.log_likelihood()).abs() < 1e-9);
     for j in 0..2 {
-        assert!((full.beta[j].unwrap() - base.beta[j].unwrap()).abs() < 1e-6);
+        assert!((full.beta()[j].unwrap() - base.beta()[j].unwrap()).abs() < 1e-6);
     }
-    let cov = full.covariance.as_ref().unwrap();
-    let (i2, i3) = (full.gamma.len() + 2, full.gamma.len() + 3);
+    let cov = full.covariance().unwrap();
+    let (i2, i3) = (full.gamma().len() + 2, full.gamma().len() + 3);
     assert!(cov.get(i2, i2).is_none() && cov.get(i3, i3).is_none());
     // predictions ignore the aliased columns
     let x = Mat::from_fn(1, 4, |_, j| [0.2, 1.0, 5.0, -7.0][j]);
     let xb = Mat::from_fn(1, 2, |_, j| [0.2, 1.0][j]);
     let o = FlexparPredictOptions::default();
-    let a = predict(&full, x.as_ref(), &[1.0, 2.0], Predict::Survival, &o).unwrap();
-    let b = predict(&base, xb.as_ref(), &[1.0, 2.0], Predict::Survival, &o).unwrap();
-    assert!((a[0][1].estimate - b[0][1].estimate).abs() < 1e-7);
+    let a = predict(&full, x.as_ref(), &[1.0, 2.0], FlexparPredictType::Survival, &o).unwrap();
+    let b = predict(&base, xb.as_ref(), &[1.0, 2.0], FlexparPredictType::Survival, &o).unwrap();
+    assert!((a[0][1].estimate().unwrap() - b[0][1].estimate().unwrap()).abs() < 1e-7);
     // a time-varying term on an aliased column is refused
-    let tvc = [TimeVarying { column: 3, df: 1 }];
+    let tvc = [TimeVarying::new("x3", 1)];
     assert!(
         fit(
             &d,
             wide.as_ref(),
             None,
-            &FlexParOptions {
-                tvc: tvc.to_vec(),
-                ..opts.clone()
-            }
+            &opts.clone().tvc(tvc.to_vec())
         )
         .is_err()
     );
@@ -246,9 +239,9 @@ fn an_aliased_column_has_no_coefficient_and_changes_nothing_else() {
 fn integer_weights_are_repeated_rows_and_zero_weights_are_absent_rows() {
     let s = simulate(120, 4);
     let weights: Vec<f64> = (0..120).map(|i| [0.0, 1.0, 2.0, 3.0][i % 4]).collect();
-    let opts = FlexParOptions::new(FlexparScale::Odds, 2);
+    let opts = crate::common::flexpar(FlexparScale::Odds, 2);
     let weighted = SurvData::builder(&s.time, &s.status)
-        .case_weights(epistat_survival::CaseWeights::new(&weights).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weights).unwrap())
         .build()
         .unwrap();
     let a = fit(&weighted, s.x.as_ref(), None, &opts).unwrap();
@@ -268,37 +261,31 @@ fn integer_weights_are_repeated_rows_and_zero_weights_are_absent_rows() {
         &repeated,
         x.as_ref(),
         None,
-        &FlexParOptions {
-            knots: Some(a.knots.clone()),
-            ..opts.clone()
-        },
+        &opts.clone().knots(a.knots()),
     )
     .unwrap();
     let a = fit(
         &weighted,
         s.x.as_ref(),
         None,
-        &FlexParOptions {
-            knots: Some(a.knots.clone()),
-            ..opts
-        },
+        &opts.clone().knots(a.knots()),
     )
     .unwrap();
-    assert!((a.log_likelihood - b.log_likelihood).abs() < 1e-8 * b.log_likelihood.abs());
+    assert!((a.log_likelihood() - b.log_likelihood()).abs() < 1e-8 * b.log_likelihood().abs());
     for j in 0..2 {
-        assert!((a.beta[j].unwrap() - b.beta[j].unwrap()).abs() < 1e-7);
+        assert!((a.beta()[j].unwrap() - b.beta()[j].unwrap()).abs() < 1e-7);
     }
-    assert_eq!(a.n_rows, 90);
-    assert!((a.n_events - b.n_events).abs() < 1e-9);
+    assert_eq!(a.n_rows(), 90);
+    assert!((a.n_events() - b.n_events()).abs() < 1e-9);
 }
 
 #[test]
 fn an_offset_moves_the_intercept_and_leaves_no_null_likelihood() {
     let s = simulate(250, 5);
     let d = data(&s, false);
-    let opts = FlexParOptions::new(FlexparScale::Hazard, 3);
+    let opts = crate::common::flexpar(FlexparScale::Hazard, 3);
     let base = fit(&d, s.x.as_ref(), None, &opts).unwrap();
-    assert!(base.null_log_likelihood.unwrap() < base.log_likelihood);
+    assert!(base.null_log_likelihood().unwrap() < base.log_likelihood());
     // an offset of 0.7 on every row shifts the intercept by -0.7
     let off = vec![0.7; 250];
     let shifted_data = SurvData::builder(&s.time, &s.status)
@@ -306,9 +293,9 @@ fn an_offset_moves_the_intercept_and_leaves_no_null_likelihood() {
         .build()
         .unwrap();
     let shifted = fit(&shifted_data, s.x.as_ref(), None, &opts).unwrap();
-    assert!(shifted.null_log_likelihood.is_none());
-    assert!((shifted.log_likelihood - base.log_likelihood).abs() < 1e-8);
-    assert!((shifted.gamma[0] - (base.gamma[0] - 0.7)).abs() < 1e-6);
+    assert!(shifted.null_log_likelihood().is_none());
+    assert!((shifted.log_likelihood() - base.log_likelihood()).abs() < 1e-8);
+    assert!((shifted.gamma()[0] - (base.gamma()[0] - 0.7)).abs() < 1e-6);
     let short = vec![0.0; 3];
     assert!(
         SurvData::builder(&s.time, &s.status)
@@ -330,7 +317,7 @@ fn the_hazard_ratio_is_constant_without_time_varying_effects_and_is_not_with_the
         &d,
         s.x.as_ref(),
         None,
-        &FlexParOptions::new(FlexparScale::Hazard, 3),
+        &crate::common::flexpar(FlexparScale::Hazard, 3),
     )
     .unwrap();
     let hr = contrast(
@@ -342,20 +329,17 @@ fn the_hazard_ratio_is_constant_without_time_varying_effects_and_is_not_with_the
         &o,
     )
     .unwrap();
-    let expected = f.beta[1].unwrap().exp();
+    let expected = f.beta()[1].unwrap().exp();
     for p in &hr[0] {
-        assert!((p.estimate - expected).abs() < 1e-9 * expected);
-        assert!(p.lower.unwrap() < p.estimate && p.estimate < p.upper.unwrap());
+        assert!((p.estimate().unwrap() - expected).abs() < 1e-9 * expected);
+        assert!(p.lower().unwrap() < p.estimate().unwrap() && p.estimate().unwrap() < p.upper().unwrap());
     }
-    let tvc = [TimeVarying { column: 1, df: 2 }];
+    let tvc = [TimeVarying::new("x1", 2)];
     let g = fit(
         &d,
         s.x.as_ref(),
         None,
-        &FlexParOptions {
-            tvc: tvc.to_vec(),
-            ..FlexParOptions::new(FlexparScale::Hazard, 3)
-        },
+        &crate::common::flexpar(FlexparScale::Hazard, 3).tvc(tvc.to_vec()),
     )
     .unwrap();
     let hr = contrast(
@@ -367,9 +351,9 @@ fn the_hazard_ratio_is_constant_without_time_varying_effects_and_is_not_with_the
         &o,
     )
     .unwrap();
-    assert!((hr[0][0].estimate - hr[0][4].estimate).abs() > 1e-6);
+    assert!((hr[0][0].estimate().unwrap() - hr[0][4].estimate().unwrap()).abs() > 1e-6);
     // a model with time-varying effects fits at least as well
-    assert!(g.log_likelihood >= f.log_likelihood - 1e-9);
+    assert!(g.log_likelihood() >= f.log_likelihood() - 1e-9);
     // the survival difference and the hazard difference are finite and ordered
     let sd = contrast(
         &g,
@@ -383,7 +367,7 @@ fn the_hazard_ratio_is_constant_without_time_varying_effects_and_is_not_with_the
     assert!(
         sd[0]
             .iter()
-            .all(|p| p.lower.unwrap() <= p.estimate && p.estimate <= p.upper.unwrap())
+            .all(|p| p.lower().unwrap() <= p.estimate().unwrap() && p.estimate().unwrap() <= p.upper().unwrap())
     );
     let hd = contrast(
         &g,
@@ -394,7 +378,7 @@ fn the_hazard_ratio_is_constant_without_time_varying_effects_and_is_not_with_the
         &o,
     )
     .unwrap();
-    assert!(hd[0].iter().all(|p| p.se.is_some_and(f64::is_finite)));
+    assert!(hd[0].iter().all(|p| p.se().is_some_and(f64::is_finite)));
 }
 
 #[test]
@@ -406,36 +390,36 @@ fn survival_is_a_decreasing_function_within_its_limits() {
         FlexparScale::Odds,
         FlexparScale::Probit,
     ] {
-        let f = fit(&d, s.x.as_ref(), None, &FlexParOptions::new(scale, 4)).unwrap();
-        assert!(f.converged && f.monotone_on_data && !f.diverging);
+        let f = fit(&d, s.x.as_ref(), None, &crate::common::flexpar(scale, 4)).unwrap();
+        assert!(f.diagnostics().converged().unwrap() && f.monotone_on_data() && !f.diverging());
         let x = Mat::from_fn(1, 2, |_, j| [0.0, 1.0][j]);
         let times: Vec<f64> = (1..40).map(|k| 0.1 * f64::from(k)).collect();
         let curve = &predict(
             &f,
             x.as_ref(),
             &times,
-            Predict::Survival,
+            FlexparPredictType::Survival,
             &FlexparPredictOptions::default(),
         )
         .unwrap()[0];
         for w in curve.windows(2) {
-            assert!(w[1].estimate <= w[0].estimate);
+            assert!(w[1].estimate().unwrap() <= w[0].estimate().unwrap());
         }
         for p in curve {
-            assert!(0.0 <= p.lower.unwrap() && p.lower.unwrap() <= p.estimate);
-            assert!(p.estimate <= p.upper.unwrap() && p.upper.unwrap() <= 1.0);
+            assert!(0.0 <= p.lower().unwrap() && p.lower().unwrap() <= p.estimate().unwrap());
+            assert!(p.estimate().unwrap() <= p.upper().unwrap() && p.upper().unwrap() <= 1.0);
         }
         // the cumulative hazard is minus the log of the survivor function
         let h = &predict(
             &f,
             x.as_ref(),
             &times,
-            Predict::CumulativeHazard,
+            FlexparPredictType::CumulativeHazard,
             &FlexparPredictOptions::default(),
         )
         .unwrap()[0];
         for (a, b) in h.iter().zip(curve) {
-            assert!((a.estimate + b.estimate.ln()).abs() < 1e-10 * (1.0 + a.estimate));
+            assert!((a.estimate().unwrap() + b.estimate().unwrap().ln()).abs() < 1e-10 * (1.0 + a.estimate().unwrap()));
         }
     }
 }
@@ -451,11 +435,11 @@ fn a_fit_that_is_not_monotone_is_flagged_and_refused() {
             &d,
             s.x.as_ref(),
             None,
-            &FlexParOptions::new(FlexparScale::Hazard, 6),
+            &crate::common::flexpar(FlexparScale::Hazard, 6),
         ) else {
             continue;
         };
-        if f.monotone_on_data {
+        if f.monotone_on_data() {
             continue;
         }
         let x = Mat::from_fn(1, 2, |_, j| [0.0, 1.0][j]);
@@ -464,7 +448,7 @@ fn a_fit_that_is_not_monotone_is_flagged_and_refused() {
                 &f,
                 x.as_ref(),
                 &[1.0],
-                Predict::Survival,
+                FlexparPredictType::Survival,
                 &FlexparPredictOptions::default()
             )
             .is_err()
@@ -473,7 +457,7 @@ fn a_fit_that_is_not_monotone_is_flagged_and_refused() {
             allow_non_monotone: true,
             ..FlexparPredictOptions::default()
         };
-        assert!(predict(&f, x.as_ref(), &[1.0], Predict::Survival, &allowed).is_ok());
+        assert!(predict(&f, x.as_ref(), &[1.0], FlexparPredictType::Survival, &allowed).is_ok());
         return;
     }
     panic!("no simulated fit was non-monotone");
@@ -490,14 +474,11 @@ fn the_bfgs_fallback_reaches_the_same_maximum() {
         FlexparScale::Odds,
         FlexparScale::Probit,
     ] {
-        let opts = FlexParOptions {
-            max_iterations: 1,
-            ..FlexParOptions::new(scale, 4)
-        };
+        let opts = crate::common::flexpar(scale, 4).max_iterations(1);
         let f = fit(&d, s.x.as_ref(), None, &opts).unwrap();
-        let g = fit(&d, s.x.as_ref(), None, &FlexParOptions::new(scale, 4)).unwrap();
-        assert!(g.converged && f.iterations > 1, "{scale:?}");
-        assert!((f.log_likelihood - g.log_likelihood).abs() < 1e-8 * g.log_likelihood.abs());
-        assert!(!f.diverging);
+        let g = fit(&d, s.x.as_ref(), None, &crate::common::flexpar(scale, 4)).unwrap();
+        assert!(g.diagnostics().converged().unwrap() && f.diagnostics().convergence().unwrap().iterations > 1, "{scale:?}");
+        assert!((f.log_likelihood() - g.log_likelihood()).abs() < 1e-8 * g.log_likelihood().abs());
+        assert!(!f.diverging());
     }
 }

@@ -15,9 +15,11 @@
 //! is changed after a run. The worst deviation in units of its bound is printed.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::anova::{AnovaTable, anova, anova_terms};
-use epistat_survival::cox::{CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::cox::anova::AnovaTable;
+use epistat_survival::engine::cox::{anova, anova_terms};
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -62,9 +64,9 @@ struct Reference {
 }
 
 fn compare(name: &str, what: &str, got: &AnovaTable, want: &Table, worst: &mut f64) {
-    assert_eq!(got.rows.len(), want.loglik.len(), "{name} {what}");
-    for (k, row) in got.rows.iter().enumerate() {
-        let l = row.log_likelihood.unwrap();
+    assert_eq!(got.rows().len(), want.loglik.len(), "{name} {what}");
+    for (k, row) in got.rows().iter().enumerate() {
+        let l = row.log_likelihood().unwrap();
         let tol_l = 1e-9 * want.loglik[k].abs();
         let dev = (l - want.loglik[k]).abs() / tol_l;
         assert!(
@@ -74,11 +76,11 @@ fn compare(name: &str, what: &str, got: &AnovaTable, want: &Table, worst: &mut f
         );
         *worst = worst.max(dev);
         if k == 0 {
-            assert!(row.chisq.is_none() && row.df.is_none() && row.p_value.is_none());
+            assert!(row.chisq().is_none() && row.df().is_none() && row.p_value().is_none());
             continue;
         }
         let tol = 2e-9 * (want.loglik[k].abs() + want.loglik[k - 1].abs());
-        let chisq = row.chisq.unwrap();
+        let chisq = row.chisq().unwrap();
         let want_chisq = want.chisq[k].unwrap();
         let dev = (chisq - want_chisq).abs() / tol;
         assert!(
@@ -86,8 +88,8 @@ fn compare(name: &str, what: &str, got: &AnovaTable, want: &Table, worst: &mut f
             "{name} {what} row {k}: chisq {chisq} vs {want_chisq}"
         );
         *worst = worst.max(dev);
-        assert_eq!(row.df, want.df[k], "{name} {what} row {k}: df");
-        let p = row.p_value.unwrap();
+        assert_eq!(row.df(), want.df[k], "{name} {what} row {k}: df");
+        let p = row.p_value().unwrap();
         let dev = (p - want.p[k].unwrap()).abs() / (0.5 * tol);
         assert!(
             dev <= 1.0,
@@ -115,23 +117,20 @@ fn anova_matches_r() {
         let x = Mat::from_fn(n, p, |i, j| c.x[i][j]);
         let mut builder = SurvData::builder(&c.stop, &c.event);
         if c.entry {
-            builder = builder.start(&c.start);
+            builder = builder.entry(&c.start);
         }
         if c.strata {
-            builder = builder.stratum(&c.stratum);
+            builder = builder.strata(&c.stratum);
         }
         if c.weights {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&c.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&c.weight).unwrap());
         }
         let data = builder.build().unwrap();
-        let opts = CoxOptions {
-            ties: if c.ties == "efron" {
-                Ties::Efron
+        let opts = crate::common::cox().ties(if c.ties == "efron" {
+                CoxTies::Efron
             } else {
-                Ties::Breslow
-            },
-            ..CoxOptions::default()
-        };
+                CoxTies::Breslow
+            });
         let groups: Vec<&[usize]> = c.groups.iter().map(Vec::as_slice).collect();
 
         // anova(fit1, ..., fitm) on the nested prefixes.
@@ -145,7 +144,7 @@ fn anova_matches_r() {
         let refs: Vec<&_> = fits.iter().collect();
         let table = anova(&refs).unwrap();
         compare(&c.name, "list", &table, &c.multi, &mut worst_multi);
-        assert_eq!(table.n_rows, n);
+        assert_eq!(table.n_rows(), n);
 
         // anova(fit): the null model and the terms in turn. R refits without
         // the weights, so the weighted case is compared with the definition.
@@ -156,7 +155,7 @@ fn anova_matches_r() {
             &c.single
         };
         compare(&c.name, "single", &single, want, &mut worst_single);
-        assert_eq!(single.rows.len(), groups.len() + 1);
+        assert_eq!(single.rows().len(), groups.len() + 1);
         if c.weights {
             let differs = (c.single.loglik[1] - c.single_definition.loglik[1]).abs() > 1.0;
             assert!(differs, "{}: R's refits should drop the weights", c.name);

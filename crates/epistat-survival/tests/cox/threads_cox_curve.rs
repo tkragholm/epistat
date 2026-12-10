@@ -7,25 +7,24 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::predict::{
-    ConfType, CoxSurvfitOptions, CurveType, FittedModel, NewData, PathData, survfit, survfit_paths,
-};
-use epistat_survival::cox::{CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::cox::predict::{ConfType, CurveType};
+use epistat_survival::engine::cox::{CoxSurvfitOptions, FittedModel, NewData, PathData, survfit, survfit_paths};
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
-fn options(value: Option<Vec<Option<f64>>>) -> Vec<f64> {
-    value.map_or_else(Vec::new, |v| {
-        v.into_iter().map(|x| x.unwrap_or(-1.0)).collect()
-    })
+fn options(value: Option<&[Option<f64>]>) -> Vec<f64> {
+    value.map_or_else(Vec::new, |v| v.iter().map(|x| x.unwrap_or(-1.0)).collect())
 }
 
 #[test]
 fn product_limit_start_time_and_paths() {
     let n = 1907;
-    let mut rng = Stream::seeded(59);
+    let mut rng = Stream::seeded(Seed(59));
     let mut stop = Vec::new();
     let mut start = Vec::new();
     let mut status = Vec::new();
@@ -55,16 +54,13 @@ fn product_limit_start_time_and_paths() {
     let path_stratum = [0u32, 0, 1, 2, 2, 1];
     let path_x = Mat::from_fn(6, 2, |i, j| 0.25 * (i as f64) - 0.1 * (j as f64));
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .entry(&start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .build()
         .unwrap();
-    for ties in [Ties::Breslow, Ties::Efron] {
-        let opts = CoxOptions {
-            ties,
-            ..CoxOptions::default()
-        };
+    for ties in [CoxTies::Breslow, CoxTies::Efron] {
+        let opts = crate::common::cox().ties(ties);
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &opts).unwrap();
             let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
@@ -93,26 +89,26 @@ fn product_limit_start_time_and_paths() {
                             ..CoxSurvfitOptions::default()
                         };
                         let c = survfit(&fitted, &new, &o).unwrap();
-                        for t in &c.strata {
-                            out.extend(&t.time);
-                            out.extend(&t.n_risk);
-                            out.extend(&t.n_censor);
+                        for t in c.strata() {
+                            out.extend(t.time());
+                            out.extend(t.n_risk());
+                            out.extend(t.n_censor());
                         }
-                        for curve in &c.curves {
-                            out.extend(&curve.cumulative_hazard);
-                            out.extend(&curve.survival);
-                            out.extend(curve.se.clone().unwrap());
-                            out.extend(options(curve.lower.clone()));
-                            out.extend(options(curve.upper.clone()));
+                        for curve in c.curves() {
+                            out.extend(curve.cumulative_hazard());
+                            out.extend(curve.survival());
+                            out.extend(curve.se().clone().unwrap());
+                            out.extend(options(curve.lower()));
+                            out.extend(options(curve.upper()));
                         }
                         let q = survfit_paths(&fitted, &paths, &o).unwrap();
-                        for curve in &q.curves {
-                            out.extend(&curve.time);
-                            out.extend(&curve.cumulative_hazard);
-                            out.extend(&curve.survival);
-                            out.extend(curve.se.clone().unwrap());
-                            out.extend(options(curve.lower.clone()));
-                            out.extend(options(curve.upper.clone()));
+                        for curve in q.curves() {
+                            out.extend(curve.time());
+                            out.extend(curve.cumulative_hazard());
+                            out.extend(curve.survival());
+                            out.extend(curve.se().clone().unwrap());
+                            out.extend(options(curve.lower()));
+                            out.extend(options(curve.upper()));
                         }
                     }
                 }

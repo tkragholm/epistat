@@ -6,20 +6,29 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{ChiSquareTest, CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_core::Test;
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
-fn test(value: Option<ChiSquareTest>) -> [f64; 3] {
-    value.map_or([absent(None); 3], |t| [t.statistic, t.df as f64, t.p_value])
+fn test(value: Option<Test>) -> [f64; 3] {
+    value.map_or([absent(None); 3], |t| {
+        [
+            t.statistic().unwrap(),
+            t.df().unwrap(),
+            t.p_value().unwrap(),
+        ]
+    })
 }
 
 #[test]
 fn cox_control_and_tests() {
     let n = 2203;
-    let mut rng = Stream::seeded(41);
+    let mut rng = Stream::seeded(Seed(41));
     let mut stop = Vec::new();
     let mut start = Vec::new();
     let mut status = Vec::new();
@@ -46,9 +55,9 @@ fn cox_control_and_tests() {
         _ => base[i],
     });
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .entry(&start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .cluster(&cluster)
         .offset(&offset)
         .build()
@@ -60,17 +69,13 @@ fn cox_control_and_tests() {
         (0, Some(&init[..])),
         (2, None),
     ] {
-        for ties in [Ties::Breslow, Ties::Efron] {
-            let options = CoxOptions {
-                ties,
-                start: init.map(<[f64]>::to_vec),
-                max_iterations: iter_max,
-                ..CoxOptions::default()
-            };
+        for ties in [CoxTies::Breslow, CoxTies::Efron] {
+            let options = crate::common::with_start(crate::common::cox().ties(ties), init.map(<[f64]>::to_vec))
+                .max_iterations(iter_max);
             assert_same_on_pools(&POOLS, || {
                 let model = fit(&data, x.as_ref(), &options).unwrap();
-                assert!(model.tests().score.is_some() && model.tests().wald.is_some());
-                let mut out: Vec<f64> = model.coefficients().iter().copied().map(absent).collect();
+                assert!(model.tests().score().is_some() && model.tests().wald().is_some());
+                let mut out: Vec<f64> = model.estimates().iter().copied().map(absent).collect();
                 out.extend(
                     model
                         .se(epistat_core::VarianceKind::ModelBased)
@@ -86,11 +91,11 @@ fn cox_control_and_tests() {
                 ]);
                 let t = model.tests();
                 for value in [
-                    t.wald,
-                    t.robust_wald,
-                    t.score,
-                    t.robust_score,
-                    t.likelihood_ratio,
+                    t.wald(),
+                    t.robust_wald(),
+                    t.score(),
+                    t.robust_score(),
+                    t.likelihood_ratio(),
                 ] {
                     out.extend(test(value));
                 }

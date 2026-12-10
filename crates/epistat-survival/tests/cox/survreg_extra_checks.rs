@@ -2,13 +2,14 @@
 //! dfbeta residuals and the term predictions of `survreg`, and the cases the
 //! reference comparison does not reach.
 
+use epistat_core::StandardErrors;
+use epistat_core::Vcov;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
+use epistat_survival::engine::SurvData;
 use epistat_survival::cox::Collapse;
-use epistat_survival::survreg::{
-    DfbetaOptions, Distribution, SurvregOptions, SurvregPredictOptions, SurvregPredictType,
-    TermsReference, fit,
-};
+use epistat_survival::engine::survreg::{DfbetaOptions, SurvregPredictOptions};
+use crate::common::survreg_fit;
+use epistat_survival::survreg::{Distribution, SurvregPredictType, TermsReference};
 
 fn message<T>(result: epistat_survival::Result<T>) -> String {
     match result {
@@ -35,19 +36,18 @@ fn data() -> (Vec<f64>, Vec<i32>, Vec<u32>, Mat<f64>) {
 fn inputs_are_refused() {
     let (time, status, _, x) = data();
     let d = SurvData::builder(&time, &status).build().unwrap();
-    let t = |df| SurvregOptions {
-        distribution: Distribution::StudentT,
-        df,
-        ..SurvregOptions::default()
+    let t = |df: Option<f64>| {
+        let t = crate::common::survreg().distribution(Distribution::StudentT);
+        match df {
+            Some(df) => t.df(df),
+            None => t,
+        }
     };
-    assert!(message(fit(&d, x.as_ref(), &t(None))).contains("degrees of freedom"));
-    assert!(message(fit(&d, x.as_ref(), &t(Some(2.0)))).contains("greater than 2"));
-    assert!(message(fit(&d, x.as_ref(), &t(Some(f64::NAN)))).contains("greater than 2"));
-    let weibull_df = SurvregOptions {
-        df: Some(4.0),
-        ..SurvregOptions::default()
-    };
-    assert!(message(fit(&d, x.as_ref(), &weibull_df)).contains("t distribution only"));
+    assert!(message(survreg_fit(&d, x.as_ref(), &t(None))).contains("degrees of freedom"));
+    assert!(message(survreg_fit(&d, x.as_ref(), &t(Some(2.0)))).contains("greater than 2"));
+    assert!(message(survreg_fit(&d, x.as_ref(), &t(Some(f64::NAN)))).contains("greater than 2"));
+    let weibull_df = crate::common::survreg().df(4.0);
+    assert!(message(survreg_fit(&d, x.as_ref(), &weibull_df)).contains("t distribution only"));
     let short = [0.0; 3];
     let refused = SurvData::builder(&time, &status).offset(&short).build();
     assert!(message(refused).contains("offset"));
@@ -61,86 +61,66 @@ fn inputs_are_refused() {
 fn a_constant_offset_moves_the_intercept_and_nothing_else() {
     let (time, status, _, x) = data();
     let d = SurvData::builder(&time, &status).build().unwrap();
-    let plain = fit(&d, x.as_ref(), &SurvregOptions::default()).unwrap();
+    let plain = survreg_fit(&d, x.as_ref(), &crate::common::survreg()).unwrap();
     let shift = vec![0.7; 40];
     let shifted_data = SurvData::builder(&time, &status)
         .offset(&shift)
         .build()
         .unwrap();
-    let shifted = fit(&shifted_data, x.as_ref(), &SurvregOptions::default()).unwrap();
-    let (a, b) = (&plain.coefficients, &shifted.coefficients);
+    let shifted = survreg_fit(&shifted_data, x.as_ref(), &crate::common::survreg()).unwrap();
+    let (a, b) = (&plain.estimates(), &shifted.estimates());
     assert!((a[0].unwrap() - 0.7 - b[0].unwrap()).abs() < 1e-7);
     assert!((a[1].unwrap() - b[1].unwrap()).abs() < 1e-7);
-    assert!((plain.log_likelihood - shifted.log_likelihood).abs() < 1e-8);
+    assert!((plain.log_likelihood() - shifted.log_likelihood()).abs() < 1e-8);
     for (p, s) in plain
-        .linear_predictors
+        .linear_predictors()
         .iter()
-        .zip(&shifted.linear_predictors)
+        .zip(shifted.linear_predictors())
     {
         assert!((p - s).abs() < 1e-7);
     }
 }
 
 #[test]
-fn the_robust_variance_needs_robust_or_clusters() {
+fn the_robust_variance_takes_each_row_as_a_cluster_without_clusters() {
     let (time, status, cluster, x) = data();
     let plain = SurvData::builder(&time, &status).build().unwrap();
-    let f = fit(&plain, x.as_ref(), &SurvregOptions::default()).unwrap();
-    assert!(f.robust_covariance.is_none() && f.n_clusters.is_none());
-    let robust = fit(
-        &plain,
-        x.as_ref(),
-        &SurvregOptions {
-            robust: true,
-            ..SurvregOptions::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(robust.n_clusters, Some(40));
+    let robust = survreg_fit(&plain, x.as_ref(), &crate::common::survreg()).unwrap();
+    assert_eq!(robust.n_clusters(), 40);
     // Every row its own cluster is the same as no clusters.
     let own: Vec<u32> = (0..40).collect();
     let singletons = SurvData::builder(&time, &status)
         .cluster(&own)
         .build()
         .unwrap();
-    let by_cluster = fit(&singletons, x.as_ref(), &SurvregOptions::default()).unwrap();
-    assert_eq!(by_cluster.robust_covariance, robust.robust_covariance);
+    let by_cluster = survreg_fit(&singletons, x.as_ref(), &crate::common::survreg()).unwrap();
+    assert_eq!(by_cluster.robust_covariance(), robust.robust_covariance());
     // Clusters alone switch it on, and change it.
     let grouped = SurvData::builder(&time, &status)
         .cluster(&cluster)
         .build()
         .unwrap();
-    let g = fit(&grouped, x.as_ref(), &SurvregOptions::default()).unwrap();
-    assert_eq!(g.n_clusters, Some(10));
-    assert_ne!(g.robust_covariance, robust.robust_covariance);
-    assert_eq!(g.covariance, robust.covariance);
+    let g = survreg_fit(&grouped, x.as_ref(), &crate::common::survreg()).unwrap();
+    assert_eq!(g.n_clusters(), 10);
+    assert_ne!(g.robust_covariance(), robust.robust_covariance());
+    assert_eq!(g.covariance(), robust.covariance());
     // Standard errors can be asked of either variance.
     let ask = |robust| {
         g.predict(
             x.as_ref(),
             &SurvregPredictOptions {
                 kind: SurvregPredictType::LinearPredictor,
-                se_fit: true,
-                robust,
+                se: StandardErrors::Compute,
+                vcov: if robust { Vcov::Robust } else { Vcov::ModelBased },
                 ..SurvregPredictOptions::default()
             },
         )
         .unwrap()
-        .se
+        .se()
         .unwrap()
+        .to_vec()
     };
     assert_ne!(ask(true), ask(false));
-    assert!(
-        message(f.predict(
-            x.as_ref(),
-            &SurvregPredictOptions {
-                se_fit: true,
-                robust: true,
-                ..SurvregPredictOptions::default()
-            },
-        ))
-        .contains("robust")
-    );
 }
 
 #[test]
@@ -152,7 +132,7 @@ fn dfbeta_collapsed_by_the_cluster_of_the_fit_sums_to_the_robust_meat() {
         .cluster(&cluster)
         .build()
         .unwrap();
-    let f = fit(&d, x.as_ref(), &SurvregOptions::default()).unwrap();
+    let f = survreg_fit(&d, x.as_ref(), &crate::common::survreg()).unwrap();
     let collapsed = f
         .dfbeta(
             &d,
@@ -164,13 +144,13 @@ fn dfbeta_collapsed_by_the_cluster_of_the_fit_sums_to_the_robust_meat() {
             },
         )
         .unwrap();
-    let q = collapsed.width;
-    let robust = f.robust_covariance.as_ref().unwrap();
+    let q = collapsed.width();
+    let robust = f.robust_covariance();
     for a in 0..q {
         for b in 0..q {
             let mut sum = 0.0;
-            for g in 0..collapsed.n_rows {
-                sum += collapsed.values[g * q + a].unwrap() * collapsed.values[g * q + b].unwrap();
+            for g in 0..collapsed.n_rows() {
+                sum += collapsed.values()[g * q + a].unwrap() * collapsed.values()[g * q + b].unwrap();
             }
             let want = robust.get(a, b).unwrap();
             assert!(
@@ -196,13 +176,13 @@ fn dfbeta_collapsed_by_the_cluster_of_the_fit_sums_to_the_robust_meat() {
 fn terms_sum_to_the_centred_linear_predictor() {
     let (time, status, _, x) = data();
     let d = SurvData::builder(&time, &status).build().unwrap();
-    let f = fit(&d, x.as_ref(), &SurvregOptions::default()).unwrap();
+    let f = survreg_fit(&d, x.as_ref(), &crate::common::survreg()).unwrap();
     let ask = |groups: Vec<Vec<usize>>, reference| {
         f.predict(
             x.as_ref(),
             &SurvregPredictOptions {
                 kind: SurvregPredictType::Terms { groups, reference },
-                se_fit: true,
+                se: StandardErrors::Compute,
                 ..SurvregPredictOptions::default()
             },
         )
@@ -210,20 +190,20 @@ fn terms_sum_to_the_centred_linear_predictor() {
     };
     let sample = ask(vec![vec![0], vec![1]], TermsReference::Sample);
     let zero = ask(vec![vec![0, 1]], TermsReference::Zero);
-    let (b0, b1) = (f.coefficients[0].unwrap(), f.coefficients[1].unwrap());
+    let (b0, b1) = (f.estimates()[0].unwrap(), f.estimates()[1].unwrap());
     for i in 0..40 {
         // The intercept is centred on its mean of 1 and gives nothing.
-        assert!(sample.fit[2 * i].abs() < 1e-15);
-        let centred = (x[(i, 1)] - f.column_means[1]) * b1;
-        assert!((sample.fit[2 * i + 1] - centred).abs() < 1e-13);
-        assert!((zero.fit[i] - (b0 + x[(i, 1)] * b1)).abs() < 1e-13);
+        assert!(sample.fit()[2 * i].abs() < 1e-15);
+        let centred = (x[(i, 1)] - f.column_means()[1]) * b1;
+        assert!((sample.fit()[2 * i + 1] - centred).abs() < 1e-13);
+        assert!((zero.fit()[i] - (b0 + x[(i, 1)] * b1)).abs() < 1e-13);
     }
     // The standard error of one term is |x - mean| times that of its
     // coefficient. The variance has the two coefficients and the log scale.
-    let se_b1 = f.covariance.get(1, 1).unwrap().sqrt();
+    let se_b1 = f.covariance().get(1, 1).unwrap().sqrt();
     for i in 0..40 {
-        let want = (x[(i, 1)] - f.column_means[1]).abs() * se_b1;
-        assert!((sample.se.as_ref().unwrap()[2 * i + 1] - want).abs() < 1e-12);
+        let want = (x[(i, 1)] - f.column_means()[1]).abs() * se_b1;
+        assert!((sample.se().as_ref().unwrap()[2 * i + 1] - want).abs() < 1e-12);
     }
     assert!(
         message(f.predict(

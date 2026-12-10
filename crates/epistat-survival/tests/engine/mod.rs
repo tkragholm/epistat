@@ -1,0 +1,139 @@
+//! The specifications the tests fit bound data with, every result accepted,
+//! shared by the test targets.
+
+use epistat_core::FitPolicy;
+use epistat_survival::engine::clogit::MatchedSets;
+use epistat_survival::engine::{MatRef, SurvData};
+use epistat_survival::{
+    Clogit, Cox, CoxModelFit, Error, FineGray, FlexParFit, Flexpar, Followup, Frailty, FrailtyFit,
+    LogNormalFit, LogNormalFrailty, OutcomeKind, Surv, Survreg, SurvregFit,
+};
+
+/// The policy of the tests on bound data: a fit that did not converge, or
+/// whose likelihood is monotone in a column, comes back as computed, so a
+/// test can read what the fit did.
+pub fn accept_all() -> FitPolicy {
+    FitPolicy::strict()
+        .accept_non_convergence()
+        .accept_separation()
+}
+
+/// A Cox model of bound data with the defaults of `coxph`, every result
+/// accepted.
+pub fn cox() -> Cox {
+    Cox::new(Surv::engine()).policy(accept_all())
+}
+
+/// The fit of `x` on `data` under `opts`, with a refusal as its error.
+pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Cox) -> Result<CoxModelFit, Error> {
+    opts.fit_data(data, x).map_err(Error::from)
+}
+
+/// `opts` with the starting coefficients `start`, if any.
+pub fn with_start(opts: Cox, start: Option<Vec<f64>>) -> Cox {
+    match start {
+        Some(start) => opts.start(start),
+        None => opts,
+    }
+}
+
+/// `opts` with the event code `cause`, if any.
+pub fn with_cause(opts: Cox, cause: Option<u32>) -> Cox {
+    match cause {
+        Some(cause) => opts.cause(cause),
+        None => opts,
+    }
+}
+
+/// A conditional logistic regression with the defaults of `clogit`, every
+/// result accepted.
+pub fn clogit() -> Clogit {
+    Clogit::new().policy(accept_all())
+}
+
+/// The conditional logistic fit of `x` on the matched sets `sets` under
+/// `opts`, with a refusal as its error.
+pub fn clogit_fit(
+    sets: &MatchedSets<'_>,
+    x: MatRef<'_, f64>,
+    opts: &Clogit,
+) -> Result<CoxModelFit, Error> {
+    opts.fit_data(sets, x).map_err(Error::from)
+}
+
+/// A Fine-Gray model of `cause` with the defaults of `crr`, every result
+/// accepted.
+pub fn fine_gray(cause: u32) -> FineGray {
+    FineGray::new(Surv::engine(), cause).policy(accept_all())
+}
+
+/// The Fine-Gray fit of `x` on `data` under `opts`, with a refusal as its
+/// error.
+pub fn fine_gray_fit(
+    data: &SurvData<'_>,
+    x: MatRef<'_, f64>,
+    opts: &FineGray,
+) -> Result<CoxModelFit, Error> {
+    opts.fit_data(data, x).map_err(Error::from)
+}
+
+/// An accelerated failure time model with the defaults of `survreg`, every
+/// result accepted.
+pub fn survreg() -> Survreg {
+    Survreg::new(Surv::<Followup>::engine()).policy(accept_all())
+}
+
+/// The accelerated failure time fit of `x` on `data`, right or interval
+/// censored, under `opts`, with a refusal as its error.
+pub fn survreg_fit<K: OutcomeKind>(
+    data: &SurvData<'_, K>,
+    x: MatRef<'_, f64>,
+    opts: &Survreg,
+) -> Result<SurvregFit, Error> {
+    opts.fit_data(data, x).map_err(Error::from)
+}
+
+/// A shared gamma frailty fitted to the data's clusters, accepting what the
+/// engine accepted.
+#[allow(dead_code, reason = "not every test target fits a frailty")]
+pub fn frailty() -> Frailty {
+    Frailty::new(Surv::engine(), "cluster").policy(accept_all())
+}
+
+#[allow(dead_code, reason = "not every test target fits a frailty")]
+pub fn frailty_fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Frailty) -> Result<FrailtyFit, Error> {
+    opts.fit_data(data, x).map_err(Error::from)
+}
+
+/// A log-normal frailty fitted to the data's clusters, accepting what the
+/// engine accepted.
+#[allow(dead_code, reason = "not every test target fits a frailty")]
+pub fn lognormal() -> LogNormalFrailty {
+    LogNormalFrailty::new(Surv::engine(), "cluster").policy(accept_all())
+}
+
+#[allow(dead_code, reason = "not every test target fits a frailty")]
+pub fn lognormal_fit(
+    data: &SurvData<'_>,
+    x: MatRef<'_, f64>,
+    opts: &LogNormalFrailty,
+) -> Result<LogNormalFit, Error> {
+    opts.fit_data(data, x).map_err(Error::from)
+}
+
+/// A flexible parametric model on `scale` with `df` degrees of freedom,
+/// accepting what the engine accepted.
+#[allow(dead_code, reason = "not every test target fits a flexible model")]
+pub fn flexpar(scale: epistat_survival::flexpar::FlexparScale, df: usize) -> Flexpar {
+    Flexpar::new(Surv::engine()).scale(scale).df(df).policy(accept_all())
+}
+
+#[allow(dead_code, reason = "not every test target fits a flexible model")]
+pub fn flexpar_fit(
+    data: &SurvData<'_>,
+    x: MatRef<'_, f64>,
+    bhazard: Option<&[f64]>,
+    opts: &Flexpar,
+) -> Result<FlexParFit, Error> {
+    opts.fit_data(data, x, bhazard).map_err(Error::from)
+}

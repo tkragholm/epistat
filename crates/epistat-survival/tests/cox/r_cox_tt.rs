@@ -11,8 +11,10 @@
 use std::collections::HashMap;
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, Ties, TimeTransform, TtColumn, TtOptions, fit_tt};
+use epistat_survival::engine::SurvData;
+use epistat_survival::CoxTies;
+use epistat_survival::cox::{TimeTransform, TtColumn};
+use epistat_survival::engine::cox::{TtOptions, fit_tt};
 use epistat_testkit::{NanRule, load_json, worst_deviation};
 use serde::Deserialize;
 
@@ -93,13 +95,13 @@ fn fits_match_r() {
             .map(|s| s.iter().map(|&v| v as u32).collect());
         let mut builder = SurvData::builder(&d.stop, &status);
         if r.use_start {
-            builder = builder.start(&d.start);
+            builder = builder.entry(&d.start);
         }
         if r.use_weights {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
         }
         if let Some(s) = &stratum {
-            builder = builder.stratum(s);
+            builder = builder.strata(s);
         }
         if let Some(c) = &cluster {
             builder = builder.cluster(c);
@@ -122,22 +124,19 @@ fn fits_match_r() {
             })
             .collect();
         let opts = TtOptions {
-            cox: CoxOptions {
-                ties: if r.ties == "efron" {
-                    Ties::Efron
+            cox: crate::common::cox().ties(if r.ties == "efron" {
+                    CoxTies::Efron
                 } else {
-                    Ties::Breslow
-                },
-                ..CoxOptions::default()
-            },
+                    CoxTies::Breslow
+                }),
             max_expanded_rows: None,
             ..Default::default()
         };
         let got = fit_tt(&data, x.as_ref(), &transforms, &opts).unwrap();
-        let model = &got.fit;
+        let model = &got.fit();
         let name = &r.name;
-        assert_eq!(got.n_expanded, r.n_expanded, "{name}");
-        assert_eq!(got.n_risk_sets, r.n_risk_sets, "{name}");
+        assert_eq!(got.n_expanded(), r.n_expanded, "{name}");
+        assert_eq!(got.n_risk_sets(), r.n_risk_sets, "{name}");
         assert_eq!(model.n_rows(), rows, "{name}");
         // R counts the events, the fit sums their weights.
         if !r.use_weights {
@@ -145,10 +144,10 @@ fn fits_match_r() {
         }
         assert!(model.converged(), "{name}");
         assert_eq!(model.iterations(), r.iterations, "{name}");
-        let bound = 8.0 * r.kappa * f64::EPSILON + got.n_expanded as f64 * f64::EPSILON;
+        let bound = 8.0 * r.kappa * f64::EPSILON + got.n_expanded() as f64 * f64::EPSILON;
         let flat = |v: &[Option<f64>]| v.iter().map(|x| x.unwrap()).collect::<Vec<_>>();
         let coefficient = worst_deviation(
-            &flat(model.coefficients()),
+            &flat(model.estimates()),
             &r.coefficients,
             bound,
             1.0,
@@ -183,7 +182,7 @@ fn fits_match_r() {
         );
         eprintln!(
             "{name:30} rows {:6}  coefficient {coefficient:.2e}  se {se:.2e}  robust {robust:.2e}  loglik {loglik:.2e}",
-            got.n_expanded
+            got.n_expanded()
         );
         for (what, v) in [
             ("coefficient", coefficient),

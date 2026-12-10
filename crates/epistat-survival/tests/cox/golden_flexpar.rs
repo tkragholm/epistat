@@ -6,38 +6,40 @@
 //! checked everywhere by `threads_flexpar`. Elsewhere it computes the hashes
 //! and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 
+use epistat_core::Fitted;
+use epistat_core::Vcov;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvBuf;
-use epistat_survival::flexpar::{
-    FlexParFit, FlexParOptions, FlexparContrast, FlexparPredictOptions, FlexparScale, Predict,
-    TimeVarying, contrast, fit, predict,
-};
+use epistat_survival::engine::SurvBuf;
+use crate::common::flexpar_fit as fit;
+use epistat_survival::flexpar::{FlexParFit, FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying};
+use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
 use epistat_testkit::Fingerprint;
 
 fn hash_fit(f: &FlexParFit) -> Fingerprint {
-    let mut h = Fingerprint::new().f64s(&f.gamma);
-    for b in &f.beta {
+    let mut h = Fingerprint::new().f64s(&f.gamma());
+    for b in f.beta() {
         h = h.option_f64(*b);
     }
-    for c in &f.tvc_coefficients {
+    for c in f.tvc_coefficients() {
         h = h.f64s(c);
     }
-    for matrix in [&f.covariance, &f.robust_covariance] {
+    for matrix in [&f.covariance(), &f.robust_covariance()] {
         h = match matrix {
             Some(v) => v.as_slice().iter().fold(h.u64(1), |h, &x| h.option_f64(x)),
             None => h.u64(0),
         };
     }
-    h.f64(f.log_likelihood)
-        .option_f64(f.null_log_likelihood)
-        .f64s(&f.knots)
-        .u64(u64::try_from(f.iterations).unwrap())
-        .u64(u64::from(f.converged))
-        .u64(u64::from(f.diverging))
-        .u64(u64::from(f.monotone_on_data))
-        .u64(f.n_rows as u64)
-        .f64(f.n_events)
+    h.f64(f.log_likelihood())
+        .option_f64(f.null_log_likelihood())
+        .f64s(&f.knots())
+        .u64(u64::try_from(f.diagnostics().convergence().unwrap().iterations).unwrap())
+        .u64(u64::from(f.diagnostics().converged().unwrap()))
+        .u64(u64::from(f.diverging()))
+        .u64(u64::from(f.monotone_on_data()))
+        .u64(f.n_rows() as u64)
+        .f64(f.n_events())
 }
 
 #[expect(
@@ -55,7 +57,7 @@ struct Case {
 
 fn run(scale: FlexparScale, case: &Case) -> (u64, u64) {
     let n = 500;
-    let mut rng = Stream::seeded(77);
+    let mut rng = Stream::seeded(Seed(77));
     let (mut time, mut start, mut status, mut weight, mut cluster) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut x = Mat::<f64>::zeros(n, 3);
@@ -80,10 +82,10 @@ fn run(scale: FlexparScale, case: &Case) -> (u64, u64) {
     }
     let mut builder = SurvBuf::builder(time, status);
     if case.entry {
-        builder = builder.start(start);
+        builder = builder.entry(start);
     }
     if case.weights {
-        builder = builder.weight(weight);
+        builder = builder.weights(weight);
     }
     if case.clusters {
         builder = builder.cluster(cluster);
@@ -91,35 +93,32 @@ fn run(scale: FlexparScale, case: &Case) -> (u64, u64) {
     let buf = builder.build().unwrap();
     let data = buf.as_data();
     let xs = Mat::from_fn(n, case.columns, |i, j| x[(i, j)]);
-    let tvc = [TimeVarying { column: 1, df: 2 }];
-    let options = FlexParOptions {
-        tvc: if case.tvc { tvc.to_vec() } else { Vec::new() },
-        ..FlexParOptions::new(scale, 3)
-    };
+    let tvc = [TimeVarying::new("x1", 2)];
+    let options = crate::common::flexpar(scale, 3).tvc(if case.tvc { tvc.to_vec() } else { Vec::new() });
     let f = fit(&data, xs.as_ref(), None, &options).unwrap();
-    assert!(f.converged, "{}", case.name);
+    assert!(f.diagnostics().converged().unwrap(), "{}", case.name);
     let new = Mat::from_fn(2, case.columns, |i, j| {
         [[0.4, 1.0, 0.0], [-0.3, 0.0, 0.0]][i][j]
     });
     let reference = Mat::from_fn(1, case.columns, |_, j| [-0.3, 0.0, 0.0][j]);
     let o = FlexparPredictOptions {
-        robust: case.clusters,
+        vcov: if case.clusters { Vcov::Robust } else { Vcov::ModelBased },
         ..FlexparPredictOptions::default()
     };
     let times = [0.2, 0.7, 1.5, 3.0];
     let mut h = Fingerprint::new();
     for what in [
-        Predict::Survival,
-        Predict::CumulativeHazard,
-        Predict::Hazard,
+        FlexparPredictType::Survival,
+        FlexparPredictType::CumulativeHazard,
+        FlexparPredictType::Hazard,
     ] {
         for curve in predict(&f, new.as_ref(), &times, what, &o).unwrap() {
             for p in curve {
                 h = h
-                    .f64(p.estimate)
-                    .f64(p.se.unwrap())
-                    .option_f64(p.lower)
-                    .option_f64(p.upper);
+                    .f64(p.estimate().unwrap())
+                    .f64(p.se().unwrap())
+                    .option_f64(p.lower())
+                    .option_f64(p.upper());
             }
         }
     }
@@ -131,10 +130,10 @@ fn run(scale: FlexparScale, case: &Case) -> (u64, u64) {
         for curve in contrast(&f, new.as_ref(), reference.as_ref(), &times, what, &o).unwrap() {
             for p in curve {
                 h = h
-                    .f64(p.estimate)
-                    .f64(p.se.unwrap())
-                    .option_f64(p.lower)
-                    .option_f64(p.upper);
+                    .f64(p.estimate().unwrap())
+                    .f64(p.se().unwrap())
+                    .option_f64(p.lower())
+                    .option_f64(p.upper());
             }
         }
     }

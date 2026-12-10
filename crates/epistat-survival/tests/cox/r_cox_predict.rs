@@ -35,15 +35,14 @@
 //! The bounds are not changed after a run. The worst deviation in units of
 //! its bound is printed for each output.
 
+use epistat_core::StandardErrors;
 use epistat_linalg::{Mat, Side};
 use epistat_survival::Level;
-use epistat_survival::SurvData;
-use epistat_survival::cox::predict::{
-    BaselineOptions, Centring, ConfType, CoxHazardType, CoxPredictOptions, CoxPredictType,
-    CoxSurvfitOptions, FittedModel, NewData, Reference, basehaz, predict, predict_terms,
-    reference_means, reference_offset, survfit,
-};
-use epistat_survival::cox::{CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict, predict_terms, reference_means, reference_offset, survfit};
+use epistat_survival::cox::predict::{Centring, ConfType, CoxHazardType, CoxPredictType, PredictReference};
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{NanRule, load_json, worst_deviation, worst_deviation_defined};
 use serde::Deserialize;
 
@@ -237,26 +236,23 @@ fn predictions_match_r() {
         let status = r.event.clone();
         let mut builder = SurvData::builder(&r.stop, &status);
         if r.entry {
-            builder = builder.start(&r.start);
+            builder = builder.entry(&r.start);
         }
         if r.strata {
-            builder = builder.stratum(&r.stratum);
+            builder = builder.strata(&r.stratum);
         }
         if r.weights {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
         }
         if r.offset {
             builder = builder.offset(&r.offset_values);
         }
         let data = builder.build().unwrap();
-        let opts = CoxOptions {
-            ties: if r.ties == "efron" {
-                Ties::Efron
+        let opts = crate::common::cox().ties(if r.ties == "efron" {
+                CoxTies::Efron
             } else {
-                Ties::Breslow
-            },
-            ..CoxOptions::default()
-        };
+                CoxTies::Breslow
+            });
         // The fit is R's, so what is compared is the prediction.
         let model = fit(&data, x.as_ref(), &opts)
             .unwrap()
@@ -315,16 +311,16 @@ fn predictions_match_r() {
 
         // basehaz.
         let baseline = basehaz(&fitted, &BaselineOptions::default()).unwrap();
-        let counts: Vec<usize> = baseline.strata.iter().map(|s| s.time.len()).collect();
+        let counts: Vec<usize> = baseline.strata().iter().map(|s| s.time().len()).collect();
         assert_eq!(counts, r.basehaz.strata, "{name}: event times per stratum");
         let cat = |f: &dyn Fn(&epistat_survival::cox::predict::StratumBaseline) -> Vec<f64>| {
-            baseline.strata.iter().flat_map(f).collect::<Vec<f64>>()
+            baseline.strata().iter().flat_map(f).collect::<Vec<f64>>()
         };
-        assert_eq!(cat(&|s| s.time.clone()), r.basehaz.time, "{name}: times");
+        assert_eq!(cat(&|s| s.time().to_vec()), r.basehaz.time, "{name}: times");
         note(
             "basehaz n_event",
             worst_deviation(
-                &cat(&|s| s.n_events.clone()),
+                &cat(&|s| s.n_events().to_vec()),
                 &r.basehaz.n_event,
                 b_sum,
                 0.0,
@@ -334,7 +330,7 @@ fn predictions_match_r() {
         note(
             "basehaz n_risk",
             worst_deviation(
-                &cat(&|s| s.n_risk.clone()),
+                &cat(&|s| s.n_risk().to_vec()),
                 &r.basehaz.n_risk,
                 8.0 * eps * (n as f64),
                 0.0,
@@ -344,16 +340,16 @@ fn predictions_match_r() {
         note(
             "basehaz centered",
             worst_deviation(
-                &cat(&|s| s.cumulative_hazard.clone()),
+                &cat(&|s| s.cumulative_hazard().to_vec()),
                 &r.basehaz.centered,
                 b_sum,
                 0.0,
                 NanRule::Finite,
             ),
         );
-        let uncentered: Vec<f64> = cat(&|s| s.cumulative_hazard.clone())
+        let uncentered: Vec<f64> = cat(&|s| s.cumulative_hazard().to_vec())
             .iter()
-            .map(|h| h * baseline.uncentring_factor)
+            .map(|h| h * baseline.uncentring_factor())
             .collect();
         note(
             "basehaz uncentered",
@@ -368,9 +364,9 @@ fn predictions_match_r() {
 
         // predict, lp and risk.
         let refs = [
-            ("strata", Reference::Strata),
-            ("sample", Reference::Sample),
-            ("zero", Reference::Zero),
+            ("strata", PredictReference::Strata),
+            ("sample", PredictReference::Sample),
+            ("zero", PredictReference::Zero),
         ];
         let mut new = NewData::new(new_x.as_ref());
         new.stratum = r.strata.then_some(r.new_stratum.as_slice());
@@ -378,7 +374,7 @@ fn predictions_match_r() {
         for (label, reference_kind) in refs {
             let opts_p = CoxPredictOptions {
                 reference: Some(reference_kind),
-                se_fit: true,
+                se: StandardErrors::Compute,
                 ..CoxPredictOptions::default()
             };
             for (kind, key) in [
@@ -395,8 +391,8 @@ fn predictions_match_r() {
                 };
                 note(
                     &format!("{key} {label}"),
-                    worst_deviation(&on.fit, &rp.fit, bound, floor, NanRule::Finite).max(
-                        worst_deviation(&off.fit, &rp.new_fit, bound, floor, NanRule::Finite),
+                    worst_deviation(&on.fit(), &rp.fit, bound, floor, NanRule::Finite).max(
+                        worst_deviation(&off.fit(), &rp.new_fit, bound, floor, NanRule::Finite),
                     ),
                 );
                 let lp_se = &r.predict[&format!("lp_{label}")];
@@ -404,14 +400,14 @@ fn predictions_match_r() {
                     note(
                         &format!("lp se {label}"),
                         worst_deviation(
-                            on.se.as_ref().unwrap(),
+                            on.se().as_ref().unwrap(),
                             &rp.se,
                             b_se,
                             0.0,
                             NanRule::Finite,
                         )
                         .max(worst_deviation(
-                            off.se.as_ref().unwrap(),
+                            off.se().as_ref().unwrap(),
                             &rp.new_se,
                             b_se,
                             0.0,
@@ -446,14 +442,14 @@ fn predictions_match_r() {
                     note(
                         &format!("risk se {label}"),
                         worst_deviation(
-                            on.se.as_ref().unwrap(),
+                            on.se().as_ref().unwrap(),
                             &delta,
                             b_se,
                             0.0,
                             NanRule::Finite,
                         )
                         .max(worst_deviation(
-                            off.se.as_ref().unwrap(),
+                            off.se().as_ref().unwrap(),
                             &delta_new,
                             b_se,
                             0.0,
@@ -466,7 +462,7 @@ fn predictions_match_r() {
 
         // expected and survival.
         let opts_e = CoxPredictOptions {
-            se_fit: true,
+            se: StandardErrors::Compute,
             ..CoxPredictOptions::default()
         };
         let ex = predict(&fitted, CoxPredictType::Expected, None, &opts_e).unwrap();
@@ -480,7 +476,7 @@ fn predictions_match_r() {
         note(
             "expected",
             worst_deviation(
-                &ex.fit,
+                &ex.fit(),
                 &r.expected.fit_definition,
                 b_sum,
                 0.0,
@@ -509,7 +505,7 @@ fn predictions_match_r() {
                 .collect()
         };
         let compared = unshared.iter().filter(|&&u| u).count();
-        let (got, want) = (pick(&ex.fit), pick(&r.expected.fit));
+        let (got, want) = (pick(&ex.fit()), pick(&r.expected.fit));
         assert!(
             compared >= 30,
             "{name}: too few rows compared with survival"
@@ -518,7 +514,7 @@ fn predictions_match_r() {
             "expected (survival's fitted form)",
             worst_deviation(&got, &want, b_sum, 0.0, NanRule::Finite),
         );
-        let differs = (0..n).any(|i| (ex.fit[i] - r.expected.fit[i]).abs() > 1e-6);
+        let differs = (0..n).any(|i| (ex.fit()[i] - r.expected.fit[i]).abs() > 1e-6);
         assert_eq!(
             differs,
             r.ties == "efron" && tied.values().any(|&c| c > 1),
@@ -529,7 +525,7 @@ fn predictions_match_r() {
         note(
             "expected se (definition)",
             worst_deviation(
-                ex.se.as_ref().unwrap(),
+                ex.se().as_ref().unwrap(),
                 &r.expected.se_definition,
                 b_se,
                 0.0,
@@ -538,7 +534,7 @@ fn predictions_match_r() {
         );
         if r.entry {
             let gap = ex
-                .se
+                .se()
                 .as_ref()
                 .unwrap()
                 .iter()
@@ -553,7 +549,7 @@ fn predictions_match_r() {
             note(
                 "expected se (survival)",
                 worst_deviation(
-                    ex.se.as_ref().unwrap(),
+                    ex.se().as_ref().unwrap(),
                     &r.expected.se_r,
                     b_se,
                     0.0,
@@ -581,12 +577,12 @@ fn predictions_match_r() {
             .collect();
         note(
             "survival",
-            worst_deviation(&sv.fit, &from_definition, b_sum, 1.0, NanRule::Finite),
+            worst_deviation(&sv.fit(), &from_definition, b_sum, 1.0, NanRule::Finite),
         );
         note(
             "survival se",
             worst_deviation(
-                sv.se.as_ref().unwrap(),
+                sv.se().as_ref().unwrap(),
                 &se_from_definition,
                 b_se,
                 0.0,
@@ -597,7 +593,7 @@ fn predictions_match_r() {
             note(
                 "survival (survival's fitted form)",
                 worst_deviation(
-                    &pick(&sv.fit),
+                    &pick(&sv.fit()),
                     &pick(&r.expected.survival),
                     b_sum,
                     1.0,
@@ -607,7 +603,7 @@ fn predictions_match_r() {
             note(
                 "survival se (survival's fitted form)",
                 worst_deviation(
-                    &pick(sv.se.as_ref().unwrap()),
+                    &pick(sv.se().as_ref().unwrap()),
                     &pick(&r.expected.survival_se),
                     b_se,
                     0.0,
@@ -623,7 +619,7 @@ fn predictions_match_r() {
             note(
                 "expected new",
                 worst_deviation(
-                    &en.fit,
+                    &en.fit(),
                     r.expected.new_fit.as_ref().unwrap(),
                     b_sum,
                     0.0,
@@ -633,7 +629,7 @@ fn predictions_match_r() {
             note(
                 "expected new se (definition)",
                 worst_deviation(
-                    en.se.as_ref().unwrap(),
+                    en.se().as_ref().unwrap(),
                     r.expected.new_se_definition.as_ref().unwrap(),
                     b_se,
                     0.0,
@@ -644,7 +640,7 @@ fn predictions_match_r() {
                 note(
                     "expected new se (survival)",
                     worst_deviation(
-                        en.se.as_ref().unwrap(),
+                        en.se().as_ref().unwrap(),
                         r.expected.new_se_r.as_ref().unwrap(),
                         b_se,
                         0.0,
@@ -661,9 +657,9 @@ fn predictions_match_r() {
         let flat = |m: &[Vec<f64>]| m.iter().flatten().copied().collect::<Vec<f64>>();
         note(
             "terms",
-            worst_deviation(&tm.fit, &flat(&r.terms.fit), b_lin, 1.0, NanRule::Finite).max(
+            worst_deviation(&tm.fit(), &flat(&r.terms.fit), b_lin, 1.0, NanRule::Finite).max(
                 worst_deviation(
-                    &tn.fit,
+                    &tn.fit(),
                     &flat(&r.terms.new_fit),
                     b_lin,
                     1.0,
@@ -674,14 +670,14 @@ fn predictions_match_r() {
         note(
             "terms se",
             worst_deviation(
-                tm.se.as_ref().unwrap(),
+                tm.se().as_ref().unwrap(),
                 &flat(&r.terms.se),
                 b_se,
                 0.0,
                 NanRule::Finite,
             )
             .max(worst_deviation(
-                tn.se.as_ref().unwrap(),
+                tn.se().as_ref().unwrap(),
                 &flat(&r.terms.new_se),
                 b_se,
                 0.0,
@@ -691,7 +687,7 @@ fn predictions_match_r() {
         note(
             "terms constant",
             worst_deviation(
-                &[tm.constant],
+                &[tm.constant()],
                 &[r.terms.constant],
                 b_lin,
                 1.0,
@@ -710,13 +706,13 @@ fn predictions_match_r() {
         let sf_opts = at_events();
         let curves = survfit(&fitted, &new, &sf_opts).unwrap();
         for (i, rc) in r.survfit.iter().enumerate() {
-            let c = &curves.curves[i];
+            let c = &curves.curves()[i];
             let times = curves.times_of(i).unwrap();
-            assert_eq!(times.time, rc.time, "{name}: curve {i} times");
+            assert_eq!(times.time(), rc.time, "{name}: curve {i} times");
             note(
                 "curve n_risk",
                 worst_deviation(
-                    &times.n_risk,
+                    &times.n_risk(),
                     &rc.n_risk,
                     8.0 * eps * n as f64,
                     0.0,
@@ -725,12 +721,12 @@ fn predictions_match_r() {
             );
             note(
                 "curve n_event",
-                worst_deviation(&times.n_event, &rc.n_event, b_sum, 0.0, NanRule::Finite),
+                worst_deviation(&times.n_event(), &rc.n_event, b_sum, 0.0, NanRule::Finite),
             );
             note(
                 "curve cumhaz",
                 worst_deviation(
-                    &c.cumulative_hazard,
+                    &c.cumulative_hazard(),
                     &rc.cumhaz,
                     b_sum,
                     0.0,
@@ -739,12 +735,12 @@ fn predictions_match_r() {
             );
             note(
                 "curve surv",
-                worst_deviation(&c.survival, &rc.surv, b_sum, 1.0, NanRule::Finite),
+                worst_deviation(&c.survival(), &rc.surv, b_sum, 1.0, NanRule::Finite),
             );
             note(
                 "curve std_err",
                 worst_deviation(
-                    c.se.as_ref().unwrap(),
+                    c.se().as_ref().unwrap(),
                     &rc.std_err,
                     b_se,
                     0.0,
@@ -760,9 +756,9 @@ fn predictions_match_r() {
                 let rl = &rc.ci[key];
                 note(
                     &format!("limits {key}"),
-                    worst_deviation_defined(cc.curves[i].lower.as_ref().unwrap(), &rl.lower, b_se)
+                    worst_deviation_defined(cc.curves()[i].lower().as_ref().unwrap(), &rl.lower, b_se)
                         .max(worst_deviation_defined(
-                            cc.curves[i].upper.as_ref().unwrap(),
+                            cc.curves()[i].upper().as_ref().unwrap(),
                             &rl.upper,
                             b_se,
                         )),
@@ -776,12 +772,12 @@ fn predictions_match_r() {
             note(
                 "limits level 0.9",
                 worst_deviation_defined(
-                    c90.curves[i].lower.as_ref().unwrap(),
+                    c90.curves()[i].lower().as_ref().unwrap(),
                     &rc.ci90.lower,
                     b_se,
                 )
                 .max(worst_deviation_defined(
-                    c90.curves[i].upper.as_ref().unwrap(),
+                    c90.curves()[i].upper().as_ref().unwrap(),
                     &rc.ci90.upper,
                     b_se,
                 )),
@@ -803,12 +799,12 @@ fn predictions_match_r() {
         )
         .unwrap();
         for (i, rc) in r.survfit_alt.curves.iter().enumerate() {
-            let c = &alt.curves[i];
-            assert_eq!(alt.times_of(i).unwrap().time, rc.time);
+            let c = &alt.curves()[i];
+            assert_eq!(alt.times_of(i).unwrap().time(), rc.time);
             note(
                 "alt cumhaz",
                 worst_deviation(
-                    &c.cumulative_hazard,
+                    &c.cumulative_hazard(),
                     &rc.cumhaz,
                     b_sum,
                     0.0,
@@ -817,12 +813,12 @@ fn predictions_match_r() {
             );
             note(
                 "alt surv",
-                worst_deviation(&c.survival, &rc.surv, b_sum, 1.0, NanRule::Finite),
+                worst_deviation(&c.survival(), &rc.surv, b_sum, 1.0, NanRule::Finite),
             );
             note(
                 "alt std_err",
                 worst_deviation(
-                    c.se.as_ref().unwrap(),
+                    c.se().as_ref().unwrap(),
                     &rc.std_err,
                     b_se,
                     0.0,
@@ -831,8 +827,8 @@ fn predictions_match_r() {
             );
             note(
                 "alt limits",
-                worst_deviation_defined(c.lower.as_ref().unwrap(), &rc.lower, b_se).max(
-                    worst_deviation_defined(c.upper.as_ref().unwrap(), &rc.upper, b_se),
+                worst_deviation_defined(c.lower().as_ref().unwrap(), &rc.lower, b_se).max(
+                    worst_deviation_defined(c.upper().as_ref().unwrap(), &rc.upper, b_se),
                 ),
             );
         }
@@ -871,18 +867,18 @@ fn predictions_match_r() {
         }
         let cm = survfit(&fitted, &nm, &sf_opts).unwrap();
         let mut offset = 0;
-        for (k, c) in cm.curves.iter().enumerate() {
+        for (k, c) in cm.curves().iter().enumerate() {
             let len = r.survfit_means.strata[k];
             let sl = offset..offset + len;
             offset += len;
             assert_eq!(
-                cm.times_of(k).unwrap().time,
-                r.survfit_means.time[sl.clone()]
+                cm.times_of(k).unwrap().time(),
+                &r.survfit_means.time[sl.clone()]
             );
             note(
                 "means curve cumhaz",
                 worst_deviation(
-                    &c.cumulative_hazard,
+                    &c.cumulative_hazard(),
                     &r.survfit_means.cumhaz[sl.clone()],
                     b_sum,
                     0.0,
@@ -892,7 +888,7 @@ fn predictions_match_r() {
             note(
                 "means curve surv",
                 worst_deviation(
-                    &c.survival,
+                    &c.survival(),
                     &r.survfit_means.surv[sl.clone()],
                     b_sum,
                     1.0,
@@ -902,7 +898,7 @@ fn predictions_match_r() {
             note(
                 "means curve std_err",
                 worst_deviation(
-                    c.se.as_ref().unwrap(),
+                    c.se().as_ref().unwrap(),
                     &r.survfit_means.std_err[sl.clone()],
                     b_se,
                     0.0,
@@ -912,12 +908,12 @@ fn predictions_match_r() {
             note(
                 "means curve limits",
                 worst_deviation_defined(
-                    c.lower.as_ref().unwrap(),
+                    c.lower().as_ref().unwrap(),
                     &r.survfit_means.lower[sl.clone()],
                     b_se,
                 )
                 .max(worst_deviation_defined(
-                    c.upper.as_ref().unwrap(),
+                    c.upper().as_ref().unwrap(),
                     &r.survfit_means.upper[sl.clone()],
                     b_se,
                 )),

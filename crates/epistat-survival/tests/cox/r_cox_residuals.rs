@@ -63,11 +63,13 @@ use std::collections::HashMap;
 
 use epistat_linalg::Mat;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{
-    Collapse, CoxModelFit, CoxOptions, CoxResidualKind, CoxResiduals, ResidualOptions, Ties,
-    ZphOptions, ZphTransform, fit, residuals, zph,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::cox::{Collapse, CoxModelFit, CoxResidualKind, CoxResiduals, ZphTransform};
+use epistat_survival::engine::cox::{residuals, zph};
+use crate::common::fit;
+use epistat_survival::Cox;
+use epistat_survival::engine::cox::{ResidualOptions, ZphOptions};
+use epistat_survival::CoxTies;
 use epistat_testkit::{load_json, na_f64_vec};
 use serde::Deserialize;
 
@@ -183,7 +185,7 @@ struct Setup<'a> {
     x: Mat<f64>,
     status: Vec<i32>,
     fit: CoxModelFit,
-    ties: Ties,
+    ties: CoxTies,
     /// `bx = 2 bound X`, `ne = n eps`, `rel = bx + ne`, and `bound`.
     bx: f64,
     ne: f64,
@@ -257,13 +259,13 @@ fn cumulative_scale(ds: &Dataset, r: &RFit, x: &Mat<f64>) -> Vec<f64> {
 fn build<'a>(ds: &'a Dataset, status: &'a [i32], r: &RFit, cluster: bool) -> SurvData<'a> {
     let mut builder = SurvData::builder(&ds.stop, status);
     if r.use_start {
-        builder = builder.start(&ds.start);
+        builder = builder.entry(&ds.start);
     }
     if r.use_strata {
-        builder = builder.stratum(&ds.stratum);
+        builder = builder.strata(&ds.stratum);
     }
     if r.use_weights {
-        builder = builder.case_weights(epistat_survival::CaseWeights::new(&ds.weight).unwrap());
+        builder = builder.weights(epistat_survival::CaseWeights::new(&ds.weight).unwrap());
     }
     if cluster && r.use_cluster {
         builder = builder.cluster(&ds.id);
@@ -278,14 +280,11 @@ fn setup<'a>(reference: &'a Reference, r: &'a RFit) -> Setup<'a> {
     let x = Mat::from_fn(n, p, |i, j| ds.columns[&r.columns[j]][i]);
     let status: Vec<i32> = ds.event.iter().map(|&e| i32::from(e)).collect();
     let ties = if r.ties == "efron" {
-        Ties::Efron
+        CoxTies::Efron
     } else {
-        Ties::Breslow
+        CoxTies::Breslow
     };
-    let opts = CoxOptions {
-        ties,
-        ..CoxOptions::default()
-    };
+    let opts = crate::common::cox().ties(ties);
     let data = build(ds, &status, r, true);
     let model = fit(&data, x.as_ref(), &opts).unwrap();
     let bound = 8.0 * r.information_condition * EPS;
@@ -316,11 +315,8 @@ fn setup<'a>(reference: &'a Reference, r: &'a RFit) -> Setup<'a> {
 }
 
 impl Setup<'_> {
-    fn opts(&self) -> CoxOptions {
-        CoxOptions {
-            ties: self.ties,
-            ..CoxOptions::default()
-        }
+    fn opts(&self) -> Cox {
+        crate::common::cox().ties(self.ties)
     }
 
     fn data(&self) -> SurvData<'_> {
@@ -341,14 +337,14 @@ impl Setup<'_> {
     fn residuals_by_codes(&self, kind: CoxResidualKind, weighted: Option<bool>) -> CoxResiduals {
         let mut builder = SurvData::builder(&self.ds.stop, &self.status);
         if self.r.use_start {
-            builder = builder.start(&self.ds.start);
+            builder = builder.entry(&self.ds.start);
         }
         if self.r.use_strata {
-            builder = builder.stratum(&self.ds.stratum);
+            builder = builder.strata(&self.ds.stratum);
         }
         if self.r.use_weights {
             builder =
-                builder.case_weights(epistat_survival::CaseWeights::new(&self.ds.weight).unwrap());
+                builder.weights(epistat_survival::CaseWeights::new(&self.ds.weight).unwrap());
         }
         let grouped = builder.cluster(&self.ds.grp).build().unwrap();
         self.residuals_on(&grouped, kind, weighted, Collapse::Cluster)
@@ -364,11 +360,11 @@ impl Setup<'_> {
         let opts = ResidualOptions {
             weighted,
             collapse,
-            ..ResidualOptions::new(kind, self.opts())
+            ..ResidualOptions::new(kind)
         };
         let got = residuals(data, self.x.as_ref(), &self.fit, &opts).unwrap();
-        if got.columns.len() == self.p {
-            for (j, column) in got.columns.iter().enumerate() {
+        if got.columns().len() == self.p {
+            for (j, column) in got.columns().iter().enumerate() {
                 assert_eq!(
                     column.is_none(),
                     self.aliased(j),
@@ -491,10 +487,10 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
     // Martingale, unweighted and weighted.
     for (weighted, expected) in [(false, &r.martingale), (true, &r.martingale_weighted)] {
         let got = s.residuals(CoxResidualKind::Martingale, Some(weighted), Collapse::None);
-        assert_eq!(got.rows, rows.iter().map(|&i| i as u32).collect::<Vec<_>>());
+        assert_eq!(got.rows(), rows.iter().map(|&i| i as u32).collect::<Vec<_>>());
         let w = |i: usize| if weighted { s.weight(i) } else { 1.0 };
         let value = worst_column(
-            got.columns[0].as_ref(),
+            got.columns()[0].as_ref(),
             &|i| Some(expected[i]),
             n,
             &|i| s.bx * (1.0 + mart[i].abs()) + s.ne * s.cs[i] * w(i),
@@ -503,13 +499,13 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
         worst.add(&format!("{name} martingale weighted={weighted}"), value);
     }
     let by_default = s.residuals(CoxResidualKind::Martingale, None, Collapse::None);
-    assert_eq!(by_default.columns[0].as_ref().unwrap().len(), n);
+    assert_eq!(by_default.columns()[0].as_ref().unwrap().len(), n);
 
     // Deviance. The derivative is evaluated at R's martingale residual.
     let status: Vec<f64> = s.status.iter().map(|&e| f64::from(e)).collect();
     let got = s.residuals(CoxResidualKind::Deviance, None, Collapse::None);
     let value = worst_column(
-        got.columns[0].as_ref(),
+        got.columns()[0].as_ref(),
         &|i| Some(r.deviance[i]),
         n,
         &|i| s.bx * (1.0 + mart[i].abs()) + s.ne * s.cs[i] * deviance(mart[i], status[i]).1,
@@ -524,7 +520,7 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
     for (weighted, expected) in [(false, &r.score), (true, &r.score_weighted)] {
         let got = s.residuals(CoxResidualKind::Score, Some(weighted), Collapse::None);
         let mut value = 0.0f64;
-        for (j, column) in got.columns.iter().enumerate().take(p) {
+        for (j, column) in got.columns().iter().enumerate().take(p) {
             value = value.max(worst_column(
                 column.as_ref(),
                 &|i| entry(expected, i, j),
@@ -560,7 +556,7 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
         let got = s.residuals(kind, weighted, Collapse::None);
         let w = weighted.unwrap_or(true);
         let mut value = 0.0f64;
-        for (j, column) in got.columns.iter().enumerate().take(p) {
+        for (j, column) in got.columns().iter().enumerate().take(p) {
             let se = if kind == CoxResidualKind::Dfbetas {
                 s.v(j, j).sqrt()
             } else {
@@ -581,14 +577,14 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
     let events = r.schoenfeld_time.len();
     for (weighted, expected) in [(false, &r.schoenfeld), (true, &r.schoenfeld_weighted)] {
         let got = s.residuals(CoxResidualKind::Schoenfeld, Some(weighted), Collapse::None);
-        assert_eq!(got.time, r.schoenfeld_time, "{name}: event times");
-        assert_eq!(got.rows, r.schoenfeld_row, "{name}: rows of the events");
+        assert_eq!(got.time(), r.schoenfeld_time, "{name}: event times");
+        assert_eq!(got.rows(), r.schoenfeld_row, "{name}: rows of the events");
         assert_eq!(
-            got.stratum, r.schoenfeld_stratum,
+            got.stratum(), r.schoenfeld_stratum,
             "{name}: strata of the events"
         );
         let mut value = 0.0f64;
-        for (j, column) in got.columns.iter().enumerate().take(p) {
+        for (j, column) in got.columns().iter().enumerate().take(p) {
             value = value.max(worst_column(
                 column.as_ref(),
                 &|e| entry(expected, e, j),
@@ -611,7 +607,7 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
         let got = s.residuals(CoxResidualKind::ScaledSchoenfeld, None, Collapse::None);
         let d = events as f64;
         let mut value = 0.0f64;
-        for (j, column) in got.columns.iter().enumerate().take(p) {
+        for (j, column) in got.columns().iter().enumerate().take(p) {
             value = value.max(worst_column(
                 column.as_ref(),
                 &|e| entry(expected, e, j),
@@ -658,8 +654,8 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
             Some(collapse) => s.residuals(kind, weighted, collapse),
             None => s.residuals_by_codes(kind, weighted),
         };
-        assert!(got.rows.is_empty(), "{label}");
-        assert_eq!(got.groups, expect_groups, "{label}: groups");
+        assert!(got.rows().is_empty(), "{label}");
+        assert_eq!(got.groups(), expect_groups, "{label}: groups");
         let columns = if matches!(
             kind,
             CoxResidualKind::Martingale | CoxResidualKind::Deviance
@@ -669,7 +665,7 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
             p
         };
         let mut value = 0.0f64;
-        for (j, column) in got.columns.iter().enumerate().take(columns) {
+        for (j, column) in got.columns().iter().enumerate().take(columns) {
             let tols = if collapse.is_none() {
                 tol_sum(&|i| tol_rows(i, j))
             } else {
@@ -771,7 +767,7 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
         .collect();
     let got = s.residuals_by_codes(CoxResidualKind::Deviance, None);
     let tols = tol_sum(&|i| s.bx * (1.0 + mart[i].abs()) + s.ne * s.cs[i]);
-    let ours = got.columns[0].as_ref().unwrap();
+    let ours = got.columns()[0].as_ref().unwrap();
     let mut value = 0.0f64;
     for g in 0..groups.len() {
         let (expected, slope) = deviance(m_groups[g], r.status_collapse_codes[g]);
@@ -859,7 +855,7 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
         for (g, m) in m_clusters.iter().enumerate() {
             let (expected, slope) = deviance(m[0].unwrap(), status[g]);
             value = value
-                .max((got.columns[0].as_ref().unwrap()[g] - expected).abs() / (tols[g] * slope));
+                .max((got.columns()[0].as_ref().unwrap()[g] - expected).abs() / (tols[g] * slope));
         }
         worst.add(&format!("{name} collapse cluster deviance"), value);
     }
@@ -890,37 +886,37 @@ fn check_zph(s: &Setup<'_>, worst: &mut Worst) {
         };
         let got = zph(&s.data(), s.x.as_ref(), &s.fit, &opts).unwrap();
         let label = format!("{name} zph {} singledf {}", z.transform, z.singledf);
-        let nterm = got.terms.len();
+        let nterm = got.terms().len();
         assert_eq!(z.table.len(), nterm + 1, "{label}: rows of the table");
         // Terms: columns of the design, aliased ones removed.
         let expected_terms: Vec<Vec<usize>> = match &groups {
             Some(g) => g.clone(),
             None => kept.iter().map(|&j| vec![j]).collect(),
         };
-        assert_eq!(got.terms, expected_terms, "{label}: terms");
+        assert_eq!(got.terms(), expected_terms, "{label}: terms");
         let kz = 4.0 * z.kappa * s.rel;
         // Table: statistic, df, p, for each term and then the model.
         let mut value = 0.0f64;
         for i in 0..=nterm {
-            let test = if i < nterm { got.tests[i] } else { got.global };
+            let test = if i < nterm { got.tests()[i] } else { got.global() };
             let test = test.unwrap_or_else(|| panic!("{label}: test {i} is None"));
             let (stat, df, p_value) = (z.table[i][0], z.table[i][1], z.table[i][2]);
-            assert!((test.df as f64 - df).abs() < 0.5, "{label}: df {i}");
+            assert!((test.df().unwrap() - df).abs() < 0.5, "{label}: df {i}");
             let tol = kz * stat.max(1.0);
-            let ratio = (test.statistic - stat).abs() / tol;
+            let ratio = (test.statistic().unwrap() - stat).abs() / tol;
             assert!(
                 ratio <= 1.0,
                 "{label}: statistic {i}: {} vs {stat}, tolerance {tol}",
-                test.statistic
+                test.statistic().unwrap()
             );
             value = value.max(ratio);
             let band = chi_square_sf((stat - tol).max(0.0), df) - chi_square_sf(stat + tol, df)
                 + 64.0 * EPS;
-            let ratio = (test.p_value - p_value).abs() / band;
+            let ratio = (test.p_value().unwrap() - p_value).abs() / band;
             assert!(
                 ratio <= 1.0,
                 "{label}: p {i}: {} vs {p_value}",
-                test.p_value
+                test.p_value().unwrap()
             );
             value = value.max(ratio);
         }
@@ -930,7 +926,7 @@ fn check_zph(s: &Setup<'_>, worst: &mut Worst) {
         // tied events of data with delayed entry by descending row; they are
         // matched by row.
         let events = z.time.len();
-        assert_eq!(got.time.len(), events, "{label}: events");
+        assert_eq!(got.time().len(), events, "{label}: events");
         let mut by_row: HashMap<u32, usize> = HashMap::new();
         for (e, &row) in z.row.iter().enumerate() {
             by_row.insert(row, e);
@@ -939,14 +935,14 @@ fn check_zph(s: &Setup<'_>, worst: &mut Worst) {
         codes.sort_unstable();
         codes.dedup();
         let mut value = 0.0f64;
-        for (e, &row) in got.rows.iter().enumerate() {
+        for (e, &row) in got.rows().iter().enumerate() {
             let r = *by_row
                 .get(&row)
                 .unwrap_or_else(|| panic!("{label}: row {row} is not an event of R"));
-            assert_eq!(got.time[e].to_bits(), z.time[r].to_bits(), "{label}: time");
+            assert_eq!(got.time()[e].to_bits(), z.time[r].to_bits(), "{label}: time");
             if s.r.use_strata {
                 assert_eq!(
-                    got.stratum[e],
+                    got.stratum()[e],
                     codes[z.stratum[r] as usize - 1],
                     "{label}: stratum"
                 );
@@ -954,8 +950,8 @@ fn check_zph(s: &Setup<'_>, worst: &mut Worst) {
             // The transformed time: the Kaplan-Meier value is a product of up
             // to n factors, the rank and the identity are exact.
             let tol = (s.n as f64 + 4.0) * EPS * z.x[r].abs().max(1.0);
-            let ratio = (got.x[e] - z.x[r]).abs() / tol;
-            assert!(ratio <= 1.0, "{label}: x {} vs {}", got.x[e], z.x[r]);
+            let ratio = (got.x()[e] - z.x[r]).abs() / tol;
+            assert!(ratio <= 1.0, "{label}: x {} vs {}", got.x()[e], z.x[r]);
             value = value.max(ratio);
         }
         worst.add(&format!("{label} x"), value);
@@ -963,22 +959,22 @@ fn check_zph(s: &Setup<'_>, worst: &mut Worst) {
         let var_scale = |i: usize, k: usize| (z.var[i][i] * z.var[k][k]).sqrt();
         let mut value = 0.0f64;
         for i in 0..nterm {
-            let beta = if got.terms[i].len() == 1 {
-                s.r.coefficients[got.terms[i][0]]
+            let beta = if got.terms()[i].len() == 1 {
+                s.r.coefficients[got.terms()[i][0]]
             } else {
                 1.0
             };
-            for (e, &row) in got.rows.iter().enumerate() {
+            for (e, &row) in got.rows().iter().enumerate() {
                 let r = by_row[&row];
                 let expected = z.y[r][i];
-                match (got.y[i][e], expected) {
+                match (got.y()[i][e], expected) {
                     (None, None) => {}
                     (Some(g), Some(x)) => {
-                        let xterm: f64 = got.terms[i]
+                        let xterm: f64 = got.terms()[i]
                             .iter()
                             .map(|&j| {
                                 s.xmax[j]
-                                    * if got.terms[i].len() == 1 {
+                                    * if got.terms()[i].len() == 1 {
                                         1.0
                                     } else {
                                         s.r.coefficients[j].abs()
@@ -999,7 +995,7 @@ fn check_zph(s: &Setup<'_>, worst: &mut Worst) {
         let mut value = 0.0f64;
         for (i, row) in z.var.iter().enumerate().take(nterm) {
             for (k, &want) in row.iter().enumerate().take(nterm) {
-                let g = got.covariance.get(i, k).unwrap();
+                let g = got.covariance().get(i, k).unwrap();
                 value = value.max((g - want).abs() / (kz * var_scale(i, k)));
             }
         }

@@ -2,20 +2,23 @@
 //! and the term predictions of `survreg` give identical bits in rayon pools of
 //! 1, 2, 3, 4 and 8 threads.
 
+use epistat_core::Fitted;
+use epistat_core::StandardErrors;
+use epistat_core::Vcov;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
+use epistat_survival::engine::SurvData;
 use epistat_survival::cox::Collapse;
-use epistat_survival::survreg::{
-    DfbetaOptions, Distribution, SurvregOptions, SurvregPredictOptions, SurvregPredictType,
-    TermsReference, fit,
-};
+use epistat_survival::engine::survreg::{DfbetaOptions, SurvregPredictOptions};
+use crate::common::survreg_fit;
+use epistat_survival::survreg::{Distribution, SurvregPredictType, TermsReference};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn survreg_extra_options() {
     let n = 1200;
-    let mut rng = Stream::seeded(47);
+    let mut rng = Stream::seeded(Seed(47));
     let (mut lower, mut upper, mut weight, mut stratum, mut cluster, mut a, mut offset) = (
         Vec::new(),
         Vec::new(),
@@ -60,41 +63,35 @@ fn survreg_extra_options() {
         .offset(&offset)
         .build()
         .unwrap();
-    let options = SurvregOptions {
-        distribution: Distribution::StudentT,
-        df: Some(5.0),
-        ..SurvregOptions::default()
-    };
+    let options = crate::common::survreg().distribution(Distribution::StudentT).df(5.0);
     assert_same_on_pools(&POOLS, || {
-        let f = fit(&data, design.as_ref(), &options).unwrap();
-        assert!(f.converged && f.robust_covariance.is_some());
+        let f = survreg_fit(&data, design.as_ref(), &options).unwrap();
+        assert!(f.diagnostics().converged().unwrap());
         let mut out: Vec<f64> = f
-            .coefficients
+            .estimates()
             .iter()
             .map(|c| c.unwrap_or(f64::NAN))
             .collect();
-        out.extend(&f.log_scale);
+        out.extend(f.log_scale());
         out.extend(
-            f.covariance
+            f.covariance()
                 .as_slice()
                 .iter()
                 .map(|v| v.unwrap_or(f64::NAN)),
         );
         out.extend(
-            f.robust_covariance
-                .as_ref()
-                .unwrap()
+            f.robust_covariance()
                 .as_slice()
                 .iter()
                 .map(|v| v.unwrap_or(f64::NAN)),
         );
         out.extend([
-            f.log_likelihood,
-            f.null_log_likelihood,
-            f64::from(u32::try_from(f.iterations).unwrap()),
+            f.log_likelihood(),
+            f.null_log_likelihood(),
+            f64::from(u32::try_from(f.diagnostics().convergence().unwrap().iterations).unwrap()),
         ]);
-        out.extend(&f.linear_predictors);
-        out.extend(&f.column_means);
+        out.extend(f.linear_predictors());
+        out.extend(f.column_means());
         for kind in [
             SurvregPredictType::Quantile { p: vec![0.1, 0.9] },
             SurvregPredictType::Terms {
@@ -107,16 +104,16 @@ fn survreg_extra_options() {
                     design.as_ref(),
                     &SurvregPredictOptions {
                         kind,
-                        se_fit: true,
+                        se: StandardErrors::Compute,
                         strata: Some(stratum.clone()),
                         offset: Some(offset.clone()),
-                        robust: true,
+                        vcov: Vcov::Robust,
                         ..Default::default()
                     },
                 )
                 .unwrap();
-            out.extend(p.fit);
-            out.extend(p.se.unwrap());
+            out.extend(p.fit());
+            out.extend(p.se().unwrap());
         }
         for options in [
             DfbetaOptions::default(),
@@ -130,7 +127,7 @@ fn survreg_extra_options() {
             out.extend(
                 f.dfbeta(&data, design.as_ref(), &options)
                     .unwrap()
-                    .values
+                    .values()
                     .iter()
                     .map(|v| v.unwrap_or(f64::NAN)),
             );

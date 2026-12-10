@@ -3,11 +3,11 @@
 //! estimate.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{
-    Collapse, CoxModelFit, CoxOptions, CoxResidualKind, ResidualOptions, ZphOptions, ZphTransform,
-    fit, residuals, zph,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::cox::{Collapse, CoxModelFit, CoxResidualKind, ZphTransform};
+use epistat_survival::engine::cox::{residuals, zph};
+use crate::common::fit;
+use epistat_survival::engine::cox::{ResidualOptions, ZphOptions};
 
 const STOP: [f64; 12] = [1., 2., 2., 3., 4., 4., 5., 6., 7., 7., 8., 9.];
 const STATUS: [i32; 12] = [1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1];
@@ -21,11 +21,11 @@ fn x_matrix(values: &[f64]) -> Mat<f64> {
 }
 
 fn model(data: &SurvData<'_>, x: &Mat<f64>) -> CoxModelFit {
-    fit(data, x.as_ref(), &CoxOptions::default()).unwrap()
+    fit(data, x.as_ref(), &crate::common::cox()).unwrap()
 }
 
 fn options(kind: CoxResidualKind) -> ResidualOptions {
-    ResidualOptions::new(kind, CoxOptions::default())
+    ResidualOptions::new(kind)
 }
 
 #[test]
@@ -42,7 +42,7 @@ fn rows_of_weight_zero_are_dropped() {
     }
     let small = SurvData::builder(&STOP, &STATUS).build().unwrap();
     let big = SurvData::builder(&stop, &status)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let (xs, xb) = (x_matrix(&X), x_matrix(&values));
@@ -60,9 +60,9 @@ fn rows_of_weight_zero_are_dropped() {
     ] {
         let a = residuals(&small, xs.as_ref(), &ms, &options(kind)).unwrap();
         let b = residuals(&big, xb.as_ref(), &mb, &options(kind)).unwrap();
-        assert_eq!((b.n_rows, b.n_used), (15, 12), "{kind:?}");
-        assert_eq!(a.rows, b.rows, "{kind:?}");
-        for (ca, cb) in a.columns.iter().zip(&b.columns) {
+        assert_eq!((b.n_rows(), b.n_used()), (15, 12), "{kind:?}");
+        assert_eq!(a.rows(), b.rows(), "{kind:?}");
+        for (ca, cb) in a.columns().iter().zip(b.columns()) {
             for (u, v) in ca.as_ref().unwrap().iter().zip(cb.as_ref().unwrap()) {
                 assert!(
                     (u - v).abs() <= 1e-12 * u.abs().max(1.0),
@@ -73,10 +73,10 @@ fn rows_of_weight_zero_are_dropped() {
     }
     let a = zph(&small, xs.as_ref(), &ms, &ZphOptions::default()).unwrap();
     let b = zph(&big, xb.as_ref(), &mb, &ZphOptions::default()).unwrap();
-    assert_eq!(a.time, b.time);
-    assert_eq!(a.n_used, b.n_used);
-    let (ta, tb) = (a.global.unwrap(), b.global.unwrap());
-    assert!((ta.statistic - tb.statistic).abs() <= 1e-10 * ta.statistic.max(1.0));
+    assert_eq!(a.time(), b.time());
+    assert_eq!(a.n_used(), b.n_used());
+    let (ta, tb) = (a.global().unwrap(), b.global().unwrap());
+    assert!((ta.statistic().unwrap() - tb.statistic().unwrap()).abs() <= 1e-10 * ta.statistic().unwrap().max(1.0));
 }
 
 #[test]
@@ -106,9 +106,9 @@ fn collapsing_adds_up() {
     )
     .unwrap();
     // The groups come out under the caller's codes.
-    assert_eq!(grouped.groups, [10, 11, 12, 13]);
+    assert_eq!(grouped.groups(), [10, 11, 12, 13]);
     let by_hand = |g: usize| -> f64 {
-        rows.columns[0]
+        rows.columns()[0]
             .as_ref()
             .unwrap()
             .iter()
@@ -118,12 +118,12 @@ fn collapsing_adds_up() {
             .sum()
     };
     for g in 0..4 {
-        let got = grouped.columns[0].as_ref().unwrap()[g];
+        let got = grouped.columns()[0].as_ref().unwrap()[g];
         assert!((got - by_hand(g)).abs() < 1e-14, "{got} {}", by_hand(g));
     }
     // The martingale residuals of an Efron or Breslow fit add up to the number
     // of events less the expected number, which is 0 at the maximum.
-    let total: f64 = rows.columns[0].as_ref().unwrap().iter().sum();
+    let total: f64 = rows.columns()[0].as_ref().unwrap().iter().sum();
     assert!(total.abs() < 1e-9, "{total}");
 }
 
@@ -184,7 +184,7 @@ fn a_fit_without_an_estimate_has_no_residuals() {
     let data = SurvData::builder(&STOP, &status).build().unwrap();
     let x = x_matrix(&X);
     let fitted = model(&data, &x);
-    assert!(fitted.coefficients().iter().all(Option::is_none));
+    assert!(fitted.estimates().iter().all(Option::is_none));
     assert!(
         residuals(
             &data,
@@ -221,7 +221,7 @@ fn zph_refuses_invalid_terms_and_a_log_of_zero() {
     let status = [1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1];
     let start = [-1.0; 12];
     let with_zero = SurvData::builder(&zero, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     let fitted = model(&with_zero, &x);

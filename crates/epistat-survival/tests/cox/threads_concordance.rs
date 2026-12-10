@@ -6,9 +6,11 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::concordance::{ConcordanceOptions, TimeWeight, estimate};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::concordance::{ConcordanceOptions, estimate};
+use epistat_survival::concordance::{RowInfluence, ScoreDirection, TimeWeight};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 /// Strata, a cluster, case weights with zeros, fractional and tied times,
@@ -16,7 +18,7 @@ use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 #[test]
 fn estimate_and_influence() {
     let n = 4001;
-    let mut rng = Stream::seeded(41);
+    let mut rng = Stream::seeded(Seed(41));
     let mut start = Vec::new();
     let mut stop = Vec::new();
     let mut status = Vec::new();
@@ -51,42 +53,42 @@ fn estimate_and_influence() {
                 continue;
             }
             let mut builder = SurvData::builder(&stop, &status)
-                .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-                .stratum(&stratum)
+                .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+                .strata(&stratum)
                 .cluster(&cluster);
             if delayed {
-                builder = builder.start(&start);
+                builder = builder.entry(&start);
             }
             let data = builder.build().unwrap();
             let opts = ConcordanceOptions {
                 time_weight: kind,
-                reverse: true,
+                reverse: ScoreDirection::ShorterSurvival,
                 ymax: Some(1.2),
-                influence: true,
+                influence: RowInfluence::Keep,
                 ..ConcordanceOptions::default()
             };
             assert_same_on_pools(&POOLS, || {
                 let r = estimate(&data, &score, &opts).unwrap();
-                let c = r.counts;
+                let c = r.counts();
                 let mut out = vec![
-                    c.concordant,
-                    c.discordant,
-                    c.tied_x,
-                    c.tied_y,
-                    c.tied_xy,
-                    absent(r.concordance),
-                    absent(r.variance),
-                    absent(r.cox_variance),
+                    c.concordant(),
+                    c.discordant(),
+                    c.tied_x(),
+                    c.tied_y(),
+                    c.tied_xy(),
+                    absent(r.concordance()),
+                    absent(r.variance()),
+                    absent(r.cox_variance()),
                 ];
-                out.extend(r.strata.iter().flat_map(|s| {
+                out.extend(r.strata().iter().flat_map(|s| {
                     [
-                        f64::from(s.code),
-                        s.counts.concordant,
-                        s.counts.discordant,
-                        s.counts.tied_x,
+                        f64::from(s.code()),
+                        s.counts().concordant(),
+                        s.counts().discordant(),
+                        s.counts().tied_x(),
                     ]
                 }));
-                out.extend(r.influence.unwrap().column(0));
+                out.extend(r.influence().unwrap().column(0));
                 out
             });
         }

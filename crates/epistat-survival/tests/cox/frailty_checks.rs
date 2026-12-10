@@ -3,14 +3,21 @@
 //! model, the end states of the searches, and the profile score with the
 //! estimate, interval and standard error it gives for Breslow ties.
 
-use epistat_core::{Classify, ErrorKind};
+use epistat_core::Fitted;
+use epistat_survival::Seed;
+use epistat_core::{Classify, Concept, ErrorKind};
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::cox::{
-    self, Collapse, CoxOptions, CoxResidualKind, ResidualOptions, Ties, residuals,
-};
-use epistat_survival::frailty::{FrailtyMethod, FrailtyOptions, Theta, ThetaStatus, fit};
-use epistat_survival::{Error, SurvBuf, SurvData};
+use epistat_survival::CoxTies;
+use epistat_survival::cox::{Collapse, CoxResidualKind};
+use epistat_survival::frailty::ThetaInterval;
+use epistat_survival::engine::cox::residuals;
+use epistat_survival::engine::cox::ResidualOptions;
+use epistat_survival::frailty::{FrailtyMethod, Theta, ThetaStatus};
+use epistat_survival::Frailty;
+use crate::common::frailty_fit as fit;
+use epistat_survival::Error;
+use epistat_survival::engine::{SurvBuf, SurvData};
 
 struct Sim {
     time: Vec<f64>,
@@ -21,7 +28,7 @@ struct Sim {
 }
 
 fn simulate(g: usize, seed: u64) -> Sim {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let (mut time, mut status, mut cluster, mut weight) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut rows = Vec::new();
@@ -57,12 +64,8 @@ fn data(s: &Sim) -> SurvBuf {
         .unwrap()
 }
 
-fn fixed(theta: f64, ties: Ties) -> FrailtyOptions {
-    FrailtyOptions {
-        ties,
-        theta: Theta::Fixed(theta),
-        ..FrailtyOptions::default()
-    }
+fn fixed(theta: f64, ties: CoxTies) -> Frailty {
+    crate::common::frailty().ties(ties).theta(Theta::Fixed(theta))
 }
 
 #[test]
@@ -71,32 +74,29 @@ fn refuses_what_is_not_defined() {
     let buf = data(&s);
     let d = buf.as_data();
     let no_cluster = SurvData::builder(&s.time, &s.status).build().unwrap();
-    assert!(fit(&no_cluster, s.x.as_ref(), &fixed(0.5, Ties::Efron)).is_err());
-    assert!(fit(&d, s.x.as_ref(), &fixed(0.5, Ties::Exact)).is_err());
-    assert!(fit(&d, s.x.as_ref(), &fixed(-0.1, Ties::Efron)).is_err());
-    assert!(fit(&d, s.x.as_ref(), &fixed(f64::NAN, Ties::Efron)).is_err());
-    let em_efron = FrailtyOptions {
-        method: FrailtyMethod::Em {
+    assert!(fit(&no_cluster, s.x.as_ref(), &fixed(0.5, CoxTies::Efron)).is_err());
+    assert!(fit(&d, s.x.as_ref(), &fixed(0.5, CoxTies::Exact)).is_err());
+    assert!(fit(&d, s.x.as_ref(), &fixed(-0.1, CoxTies::Efron)).is_err());
+    assert!(fit(&d, s.x.as_ref(), &fixed(f64::NAN, CoxTies::Efron)).is_err());
+    let em_efron = fixed(0.5, CoxTies::Efron).method(FrailtyMethod::Em {
             max_iterations: 10,
             tolerance: 1e-10,
-        },
-        ..fixed(0.5, Ties::Efron)
-    };
+        });
     assert!(fit(&d, s.x.as_ref(), &em_efron).is_err());
     let mut w = s.weight.clone();
     w[0] = 2.0;
     let weighted = SurvBuf::builder(s.time.clone(), s.status.clone())
         .cluster(s.cluster.clone())
-        .weight(w)
+        .weights(w)
         .build()
         .unwrap();
-    let profile = FrailtyOptions::default();
+    let profile = crate::common::frailty();
     assert!(fit(&weighted.as_data(), s.x.as_ref(), &profile).is_err());
-    let at_fixed = fit(&weighted.as_data(), s.x.as_ref(), &fixed(0.5, Ties::Efron)).unwrap();
-    assert!(at_fixed.marginal_log_likelihood.is_none());
-    assert!(at_fixed.cox_log_likelihood.is_none());
+    let at_fixed = fit(&weighted.as_data(), s.x.as_ref(), &fixed(0.5, CoxTies::Efron)).unwrap();
+    assert!(at_fixed.marginal_log_likelihood().is_none());
+    assert!(at_fixed.cox_log_likelihood().is_none());
     let short = Mat::<f64>::zeros(3, 2);
-    assert!(fit(&d, short.as_ref(), &fixed(0.5, Ties::Efron)).is_err());
+    assert!(fit(&d, short.as_ref(), &fixed(0.5, CoxTies::Efron)).is_err());
 }
 
 /// Theta = 0 is the Cox model, which `cox::fit` fits by its own Newton
@@ -106,28 +106,24 @@ fn theta_zero_is_the_cox_model() {
     let s = simulate(60, 2);
     let buf = data(&s);
     let d = buf.as_data();
-    for ties in [Ties::Breslow, Ties::Efron] {
+    for ties in [CoxTies::Breslow, CoxTies::Efron] {
         let f = fit(&d, s.x.as_ref(), &fixed(0.0, ties)).unwrap();
-        let c = cox::fit(
+        let c = crate::common::fit(
             &d,
             s.x.as_ref(),
-            &CoxOptions {
-                ties,
-                tolerance: 1e-14,
-                ..CoxOptions::default()
-            },
+            &crate::common::cox().ties(ties).tolerance(1e-14),
         )
         .unwrap();
         for k in 0..2 {
             let se = c.se(epistat_core::VarianceKind::ModelBased).unwrap()[k].unwrap();
-            assert!((f.coefficients[k].unwrap() - c.coefficients()[k].unwrap()).abs() <= 1e-9 * se);
-            assert!((f.se[k].unwrap() - se).abs() <= 1e-9 * se);
-            assert_eq!(f.se[k], f.diagonal_se[k]);
+            assert!((f.estimates()[k].unwrap() - c.estimates()[k].unwrap()).abs() <= 1e-9 * se);
+            assert!((f.se()[k].unwrap() - se).abs() <= 1e-9 * se);
+            assert_eq!(f.se()[k], f.diagonal_se()[k]);
         }
         let l = c.log_likelihood().unwrap();
-        assert!((f.log_partial_likelihood - l).abs() <= 1e-12 * l.abs());
-        assert!(f.frailties.iter().all(|w| *w == Some(0.0)));
-        assert_eq!(f.kendall_tau.to_bits(), 0.0_f64.to_bits());
+        assert!((f.log_partial_likelihood() - l).abs() <= 1e-12 * l.abs());
+        assert!(f.frailties().iter().all(|w| *w == Some(0.0)));
+        assert_eq!(f.kendall_tau().to_bits(), 0.0_f64.to_bits());
     }
 }
 
@@ -144,12 +140,12 @@ fn aliased_columns_and_empty_clusters() {
     });
     let buf = data(&s);
     let d = buf.as_data();
-    let a = fit(&d, x3.as_ref(), &fixed(0.5, Ties::Efron)).unwrap();
-    let b = fit(&d, s.x.as_ref(), &fixed(0.5, Ties::Efron)).unwrap();
-    assert_eq!(a.coefficients[1], None);
-    assert_eq!(a.coefficients[0], b.coefficients[0]);
-    assert_eq!(a.coefficients[2], b.coefficients[1]);
-    assert!((0..3).all(|j| a.covariance.get(1, j).is_none()));
+    let a = fit(&d, x3.as_ref(), &fixed(0.5, CoxTies::Efron)).unwrap();
+    let b = fit(&d, s.x.as_ref(), &fixed(0.5, CoxTies::Efron)).unwrap();
+    assert_eq!(a.estimates()[1], None);
+    assert_eq!(a.estimates()[0], b.estimates()[0]);
+    assert_eq!(a.estimates()[2], b.estimates()[1]);
+    assert!((0..3).all(|j| a.covariance().get(1, j).is_none()));
 
     let mut w = s.weight.clone();
     for (i, wi) in w.iter_mut().enumerate() {
@@ -159,15 +155,15 @@ fn aliased_columns_and_empty_clusters() {
     }
     let wbuf = SurvBuf::builder(s.time.clone(), s.status.clone())
         .cluster(s.cluster.clone())
-        .weight(w)
+        .weights(w)
         .build()
         .unwrap();
-    let e = fit(&wbuf.as_data(), s.x.as_ref(), &fixed(0.5, Ties::Efron)).unwrap();
-    assert_eq!(e.frailties[7], None);
-    assert_eq!(e.frailty_variances[7], None);
-    assert_eq!(e.n_clusters, 39);
+    let e = fit(&wbuf.as_data(), s.x.as_ref(), &fixed(0.5, CoxTies::Efron)).unwrap();
+    assert_eq!(e.frailties()[7], None);
+    assert_eq!(e.frailty_variances()[7], None);
+    assert_eq!(e.n_clusters(), 39);
     assert!(
-        e.frailties
+        e.frailties()
             .iter()
             .enumerate()
             .all(|(i, w)| i == 7 || w.is_some())
@@ -181,10 +177,10 @@ fn no_covariates() {
     let n = s.time.len();
     let buf = data(&s);
     let empty = Mat::<f64>::zeros(n, 0);
-    let f = fit(&buf.as_data(), empty.as_ref(), &fixed(0.5, Ties::Efron)).unwrap();
-    assert!(f.converged);
-    assert!(f.coefficients.is_empty() && f.covariance.dim() == 0);
-    let mean: f64 = f.frailties.iter().map(|w| w.unwrap().exp()).sum::<f64>() / 30.0;
+    let f = fit(&buf.as_data(), empty.as_ref(), &fixed(0.5, CoxTies::Efron)).unwrap();
+    assert!(f.diagnostics().converged().unwrap());
+    assert!(f.estimates().is_empty() && f.covariance().dim() == 0);
+    let mean: f64 = f.frailties().iter().map(|w| w.unwrap().exp()).sum::<f64>() / 30.0;
     assert!((mean - 1.0).abs() <= 1e-12, "{mean}");
 }
 
@@ -194,22 +190,22 @@ fn search_end_states() {
     let s = simulate(80, 5);
     let buf = data(&s);
     let d = buf.as_data();
-    let p = fit(&d, s.x.as_ref(), &FrailtyOptions::default()).unwrap();
-    assert_eq!(p.theta_status, ThetaStatus::Interior);
-    assert_eq!(p.history[0].theta.to_bits(), 0.0_f64.to_bits());
+    let p = fit(&d, s.x.as_ref(), &crate::common::frailty()).unwrap();
+    assert_eq!(p.theta_status(), ThetaStatus::Interior);
+    assert_eq!(p.history()[0].theta().to_bits(), 0.0_f64.to_bits());
     let best = p
-        .history
+        .history()
         .iter()
-        .map(|h| h.marginal_log_likelihood)
+        .map(|h| h.marginal_log_likelihood().unwrap())
         .fold(f64::NEG_INFINITY, f64::max);
-    assert_eq!(p.marginal_log_likelihood.unwrap().to_bits(), best.to_bits());
-    assert!(p.likelihood_ratio.unwrap().p_value < 0.5);
+    assert_eq!(p.marginal_log_likelihood().unwrap().to_bits(), best.to_bits());
+    assert!(p.likelihood_ratio().unwrap().p_value() < 0.5);
 }
 
 /// Data with a gamma frailty of variance `theta` (none at 0) in `g` clusters
 /// of `size` rows, or of 2 to 5 rows when `size` is 0.
 fn simulate_theta(g: usize, size: usize, theta: f64, seed: u64) -> Sim {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let (mut time, mut status, mut cluster, mut weight) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut rows = Vec::new();
@@ -243,11 +239,8 @@ fn simulate_theta(g: usize, size: usize, theta: f64, seed: u64) -> Sim {
     }
 }
 
-fn breslow_profile() -> FrailtyOptions {
-    FrailtyOptions {
-        ties: Ties::Breslow,
-        ..FrailtyOptions::default()
-    }
+fn breslow_profile() -> Frailty {
+    crate::common::frailty().ties(CoxTies::Breslow)
 }
 
 /// The profile score at theta is the derivative of the profile `c`. A
@@ -263,15 +256,15 @@ fn the_profile_score_is_the_derivative_of_the_profile() {
     let s = simulate_theta(120, 0, 0.5, 11);
     let buf = data(&s);
     let d = buf.as_data();
-    let at = |theta: f64| fit(&d, s.x.as_ref(), &fixed(theta, Ties::Breslow)).unwrap();
+    let at = |theta: f64| fit(&d, s.x.as_ref(), &fixed(theta, CoxTies::Breslow)).unwrap();
     for theta in [0.05, 0.3, 0.8, 2.0] {
         let f = at(theta);
-        let score = f.theta_score.unwrap();
-        let c = |t: f64| at(t).marginal_log_likelihood.unwrap();
+        let score = f.theta_score().unwrap();
+        let c = |t: f64| at(t).marginal_log_likelihood().unwrap();
         let diff = |h: f64| (c(theta + h) - c(theta - h)) / (2.0 * h);
         let h = 1e-3 * theta;
         let (d1, d2) = (diff(h), diff(h / 2.0));
-        let e = 1e-15 * f.marginal_log_likelihood.unwrap().abs();
+        let e = 1e-15 * f.marginal_log_likelihood().unwrap().abs();
         let bound = 2.0 * (4.0 / 3.0) * (d1 - d2).abs() + 4.0 * e / h;
         assert!(
             (d2 - score).abs() <= bound,
@@ -291,24 +284,20 @@ fn the_score_at_zero_is_the_closed_form() {
     let s = simulate_theta(80, 0, 0.5, 12);
     let buf = data(&s);
     let d = buf.as_data();
-    let f = fit(&d, s.x.as_ref(), &fixed(0.0, Ties::Breslow)).unwrap();
-    let options = CoxOptions {
-        ties: Ties::Breslow,
-        tolerance: 1e-14,
-        ..CoxOptions::default()
-    };
-    let c = cox::fit(&d, s.x.as_ref(), &options).unwrap();
+    let f = fit(&d, s.x.as_ref(), &fixed(0.0, CoxTies::Breslow)).unwrap();
+    let options = crate::common::cox().ties(CoxTies::Breslow).tolerance(1e-14);
+    let c = crate::common::fit(&d, s.x.as_ref(), &options).unwrap();
     let grouped = residuals(
         &d,
         s.x.as_ref(),
         &c,
         &ResidualOptions {
             collapse: Collapse::Cluster,
-            ..ResidualOptions::new(CoxResidualKind::Martingale, options)
+            ..ResidualOptions::new(CoxResidualKind::Martingale)
         },
     )
     .unwrap();
-    let m = grouped.columns[0].as_ref().unwrap();
+    let m = grouped.columns()[0].as_ref().unwrap();
     let mut events = vec![0.0; 80];
     for (&k, &e) in s.cluster.iter().zip(&s.status) {
         events[k as usize] += f64::from(e);
@@ -319,12 +308,12 @@ fn the_score_at_zero_is_the_closed_form() {
         want += 0.5 * (r * r - dk);
         bound += r.abs() * 1e-8 * (dk - r).abs();
     }
-    let got = f.score_at_zero.unwrap();
+    let got = f.score_at_zero().unwrap();
     assert!(
         (got - want).abs() <= bound + 1e-12,
         "{got} {want} {bound:e}"
     );
-    assert_eq!(f.theta_score.unwrap().to_bits(), got.to_bits());
+    assert_eq!(f.theta_score().unwrap().to_bits(), got.to_bits());
 }
 
 /// EM and Newton's method on the penalised likelihood reach the same profile
@@ -340,25 +329,22 @@ fn em_and_newton_reach_the_same_profile_maximum() {
     let buf = data(&s);
     let d = buf.as_data();
     let a = fit(&d, s.x.as_ref(), &breslow_profile()).unwrap();
-    let em = FrailtyOptions {
-        method: FrailtyMethod::Em {
+    let em = breslow_profile().method(FrailtyMethod::Em {
             max_iterations: 20_000,
             tolerance: 1e-14,
-        },
-        ..breslow_profile()
-    };
+        });
     let b = fit(&d, s.x.as_ref(), &em).unwrap();
-    assert_eq!(a.theta_status, ThetaStatus::Interior);
-    assert_eq!(b.theta_status, ThetaStatus::Interior);
+    assert_eq!(a.theta_status(), ThetaStatus::Interior);
+    assert_eq!(b.theta_status(), ThetaStatus::Interior);
     let (ma, mb) = (
-        a.marginal_log_likelihood.unwrap(),
-        b.marginal_log_likelihood.unwrap(),
+        a.marginal_log_likelihood().unwrap(),
+        b.marginal_log_likelihood().unwrap(),
     );
     assert!((ma - mb).abs() <= 1e-9, "{ma} {mb}");
-    let se = a.ln_theta_se.unwrap();
+    let se = a.ln_theta_se().unwrap();
     let bound = 2e-9_f64.sqrt() * se + 2e-6;
-    let dt = (a.theta.ln() - b.theta.ln()).abs();
-    assert!(dt <= bound, "{} {} {dt:e} {bound:e}", a.theta, b.theta);
+    let dt = (a.theta().ln() - b.theta().ln()).abs();
+    assert!(dt <= bound, "{} {} {dt:e} {bound:e}", a.theta(), b.theta());
 }
 
 /// The profile at the ends of the interval is `q / 2` below its maximum, to
@@ -372,25 +358,25 @@ fn the_interval_ends_are_at_the_cut() {
     let buf = data(&s);
     let d = buf.as_data();
     let f = fit(&d, s.x.as_ref(), &breslow_profile()).unwrap();
-    assert_eq!(f.theta_status, ThetaStatus::Interior);
-    let top = f.marginal_log_likelihood.unwrap();
-    let interval = f.theta_interval.unwrap();
+    assert_eq!(f.theta_status(), ThetaStatus::Interior);
+    let top = f.marginal_log_likelihood().unwrap();
+    let interval = f.theta_interval().unwrap();
     let q = epistat_stats::dist::chi_square::quantile(0.95, 1.0);
     let cut = top - q / 2.0;
     let (lower, upper) = (interval.lower.unwrap(), interval.upper.unwrap());
     assert!(
-        lower < f.theta && f.theta < upper,
+        lower < f.theta() && f.theta() < upper,
         "{lower} {} {upper}",
-        f.theta
+        f.theta()
     );
     for end in [lower, upper] {
-        let e = fit(&d, s.x.as_ref(), &fixed(end, Ties::Breslow)).unwrap();
-        let c = e.marginal_log_likelihood.unwrap();
-        let bound = 2e-6 * (end * e.theta_score.unwrap()).abs() + 1e-12 * top.abs();
+        let e = fit(&d, s.x.as_ref(), &fixed(end, CoxTies::Breslow)).unwrap();
+        let c = e.marginal_log_likelihood().unwrap();
+        let bound = 2e-6 * (end * e.theta_score().unwrap()).abs() + 1e-12 * top.abs();
         assert!((c - cut).abs() <= bound, "{end}: {c} {cut} {bound:e}");
     }
-    let se = f.ln_theta_se.unwrap();
-    let wald = (f.theta.ln() - 1.96 * se, f.theta.ln() + 1.96 * se);
+    let se = f.ln_theta_se().unwrap();
+    let wald = (f.theta().ln() - 1.96 * se, f.theta().ln() + 1.96 * se);
     assert!((wald.0 - lower.ln()).abs() < 1.0 && (wald.1 - upper.ln()).abs() < 1.0);
 }
 
@@ -408,21 +394,21 @@ fn the_score_at_zero_decides_the_boundary() {
         let buf = data(&s);
         let d = buf.as_data();
         let f = fit(&d, s.x.as_ref(), &breslow_profile()).unwrap();
-        let u0 = f.score_at_zero.unwrap();
-        let lr = f.likelihood_ratio.unwrap();
+        let u0 = f.score_at_zero().unwrap();
+        let lr = f.likelihood_ratio().unwrap();
         if u0 <= 0.0 {
             boundary += 1;
-            assert_eq!(f.theta_status, ThetaStatus::Boundary, "{seed}");
-            assert_eq!(f.theta.to_bits(), 0.0_f64.to_bits());
-            assert_eq!(lr.p_value.to_bits(), 1.0_f64.to_bits());
-            assert_eq!(f.theta_interval.unwrap().lower, Some(0.0));
-            assert!(f.ln_theta_se.is_none());
+            assert_eq!(f.theta_status(), ThetaStatus::Boundary, "{seed}");
+            assert_eq!(f.theta().to_bits(), 0.0_f64.to_bits());
+            assert_eq!(lr.p_value().to_bits(), 1.0_f64.to_bits());
+            assert_eq!(f.theta_interval().unwrap().lower, Some(0.0));
+            assert!(f.ln_theta_se().is_none());
         } else {
             interior += 1;
-            assert_eq!(f.theta_status, ThetaStatus::Interior, "{seed}");
-            if lr.statistic > 0.0 {
-                let want = 0.5 * epistat_stats::dist::chi_square::sf(lr.statistic, 1.0);
-                assert_eq!(lr.p_value.to_bits(), want.to_bits());
+            assert_eq!(f.theta_status(), ThetaStatus::Interior, "{seed}");
+            if lr.statistic() > 0.0 {
+                let want = 0.5 * epistat_stats::dist::chi_square::sf(lr.statistic(), 1.0);
+                assert_eq!(lr.p_value().to_bits(), want.to_bits());
             }
         }
     }
@@ -430,9 +416,9 @@ fn the_score_at_zero_decides_the_boundary() {
     let s = simulate_theta(100, 3, 0.5, 31);
     let buf = data(&s);
     let f = fit(&buf.as_data(), s.x.as_ref(), &breslow_profile()).unwrap();
-    assert_eq!(f.theta_status, ThetaStatus::Interior);
-    assert!(f.score_at_zero.unwrap() > 0.0);
-    assert!(f.likelihood_ratio.unwrap().p_value < 0.05);
+    assert_eq!(f.theta_status(), ThetaStatus::Interior);
+    assert!(f.score_at_zero().unwrap() > 0.0);
+    assert!(f.likelihood_ratio().unwrap().p_value() < 0.05);
 }
 
 /// When every cluster has one row theta is not identified: the search ends on
@@ -443,13 +429,10 @@ fn singleton_clusters_and_no_interval() {
         let s = simulate_theta(200, 1, 0.5, seed);
         let buf = data(&s);
         let d = buf.as_data();
-        for ties in [Ties::Breslow, Ties::Efron] {
-            let options = FrailtyOptions {
-                ties,
-                ..FrailtyOptions::default()
-            };
+        for ties in [CoxTies::Breslow, CoxTies::Efron] {
+            let options = crate::common::frailty().ties(ties);
             match fit(&d, s.x.as_ref(), &options) {
-                Ok(f) => assert_eq!(f.theta_status, ThetaStatus::Boundary),
+                Ok(f) => assert_eq!(f.theta_status(), ThetaStatus::Boundary),
                 Err(e) => assert!(e.to_string().contains("one row"), "{e}"),
             }
         }
@@ -461,16 +444,13 @@ fn singleton_clusters_and_no_interval() {
     let without = fit(
         &d,
         s.x.as_ref(),
-        &FrailtyOptions {
-            level: None,
-            ..breslow_profile()
-        },
+        &breslow_profile().theta_interval(ThetaInterval::None),
     )
     .unwrap();
-    assert!(without.theta_interval.is_none());
-    assert!(with.theta_interval.is_some());
-    assert_eq!(with.theta.to_bits(), without.theta.to_bits());
-    assert_eq!(with.coefficients, without.coefficients);
+    assert!(without.theta_interval().is_none());
+    assert!(with.theta_interval().is_some());
+    assert_eq!(with.theta().to_bits(), without.theta().to_bits());
+    assert_eq!(with.estimates(), without.estimates());
 }
 
 /// A fit at a trial theta that fails inside Brent's search surfaces as
@@ -500,14 +480,9 @@ fn a_failed_fit_inside_the_brent_search_is_a_frailty_error() {
         .cluster(cluster)
         .build()
         .unwrap();
-    let opts = FrailtyOptions {
-        ties: Ties::Efron,
-        theta: Theta::Profile,
-        max_iterations: 2,
-        ..FrailtyOptions::default()
-    };
+    let opts = crate::common::frailty().ties(CoxTies::Efron).theta(Theta::Profile).max_iterations(2);
     let error = fit(&data.as_data(), x.as_ref(), &opts).unwrap_err();
-    assert_eq!(error.code(), "survival.not_positive_definite");
+    assert_eq!(error.code(), Concept::Numerical);
     assert_eq!(error.kind(), ErrorKind::Numerical);
     let Error::Frailty { theta, source } = &error else {
         panic!("not a frailty error: {error:?}");

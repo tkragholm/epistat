@@ -1,20 +1,22 @@
 //! `survreg::fit`, `predict` and `residuals` give identical bits in rayon pools
 //! of 1, 2, 3, 4 and 8 threads.
 
+use epistat_core::Fitted;
+use epistat_core::StandardErrors;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::survreg::{
-    Distribution, SurvregOptions, SurvregPredictOptions, SurvregPredictType, SurvregResidualKind,
-    fit,
-};
+use epistat_survival::engine::SurvData;
+use crate::common::survreg_fit;
+use epistat_survival::survreg::{Distribution, SurvregPredictType, SurvregResidualKind};
+use epistat_survival::engine::survreg::SurvregPredictOptions;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 /// Interval-censored times with strata, case weights and a duplicated column.
 #[test]
 fn survreg_fit_predict_residuals() {
     let n = 1500;
-    let mut rng = Stream::seeded(31);
+    let mut rng = Stream::seeded(Seed(31));
     let (mut lower, mut upper, mut weight, mut stratum, mut a) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for _ in 0..n {
@@ -57,44 +59,41 @@ fn survreg_fit_predict_residuals() {
         .build()
         .unwrap();
     for distribution in [Distribution::Weibull, Distribution::Gaussian] {
-        let options = SurvregOptions {
-            distribution,
-            ..SurvregOptions::default()
-        };
+        let options = crate::common::survreg().distribution(distribution);
         assert_same_on_pools(&POOLS, || {
-            let f = fit(&data, design.as_ref(), &options).unwrap();
-            assert!(f.converged && f.coefficients[2].is_none());
+            let f = survreg_fit(&data, design.as_ref(), &options).unwrap();
+            assert!(f.diagnostics().converged().unwrap() && f.estimates()[2].is_none());
             let mut out: Vec<f64> = f
-                .coefficients
+                .estimates()
                 .iter()
                 .map(|c| c.unwrap_or(f64::NAN))
                 .collect();
-            out.extend(&f.log_scale);
+            out.extend(f.log_scale());
             out.extend(
-                f.covariance
+                f.covariance()
                     .as_slice()
                     .iter()
                     .map(|v| v.unwrap_or(f64::NAN)),
             );
             out.extend([
-                f.log_likelihood,
-                f.null_log_likelihood,
-                f64::from(u32::try_from(f.iterations).unwrap()),
+                f.log_likelihood(),
+                f.null_log_likelihood(),
+                f64::from(u32::try_from(f.diagnostics().convergence().unwrap().iterations).unwrap()),
             ]);
-            out.extend(&f.linear_predictors);
+            out.extend(f.linear_predictors());
             let p = f
                 .predict(
                     design.as_ref(),
                     &SurvregPredictOptions {
                         kind: SurvregPredictType::Quantile { p: vec![0.25, 0.5] },
-                        se_fit: true,
+                        se: StandardErrors::Compute,
                         strata: Some(stratum.clone()),
                         ..SurvregPredictOptions::default()
                     },
                 )
                 .unwrap();
-            out.extend(p.fit);
-            out.extend(p.se.unwrap());
+            out.extend(p.fit());
+            out.extend(p.se().unwrap());
             for kind in [
                 SurvregResidualKind::Response,
                 SurvregResidualKind::Deviance,

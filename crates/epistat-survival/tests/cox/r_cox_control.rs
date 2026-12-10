@@ -4,8 +4,11 @@
 
 use epistat_linalg::Mat;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{ChiSquareTest, CoxModelFit, CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_core::Test;
+use epistat_survival::cox::CoxModelFit;
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{NanRule, load_json, na_f64_vec, none_as_nan, worst_deviation};
 use serde::Deserialize;
 
@@ -96,20 +99,20 @@ fn covariance_deviation(got: &[Option<f64>], expected: &[Vec<Option<f64>>], boun
 /// chi-square distribution at R's statistic, to compare like with like.
 fn test_deviation(
     name: &str,
-    got: Option<ChiSquareTest>,
+    got: Option<Test>,
     expected: f64,
     rank: usize,
     bound: f64,
 ) -> f64 {
     let got = got.unwrap_or_else(|| panic!("{name}: the test is missing"));
-    assert_eq!(got.df, rank, "{name}");
-    let value = (got.statistic - expected).abs() / (bound * expected.abs().max(1.0));
+    assert_eq!(got.df(), Some(rank as f64), "{name}");
+    let value = (got.statistic().unwrap() - expected).abs() / (bound * expected.abs().max(1.0));
     // The p-value follows from the statistic by the chi-square function that
     // `pchisq` computes, so its deviation is that of the statistic times the
     // density, which is below 0.5 for one degree of freedom or more, relative
     // to the value of the statistic.
     let from_r = chi_square_sf(expected, rank as f64);
-    let p_value = (got.p_value - from_r).abs() / (bound * expected.abs().max(1.0));
+    let p_value = (got.p_value().unwrap() - from_r).abs() / (bound * expected.abs().max(1.0));
     value.max(p_value)
 }
 
@@ -136,14 +139,14 @@ fn fits_match_r() {
         let status: Vec<i32> = reference.event.iter().map(|&e| i32::from(e)).collect();
         let mut builder = SurvData::builder(&reference.stop, &status);
         if r.use_start {
-            builder = builder.start(&reference.start);
+            builder = builder.entry(&reference.start);
         }
         if r.use_strata {
-            builder = builder.stratum(&reference.stratum);
+            builder = builder.strata(&reference.stratum);
         }
         if r.use_weights {
             builder = builder
-                .case_weights(epistat_survival::CaseWeights::new(&reference.weight).unwrap());
+                .weights(epistat_survival::CaseWeights::new(&reference.weight).unwrap());
         }
         if r.use_cluster {
             builder = builder.cluster(&reference.id);
@@ -152,17 +155,17 @@ fn fits_match_r() {
             builder = builder.offset(&r.offset);
         }
         let data = builder.build().unwrap();
-        let opts = CoxOptions {
-            ties: if r.ties == "efron" {
-                Ties::Efron
-            } else {
-                Ties::Breslow
-            },
-            start: (!r.init.is_empty()).then(|| r.init.clone()),
-            max_iterations: r.iter_max,
-            tolerance: r.eps,
-            ..CoxOptions::default()
+        let ties = if r.ties == "efron" {
+            CoxTies::Efron
+        } else {
+            CoxTies::Breslow
         };
+        let opts = crate::common::with_start(
+            crate::common::cox().ties(ties),
+            (!r.init.is_empty()).then(|| r.init.clone()),
+        )
+        .max_iterations(r.iter_max)
+        .tolerance(r.eps);
         let model: CoxModelFit = fit(&data, x.as_ref(), &opts).unwrap();
         let name = &r.name;
         let p = r.columns.len() as f64;
@@ -175,31 +178,33 @@ fn fits_match_r() {
         // `n` times it.
         let score_bound = 8.0 * r.kappa_init * eps + n * eps;
         let rank = r.rank;
-        let score = test_deviation(name, model.tests().score, r.score, rank, score_bound);
+        let score = test_deviation(name, model.tests().score(), r.score, rank, score_bound);
         let robust_score =
             if let (Some(expected), Some(kappa)) = (r.robust_score_at_init, r.kappa_meat) {
                 let bound = 8.0 * kappa * eps + n * eps;
                 test_deviation(
                     name,
-                    model.tests().robust_score,
+                    model.tests().robust_score(),
                     expected,
                     rank,
                     bound.max(score_bound),
                 )
             } else {
-                assert!(model.tests().robust_score.is_none(), "{name}");
+                assert!(model.tests().robust_score().is_none(), "{name}");
                 0.0
             };
         let mut worst = vec![("score", score), ("robust score", robust_score)];
 
         if !r.monotone_columns.is_empty() && r.iter_max > 1 {
             // R reports a finite coefficient with a warning; the fit reports
-            // none, names the same columns and keeps only the score tests.
+            // none for it, names the same columns, keeps R's values at the
+            // stop for the other columns and keeps only the score tests.
             let columns: Vec<usize> = r.monotone_columns.iter().map(|c| c - 1).collect();
             assert_eq!(model.monotone_columns(), columns, "{name}");
-            assert!(model.coefficients().iter().all(Option::is_none), "{name}");
-            assert!(model.tests().wald.is_none(), "{name}");
-            assert!(model.tests().likelihood_ratio.is_none(), "{name}");
+            let bound = 8.0 * r.kappa_fit.max(r.kappa_init) * eps;
+            crate::r_cox::kept_columns(name, model.estimates(), &r.coefficients, &columns, bound);
+            assert!(model.tests().wald().is_none(), "{name}");
+            assert!(model.tests().likelihood_ratio().is_none(), "{name}");
         } else {
             // Two implementations of one Newton iteration that take the same
             // steps differ by the error of each solve, about the condition
@@ -235,7 +240,7 @@ fn fits_match_r() {
             // estimate. So the tolerance of a coefficient is relative to the
             // largest of its value, its starting value and 1.
             let coefficient = {
-                let got = none_as_nan(model.coefficients());
+                let got = none_as_nan(model.estimates());
                 let mut worst = 0.0f64;
                 for (a, (g, e)) in got.iter().zip(&r.coefficients).enumerate() {
                     assert_eq!(g.is_nan(), e.is_nan(), "{name}");
@@ -296,17 +301,17 @@ fn fits_match_r() {
             // rounding error of a sum over `n` rows.
             let lr_tolerance = 2.0 * bound * r.loglik.abs().max(1.0)
                 + 2.0 * n * eps * r.loglik_init.abs().max(1.0);
-            let lr = model.tests().likelihood_ratio.expect("likelihood ratio");
-            assert_eq!(lr.df, r.rank, "{name}");
+            let lr = model.tests().likelihood_ratio().expect("likelihood ratio");
+            assert_eq!(lr.df(), Some(r.rank as f64), "{name}");
             let lr_expected = -2.0 * (r.loglik_init - r.loglik);
-            let lr_value = (lr.statistic - lr_expected).abs() / lr_tolerance;
+            let lr_value = (lr.statistic().unwrap() - lr_expected).abs() / lr_tolerance;
             // The Wald statistic is a quadratic form in the distance from the
             // starting values, off by `2 p bound` relative to its size (the
             // distance by `bound` and the information by `p bound`).
             let wald_expected = r.wald_model.unwrap();
             let wald = test_deviation(
                 name,
-                model.tests().wald,
+                model.tests().wald(),
                 wald_expected,
                 r.rank,
                 2.0 * p * bound,
@@ -326,13 +331,13 @@ fn fits_match_r() {
                 let bound_robust = kappa * (4.0 * p * bound + 2.0 * n * eps) + 8.0 * kappa * eps;
                 test_deviation(
                     name,
-                    model.tests().robust_wald,
+                    model.tests().robust_wald(),
                     r.wald.unwrap(),
                     r.rank,
                     bound_robust,
                 )
             } else {
-                assert!(model.tests().robust_wald.is_none(), "{name}");
+                assert!(model.tests().robust_wald().is_none(), "{name}");
                 0.0
             };
             worst.extend([

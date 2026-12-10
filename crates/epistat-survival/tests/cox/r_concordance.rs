@@ -26,8 +26,11 @@
 //! value `z2` took, at most `W^3`, so its error is at most `2 n eps W^3` per
 //! event time, divided by the risk-set weight `T`, and doubled for R.
 
-use epistat_survival::concordance::{ConcordanceOptions, TimeWeight, estimate};
-use epistat_survival::{SurvData, timefix::TimeFix};
+use epistat_survival::engine::concordance::{ConcordanceOptions, estimate};
+use epistat_core::StandardErrors;
+use epistat_survival::concordance::{RowInfluence, ScoreDirection, TimeWeight};
+use epistat_survival::engine::SurvData;
+use epistat_survival::timefix::TimeFix;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -241,13 +244,13 @@ fn every_case_matches_survival_concordance() {
         });
         let mut builder = SurvData::builder(&d.stop, status);
         if case.delayed {
-            builder = builder.start(&d.start);
+            builder = builder.entry(&d.start);
         }
         if case.weights {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
         }
         if let Some(s) = stratum_col {
-            builder = builder.stratum(s);
+            builder = builder.strata(s);
         }
         if case.cluster {
             builder = builder.cluster(&d.cluster);
@@ -261,16 +264,20 @@ fn every_case_matches_survival_concordance() {
                 TimeFix::Exact
             },
             time_weight: kind,
-            reverse: case.reverse,
+            reverse: if case.reverse {
+                ScoreDirection::ShorterSurvival
+            } else {
+                ScoreDirection::LongerSurvival
+            },
             ymin: case.ymin,
             ymax: case.ymax,
-            variance: true,
-            influence: true,
+            se: StandardErrors::Compute,
+            influence: RowInfluence::Keep,
             ..Default::default()
         };
         let got = estimate(&data, x, &opts).unwrap();
         let name = case.name.as_str();
-        assert_eq!(got.n_rows, case.n, "{name}");
+        assert_eq!(got.n_rows(), case.n, "{name}");
 
         let n = d.stop.len();
         let ones = vec![1.0; n];
@@ -300,17 +307,17 @@ fn every_case_matches_survival_concordance() {
             2.0 * k * total_w * sc.dv
         };
 
-        let c = &got.counts;
+        let c = &got.counts();
         // R swaps the counts itself when the orientation is reversed.
         let (rc, rd) = (case.count[0], case.count[1]);
-        worst.check("concordant", name, c.concordant, rc, count_tol);
-        worst.check("discordant", name, c.discordant, rd, count_tol);
-        worst.check("tied x", name, c.tied_x, case.count[2], count_tol);
+        worst.check("concordant", name, c.concordant(), rc, count_tol);
+        worst.check("discordant", name, c.discordant(), rd, count_tol);
+        worst.check("tied x", name, c.tied_x(), case.count[2], count_tol);
         let pairs = rc + rd + case.count[2];
         let tied_scale = 4.0 * n as f64 * f64::EPSILON * (case.count[3] + case.count[4]);
         let tied_tol = if exact { 0.0 } else { tied_scale };
-        worst.check("tied y", name, c.tied_y, case.count[3], tied_tol);
-        worst.check("tied xy", name, c.tied_xy, case.count[4], tied_tol);
+        worst.check("tied y", name, c.tied_y(), case.count[3], tied_tol);
+        worst.check("tied xy", name, c.tied_xy(), case.count[4], tied_tol);
 
         let conc_tol = if exact {
             // Exact counts differ from R's only by the division and the final
@@ -322,7 +329,7 @@ fn every_case_matches_survival_concordance() {
         worst.check(
             "concordance",
             name,
-            got.concordance.unwrap(),
+            got.concordance().unwrap(),
             case.concordance,
             conc_tol,
         );
@@ -332,7 +339,7 @@ fn every_case_matches_survival_concordance() {
         let partner_tol = 2.0 * k * (total_w * sc.vmax + sc.dv);
         let coef = ((1.0 - somer).abs() + (1.0 + somer).abs() + somer.abs()) / (2.0 * pairs);
         // The influence function is `n` times the `dfbeta` that R returns.
-        let units = got.influence.as_ref().unwrap();
+        let units = got.influence().unwrap();
         let n_units = units.n_units() as f64;
         let influence: Vec<f64> = units.column(0).iter().map(|v| v / n_units).collect();
         let tols: Vec<f64> = (0..n)
@@ -361,14 +368,14 @@ fn every_case_matches_survival_concordance() {
             .map(|&(s, e)| 2.0 * s.abs() * e + e * e)
             .sum::<f64>()
             + 8.0 * f64::EPSILON * case.var;
-        worst.check("variance", name, got.variance.unwrap(), case.var, var_tol);
+        worst.check("variance", name, got.variance().unwrap(), case.var, var_tol);
         let cvar_tol = 2.0 * 2.0 * n as f64 * f64::EPSILON * total_w.powi(3) * sc.cvar
             / (4.0 * pairs * pairs)
             + 8.0 * n as f64 * f64::EPSILON * case.cvar;
         worst.check(
             "cox variance",
             name,
-            got.cox_variance.unwrap(),
+            got.cox_variance().unwrap(),
             case.cvar,
             cvar_tol,
         );

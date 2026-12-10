@@ -5,6 +5,8 @@
 //! The other targets of this crate hold the rest of its tests by topic. The
 //! helper modules shared by the targets are folders directly under `tests/`.
 
+#[path = "../engine/mod.rs"]
+mod common;
 mod cox_anova_checks;
 mod cox_control;
 mod cox_curve_checks;

@@ -6,15 +6,18 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::clogit::{ClogitMethod, ClogitOptions, MatchedSets};
-use epistat_survival::cox::{CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::clogit::ClogitMethod;
+use epistat_survival::engine::clogit::MatchedSets;
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{POOLS, absent, absent_all, assert_same_on_pools};
 
 fn summary(model: &epistat_survival::cox::CoxModelFit) -> Vec<f64> {
-    let mut out = absent_all(model.coefficients());
+    let mut out = absent_all(model.estimates());
     out.extend(absent_all(
         model.se(epistat_core::VarianceKind::ModelBased).unwrap(),
     ));
@@ -33,8 +36,8 @@ fn summary(model: &epistat_survival::cox::CoxModelFit) -> Vec<f64> {
         f64::from(u32::try_from(model.iterations()).unwrap()),
         f64::from(u8::from(model.converged())),
     ]);
-    out.extend(model.tests().score.map(|t| t.statistic));
-    out.extend(model.tests().wald.map(|t| t.statistic));
+    out.extend(model.tests().score().and_then(|t| t.statistic()));
+    out.extend(model.tests().wald().and_then(|t| t.statistic()));
     out
 }
 
@@ -42,7 +45,7 @@ fn summary(model: &epistat_survival::cox::CoxModelFit) -> Vec<f64> {
 #[test]
 fn cox_exact() {
     let n = 900;
-    let mut rng = Stream::seeded(31);
+    let mut rng = Stream::seeded(Seed(31));
     let mut stop = Vec::new();
     let mut start = Vec::new();
     let mut status = Vec::new();
@@ -67,21 +70,18 @@ fn cox_exact() {
     });
     for entry in [false, true] {
         let mut builder = SurvData::builder(&stop, &status)
-            .stratum(&stratum)
+            .strata(&stratum)
             .offset(&offset);
         if entry {
-            builder = builder.start(&start);
+            builder = builder.entry(&start);
         }
         let data = builder.build().unwrap();
-        let options = CoxOptions {
-            ties: Ties::Exact,
-            ..CoxOptions::default()
-        };
+        let options = crate::common::cox().ties(CoxTies::Exact);
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &options).unwrap();
-            assert!(model.converged() && model.coefficients()[0].is_some());
+            assert!(model.converged() && model.estimates()[0].is_some());
             assert!(
-                model.coefficients()[2].is_none(),
+                model.estimates()[2].is_none(),
                 "the duplicate is aliased"
             );
             summary(&model)
@@ -93,7 +93,7 @@ fn cox_exact() {
 #[test]
 fn clogit_methods() {
     let n_sets = 400usize;
-    let mut rng = Stream::seeded(32);
+    let mut rng = Stream::seeded(Seed(32));
     let mut case = Vec::new();
     let mut set = Vec::new();
     let mut a = Vec::new();
@@ -116,13 +116,10 @@ fn clogit_methods() {
         ClogitMethod::Efron,
         ClogitMethod::Breslow,
     ] {
-        let options = ClogitOptions {
-            method,
-            ..ClogitOptions::default()
-        };
+        let options = crate::common::clogit().method(method);
         assert_same_on_pools(&POOLS, || {
             let model =
-                epistat_survival::clogit::fit(&MatchedSets::new(&case, &set), x.as_ref(), &options)
+                crate::common::clogit_fit(&MatchedSets::new(&case, &set), x.as_ref(), &options)
                     .unwrap();
             assert!(model.converged());
             summary(&model)

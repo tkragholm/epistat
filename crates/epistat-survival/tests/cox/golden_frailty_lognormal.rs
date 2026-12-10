@@ -5,64 +5,66 @@
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
+use epistat_core::Fitted;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvBuf;
-use epistat_survival::cox::Ties;
-use epistat_survival::frailty::lognormal::{
-    Criterion, LogDeterminant, LogNormalFit, LogNormalOptions, Variance, fit,
-};
+use epistat_survival::engine::SurvBuf;
+use epistat_survival::CoxTies;
+use epistat_survival::frailty::lognormal::{Criterion, LogDeterminant, LogNormalFit, Variance};
+use epistat_survival::LogNormalFrailty;
+use crate::common::lognormal_fit as fit;
 use epistat_testkit::Fingerprint;
 
 fn hash(f: &LogNormalFit) -> u64 {
     let mut h = Fingerprint::new();
     for v in f
-        .coefficients
+        .estimates()
         .iter()
-        .chain(&f.se)
-        .chain(f.covariance.as_slice())
-        .chain(&f.diagonal_se)
-        .chain(f.diagonal_covariance.as_slice())
-        .chain(&f.frailties)
-        .chain(&f.frailty_variances)
+        .chain(f.se())
+        .chain(f.covariance().as_slice())
+        .chain(f.diagonal_se())
+        .chain(f.diagonal_covariance().as_slice())
+        .chain(f.frailties())
+        .chain(f.frailty_variances())
     {
         h = h.option_f64(*v);
     }
     h = h
-        .f64(f.variance)
-        .u64(f.variance_status as u64)
-        .f64(f.log_partial_likelihood)
-        .f64(f.penalised_log_likelihood)
-        .f64(f.integrated_log_likelihood)
-        .f64(f.cox_log_likelihood);
-    if let Some(t) = f.likelihood_ratio {
-        h = h.f64(t.statistic).f64(t.p_value);
+        .f64(f.variance())
+        .u64(f.variance_status() as u64)
+        .f64(f.log_partial_likelihood())
+        .f64(f.penalised_log_likelihood())
+        .f64(f.integrated_log_likelihood())
+        .f64(f.cox_log_likelihood());
+    if let Some(t) = f.likelihood_ratio() {
+        h = h.f64(t.statistic()).f64(t.p_value());
     }
-    if let Some(i) = f.variance_interval {
+    if let Some(i) = f.variance_interval() {
         h = h.option_f64(i.lower).option_f64(i.upper);
     }
-    for s in &f.history {
+    for s in f.history() {
         h = h
-            .f64(s.variance)
-            .f64(s.log_partial_likelihood)
-            .f64(s.integrated_log_likelihood)
-            .u64(u64::from(s.converged));
+            .f64(s.variance())
+            .f64(s.log_partial_likelihood())
+            .f64(s.integrated_log_likelihood().unwrap_or(f64::NAN))
+            .u64(u64::from(s.converged()));
     }
-    h.u64(u64::try_from(f.iterations).unwrap())
-        .u64(u64::from(f.converged))
-        .f64(f.n_events)
-        .u64(f.n_rows as u64)
-        .u64(f.n_used as u64)
-        .u64(f.n_clusters as u64)
+    h.u64(u64::try_from(f.diagnostics().convergence().unwrap().iterations).unwrap())
+        .u64(u64::from(f.diagnostics().converged().unwrap()))
+        .f64(f.n_events())
+        .u64(f.n_rows() as u64)
+        .u64(f.n_used() as u64)
+        .u64(f.n_clusters() as u64)
         .finish()
 }
 
 /// 600 rows in clusters of 3 with normal log frailties, times on a grid of
 /// 0.1 so that some are tied, and optionally entry times, case weights and
 /// two strata.
-fn run(entry: bool, weights: bool, strata: bool, opts: &LogNormalOptions) -> u64 {
+fn run(entry: bool, weights: bool, strata: bool, opts: &LogNormalFrailty) -> u64 {
     let n = 600;
-    let mut rng = Stream::seeded(92);
+    let mut rng = Stream::seeded(Seed(92));
     let (mut time, mut start, mut status, mut cluster, mut weight, mut stratum) = (
         Vec::new(),
         Vec::new(),
@@ -97,13 +99,13 @@ fn run(entry: bool, weights: bool, strata: bool, opts: &LogNormalOptions) -> u64
     }
     let mut builder = SurvBuf::builder(time, status).cluster(cluster);
     if entry {
-        builder = builder.start(start);
+        builder = builder.entry(start);
     }
     if weights {
-        builder = builder.weight(weight);
+        builder = builder.weights(weight);
     }
     if strata {
-        builder = builder.stratum(stratum);
+        builder = builder.strata(stratum);
     }
     let buf = builder.build().unwrap();
     hash(&fit(&buf.as_data(), x.as_ref(), opts).unwrap())
@@ -111,20 +113,16 @@ fn run(entry: bool, weights: bool, strata: bool, opts: &LogNormalOptions) -> u64
 
 #[test]
 fn bits_are_pinned() {
-    let fixed = |ties| LogNormalOptions {
-        ties,
-        variance: Variance::Fixed(0.5),
-        ..LogNormalOptions::default()
-    };
+    let fixed = |ties| crate::common::lognormal().ties(ties).variance(Variance::Fixed(0.5));
     let cases: Vec<(&str, u64)> = vec![
-        ("fixed efron", run(false, false, false, &fixed(Ties::Efron))),
+        ("fixed efron", run(false, false, false, &fixed(CoxTies::Efron))),
         (
             "fixed breslow entry weights strata",
-            run(true, true, true, &fixed(Ties::Breslow)),
+            run(true, true, true, &fixed(CoxTies::Breslow)),
         ),
         (
             "ml efron entry strata",
-            run(true, false, true, &LogNormalOptions::default()),
+            run(true, false, true, &crate::common::lognormal()),
         ),
         (
             "ml breslow diagonal",
@@ -132,11 +130,7 @@ fn bits_are_pinned() {
                 false,
                 false,
                 false,
-                &LogNormalOptions {
-                    ties: Ties::Breslow,
-                    log_determinant: LogDeterminant::Diagonal,
-                    ..LogNormalOptions::default()
-                },
+                &crate::common::lognormal().ties(CoxTies::Breslow).log_determinant(LogDeterminant::Diagonal),
             ),
         ),
         (
@@ -145,10 +139,7 @@ fn bits_are_pinned() {
                 false,
                 true,
                 false,
-                &LogNormalOptions {
-                    criterion: Criterion::Restricted,
-                    ..LogNormalOptions::default()
-                },
+                &crate::common::lognormal().criterion(Criterion::Restricted),
             ),
         ),
     ];

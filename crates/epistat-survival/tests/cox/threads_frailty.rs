@@ -2,66 +2,69 @@
 //! determinant give identical bits in rayon pools of 1, 2, 3, 4 and 8
 //! threads, with the profile search, strata, entry times and Efron ties.
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvBuf;
-use epistat_survival::frailty::lognormal::{self, LogNormalFit, LogNormalOptions};
-use epistat_survival::frailty::{FrailtyFit, FrailtyOptions, fit};
+use epistat_survival::frailty::ThetaInterval;
+use epistat_survival::engine::SurvBuf;
+use epistat_survival::frailty::lognormal::{LogNormalFit};
+use epistat_survival::frailty::{FrailtyFit};
+use crate::common::frailty_fit as fit;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn flat(f: &FrailtyFit) -> Vec<f64> {
     let mut out: Vec<f64> = f
-        .coefficients
+        .estimates()
         .iter()
         .map(|b| b.unwrap_or(f64::NAN))
         .collect();
     for m in [
-        &f.covariance,
-        &f.covariance_sandwich,
-        &f.diagonal_covariance,
-        &f.diagonal_covariance_sandwich,
+        &f.covariance(),
+        &f.covariance_sandwich(),
+        &f.diagonal_covariance(),
+        &f.diagonal_covariance_sandwich(),
     ] {
         out.extend(m.as_slice().iter().map(|v| v.unwrap_or(f64::NAN)));
     }
-    out.extend(f.frailties.iter().map(|v| v.unwrap_or(f64::NAN)));
-    out.extend(f.frailty_variances.iter().map(|v| v.unwrap_or(f64::NAN)));
+    out.extend(f.frailties().iter().map(|v| v.unwrap_or(f64::NAN)));
+    out.extend(f.frailty_variances().iter().map(|v| v.unwrap_or(f64::NAN)));
     out.extend([
-        f.theta,
-        f.log_partial_likelihood,
-        f.penalised_log_likelihood,
+        f.theta(),
+        f.log_partial_likelihood(),
+        f.penalised_log_likelihood(),
     ]);
-    out.push(f.marginal_log_likelihood.unwrap_or(f64::NAN));
-    out.extend(f.history.iter().map(|h| h.marginal_log_likelihood));
+    out.push(f.marginal_log_likelihood().unwrap_or(f64::NAN));
+    out.extend(f.history().iter().map(|h| h.marginal_log_likelihood().unwrap_or(f64::NAN)));
     out
 }
 
 fn flat_lognormal(f: &LogNormalFit) -> Vec<f64> {
     let mut out: Vec<f64> = f
-        .coefficients
+        .estimates()
         .iter()
         .map(|b| b.unwrap_or(f64::NAN))
         .collect();
     out.extend(
-        f.covariance
+        f.covariance()
             .as_slice()
             .iter()
             .map(|v| v.unwrap_or(f64::NAN)),
     );
-    out.extend(f.frailties.iter().map(|v| v.unwrap_or(f64::NAN)));
+    out.extend(f.frailties().iter().map(|v| v.unwrap_or(f64::NAN)));
     out.extend([
-        f.variance,
-        f.log_partial_likelihood,
-        f.integrated_log_likelihood,
-        f.cox_log_likelihood,
+        f.variance(),
+        f.log_partial_likelihood(),
+        f.integrated_log_likelihood(),
+        f.cox_log_likelihood(),
     ]);
-    out.extend(f.history.iter().map(|h| h.integrated_log_likelihood));
+    out.extend(f.history().iter().map(|h| h.integrated_log_likelihood().unwrap_or(f64::NAN)));
     out
 }
 
 /// Clusters of `size` rows, strata, entry times and tied times on a grid of
 /// 0.1.
 fn simulate(n: usize, size: usize) -> (SurvBuf, Mat<f64>) {
-    let mut rng = Stream::seeded(17);
+    let mut rng = Stream::seeded(Seed(17));
     let (mut time, mut start, mut status, mut cluster, mut stratum) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut x = Mat::<f64>::zeros(n, 2);
@@ -88,9 +91,9 @@ fn simulate(n: usize, size: usize) -> (SurvBuf, Mat<f64>) {
         x[(i, 1)] = b;
     }
     let buf = SurvBuf::builder(time, status)
-        .start(start)
+        .entry(start)
         .cluster(cluster)
-        .stratum(stratum)
+        .strata(stratum)
         .build()
         .unwrap();
     (buf, x)
@@ -104,12 +107,9 @@ fn lognormal_exact() {
     for size in [4, 20] {
         let (buf, x) = simulate(3000, size);
         let data = buf.as_data();
-        let options = LogNormalOptions {
-            level: None,
-            ..LogNormalOptions::default()
-        };
+        let options = crate::common::lognormal().variance_interval(ThetaInterval::None);
         assert_same_on_pools(&POOLS, || {
-            flat_lognormal(&lognormal::fit(&data, x.as_ref(), &options).unwrap())
+            flat_lognormal(&crate::common::lognormal_fit(&data, x.as_ref(), &options).unwrap())
         });
     }
 }
@@ -117,7 +117,7 @@ fn lognormal_exact() {
 #[test]
 fn frailty_profile() {
     let n = 3000;
-    let mut rng = Stream::seeded(17);
+    let mut rng = Stream::seeded(Seed(17));
     let (mut time, mut start, mut status, mut cluster, mut stratum) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut x = Mat::<f64>::zeros(n, 2);
@@ -144,13 +144,13 @@ fn frailty_profile() {
         x[(i, 1)] = b;
     }
     let buf = SurvBuf::builder(time, status)
-        .start(start)
+        .entry(start)
         .cluster(cluster)
-        .stratum(stratum)
+        .strata(stratum)
         .build()
         .unwrap();
     let data = buf.as_data();
     assert_same_on_pools(&POOLS, || {
-        flat(&fit(&data, x.as_ref(), &FrailtyOptions::default()).unwrap())
+        flat(&fit(&data, x.as_ref(), &crate::common::frailty()).unwrap())
     });
 }

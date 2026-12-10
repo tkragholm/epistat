@@ -43,9 +43,8 @@
 
 use epistat_linalg::Mat;
 use epistat_survival::standardise::Counterfactual;
-use epistat_survival::standardise::yates::{
-    InverseLink, YatesLevel, YatesOptions, YatesTest, yates,
-};
+use epistat_survival::standardise::yates::{InverseLink, YatesLevel, YatesTest};
+use epistat_survival::engine::standardise::{YatesOptions, yates};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -148,11 +147,7 @@ fn population_means_match_r() {
             .collect();
         let levels: Vec<YatesLevel<'_>> = mats
             .iter()
-            .map(|m| YatesLevel {
-                population: Counterfactual::Design(m.as_ref()),
-                base: None,
-                weights: None,
-            })
+            .map(|m| YatesLevel::new(Counterfactual::Design(m.as_ref())))
             .collect();
         let var: Vec<f64> = case.var.iter().flatten().copied().collect();
         let test = if case.test == "pairwise" {
@@ -205,7 +200,7 @@ fn population_means_match_r() {
             };
             mean_abs.push(ma);
         }
-        for ((got, want), bound) in out.estimate.iter().zip(&case.estimate).zip(&b_est) {
+        for ((got, want), bound) in out.estimate().iter().zip(&case.estimate).zip(&b_est) {
             worst.put(&format!("{name} estimate"), (got - want).abs(), *bound);
         }
 
@@ -256,7 +251,7 @@ fn population_means_match_r() {
             for b in 0..n_levels {
                 worst.put(
                     &format!("{name} covariance"),
-                    (out.covariance.get(a, b).unwrap() - want_var[a][b]).abs(),
+                    (out.covariance().get(a, b).unwrap() - want_var[a][b]).abs(),
                     b_cov[a][b],
                 );
             }
@@ -266,20 +261,20 @@ fn population_means_match_r() {
             let want = want_var[a][a].sqrt();
             worst.put(
                 &format!("{name} std"),
-                (out.se[a].unwrap() - want).abs(),
+                (out.se()[a].unwrap() - want).abs(),
                 b_cov[a][a] / want,
             );
             if identity {
                 worst.put(
                     &format!("{name} std (yates)"),
-                    (out.se[a].unwrap() - case.std[a]).abs(),
+                    (out.se()[a].unwrap() - case.std[a]).abs(),
                     b_cov[a][a] / want,
                 );
             }
         }
 
         // The tests.
-        assert_eq!(out.tests.len(), want_tests.len(), "{name}: number of tests");
+        assert_eq!(out.tests().len(), want_tests.len(), "{name}: number of tests");
         let kappa = condition(want_var);
         let b_c: f64 = b_est.iter().sum::<f64>() * 2.0;
         let norm_s: f64 = want_var
@@ -288,9 +283,9 @@ fn population_means_match_r() {
             .map(|v| v.abs())
             .fold(0.0, f64::max);
         let b_s: f64 = b_cov.iter().flatten().copied().fold(0.0, f64::max);
-        for (got, want) in out.tests.iter().zip(want_tests) {
+        for (got, want) in out.tests().iter().zip(want_tests) {
             assert_eq!(
-                f64::to_bits(got.df as f64),
+                f64::to_bits(got.df() as f64),
                 f64::to_bits(want.df),
                 "{name}: degrees of freedom"
             );
@@ -299,14 +294,14 @@ fn population_means_match_r() {
             let bound = want.chisq * rel * 4.0 + 8.0 * eps * kappa * want.chisq;
             worst.put(
                 &format!("{name} chi-square"),
-                (got.chi_square - want.chisq).abs(),
+                (got.chi_square() - want.chisq).abs(),
                 bound,
             );
         }
         if !identity {
             let mut gap = 0.0f64;
             for a in 0..n_levels {
-                gap = gap.max((out.se[a].unwrap() - case.std[a]).abs() / case.std[a]);
+                gap = gap.max((out.se()[a].unwrap() - case.std[a]).abs() / case.std[a]);
             }
             let mc = 1.0 / (2.0 * (case.nsim.unwrap() - 1.0)).sqrt();
             eprintln!(

@@ -19,10 +19,14 @@
     reason = "the inputs are tens of thousands of rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvBuf;
-use epistat_survival::cox::{CoxModelFit, CoxOptions, Ties, fit, score_residuals};
+use epistat_survival::engine::SurvBuf;
+use epistat_survival::cox::CoxModelFit;
+use crate::common::fit;
+use epistat_survival::CoxTies;
+use epistat_survival::engine::cox::score_residuals;
 use epistat_testkit::{Fingerprint, on_threads};
 
 fn hash_options(h: Fingerprint, values: &[Option<f64>]) -> Fingerprint {
@@ -32,7 +36,7 @@ fn hash_options(h: Fingerprint, values: &[Option<f64>]) -> Fingerprint {
 }
 
 fn hash_fit(fit: &CoxModelFit) -> Fingerprint {
-    let mut h = hash_options(Fingerprint::new(), fit.coefficients());
+    let mut h = hash_options(Fingerprint::new(), fit.estimates());
     h = hash_options(h, fit.se(epistat_core::VarianceKind::ModelBased).unwrap());
     h = hash_options(
         h,
@@ -49,14 +53,18 @@ fn hash_fit(fit: &CoxModelFit) -> Fingerprint {
         None => h.u64(0),
     };
     for test in [
-        fit.tests().wald,
-        fit.tests().robust_wald,
-        fit.tests().score,
-        fit.tests().robust_score,
-        fit.tests().likelihood_ratio,
+        fit.tests().wald(),
+        fit.tests().robust_wald(),
+        fit.tests().score(),
+        fit.tests().robust_score(),
+        fit.tests().likelihood_ratio(),
     ] {
         h = match test {
-            Some(t) => h.u64(1).f64(t.statistic).u64(t.df as u64).f64(t.p_value),
+            Some(t) => h
+                .u64(1)
+                .f64(t.statistic().unwrap())
+                .u64(t.df().unwrap() as u64)
+                .f64(t.p_value().unwrap()),
             None => h.u64(0),
         };
     }
@@ -84,7 +92,7 @@ struct Sample {
 /// Whole-day times so that events tie, `p` columns of which column 2 is
 /// constant, entry times before the exit.
 fn sample(n: usize, p: usize, seed: u64) -> Sample {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut x = Mat::<f64>::zeros(n, p);
     let mut s = Sample {
         x: Mat::zeros(0, 0),
@@ -136,19 +144,19 @@ struct Case {
     clusters: bool,
     offset: bool,
     init: bool,
-    ties: Ties,
+    ties: CoxTies,
 }
 
 fn run(s: &Sample, case: Case) -> u64 {
     let mut builder = SurvBuf::builder(s.stop.clone(), s.status.clone());
     if case.entry {
-        builder = builder.start(s.start.clone());
+        builder = builder.entry(s.start.clone());
     }
     if case.strata {
-        builder = builder.stratum(s.stratum.clone());
+        builder = builder.strata(s.stratum.clone());
     }
     if case.weights {
-        builder = builder.weight(s.weight.clone());
+        builder = builder.weights(s.weight.clone());
     }
     if case.clusters {
         builder = builder.cluster(s.cluster.clone());
@@ -159,16 +167,12 @@ fn run(s: &Sample, case: Case) -> u64 {
     let buf = builder.build().unwrap();
     let data = buf.as_data();
     let init: Vec<f64> = (0..s.x.ncols()).map(|j| 0.05 * j as f64).collect();
-    let opts = CoxOptions {
-        ties: case.ties,
-        start: case.init.then_some(init),
-        ..CoxOptions::default()
-    };
+    let opts = crate::common::with_start(crate::common::cox().ties(case.ties), case.init.then_some(init));
     let fitted = fit(&data, s.x.as_ref(), &opts).unwrap();
     assert!(fitted.converged());
     let mut h = hash_fit(&fitted);
-    if case.ties != Ties::Exact {
-        for column in score_residuals(&data, s.x.as_ref(), fitted.coefficients(), &opts).unwrap() {
+    if case.ties != CoxTies::Exact {
+        for column in score_residuals(&data, s.x.as_ref(), fitted.estimates(), &opts).unwrap() {
             h = match column {
                 Some(values) => h.u64(1).f64s(&values),
                 None => h.u64(0),
@@ -186,7 +190,7 @@ fn fits() -> Vec<u64> {
         clusters: false,
         offset: false,
         init: false,
-        ties: Ties::Efron,
+        ties: CoxTies::Efron,
     };
     let everything = Case {
         entry: true,
@@ -195,7 +199,7 @@ fn fits() -> Vec<u64> {
         clusters: true,
         offset: true,
         init: false,
-        ties: Ties::Efron,
+        ties: CoxTies::Efron,
     };
     let narrow = sample(20_011, 5, 20_261_124);
     let wide = sample(9_001, 18, 20_261_125);
@@ -206,7 +210,7 @@ fn fits() -> Vec<u64> {
         run(
             &narrow,
             Case {
-                ties: Ties::Breslow,
+                ties: CoxTies::Breslow,
                 init: true,
                 ..everything
             },
@@ -224,7 +228,7 @@ fn fits() -> Vec<u64> {
         run(
             &small,
             Case {
-                ties: Ties::Exact,
+                ties: CoxTies::Exact,
                 strata: true,
                 ..plain
             },
@@ -232,7 +236,7 @@ fn fits() -> Vec<u64> {
         run(
             &small,
             Case {
-                ties: Ties::Exact,
+                ties: CoxTies::Exact,
                 entry: true,
                 offset: true,
                 ..plain

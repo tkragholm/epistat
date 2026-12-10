@@ -6,10 +6,13 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, Ties, fit, score_residuals};
+use epistat_survival::engine::SurvData;
+use crate::common::fit;
+use epistat_survival::CoxTies;
+use epistat_survival::engine::cox::score_residuals;
 use epistat_testkit::{POOLS, absent, absent_all, assert_same_on_pools};
 
 /// Strata, delayed entry, case weights with zeros, clusters, tied times, three
@@ -17,7 +20,7 @@ use epistat_testkit::{POOLS, absent, absent_all, assert_same_on_pools};
 #[test]
 fn cox_fit_and_residuals() {
     let n = 2503;
-    let mut rng = Stream::seeded(12);
+    let mut rng = Stream::seeded(Seed(12));
     let mut stop = Vec::new();
     let mut start = Vec::new();
     let mut status = Vec::new();
@@ -52,26 +55,22 @@ fn cox_fit_and_residuals() {
     });
     let data = SurvData::builder(&stop, &status)
         .n_codes(2)
-        .start(&start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .entry(&start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .cluster(&cluster)
         .build()
         .unwrap();
-    for ties in [Ties::Breslow, Ties::Efron] {
-        let options = CoxOptions {
-            ties,
-            cause: Some(1),
-            ..CoxOptions::default()
-        };
+    for ties in [CoxTies::Breslow, CoxTies::Efron] {
+        let options = crate::common::cox().ties(ties).cause(1);
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &options).unwrap();
-            assert!(model.converged() && model.coefficients()[0].is_some());
+            assert!(model.converged() && model.estimates()[0].is_some());
             assert!(
-                model.coefficients()[3].is_none(),
+                model.estimates()[3].is_none(),
                 "the duplicate is aliased"
             );
-            let mut out = absent_all(model.coefficients());
+            let mut out = absent_all(model.estimates());
             out.extend(absent_all(
                 model.se(epistat_core::VarianceKind::ModelBased).unwrap(),
             ));
@@ -108,7 +107,7 @@ fn cox_fit_and_residuals() {
                     .as_slice(),
             ));
             let residuals =
-                score_residuals(&data, x.as_ref(), model.coefficients(), &options).unwrap();
+                score_residuals(&data, x.as_ref(), model.estimates(), &options).unwrap();
             for column in residuals {
                 out.extend(column.unwrap_or_default());
             }

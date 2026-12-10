@@ -9,9 +9,10 @@
 //! `1e-9` on the coefficients.
 
 use epistat_linalg::Mat;
-use epistat_survival::clogit::{ClogitOptions, MatchedSets};
-use epistat_survival::informative::{InformativeSets, informative_sets, informative_strata};
-use epistat_survival::surv::SurvData;
+use epistat_survival::engine::clogit::MatchedSets;
+use epistat_survival::informative::InformativeSets;
+use epistat_survival::engine::informative::{informative_sets, informative_strata};
+use epistat_survival::engine::SurvData;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -58,19 +59,19 @@ fn matrix(rows: &[Vec<f64>]) -> Mat<f64> {
 }
 
 fn assert_matches(got: &InformativeSets, want: &Expected) {
-    assert_eq!(got.n_sets, want.n_sets);
-    assert_eq!(got.n_informative_sets, want.n_informative_sets);
-    assert_eq!(got.n_rows, want.n_rows);
-    assert_eq!(got.n_informative_rows, want.n_informative_rows);
-    assert_eq!(got.n_informative_cases, want.n_informative_cases);
-    assert_eq!(got.informative_by_column, want.by_column);
-    for (i, s) in got.sets.iter().enumerate() {
-        assert_eq!(s.set, want.labels[i], "set {i}");
-        assert_eq!(s.rows, want.rows[i], "set {i}");
-        assert_eq!(s.cases, want.cases[i], "set {i}");
-        assert_eq!(s.varies, want.varies[i], "set {i}");
+    assert_eq!(got.n_sets(), want.n_sets);
+    assert_eq!(got.n_informative_sets(), want.n_informative_sets);
+    assert_eq!(got.n_rows(), want.n_rows);
+    assert_eq!(got.n_informative_rows(), want.n_informative_rows);
+    assert_eq!(got.n_informative_cases(), want.n_informative_cases);
+    assert_eq!(got.informative_by_column(), want.by_column);
+    for (i, s) in got.sets().iter().enumerate() {
+        assert_eq!(s.set(), want.labels[i], "set {i}");
+        assert_eq!(s.rows(), want.rows[i], "set {i}");
+        assert_eq!(s.cases(), want.cases[i], "set {i}");
+        assert_eq!(s.varies(), want.varies[i], "set {i}");
     }
-    assert_eq!(got.sets.len(), want.labels.len());
+    assert_eq!(got.sets().len(), want.labels.len());
 }
 
 #[test]
@@ -79,7 +80,7 @@ fn matched_sets_agree_with_the_count_in_r() {
     let x = matrix(&d.x);
     let got = informative_sets(&d.case, &d.set, x.as_ref(), None).unwrap();
     assert_matches(&got, &d.expected);
-    assert!(got.n_informative_sets < got.n_sets);
+    assert!(got.n_informative_sets() < got.n_sets());
 }
 
 #[test]
@@ -92,20 +93,20 @@ fn strata_with_weights_agree_with_the_count_in_r() {
     let time = d.time.as_ref().unwrap();
     let status = d.status.as_ref().unwrap();
     let data = SurvData::builder(time, status)
-        .stratum(&d.set)
-        .case_weights(epistat_survival::CaseWeights::new(weight).unwrap())
+        .strata(&d.set)
+        .weights(epistat_survival::CaseWeights::new(weight).unwrap())
         .build()
         .unwrap();
     // The data set numbers the strata by first appearance, in place of the
     // labels given.
     let from_data = informative_strata(&data, x.as_ref()).unwrap();
-    assert_eq!(from_data.sets.len(), got.sets.len());
-    for (a, b) in from_data.sets.iter().zip(&got.sets) {
-        assert_eq!((a.rows, a.cases, a.varies), (b.rows, b.cases, b.varies));
+    assert_eq!(from_data.sets().len(), got.sets().len());
+    for (a, b) in from_data.sets().iter().zip(got.sets()) {
+        assert_eq!((a.rows(), a.cases(), a.varies()), (b.rows(), b.cases(), b.varies()));
     }
-    assert_eq!(from_data.n_informative_sets, got.n_informative_sets);
-    assert_eq!(from_data.informative_by_column, got.informative_by_column);
-    assert!(got.n_rows < d.set.len(), "rows of weight 0 are left out");
+    assert_eq!(from_data.n_informative_sets(), got.n_informative_sets());
+    assert_eq!(from_data.informative_by_column(), got.informative_by_column());
+    assert!(got.n_rows() < d.set.len(), "rows of weight 0 are left out");
 }
 
 #[test]
@@ -115,28 +116,28 @@ fn a_fit_on_the_informative_sets_equals_the_fit_on_all() {
     let info = informative_sets(&d.case, &d.set, x.as_ref(), None).unwrap();
     let keep: Vec<usize> = (0..d.set.len())
         .filter(|&r| {
-            info.sets
+            info.sets()
                 .iter()
-                .any(|s| s.set == d.set[r] && s.is_informative())
+                .any(|s| s.set() == d.set[r] && s.is_informative())
         })
         .collect();
-    assert_eq!(keep.len(), info.n_informative_rows);
+    assert_eq!(keep.len(), info.n_informative_rows());
     let case: Vec<bool> = keep.iter().map(|&r| d.case[r]).collect();
     let set: Vec<u32> = keep.iter().map(|&r| d.set[r]).collect();
     let sub = Mat::from_fn(keep.len(), 2, |i, j| x[(keep[i], j)]);
-    let all = epistat_survival::clogit::fit(
+    let all = crate::common::clogit_fit(
         &MatchedSets::new(&d.case, &d.set),
         x.as_ref(),
-        &ClogitOptions::default(),
+        &crate::common::clogit(),
     )
     .unwrap();
-    let part = epistat_survival::clogit::fit(
+    let part = crate::common::clogit_fit(
         &MatchedSets::new(&case, &set),
         sub.as_ref(),
-        &ClogitOptions::default(),
+        &crate::common::clogit(),
     )
     .unwrap();
-    for (a, b) in all.coefficients().iter().zip(part.coefficients()) {
+    for (a, b) in all.estimates().iter().zip(part.estimates()) {
         let (a, b) = (a.unwrap(), b.unwrap());
         assert!((a - b).abs() <= 1e-9 * a.abs().max(1.0), "{a} {b}");
     }
@@ -153,10 +154,10 @@ fn a_fit_on_the_informative_sets_equals_the_fit_on_all() {
     // the reciprocal number of ways to choose its cases, whatever the
     // coefficients, which is the whole difference of the two log likelihoods.
     let constants: f64 = info
-        .sets
+        .sets()
         .iter()
         .filter(|s| s.has_both_outcomes() && !s.is_informative())
-        .map(|s| -ln_choose(s.rows, s.cases))
+        .map(|s| -ln_choose(s.rows(), s.cases()))
         .sum();
     let (la, lb) = (
         all.log_likelihood().unwrap(),
@@ -191,6 +192,6 @@ fn invalid_input_is_refused() {
         None,
     )
     .unwrap();
-    assert_eq!(got.n_informative_sets, 0);
-    assert!(!got.sets[0].varies && !got.sets[0].has_both_outcomes());
+    assert_eq!(got.n_informative_sets(), 0);
+    assert!(!got.sets()[0].varies() && !got.sets()[0].has_both_outcomes());
 }

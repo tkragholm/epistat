@@ -5,65 +5,69 @@
 //! independence is checked by `threads_frailty`. Elsewhere it computes the
 //! hashes and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 
+use epistat_core::Fitted;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvBuf;
-use epistat_survival::cox::Ties;
-use epistat_survival::frailty::{FrailtyFit, FrailtyMethod, FrailtyOptions, Theta, fit};
+use epistat_survival::engine::SurvBuf;
+use epistat_survival::CoxTies;
+use epistat_survival::frailty::{FrailtyFit, FrailtyMethod, Theta};
+use epistat_survival::Frailty;
+use crate::common::frailty_fit as fit;
 use epistat_testkit::Fingerprint;
 
 fn hash(f: &FrailtyFit) -> u64 {
     let mut h = Fingerprint::new();
     for v in f
-        .coefficients
+        .estimates()
         .iter()
-        .chain(&f.se)
-        .chain(f.covariance.as_slice())
-        .chain(f.covariance_sandwich.as_slice())
-        .chain(&f.diagonal_se)
-        .chain(f.diagonal_covariance.as_slice())
-        .chain(f.diagonal_covariance_sandwich.as_slice())
-        .chain(&f.frailties)
-        .chain(&f.frailty_variances)
+        .chain(f.se())
+        .chain(f.covariance().as_slice())
+        .chain(f.covariance_sandwich().as_slice())
+        .chain(f.diagonal_se())
+        .chain(f.diagonal_covariance().as_slice())
+        .chain(f.diagonal_covariance_sandwich().as_slice())
+        .chain(f.frailties())
+        .chain(f.frailty_variances())
     {
         h = h.option_f64(*v);
     }
     h = h
-        .f64(f.theta)
-        .u64(f.theta_status as u64)
-        .f64(f.kendall_tau)
-        .f64(f.log_partial_likelihood)
-        .f64(f.penalised_log_likelihood)
-        .option_f64(f.marginal_log_likelihood)
-        .option_f64(f.cox_log_likelihood);
-    if let Some(t) = f.likelihood_ratio {
-        h = h.f64(t.statistic).f64(t.p_value);
+        .f64(f.theta())
+        .u64(f.theta_status() as u64)
+        .f64(f.kendall_tau())
+        .f64(f.log_partial_likelihood())
+        .f64(f.penalised_log_likelihood())
+        .option_f64(f.marginal_log_likelihood())
+        .option_f64(f.cox_log_likelihood());
+    if let Some(t) = f.likelihood_ratio() {
+        h = h.f64(t.statistic()).f64(t.p_value());
     }
-    if let Some(i) = f.theta_interval {
+    if let Some(i) = f.theta_interval() {
         h = h.option_f64(i.lower).option_f64(i.upper);
     }
-    if let Some(se) = f.ln_theta_se {
+    if let Some(se) = f.ln_theta_se() {
         h = h.f64(se);
     }
-    for s in &f.history {
+    for s in f.history() {
         h = h
-            .f64(s.theta)
-            .f64(s.log_partial_likelihood)
-            .f64(s.marginal_log_likelihood)
-            .u64(u64::from(s.converged));
+            .f64(s.theta())
+            .f64(s.log_partial_likelihood())
+            .f64(s.marginal_log_likelihood().unwrap_or(f64::NAN))
+            .u64(u64::from(s.converged()));
     }
-    h.u64(u64::try_from(f.iterations).unwrap())
-        .u64(u64::from(f.converged))
-        .f64(f.n_events)
-        .u64(f.n_rows as u64)
-        .u64(f.n_used as u64)
-        .u64(f.n_clusters as u64)
+    h.u64(u64::try_from(f.diagnostics().convergence().unwrap().iterations).unwrap())
+        .u64(u64::from(f.diagnostics().converged().unwrap()))
+        .f64(f.n_events())
+        .u64(f.n_rows() as u64)
+        .u64(f.n_used() as u64)
+        .u64(f.n_clusters() as u64)
         .finish()
 }
 
-fn run(entry: bool, weights: bool, strata: bool, opts: &FrailtyOptions) -> u64 {
+fn run(entry: bool, weights: bool, strata: bool, opts: &Frailty) -> u64 {
     let n = 600;
-    let mut rng = Stream::seeded(91);
+    let mut rng = Stream::seeded(Seed(91));
     let (mut time, mut start, mut status, mut cluster, mut weight, mut stratum) = (
         Vec::new(),
         Vec::new(),
@@ -98,13 +102,13 @@ fn run(entry: bool, weights: bool, strata: bool, opts: &FrailtyOptions) -> u64 {
     }
     let mut b = SurvBuf::builder(time, status).cluster(cluster);
     if entry {
-        b = b.start(start);
+        b = b.entry(start);
     }
     if weights {
-        b = b.weight(weight);
+        b = b.weights(weight);
     }
     if strata {
-        b = b.stratum(stratum);
+        b = b.strata(stratum);
     }
     let buf = b.build().unwrap();
     hash(&fit(&buf.as_data(), x.as_ref(), opts).unwrap())
@@ -112,24 +116,20 @@ fn run(entry: bool, weights: bool, strata: bool, opts: &FrailtyOptions) -> u64 {
 
 #[test]
 fn bits_are_pinned() {
-    let fixed = |ties| FrailtyOptions {
-        ties,
-        theta: Theta::Fixed(0.5),
-        ..FrailtyOptions::default()
-    };
+    let fixed = |ties| crate::common::frailty().ties(ties).theta(Theta::Fixed(0.5));
     let cases: Vec<(&str, u64)> = vec![
-        ("fixed efron", run(false, false, false, &fixed(Ties::Efron))),
+        ("fixed efron", run(false, false, false, &fixed(CoxTies::Efron))),
         (
             "fixed breslow entry weights strata",
-            run(true, true, true, &fixed(Ties::Breslow)),
+            run(true, true, true, &fixed(CoxTies::Breslow)),
         ),
         (
             "fixed efron entry weights strata",
-            run(true, true, true, &fixed(Ties::Efron)),
+            run(true, true, true, &fixed(CoxTies::Efron)),
         ),
         (
             "profile efron entry strata",
-            run(true, false, true, &FrailtyOptions::default()),
+            run(true, false, true, &crate::common::frailty()),
         ),
         (
             "profile breslow",
@@ -137,10 +137,7 @@ fn bits_are_pinned() {
                 false,
                 false,
                 false,
-                &FrailtyOptions {
-                    ties: Ties::Breslow,
-                    ..FrailtyOptions::default()
-                },
+                &crate::common::frailty().ties(CoxTies::Breslow),
             ),
         ),
         (
@@ -149,13 +146,10 @@ fn bits_are_pinned() {
                 false,
                 false,
                 false,
-                &FrailtyOptions {
-                    method: FrailtyMethod::Em {
+                &fixed(CoxTies::Breslow).method(FrailtyMethod::Em {
                         max_iterations: 2000,
                         tolerance: 1e-12,
-                    },
-                    ..fixed(Ties::Breslow)
-                },
+                    }),
             ),
         ),
     ];

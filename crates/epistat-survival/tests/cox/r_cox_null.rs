@@ -19,13 +19,13 @@
 //! The bounds are not changed after a run. The worst deviation in units of its
 //! bound is printed for each output.
 
+use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::predict::{
-    BaselineOptions, CoxHazardType, CoxPredictOptions, CoxPredictType, CoxSurvfitOptions,
-    FittedModel, NewData, basehaz, predict, survfit,
-};
-use epistat_survival::cox::{CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict, survfit};
+use epistat_survival::cox::predict::{CoxHazardType, CoxPredictType};
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::{NanRule, load_json, worst_deviation, worst_deviation_defined};
 use serde::Deserialize;
 
@@ -124,13 +124,13 @@ fn null_cox_matches_r() {
         let x = Mat::<f64>::zeros(n, 0);
         let mut builder = SurvData::builder(&r.stop, &r.event);
         if r.entry {
-            builder = builder.start(&r.start);
+            builder = builder.entry(&r.start);
         }
         if r.strata {
-            builder = builder.stratum(&r.stratum);
+            builder = builder.strata(&r.stratum);
         }
         if r.weights {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
         }
         if r.cluster {
             builder = builder.cluster(&r.id);
@@ -139,14 +139,11 @@ fn null_cox_matches_r() {
             builder = builder.offset(&r.offset_values);
         }
         let data = builder.build().unwrap();
-        let opts = CoxOptions {
-            ties: if r.ties == "efron" {
-                Ties::Efron
+        let opts = crate::common::cox().ties(if r.ties == "efron" {
+                CoxTies::Efron
             } else {
-                Ties::Breslow
-            },
-            ..CoxOptions::default()
-        };
+                CoxTies::Breslow
+            });
         let model = fit(&data, x.as_ref(), &opts).unwrap();
         let xb = if r.offset {
             r.offset_values.iter().fold(0.0f64, |m, v| m.max(v.abs()))
@@ -164,7 +161,7 @@ fn null_cox_matches_r() {
 
         // The fit.
         assert_eq!(
-            model.coefficients().len()
+            model.estimates().len()
                 + model
                     .se(epistat_core::VarianceKind::ModelBased)
                     .unwrap()
@@ -189,8 +186,8 @@ fn null_cox_matches_r() {
         assert_eq!(model.rank(), 0);
         assert_eq!(model.iterations(), 0);
         assert!(model.converged());
-        assert!(model.tests().wald.is_none() && model.tests().score.is_none());
-        assert!(model.tests().likelihood_ratio.is_none() && model.tests().robust_wald.is_none());
+        assert!(model.tests().wald().is_none() && model.tests().score().is_none());
+        assert!(model.tests().likelihood_ratio().is_none() && model.tests().robust_wald().is_none());
         assert_eq!(model.n_rows(), r.n, "{name}: n");
         // R counts the events, the fit sums their case weights.
         let counted = r.event.iter().filter(|&&e| e == 1).count() as f64;
@@ -215,16 +212,16 @@ fn null_cox_matches_r() {
         // basehaz at the means, which for a model without covariates is the
         // mean offset.
         let baseline = basehaz(&fitted, &BaselineOptions::default()).unwrap();
-        let counts: Vec<usize> = baseline.strata.iter().map(|s| s.time.len()).collect();
+        let counts: Vec<usize> = baseline.strata().iter().map(|s| s.time().len()).collect();
         assert_eq!(counts, r.survfit.strata, "{name}: event times per stratum");
         let cat = |f: &dyn Fn(&epistat_survival::cox::predict::StratumBaseline) -> Vec<f64>| {
-            baseline.strata.iter().flat_map(f).collect::<Vec<f64>>()
+            baseline.strata().iter().flat_map(f).collect::<Vec<f64>>()
         };
-        assert_eq!(cat(&|s| s.time.clone()), r.basehaz.time, "{name}: times");
+        assert_eq!(cat(&|s| s.time().to_vec()), r.basehaz.time, "{name}: times");
         note(
             "basehaz",
             worst_deviation(
-                &cat(&|s| s.cumulative_hazard.clone()),
+                &cat(&|s| s.cumulative_hazard().to_vec()),
                 &r.basehaz.hazard,
                 b_sum,
                 0.0,
@@ -235,7 +232,7 @@ fn null_cox_matches_r() {
         // predict. With an offset the reference of the two differs by a
         // constant, so the differences from the first row are compared.
         let se_opts = CoxPredictOptions {
-            se_fit: true,
+            se: StandardErrors::Compute,
             ..CoxPredictOptions::default()
         };
         let lp = predict(
@@ -257,7 +254,7 @@ fn null_cox_matches_r() {
             note(
                 "lp",
                 worst_deviation(
-                    &rel(&lp.fit),
+                    &rel(&lp.fit()),
                     &rel(&r.lp),
                     b_sum * 2.0,
                     1.0,
@@ -268,7 +265,7 @@ fn null_cox_matches_r() {
             note(
                 "risk",
                 worst_deviation(
-                    &ratio(&risk.fit),
+                    &ratio(&risk.fit()),
                     &ratio(&r.risk),
                     b_sum * 2.0,
                     0.0,
@@ -278,17 +275,17 @@ fn null_cox_matches_r() {
         } else {
             note(
                 "lp",
-                worst_deviation(&lp.fit, &r.lp, b_sum, 1.0, NanRule::Finite),
+                worst_deviation(&lp.fit(), &r.lp, b_sum, 1.0, NanRule::Finite),
             );
             note(
                 "risk",
-                worst_deviation(&risk.fit, &r.risk, b_sum, 0.0, NanRule::Finite),
+                worst_deviation(&risk.fit(), &r.risk, b_sum, 0.0, NanRule::Finite),
             );
         }
         for kind in [CoxPredictType::LinearPredictor, CoxPredictType::Risk] {
             let with_se = predict(&fitted, kind, None, &se_opts).unwrap();
             assert!(
-                with_se.se.as_ref().unwrap().iter().all(|&s| s == 0.0),
+                with_se.se().as_ref().unwrap().iter().all(|&s| s == 0.0),
                 "{name}: no coefficients, no standard error"
             );
         }
@@ -309,13 +306,13 @@ fn null_cox_matches_r() {
             })
             .collect();
         assert!(keep.len() >= 30, "{name}: too few rows compared");
-        let got: Vec<f64> = keep.iter().map(|&i| ex.fit[i]).collect();
+        let got: Vec<f64> = keep.iter().map(|&i| ex.fit()[i]).collect();
         let want: Vec<f64> = keep.iter().map(|&i| r.expected[i]).collect();
         note(
             "expected",
             worst_deviation(&got, &want, b_sum, 0.0, NanRule::Finite),
         );
-        let se = ex.se.as_ref().unwrap();
+        let se = ex.se().unwrap();
         assert!(se.iter().all(|s| s.is_finite() && *s >= 0.0));
         if !r.entry && !r.strata && !r.offset {
             // R fails on the standard error of an expected number without
@@ -383,17 +380,17 @@ fn null_cox_matches_r() {
         )
         .unwrap();
         let mut at = 0;
-        for (k, c) in curves.curves.iter().enumerate() {
+        for (k, c) in curves.curves().iter().enumerate() {
             let len = r.survfit.strata[k];
             let sl = at..at + len;
             at += len;
             let times = curves.times_of(k).unwrap();
-            assert_eq!(times.time, r.survfit.time[sl.clone()], "{name}: times");
+            assert_eq!(times.time(), &r.survfit.time[sl.clone()], "{name}: times");
             let rs = &r.survfit;
             note(
                 "n_risk",
                 worst_deviation(
-                    &times.n_risk,
+                    &times.n_risk(),
                     &rs.n_risk[sl.clone()],
                     8.0 * eps * n as f64,
                     0.0,
@@ -403,7 +400,7 @@ fn null_cox_matches_r() {
             note(
                 "n_event",
                 worst_deviation(
-                    &times.n_event,
+                    &times.n_event(),
                     &rs.n_event[sl.clone()],
                     b_sum,
                     0.0,
@@ -413,7 +410,7 @@ fn null_cox_matches_r() {
             note(
                 "cumhaz",
                 worst_deviation(
-                    &c.cumulative_hazard,
+                    &c.cumulative_hazard(),
                     &rs.cumhaz[sl.clone()],
                     b_sum,
                     0.0,
@@ -423,7 +420,7 @@ fn null_cox_matches_r() {
             note(
                 "surv",
                 worst_deviation(
-                    &c.survival,
+                    &c.survival(),
                     &rs.surv[sl.clone()],
                     b_sum,
                     1.0,
@@ -433,7 +430,7 @@ fn null_cox_matches_r() {
             note(
                 "std_err",
                 worst_deviation(
-                    c.se.as_ref().unwrap(),
+                    c.se().as_ref().unwrap(),
                     &rs.std_err[sl.clone()],
                     b_sum,
                     0.0,
@@ -442,18 +439,18 @@ fn null_cox_matches_r() {
             );
             note(
                 "limits",
-                worst_deviation_defined(c.lower.as_ref().unwrap(), &rs.lower[sl.clone()], b_sum)
+                worst_deviation_defined(c.lower().as_ref().unwrap(), &rs.lower[sl.clone()], b_sum)
                     .max(worst_deviation_defined(
-                        c.upper.as_ref().unwrap(),
+                        c.upper().as_ref().unwrap(),
                         &rs.upper[sl.clone()],
                         b_sum,
                     )),
             );
-            let (a, ra) = (&alt.curves[k], &r.survfit_alt);
+            let (a, ra) = (&alt.curves()[k], &r.survfit_alt);
             note(
                 "alt cumhaz",
                 worst_deviation(
-                    &a.cumulative_hazard,
+                    &a.cumulative_hazard(),
                     &ra.cumhaz[sl.clone()],
                     b_sum,
                     0.0,
@@ -463,7 +460,7 @@ fn null_cox_matches_r() {
             note(
                 "alt surv",
                 worst_deviation(
-                    &a.survival,
+                    &a.survival(),
                     &ra.surv[sl.clone()],
                     b_sum,
                     1.0,
@@ -473,7 +470,7 @@ fn null_cox_matches_r() {
             note(
                 "alt std_err",
                 worst_deviation(
-                    a.se.as_ref().unwrap(),
+                    a.se().as_ref().unwrap(),
                     &ra.std_err[sl.clone()],
                     b_sum,
                     0.0,
@@ -482,9 +479,9 @@ fn null_cox_matches_r() {
             );
             note(
                 "alt limits",
-                worst_deviation_defined(a.lower.as_ref().unwrap(), &ra.lower[sl.clone()], b_sum)
+                worst_deviation_defined(a.lower().as_ref().unwrap(), &ra.lower[sl.clone()], b_sum)
                     .max(worst_deviation_defined(
-                        a.upper.as_ref().unwrap(),
+                        a.upper().as_ref().unwrap(),
                         &ra.upper[sl.clone()],
                         b_sum,
                     )),

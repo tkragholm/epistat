@@ -6,16 +6,19 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, Ties, TimeTransform, TtColumn, TtOptions, fit_tt};
+use epistat_survival::engine::SurvData;
+use epistat_survival::CoxTies;
+use epistat_survival::cox::{TimeTransform, TtColumn};
+use epistat_survival::engine::cox::{TtOptions, fit_tt};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn fit_tt_is_the_same_on_every_pool() {
     let n = 300;
-    let mut rng = Stream::seeded(77);
+    let mut rng = Stream::seeded(Seed(77));
     let mut stop = Vec::new();
     let mut start = Vec::new();
     let mut status = Vec::new();
@@ -42,9 +45,9 @@ fn fit_tt_is_the_same_on_every_pool() {
         }
     });
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .entry(&start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .cluster(&cluster)
         .build()
         .unwrap();
@@ -68,19 +71,16 @@ fn fit_tt_is_the_same_on_every_pool() {
             transform: TimeTransform::RiskSet(&rank_sum),
         },
     ];
-    for ties in [Ties::Breslow, Ties::Efron] {
+    for ties in [CoxTies::Breslow, CoxTies::Efron] {
         let opts = TtOptions {
-            cox: CoxOptions {
-                ties,
-                ..CoxOptions::default()
-            },
+            cox: crate::common::cox().ties(ties),
             max_expanded_rows: None,
             ..Default::default()
         };
         assert_same_on_pools(&POOLS, || {
             let r = fit_tt(&data, x.as_ref(), &transforms, &opts).unwrap();
-            let f = r.fit;
-            let mut out: Vec<f64> = f.coefficients().iter().map(|c| c.unwrap()).collect();
+            let f = r.fit();
+            let mut out: Vec<f64> = f.estimates().iter().map(|c| c.unwrap()).collect();
             out.extend(
                 f.se(epistat_core::VarianceKind::ModelBased)
                     .unwrap()
@@ -97,7 +97,7 @@ fn fit_tt_is_the_same_on_every_pool() {
             out.extend([
                 f.log_likelihood().unwrap(),
                 f64::from(u32::try_from(f.iterations()).unwrap()),
-                r.n_expanded as f64,
+                r.n_expanded() as f64,
             ]);
             out
         });

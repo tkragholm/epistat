@@ -1,8 +1,11 @@
 //! Cox fits on a design matrix checked against R 4.6.2's `survival::coxph`.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxModelFit, CoxOptions, Ties, fit, score_residuals};
+use epistat_survival::engine::SurvData;
+use epistat_survival::cox::CoxModelFit;
+use crate::common::fit;
+use epistat_survival::CoxTies;
+use epistat_survival::engine::cox::score_residuals;
 use epistat_testkit::{NanRule, load_json, na_f64_vec, none_as_nan, worst_deviation};
 use serde::Deserialize;
 
@@ -77,30 +80,27 @@ fn fit_of(reference: &Reference, r: &RFit) -> (CoxModelFit, Vec<Option<Vec<f64>>
     let status: Vec<i32> = reference.event.iter().map(|&e| i32::from(e)).collect();
     let mut builder = SurvData::builder(&reference.stop, &status);
     if r.use_start {
-        builder = builder.start(&reference.start);
+        builder = builder.entry(&reference.start);
     }
     if r.use_strata {
-        builder = builder.stratum(&reference.stratum);
+        builder = builder.strata(&reference.stratum);
     }
     if r.use_weights {
         builder =
-            builder.case_weights(epistat_survival::CaseWeights::new(&reference.weight).unwrap());
+            builder.weights(epistat_survival::CaseWeights::new(&reference.weight).unwrap());
     }
     if r.use_cluster {
         builder = builder.cluster(&reference.id);
     }
     let data = builder.build().unwrap();
-    let opts = CoxOptions {
-        ties: if r.ties == "efron" {
-            Ties::Efron
+    let opts = crate::common::cox().ties(if r.ties == "efron" {
+            CoxTies::Efron
         } else {
-            Ties::Breslow
-        },
-        ..CoxOptions::default()
-    };
+            CoxTies::Breslow
+        });
     let model = fit(&data, x.as_ref(), &opts).unwrap();
     assert_eq!(model.n_rows(), rows, "{}", r.name);
-    let residuals = score_residuals(&data, x.as_ref(), model.coefficients(), &opts).unwrap();
+    let residuals = score_residuals(&data, x.as_ref(), model.estimates(), &opts).unwrap();
     (model, residuals)
 }
 
@@ -199,17 +199,17 @@ fn fits_match_r() {
         let bound = 8.0 * r.information_condition * f64::EPSILON;
         if !r.monotone_columns.is_empty() {
             // R reports a finite coefficient with a warning; the fit reports
-            // none, and names the same columns.
+            // none for it, names the same columns, and keeps R's values at
+            // the stop for the other columns.
             let columns: Vec<usize> = r.monotone_columns.iter().map(|c| c - 1).collect();
             assert_eq!(fit.monotone_columns(), columns, "{}", r.name);
-            assert!(fit.coefficients().iter().all(Option::is_none), "{}", r.name);
-            assert!(
-                fit.se(epistat_core::VarianceKind::ModelBased)
-                    .unwrap()
-                    .iter()
-                    .all(Option::is_none),
-                "{}",
-                r.name
+            kept_columns(&r.name, fit.estimates(), &r.coefficients, &columns, bound);
+            kept_columns(
+                &r.name,
+                fit.se(epistat_core::VarianceKind::ModelBased).unwrap(),
+                &r.se,
+                &columns,
+                bound,
             );
             assert!(
                 fit.log_likelihood().is_none() && !fit.converged(),
@@ -227,7 +227,7 @@ fn fits_match_r() {
         assert_eq!(fit.rank(), r.rank, "{}", r.name);
         assert_eq!(fit.iterations(), r.iterations, "{}", r.name);
         let coefficient = worst_deviation(
-            &none_as_nan(fit.coefficients()),
+            &none_as_nan(fit.estimates()),
             &r.coefficients,
             bound,
             1.0,
@@ -345,5 +345,26 @@ fn fits_match_r() {
         eprintln!(
             "{name:24} in units of the bound: covariance {covariance:.2e}  robust covariance {robust:.2e}  score residuals {score:.2e}"
         );
+    }
+}
+
+/// Asserts that the columns of `got` in `diverging` are `None` and that the
+/// others are within `bound` of `want`, relative to the value or to 1 below 1.
+pub(crate) fn kept_columns(
+    name: &str,
+    got: &[Option<f64>],
+    want: &[f64],
+    diverging: &[usize],
+    bound: f64,
+) {
+    assert_eq!(got.len(), want.len(), "{name}");
+    for (a, (g, w)) in got.iter().zip(want).enumerate() {
+        if diverging.contains(&a) {
+            assert!(g.is_none(), "{name}: column {a} diverges");
+        } else {
+            let g = g.unwrap_or_else(|| panic!("{name}: column {a} has no value"));
+            let deviation = (g - w).abs() / w.abs().max(1.0);
+            assert!(deviation <= bound, "{name}: column {a}, {g} vs {w}");
+        }
     }
 }

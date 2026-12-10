@@ -16,11 +16,11 @@
 //! largest offset. It is not changed after a run.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::predict::{
-    CoxPredictOptions, CoxPredictType, FittedModel, predict, predict_expected_martingale,
-};
-use epistat_survival::cox::{CoxOptions, Ties, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{CoxPredictOptions, FittedModel, predict, predict_expected_martingale};
+use epistat_survival::cox::predict::CoxPredictType;
+use crate::common::fit;
+use epistat_survival::CoxTies;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -72,26 +72,23 @@ fn martingale_form_matches_r() {
         let x = Mat::from_fn(n, p, |i, j| r.x[i][j]);
         let mut builder = SurvData::builder(&r.stop, &r.event);
         if r.entry {
-            builder = builder.start(&r.start);
+            builder = builder.entry(&r.start);
         }
         if r.strata {
-            builder = builder.stratum(&r.stratum);
+            builder = builder.strata(&r.stratum);
         }
         if r.weights {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&r.weight).unwrap());
         }
         if r.offset {
             builder = builder.offset(&r.offset_values);
         }
         let data = builder.build().unwrap();
-        let opts = CoxOptions {
-            ties: if r.ties == "efron" {
-                Ties::Efron
+        let opts = crate::common::cox().ties(if r.ties == "efron" {
+                CoxTies::Efron
             } else {
-                Ties::Breslow
-            },
-            ..CoxOptions::default()
-        };
+                CoxTies::Breslow
+            });
         let mut model = fit(&data, x.as_ref(), &opts).unwrap();
         let new_coefficients: Vec<Option<f64>> = r.coefficients.iter().copied().map(Some).collect();
         model = model
@@ -131,7 +128,7 @@ fn martingale_form_matches_r() {
         )
         .unwrap();
         let differs = default
-            .fit
+            .fit()
             .iter()
             .zip(&r.expected.fit)
             .any(|(d, w)| (d - w).abs() > 1e-6);

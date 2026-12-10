@@ -6,19 +6,21 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{
-    Collapse, CoxOptions, CoxResidualKind, ResidualOptions, Ties, ZphOptions, ZphTransform, fit,
-    residuals, zph,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::cox::{Collapse, CoxResidualKind, ZphTransform};
+use epistat_survival::engine::cox::{residuals, zph};
+use crate::common::fit;
+use epistat_survival::engine::cox::{ResidualOptions, ZphOptions};
+use epistat_survival::CoxTies;
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]
 fn residuals_and_zph() {
     let n = 2203;
-    let mut rng = Stream::seeded(53);
+    let mut rng = Stream::seeded(Seed(53));
     let mut stop = Vec::new();
     let mut start = Vec::new();
     let mut status = Vec::new();
@@ -43,26 +45,23 @@ fn residuals_and_zph() {
         _ => base[i],
     });
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .entry(&start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .cluster(&cluster)
         .build()
         .unwrap();
     let codes: Vec<u32> = (0..n).map(|i| (i % 11) as u32).collect();
     // The same data with other groups as its clusters, to collapse within them.
     let grouped = SurvData::builder(&stop, &status)
-        .start(&start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .entry(&start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .cluster(&codes)
         .build()
         .unwrap();
-    for ties in [Ties::Breslow, Ties::Efron] {
-        let cox = CoxOptions {
-            ties,
-            ..CoxOptions::default()
-        };
+    for ties in [CoxTies::Breslow, CoxTies::Efron] {
+        let cox = crate::common::cox().ties(ties);
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &cox).unwrap();
             let mut out = Vec::new();
@@ -78,13 +77,13 @@ fn residuals_and_zph() {
             ] {
                 let opts = ResidualOptions {
                     collapse,
-                    ..ResidualOptions::new(kind, cox.clone())
+                    ..ResidualOptions::new(kind)
                 };
                 let got = residuals(on, x.as_ref(), &model, &opts).unwrap();
-                for column in got.columns.iter().flatten() {
+                for column in got.columns().iter().flatten() {
                     out.extend_from_slice(column);
                 }
-                out.extend(got.time.iter().copied());
+                out.extend(got.time().iter().copied());
             }
             for transform in [
                 ZphTransform::Km,
@@ -101,15 +100,19 @@ fn residuals_and_zph() {
                     ..Default::default()
                 };
                 let got = zph(&data, x.as_ref(), &model, &opts).unwrap();
-                for t in got.tests.iter().chain(std::iter::once(&got.global)) {
+                for t in got.tests().iter().chain(std::iter::once(&got.global())) {
                     let t = t.expect("the test is defined");
-                    out.extend([t.statistic, t.df as f64, t.p_value]);
+                    out.extend([
+                        t.statistic().unwrap(),
+                        t.df().unwrap(),
+                        t.p_value().unwrap(),
+                    ]);
                 }
-                out.extend(got.x.iter().copied());
-                for column in &got.y {
+                out.extend(got.x().iter().copied());
+                for column in got.y() {
                     out.extend(column.iter().copied().map(absent));
                 }
-                out.extend(got.covariance.as_slice().iter().copied().map(absent));
+                out.extend(got.covariance().as_slice().iter().copied().map(absent));
             }
             out
         });
