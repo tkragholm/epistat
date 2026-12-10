@@ -295,6 +295,8 @@ pub fn overlap_weighted_mean<'a>(
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     #[test]
     fn adding_years_and_months() {
         use crate::LeapBirthday::{February28, March1};
@@ -329,14 +331,14 @@ mod tests {
         end: i64,
         options: &YearOverlapOptions,
     ) -> Vec<YearOverlap> {
-        let lower = options.floor.map_or(start, |floor| start.max(floor));
-        let upper = options.cap.map_or(end, |cap| end.min(cap));
+        let lower = options.floor.map_or(start, |floor| start.max(floor.unix_days()));
+        let upper = options.cap.map_or(end, |cap| end.min(cap.unix_days()));
         let mut out = Vec::new();
         for year in year_from_days(start)..=year_from_days(end) {
             let calendar_start = days_from_civil(year, 1, 1);
             let calendar_end = days_from_civil(year, 12, 31);
             let overlap_days = (upper.min(calendar_end) - lower.max(calendar_start) + 1).max(0);
-            if overlap_days > 0 || options.keep_empty {
+            if overlap_days > 0 || options.empty_years == EmptyYears::Keep {
                 out.push(YearOverlap {
                     calendar_year: year,
                     overlap_days,
@@ -362,14 +364,18 @@ mod tests {
             let end = start - 400 + below(4_000);
             let (fb, fj, cb, cj) = (below(6), below(400), below(8), below(400));
             let bound = |b: i64, jitter: i64| (b != 0).then_some(start - 800 + b * 400 + jitter);
-            let options = YearOverlapOptions {
-                floor: bound(fb, fj),
-                cap: bound(cb, cj),
-                keep_empty: below(2) == 0,
-                ..YearOverlapOptions::default()
+            let empty_years = if below(2) == 0 {
+                EmptyYears::Keep
+            } else {
+                EmptyYears::Skip
             };
+            let options = with_bounds(
+                bound(fb, fj),
+                bound(cb, cj),
+                YearOverlapOptions::new().empty_years(empty_years),
+            );
             out.clear();
-            calendar_year_overlaps_with(start, end, &options, &mut out);
+            calendar_year_overlaps_with(uday(start), uday(end), &options, &mut out);
             assert_eq!(
                 out,
                 overlaps_by_every_year(start, end, &options),
@@ -378,24 +384,49 @@ mod tests {
         }
     }
 
+    /// `options` with the floor and the cap that are given.
+    fn with_bounds(
+        floor: Option<i64>,
+        cap: Option<i64>,
+        options: YearOverlapOptions,
+    ) -> YearOverlapOptions {
+        let options = match floor {
+            Some(floor) => options.floor(uday(floor)),
+            None => options,
+        };
+        match cap {
+            Some(cap) => options.cap(uday(cap)),
+            None => options,
+        }
+    }
+
     fn split(start: i64, end: i64, floor: Option<i64>, keep_empty: bool) -> Vec<YearOverlap> {
+        let empty_years = if keep_empty {
+            EmptyYears::Keep
+        } else {
+            EmptyYears::Skip
+        };
+        let options = with_bounds(floor, None, YearOverlapOptions::new().empty_years(empty_years));
         let mut out = Vec::new();
-        calendar_year_overlaps(start, end, floor, keep_empty, &mut out);
+        calendar_year_overlaps_with(uday(start), uday(end), &options, &mut out);
         out
     }
 
     #[test]
     fn the_dominant_year_and_the_weighted_mean() {
-        assert_eq!(dominant_year(&[2000, 2001], &[100, 265]), Some(2001));
-        assert_eq!(dominant_year(&[2000, 2001], &[183, 183]), Some(2000));
-        assert_eq!(dominant_year(&[], &[]), None);
-        let mean = overlap_weighted_mean(&[100, 265], &[Some(1.0), Some(2.0)]);
-        assert_eq!(mean, Some((100.0 + 530.0) / 365.0));
+        assert_eq!(dominant_year(&[2000, 2001], &[100, 265]), Ok(Some(2001)));
+        assert_eq!(dominant_year(&[2000, 2001], &[183, 183]), Ok(Some(2000)));
+        assert_eq!(dominant_year(&[], &[]), Ok(None));
+        let mean = overlap_weighted_mean(&[100, 265], &[Some(1.0), Some(2.0)][..]);
+        assert_eq!(mean, Ok(Some((100.0 + 530.0) / 365.0)));
         assert_eq!(
-            overlap_weighted_mean(&[100, 265], &[None, Some(2.0)]),
-            Some(2.0)
+            overlap_weighted_mean(&[100, 265], &[None, Some(2.0)][..]),
+            Ok(Some(2.0))
         );
-        assert_eq!(overlap_weighted_mean(&[0], &[Some(2.0)]), None);
+        assert_eq!(overlap_weighted_mean(&[0], &[Some(2.0)][..]), Ok(None));
+        // Columns of different lengths are refused.
+        assert!(dominant_year(&[2000, 2001], &[100]).is_err());
+        assert!(overlap_weighted_mean(&[100], &[Some(1.0), None][..]).is_err());
     }
 
     #[test]
@@ -461,13 +492,12 @@ mod tests {
 
     fn capped(start: i64, end: i64, floor: Option<i64>, cap: Option<i64>) -> Vec<(i64, i64)> {
         let mut out = Vec::new();
-        let options = YearOverlapOptions {
+        let options = with_bounds(
             floor,
             cap,
-            keep_empty: true,
-            ..YearOverlapOptions::default()
-        };
-        calendar_year_overlaps_with(start, end, &options, &mut out);
+            YearOverlapOptions::new().empty_years(EmptyYears::Keep),
+        );
+        calendar_year_overlaps_with(uday(start), uday(end), &options, &mut out);
         out.iter()
             .map(|y| (y.calendar_year, y.overlap_days))
             .collect()
@@ -505,11 +535,8 @@ mod tests {
             capped(start, end, None, None)
         );
         let mut dropped = Vec::new();
-        let options = YearOverlapOptions {
-            cap,
-            ..YearOverlapOptions::default()
-        };
-        calendar_year_overlaps_with(start, end, &options, &mut dropped);
+        let options = with_bounds(None, cap, YearOverlapOptions::new());
+        calendar_year_overlaps_with(uday(start), uday(end), &options, &mut dropped);
         assert_eq!(dropped.len(), 2);
     }
 
@@ -574,7 +601,7 @@ mod tests {
         assert_eq!(SAS_EPOCH_OFFSET_DAYS, 3_653);
         assert_eq!(SAS_EPOCH_OFFSET_DAYS, epistat_core::day::SAS_OFFSET_DAYS);
         assert_eq!(SAS_EPOCH_OFFSET_SECONDS, 315_619_200);
-        let sas_of = |y, m, d| Day::from_civil(y, m, d).unwrap().sas_days();
+        let sas_of = |y, m, d| Day::civil(y, m, d).unwrap().sas_days();
         assert_eq!(sas_of(1960, 1, 1), 0);
         assert_eq!(sas_of(1970, 1, 1), 3_653);
         assert_eq!(Day::from_sas_days(-1).unwrap().to_civil(), (1959, 12, 31));
@@ -598,7 +625,7 @@ mod tests {
 
     #[test]
     fn sas_seconds_split_into_a_day_and_a_time_of_day() {
-        let day = |y, m, d| Day::from_civil(y, m, d).unwrap();
+        let day = |y, m, d| Day::civil(y, m, d).unwrap();
         assert_eq!(day_from_sas_seconds(0), Some((day(1960, 1, 1), 0)));
         assert_eq!(
             day_from_sas_seconds(SAS_EPOCH_OFFSET_SECONDS + 86_399),
@@ -607,24 +634,5 @@ mod tests {
         assert_eq!(day_from_sas_seconds(-1), Some((day(1959, 12, 31), 86_399)));
         assert_eq!(day_from_sas_seconds(i64::MAX), None);
         assert_eq!(sas_seconds_to_unix(unix_seconds_to_sas(-5)), -5);
-    }
-
-    #[test]
-    #[expect(
-        deprecated,
-        reason = "the 0.1 forms keep their results for one release"
-    )]
-    fn the_deprecated_sas_forms_agree_with_day() {
-        for sas in [-40_000, -1, 0, 3_653, 23_435, 60_000] {
-            let day = Day::from_sas_days(sas).unwrap();
-            assert_eq!(civil_from_days_sas(sas), day.to_civil());
-            let (y, m, d) = day.to_civil();
-            assert_eq!(days_from_civil_sas(y, m, d), sas);
-            assert_eq!(sas_days_to_unix(sas), day.unix_days());
-            assert_eq!(unix_days_to_sas(day.unix_days()), sas);
-            let seconds = sas * 86_400 + 7;
-            let (when, time) = day_from_sas_seconds(seconds).unwrap();
-            assert_eq!(civil_from_sas_seconds(seconds), (when.to_civil(), time));
-        }
     }
 }

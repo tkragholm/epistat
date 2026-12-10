@@ -847,12 +847,16 @@ mod tests {
         assert!(intersect(&ok, &set(&[&[], &[]])).is_err());
         assert!(clip(&ok, &ucol(&[5]), &ucol(&[4])).is_err());
         assert!(clip(&ok, &ucol([]), &ucol([])).is_err());
-        assert!(SpanSet::from_closed(&ucol(&vec![0]), &ucol(&[i64::MAX]), vec![0, 1]).is_err());
+        let last = Day::MAX.unix_days();
+        assert!(matches!(
+            SpanSet::from_closed(&ucol([0]), &ucol([last]), vec![0, 1]),
+            Err(Error::DayOverflow { .. })
+        ));
     }
 
     #[test]
     fn closed_ends_convert() {
-        let s = SpanSet::from_closed(&ucol(&vec![1, 6]), &ucol(&[5, 7]), vec![0, 2]).unwrap();
+        let s = SpanSet::from_closed(&ucol([1, 6]), &ucol([5, 7]), vec![0, 2]).unwrap();
         assert_eq!(s.end, udays(&[6, 8]));
         assert_eq!(s.last_days(), udays(&[5, 7]));
         assert_eq!(s.total_days(), 7);

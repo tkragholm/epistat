@@ -512,7 +512,8 @@ mod tests {
     fn bad_input_is_refused() {
         assert!(connected_components::<i64>(&[]).is_err());
         assert!(connected_components(&[&[Some(0)], &[Some(0), None]]).is_err());
-        assert!(connected_components(&[&[Some(1)]]).is_err());
+        // Labels are any ordered values, not codes from 0.
+        assert_eq!(connected_components(&[&[Some(7_i64)]]).unwrap(), [0]);
     }
 
     /// The forest against a quadratic label propagation, on random chains.
