@@ -602,6 +602,7 @@ pub(crate) fn residuals_trusted(
             "fit: the number of rows used differs from the data's, so it is not a fit of these data",
         ));
     }
+    fit.refuse_monotone("residuals")?;
     let kind = opts.kind;
     let schoenfeld = matches!(
         kind,

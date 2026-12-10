@@ -23,6 +23,7 @@ mod golden_cox_scale;
 mod golden_flexpar;
 mod golden_frailty;
 mod golden_frailty_lognormal;
+mod monotone_callers;
 mod r_concordance;
 mod r_cox;
 mod r_cox_anova;

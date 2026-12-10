@@ -26,7 +26,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - `sccs::Pieces::to_table()` gives one row per piece with its person, times, events, age band, window of each exposure series (null outside), season and calendar period.
 - `Rsadd` defaults to the tolerance `1e-12` and 100 iterations of `ExcessOptions::new`.
 - The `rmap` setters of `RsSurv`, `Survexp`, `RsDiff`, `CmpRel` and `Rsadd` take pairs of string slices, `[("age", "age"), ("year", "year")]`, as `RmapEntry`.
-- A Cox, Fine-Gray or conditional logistic fit whose likelihood is monotone in a column reports the estimates and standard errors of the other columns, as `coxph` and `clogit` do; the diverging column stays `None`, and predictions, residuals and `zph` of such a fit are refused.
+- A Cox, Fine-Gray or conditional logistic fit whose likelihood is monotone in a column reports the estimates and standard errors of the other columns, as `coxph` and `clogit` do; the diverging column stays `None`, and predictions, residuals and `zph` of such a fit are refused, as is a case-cohort fit, whose variance comes from the residuals.
 
 ## [0.4.0] - unreleased
 
