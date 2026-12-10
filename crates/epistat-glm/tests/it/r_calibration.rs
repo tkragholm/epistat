@@ -109,14 +109,14 @@ fn hosmer_lemeshow_matches_hoslem_test() {
                         close(group.upper, breaks[k + 1], 1e-14, &label);
                     }
                 }
-                assert_eq!(hl.test.df, Some(want.df), "{label}: df");
+                assert_eq!(hl.test.df(), Some(want.df), "{label}: df");
                 largest = largest.max(close(
-                    hl.test.statistic.unwrap(),
+                    hl.test.statistic().unwrap(),
                     want.statistic,
                     1e-10,
                     &label,
                 ));
-                largest = largest.max(close(hl.test.p_value.unwrap(), want.p, 1e-10, &label));
+                largest = largest.max(close(hl.test.p_value().unwrap(), want.p, 1e-10, &label));
             }
         }
     }
@@ -151,14 +151,14 @@ fn calibration_line_matches_val_prob() {
         }
         // val.prob does not clamp U at 0; at a fit that is the prediction's
         // own recalibration R's U is a rounding error around 0.
-        let u = line.unreliability.statistic.unwrap();
+        let u = line.unreliability.statistic().unwrap();
         assert!(
             (u - want.u_chisq.max(0.0)).abs() < 1e-9,
             "{} U: {u} against {}",
             case.name,
             want.u_chisq
         );
-        let p = line.unreliability.p_value.unwrap();
+        let p = line.unreliability.p_value().unwrap();
         assert!((p - want.u_p).abs() < 1e-9, "{} U p: {p}", case.name);
     }
     println!("largest absolute deviation from val.prob: {largest:e}");

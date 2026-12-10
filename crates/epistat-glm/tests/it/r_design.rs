@@ -9,9 +9,10 @@
 //! here, so the deviances, criteria and statistics are checked to `1e-9`
 //! relative and the p-values to `1e-9` relative, as in `r_stepwise.rs`.
 
-use epistat_glm::design::{Baseline, Design};
+use epistat_core::Table;
 use epistat_glm::nested::NestedTest;
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::{Glm, Link};
+use epistat_linalg::design::{Design, Factor, Intercept, Terms};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use epistat_testkit::load_json;
@@ -72,20 +73,38 @@ fn close(got: f64, want: f64, label: &str) {
     note(deviation);
 }
 
+/// The table of the reference: `set` an integer column, declared a factor
+/// by the terms.
+fn table(r: &Reference) -> Table<'_> {
+    Table::builder()
+        .col("age", &r.age)
+        .col("grade", r.grade.clone())
+        .col("set", &r.set)
+        .col("y", &r.y)
+        .build()
+        .unwrap()
+}
+
+/// R's name of a column: epistat writes a level of a factor in brackets,
+/// `grade[low]`, where R writes `gradelow`.
+fn r_name(name: &str) -> String {
+    name.replace(['[', ']'], "")
+}
+
 #[test]
 fn a_design_matches_model_matrix_and_drop1() {
     let r = reference();
     let n = r.y.len();
-    let design = Design::builder(n)
-        .intercept()
-        .numeric("age", &r.age)
-        .factor("grade", &r.grade, Baseline::First)
-        .factor("set", &r.set, Baseline::Level(5))
-        .interaction(&["age", "grade"])
-        .build()
-        .unwrap();
-    assert_eq!(design.names(), r.names);
-    assert_eq!(design.terms(), r.terms);
+    let terms = Terms::new()
+        .numeric("age")
+        .factor("grade")
+        .factor(Factor::new("set").reference("5"))
+        .interaction(["age", "grade"]);
+    let data = table(&r);
+    let design = Design::build(&terms, &data, Intercept::Included).unwrap();
+    let names: Vec<String> = design.names().iter().map(|name| r_name(name)).collect();
+    assert_eq!(names, r.names);
+    assert_eq!(design.coding().column_terms(), r.terms);
     let x = design.x();
     for i in 0..n {
         for j in 0..x.ncols() {
@@ -96,18 +115,12 @@ fn a_design_matches_model_matrix_and_drop1() {
             );
         }
     }
-    let (names, terms) = (design.names(), design.terms());
-    let data = GlmData::builder(x, &r.y)
-        .names(&names)
-        .terms(&terms)
-        .build()
-        .unwrap();
-    let glm = Glm {
-        tolerance: 1e-12,
-        max_iterations: 100,
-        ..Glm::new(Family::Poisson, Link::Log)
-    };
-    let fit = glm.fit(&data).unwrap();
+    let model = Glm::poisson(Link::Log)
+        .outcome("y")
+        .terms(terms)
+        .tolerance(1e-12)
+        .max_iterations(100);
+    let fit = model.fit(&data).unwrap();
     let table = fit.drop1(&data, NestedTest::ChiSquare).unwrap();
     let got: Vec<&str> = table.terms.iter().map(|t| t.term.as_str()).collect();
     assert_eq!(got, r.drop1.terms);
@@ -118,8 +131,8 @@ fn a_design_matches_model_matrix_and_drop1() {
         assert_eq!(row.df, r.drop1.df[k], "{label}: df");
         close(row.deviance, r.drop1.deviance[k + 1], label);
         close(row.aic.unwrap(), r.drop1.aic[k + 1], label);
-        close(row.test.statistic.unwrap(), r.drop1.statistic[k], label);
-        close(row.test.p_value.unwrap(), r.drop1.p[k], label);
+        close(row.test.statistic().unwrap(), r.drop1.statistic[k], label);
+        close(row.test.p_value().unwrap(), r.drop1.p[k], label);
     }
     println!("largest relative deviation from drop1: {:e}", largest());
 }
@@ -127,11 +140,14 @@ fn a_design_matches_model_matrix_and_drop1() {
 #[test]
 fn every_level_has_a_column_without_a_reference_level() {
     let r = reference();
-    let design = Design::builder(r.y.len())
-        .factor("grade", &r.grade, Baseline::None)
-        .build()
-        .unwrap();
-    assert_eq!(design.names(), r.all_levels.names);
+    let design = Design::build(
+        &Terms::new().factor("grade"),
+        &table(&r),
+        Intercept::Excluded,
+    )
+    .unwrap();
+    let names: Vec<String> = design.names().iter().map(|name| r_name(name)).collect();
+    assert_eq!(names, r.all_levels.names);
     let x = design.x();
     for (i, row) in r.all_levels.x.iter().enumerate() {
         for (j, want) in row.iter().enumerate() {

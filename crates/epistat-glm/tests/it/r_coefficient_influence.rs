@@ -6,9 +6,10 @@
 //! sandwich and `fixest` covariances.
 
 use epistat_core::{CaseWeights, Covariance};
-use epistat_glm::{
-    Family, Feols, FixedEffects, Glm, GlmData, Link, SandwichType, Singletons, Ssc, Vcov,
-};
+use epistat_glm::FeolsVcov;
+use epistat_glm::engine::FeolsData;
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Feols, FixedEffects, Glm, Link, SandwichType, Singletons, Ssc};
 use epistat_inference::{ClusterRule, Clusters, Influence, KeyedBy};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -67,11 +68,7 @@ fn score_model(name: &str) -> Glm {
         "tweedie_log" => (Family::Tweedie { power: 1.5 }, Link::Log),
         other => panic!("no model for {other}"),
     };
-    Glm {
-        tolerance: 1e-12,
-        max_iterations: 100,
-        ..Glm::new(family, link)
-    }
+    Glm::new(family, link).tolerance(1e-12).max_iterations(100)
 }
 
 /// The largest deviation of the off-`None` entries over the largest entry of
@@ -105,14 +102,14 @@ fn the_influence_is_n_times_estfun_times_bread_over_n_used() {
         let x = matrix(&case.x);
         let mut builder = GlmData::builder(x.as_ref(), &case.y);
         if let Some(w) = &case.weights {
-            builder = builder.case_weights(CaseWeights::new(w).unwrap());
+            builder = builder.weights(CaseWeights::new(w).unwrap());
         }
         if let Some(o) = &case.offset {
             builder = builder.offset(o);
         }
         let data = builder.build().unwrap();
-        let fit = score_model(&case.name).fit(&data).unwrap();
-        let influence = fit.coefficient_influence(&data).unwrap();
+        let fit = score_model(&case.name).fit_data(&data).unwrap();
+        let influence = fit.coefficient_influence_data(&data).unwrap();
         let n = case.y.len();
         let used = case
             .weights
@@ -141,7 +138,7 @@ fn the_influence_is_n_times_estfun_times_bread_over_n_used() {
             }
         }
         // `n` times `influence_functions` to the bit.
-        let own = fit.influence_functions(&data).unwrap();
+        let own = fit.influence_functions_data(&data).unwrap();
         for a in 0..k {
             for (i, value) in influence.column(a).iter().enumerate() {
                 let want = own.get(i, a).unwrap() * n as f64;
@@ -230,8 +227,10 @@ fn the_variance_of_the_influence_is_the_sandwich() {
             None,
         )
         .unwrap();
-        let fit = Glm::new(Family::Poisson, Link::Log).fit(&data).unwrap();
-        let influence = fit.coefficient_influence(&data).unwrap();
+        let fit = Glm::new(Family::Poisson, Link::Log)
+            .fit_data(&data)
+            .unwrap();
+        let influence = fit.coefficient_influence_data(&data).unwrap();
         let n = case.y.len() as f64;
         let plain = centring(&influence, None);
         let got = influence
@@ -241,7 +240,7 @@ fn the_variance_of_the_influence_is_the_sandwich() {
         assert!(d <= bound, "{} hc0: {d:e}", case.name);
         overall = overall.max(d);
         let own = fit
-            .sandwich(&data, None, SandwichType::ClusterCount)
+            .sandwich_data(&data, None, SandwichType::ClusterCount)
             .unwrap();
         let want = centred(own.as_slice(), n / (n - 1.0), &plain);
         let d = worst(&influence.variance(None).unwrap(), &want, "own");
@@ -257,7 +256,7 @@ fn the_variance_of_the_influence_is_the_sandwich() {
             assert!(d <= bound, "{} cluster hc0: {d:e}", case.name);
             overall = overall.max(d);
             let own = fit
-                .sandwich(&data, Some(&clusters), SandwichType::ClusterCount)
+                .sandwich_data(&data, Some(&clusters), SandwichType::ClusterCount)
                 .unwrap();
             let g = clusters.count() as f64;
             let want = centred(own.as_slice(), g / (g - 1.0), &term);
@@ -294,7 +293,13 @@ fn absorbed_and_glm_influence_share_the_scale() {
         .collect();
     let fe = FixedEffects::new(&[&group], None, Singletons::Remove).unwrap();
     let covariate = Mat::from_fn(30, 1, |i, _| z[i]);
-    let feols = Feols::default().fit(covariate.as_ref(), &y, &fe).unwrap();
+    let feols = Feols::default()
+        .fit_data(
+            &FeolsData::builder(covariate.as_ref(), &y, &fe)
+                .build()
+                .unwrap(),
+        )
+        .unwrap();
     let absorbed = feols.coefficient_influence(&fe).unwrap();
     assert_eq!(absorbed.rows(), Some(&(0..30).collect::<Vec<u32>>()[..]));
 
@@ -305,9 +310,9 @@ fn absorbed_and_glm_influence_share_the_scale() {
     });
     let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
     let fit = Glm::new(Family::Gaussian, Link::Identity)
-        .fit(&data)
+        .fit_data(&data)
         .unwrap();
-    let glm = fit.coefficient_influence(&data).unwrap();
+    let glm = fit.coefficient_influence_data(&data).unwrap();
     // Both are `n (X'X)^-1 x_i e_i` for the covariate, by the Frisch-Waugh-Lovell
     // theorem, from two solvers over 30 rows: a few hundred ε of the largest.
     let scale = glm.column(0).iter().fold(0.0_f64, |m, v| m.max(v.abs()));
@@ -319,13 +324,15 @@ fn absorbed_and_glm_influence_share_the_scale() {
         k_adj: false,
         ..Ssc::new()
     };
-    let clustered = feols.vcov(&fe, Vcov::Cluster(&[&cluster]), no_k).unwrap();
+    let clustered = feols
+        .vcov(&fe, FeolsVcov::Cluster(&[&cluster]), no_k)
+        .unwrap();
     let got = absorbed
         .variance(Some(&Clusters::per_row(&cluster).unwrap()))
         .unwrap();
     let (g, w) = (got.get(0, 0).unwrap(), clustered.matrix.get(0, 0).unwrap());
     assert!((g - w).abs() <= 1e-13 * w, "{g} against {w}");
-    let hetero = feols.vcov(&fe, Vcov::Hetero, no_k).unwrap();
+    let hetero = feols.vcov(&fe, FeolsVcov::Hetero, no_k).unwrap();
     let got = absorbed
         .variance_with(None, ClusterRule::NoSmallSample)
         .unwrap();
@@ -338,11 +345,13 @@ fn the_influence_refuses_other_data() {
     let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
     let y = [0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
-    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
+    let fit = Glm::new(Family::Binomial, Link::Logit)
+        .fit_data(&data)
+        .unwrap();
     let other_y = [1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0];
     let other = GlmData::builder(x.as_ref(), &other_y).build().unwrap();
-    assert!(fit.coefficient_influence(&other).is_err());
+    assert!(fit.coefficient_influence_data(&other).is_err());
     let shorter = Mat::from_fn(7, 2, |i, j| if j == 0 { 1.0 } else { i as f64 });
     let short = GlmData::builder(shorter.as_ref(), &y[..7]).build().unwrap();
-    assert!(fit.coefficient_influence(&short).is_err());
+    assert!(fit.coefficient_influence_data(&short).is_err());
 }

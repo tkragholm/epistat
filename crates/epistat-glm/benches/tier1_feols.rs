@@ -34,7 +34,9 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov};
+use epistat_glm::FeolsVcov;
+use epistat_glm::engine::FeolsData;
+use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_125;
@@ -129,11 +131,13 @@ fn main() {
     let ways: [&[u32]; 1] = [&id];
     let (times, (coefficients, covariance)) = common::timed(common::reps(), || {
         let fe = FixedEffects::new(&factors, None, Singletons::Remove).expect("factors");
-        let fit = Feols::default().fit(x.as_ref(), y, &fe).expect("feols");
+        let fit = Feols::default()
+            .fit_data(&FeolsData::builder(x.as_ref(), y, &fe).build().unwrap())
+            .expect("feols");
         let cov = fit
-            .vcov(&fe, Vcov::Cluster(&ways), Ssc::new())
+            .vcov(&fe, FeolsVcov::Cluster(&ways), Ssc::new())
             .expect("vcov");
-        (fit.coefficients, cov.matrix)
+        (fit.estimates().to_vec(), cov.matrix)
     });
     let mut lines = Lines::default();
     for (j, name) in ["x1", "x2"].iter().enumerate() {
@@ -164,16 +168,18 @@ fn workers(method: &str, n: usize) {
     let ways: [&[u32]; 1] = [&worker];
     let (times, (coefficients, covariance, iterations)) = common::timed(common::reps(), || {
         let fe = FixedEffects::new(&factors, None, Singletons::Remove).expect("factors");
-        let fit = Feols {
-            absorb,
-            ..Feols::default()
-        }
-        .fit(x.as_ref(), y, &fe)
-        .expect("feols");
+        let fit = Feols::default()
+            .absorb(absorb)
+            .fit_data(&FeolsData::builder(x.as_ref(), y, &fe).build().unwrap())
+            .expect("feols");
         let cov = fit
-            .vcov(&fe, Vcov::Cluster(&ways), Ssc::new())
+            .vcov(&fe, FeolsVcov::Cluster(&ways), Ssc::new())
             .expect("vcov");
-        (fit.coefficients, cov.matrix, fit.iterations)
+        (
+            fit.estimates().to_vec(),
+            cov.matrix,
+            fit.iterations().to_vec(),
+        )
     });
     let mut lines = Lines::default();
     lines.push_opt("coef_x1", coefficients[0]);

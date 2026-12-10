@@ -12,7 +12,8 @@
 //! value of its kind, a hundred times that rounding.
 
 use epistat_core::CaseWeights;
-use epistat_glm::{Family, Glm, GlmData, Link, SandwichType};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, Link, SandwichType};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -49,11 +50,7 @@ fn model(name: &str) -> Glm {
         "tweedie_log" => (Family::Tweedie { power: 1.5 }, Link::Log),
         other => panic!("no model for {other}"),
     };
-    Glm {
-        tolerance: 1e-12,
-        max_iterations: 100,
-        ..Glm::new(family, link)
-    }
+    Glm::new(family, link).tolerance(1e-12).max_iterations(100)
 }
 
 /// The largest deviation of `got` from `want`, row-major, over the largest
@@ -85,15 +82,15 @@ fn scores_and_bread_match_sandwich() {
         let x = Mat::from_fn(case.x.len(), case.x[0].len(), |i, j| case.x[i][j]);
         let mut builder = GlmData::builder(x.as_ref(), &case.y);
         if let Some(w) = &case.weights {
-            builder = builder.case_weights(CaseWeights::new(w).unwrap());
+            builder = builder.weights(CaseWeights::new(w).unwrap());
         }
         if let Some(o) = &case.offset {
             builder = builder.offset(o);
         }
         let data = builder.build().unwrap();
-        let fit = model(name).fit(&data).unwrap().require_converged().unwrap();
-        let scores = fit.scores(&data).unwrap();
-        let bread = fit.bread(&data).unwrap();
+        let fit = model(name).fit_data(&data).unwrap();
+        let scores = fit.scores_data(&data).unwrap();
+        let bread = fit.bread_data(&data).unwrap();
         overall = overall.max(worst(
             scores.as_slice(),
             &case.estfun,
@@ -121,16 +118,21 @@ fn scores_and_bread_rebuild_the_sandwich() {
         let x = Mat::from_fn(case.x.len(), case.x[0].len(), |i, j| case.x[i][j]);
         let w = case.weights.as_deref().unwrap();
         let data = GlmData::builder(x.as_ref(), &case.y)
-            .case_weights(CaseWeights::new(w).unwrap())
+            .weights(CaseWeights::new(w).unwrap())
             .offset(case.offset.as_deref().unwrap())
             .build()
             .unwrap();
-        let fit = model(&case.name).fit(&data).unwrap();
-        let (s, b) = (fit.scores(&data).unwrap(), fit.bread(&data).unwrap());
+        let fit = model(&case.name).fit_data(&data).unwrap();
+        let (s, b) = (
+            fit.scores_data(&data).unwrap(),
+            fit.bread_data(&data).unwrap(),
+        );
         let k = b.row(0).unwrap().len();
-        let n = (fit.rank + fit.residual_df) as f64;
+        let n = (fit.rank() + fit.residual_df()) as f64;
         let meat = |a: usize, c: usize| -> f64 { s.rows().map(|r| r[a] * r[c]).sum() };
-        let sandwich = fit.sandwich(&data, None, SandwichType::Unadjusted).unwrap();
+        let sandwich = fit
+            .sandwich_data(&data, None, SandwichType::Unadjusted)
+            .unwrap();
         for a in 0..k {
             for c in 0..k {
                 let mut v = 0.0;
@@ -164,16 +166,19 @@ fn the_influence_is_the_bread_times_the_scores() {
         let x = Mat::from_fn(case.x.len(), case.x[0].len(), |i, j| case.x[i][j]);
         let mut builder = GlmData::builder(x.as_ref(), &case.y);
         if let Some(w) = &case.weights {
-            builder = builder.case_weights(CaseWeights::new(w).unwrap());
+            builder = builder.weights(CaseWeights::new(w).unwrap());
         }
         if let Some(o) = &case.offset {
             builder = builder.offset(o);
         }
         let data = builder.build().unwrap();
-        let fit = model(&case.name).fit(&data).unwrap();
-        let (s, b) = (fit.scores(&data).unwrap(), fit.bread(&data).unwrap());
-        let influence = fit.influence_functions(&data).unwrap();
-        let n = (fit.rank + fit.residual_df) as f64;
+        let fit = model(&case.name).fit_data(&data).unwrap();
+        let (s, b) = (
+            fit.scores_data(&data).unwrap(),
+            fit.bread_data(&data).unwrap(),
+        );
+        let influence = fit.influence_functions_data(&data).unwrap();
+        let n = (fit.rank() + fit.residual_df()) as f64;
         assert_eq!(influence.shape(), s.shape(), "{}", case.name);
         for (i, row) in s.rows().enumerate() {
             for a in 0..row.len() {

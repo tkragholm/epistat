@@ -12,7 +12,9 @@
 //! the test computes them and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
-use epistat_glm::{Family, Fit, Glm, Link};
+use epistat_core::{Concern, FitPolicy};
+use epistat_glm::GlmFit;
+use epistat_glm::{Error, Family, Glm, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
@@ -30,20 +32,20 @@ fn hash_options(h: Fingerprint, values: &[Option<f64>]) -> Fingerprint {
         .fold(h.u64(values.len() as u64), |h, &v| h.option_f64(v))
 }
 
-fn hash_fit(fit: &Fit) -> u64 {
-    let mut h = hash_options(Fingerprint::new(), &fit.coefficients);
-    h = hash_options(h, fit.covariance.as_slice());
+fn hash_fit(fit: &GlmFit) -> u64 {
+    let mut h = hash_options(Fingerprint::new(), fit.estimates());
+    h = hash_options(h, fit.covariance().as_slice());
     h = h
-        .u64(fit.rank as u64)
-        .u64(fit.residual_df as u64)
-        .f64s(&fit.fitted)
-        .f64s(&fit.linear_predictor)
-        .f64(fit.deviance)
-        .u64(fit.iterations as u64)
-        .u64(u64::from(fit.converged))
-        .u64(u64::from(fit.boundary))
-        .f64s(&fit.working_weights)
-        .option_f64(fit.dispersion);
+        .u64(fit.rank() as u64)
+        .u64(fit.residual_df() as u64)
+        .f64s(fit.fitted())
+        .f64s(fit.linear_predictor())
+        .f64(fit.deviance())
+        .u64(fit.iterations() as u64)
+        .u64(u64::from(fit.converged()))
+        .u64(u64::from(fit.boundary()))
+        .f64s(fit.working_weights())
+        .option_f64(fit.dispersion());
     h.finish()
 }
 
@@ -87,7 +89,7 @@ fn fits() -> Vec<u64> {
         .collect();
     let logit = Glm::new(Family::Binomial, Link::Logit);
     let fit = logit.fit5(x.as_ref(), &y, None, None, None).unwrap();
-    assert_eq!(fit.rank, 7);
+    assert_eq!(fit.rank(), 7);
     hashes.push(hash_fit(&fit));
 
     // The same on a row-major design, which the fit copies.
@@ -152,12 +154,19 @@ fn fits() -> Vec<u64> {
         })
         .collect();
     let low = [-1.5, 0.0, 0.0, 0.0, 0.0];
-    let ridged = Glm {
-        ridge: 0.5,
-        ..Glm::new(Family::Binomial, Link::Log)
-    };
+    // The fit stops at its iteration limit, which the default policy refuses.
+    let ridged = Glm::new(Family::Binomial, Link::Log).ridge(0.5);
+    let refused = ridged
+        .fit5(x.as_ref(), &y, None, None, Some(&low))
+        .unwrap_err();
+    assert!(
+        matches!(&refused, Error::Refused(r) if r.concern() == Concern::NonConvergence),
+        "{refused:?}"
+    );
+    let ridged = ridged.policy(FitPolicy::strict().accept_non_convergence());
     let fit = ridged.fit5(x.as_ref(), &y, None, None, Some(&low)).unwrap();
-    assert!(fit.boundary);
+    assert!(fit.boundary());
+    assert!(!fit.converged());
     hashes.push(hash_fit(&fit));
     hashes
 }

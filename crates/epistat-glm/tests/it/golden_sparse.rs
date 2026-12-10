@@ -12,11 +12,12 @@
 //! when `EPISTAT_HASH_OUT` is set, appended to that file.
 
 use epistat_core::CaseWeights;
-use epistat_core::Level;
+use epistat_core::{FitPolicy, Level};
+use epistat_glm::engine::GlmData;
 use epistat_glm::firth::Firth;
 use epistat_glm::profile::Profile;
 use epistat_glm::separation;
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
@@ -80,7 +81,7 @@ fn separation_bits_are_recorded() {
     for case in &reference.cases {
         let x = Mat::from_fn(case.x.len(), case.x[0].len(), |i, j| case.x[i][j]);
         let data = GlmData::builder(x.as_ref(), &case.y)
-            .case_weights(CaseWeights::new(&case.weights).unwrap())
+            .weights(CaseWeights::new(&case.weights).unwrap())
             .build()
             .unwrap();
         let got = separation::check(&data).unwrap();
@@ -116,18 +117,22 @@ fn profile_bits_are_recorded() {
         let model = match case.name.as_str() {
             "binomial_logit" | "binomial_logit_offset" | "separated" => {
                 Glm::new(Family::Binomial, Link::Logit)
+                    .policy(FitPolicy::strict().accept_separation())
             }
             "poisson_log" => Glm::new(Family::Poisson, Link::Log),
             _ => continue,
         };
         let x = Mat::from_fn(case.x.len(), case.x[0].len(), |i, j| case.x[i][j]);
         let data = GlmData::builder(x.as_ref(), &case.y)
-            .case_weights(CaseWeights::new(&case.weights).unwrap())
+            .weights(CaseWeights::new(&case.weights).unwrap())
             .offset(&case.offset)
             .build()
             .unwrap();
-        let fit = model.fit(&data).unwrap();
-        for ci in fit.profile_intervals(&data, &Profile::default()).unwrap() {
+        let fit = model.fit_data(&data).unwrap();
+        for ci in fit
+            .profile_intervals_data(&data, &Profile::default())
+            .unwrap()
+        {
             let ci = ci.unwrap();
             values.extend([ci.lower.unwrap(), ci.upper.unwrap()]);
         }
@@ -158,18 +163,18 @@ fn firth_bits_are_recorded() {
     for case in &reference.cases {
         let x = Mat::from_fn(case.x.len(), case.x[0].len(), |i, j| case.x[i][j]);
         let data = GlmData::builder(x.as_ref(), &case.y)
-            .case_weights(CaseWeights::new(&case.weights).unwrap())
+            .weights(CaseWeights::new(&case.weights).unwrap())
             .build()
             .unwrap();
-        let fit = Firth::default().fit(&data).unwrap();
-        values.extend(&fit.coefficients);
+        let fit = Firth::default().fit_data(&data).unwrap();
+        values.extend(fit.estimates());
         values.extend(fit.standard_errors());
-        values.extend([fit.loglik, fit.null_loglik]);
-        let ci = fit.profile_interval(&data, 1, Level::P95).unwrap();
+        values.extend([fit.loglik(), fit.null_loglik()]);
+        let ci = fit.profile_interval_data(&data, 1, Level::P95).unwrap();
         values.extend([ci.lower.unwrap(), ci.upper.unwrap()]);
-        values.extend(fit.flic(&data).unwrap());
+        values.extend(fit.flic_data(&data).unwrap());
         if case.name != "separated" {
-            values.extend(fit.flac(&data).unwrap());
+            values.extend(fit.flac_data(&data).unwrap());
         }
     }
     check("firth", &values);

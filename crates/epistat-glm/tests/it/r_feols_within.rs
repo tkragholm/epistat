@@ -3,7 +3,10 @@
 //! script for the version used) and against `lm` with one dummy variable per
 //! family; and [`between_within`].
 
-use epistat_glm::{Feols, FixedEffects, Singletons, Ssc, Vcov, between_within};
+use epistat_glm::FeolsVcov;
+use epistat_glm::engine::FeolsData;
+use epistat_glm::engine::between_within;
+use epistat_glm::{Feols, FixedEffects, Singletons, Ssc};
 use epistat_inference::Clusters;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -59,22 +62,28 @@ fn one_factor_matches_fixest_and_dummies() {
         let x = matrix(&case.x);
         let fe =
             FixedEffects::new(&[&case.fam], case.weights.as_deref(), Singletons::Remove).unwrap();
-        let fit = Feols::default().fit(x.as_ref(), &case.y, &fe).unwrap();
+        let fit = Feols::default()
+            .fit_data(
+                &FeolsData::builder(x.as_ref(), &case.y, &fe)
+                    .build()
+                    .unwrap(),
+            )
+            .unwrap();
         // The coefficients equal the dummy-variable regression to the
         // condition of the demeaned Gram matrix times epsilon, about 1e-12
         // here, plus the demeaning's tolerance of 1e-10 of a column's scale;
         // 1e-9 allows for the conditioning of lm's own QR on top.
-        let d = worst(&fit.coefficients, &case.coef, &case.name);
+        let d = worst(fit.estimates(), &case.coef, &case.name);
         assert!(d <= 1e-9, "{} coefficients {d:e}", case.name);
         // With a column constant within families lm keeps that column and
         // drops a dummy instead, so there is nothing to compare.
         if case.name != "constant_column" {
-            let d = worst(&fit.coefficients, &case.lm_coef, &case.name);
+            let d = worst(fit.estimates(), &case.lm_coef, &case.name);
             assert!(d <= 1e-9, "{} against lm {d:e}", case.name);
         }
-        let iid = fit.vcov(&fe, Vcov::Iid, Ssc::new()).unwrap();
+        let iid = fit.vcov(&fe, FeolsVcov::Iid, Ssc::new()).unwrap();
         let clustered = fit
-            .vcov(&fe, Vcov::Cluster(&[&case.fam]), Ssc::new())
+            .vcov(&fe, FeolsVcov::Cluster(&[&case.fam]), Ssc::new())
             .unwrap();
         // The covariances are products of the coefficients' rounding, the
         // same 1e-9 bound relative to the largest entry.
@@ -83,14 +92,14 @@ fn one_factor_matches_fixest_and_dummies() {
         assert!(d1 <= 1e-9, "{} classical {d1:e}", case.name);
         assert!(d2 <= 1e-9, "{} clustered {d2:e}", case.name);
         assert!(
-            (fit.r2_within.unwrap() - case.r2_within).abs() <= 1e-9,
+            (fit.r2_within().unwrap() - case.r2_within).abs() <= 1e-9,
             "{} r2",
             case.name
         );
         if case.name == "constant_column" {
-            assert_eq!(fit.dropped_columns, vec![2]);
+            assert_eq!(fit.dropped_columns(), vec![2]);
         } else {
-            assert!(fit.dropped_columns.is_empty(), "{}", case.name);
+            assert!(fit.dropped_columns().is_empty(), "{}", case.name);
         }
     }
 }

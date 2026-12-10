@@ -81,23 +81,17 @@ fn fits_match_glmnet() {
         // glmnet's response scaling and rescaling of the penalty factors are
         // the defaults; the reference factors sum to twice the number of
         // columns, so the rescaling is exercised.
-        let enet = ElasticNet {
-            tolerance: 1e-20,
-            family,
-            lambda: r.lambda,
-            alpha: r.alpha,
-            ..ElasticNet::default()
-        };
+        let enet = ElasticNet::new(family, r.lambda, r.alpha).tolerance(1e-20);
         let fit = enet
             .fit6(x.as_ref(), y, weights, offset, Some(&factors), None)
             .unwrap();
-        assert!(fit.converged, "{label}");
-        assert_eq!(fit.coefficients.len(), r.coefficients.len());
+        assert!(fit.converged(), "{label}");
+        assert_eq!(fit.estimates().len(), r.coefficients.len());
         let total: f64 = weights.map_or(n as f64, |w| w.iter().sum());
         let (scale, curvature): (f64, Vec<f64>) = if family == Family::Gaussian {
             (r.sy, vec![1.0; n])
         } else {
-            (1.0, fit.fitted.iter().map(|p| p * (1.0 - p)).collect())
+            (1.0, fit.fitted().iter().map(|p| p * (1.0 - p)).collect())
         };
         // glmnet's intercept follows from its other coefficients, so it
         // carries their errors times the weighted column means.
@@ -125,7 +119,7 @@ fn fits_match_glmnet() {
             .sum::<f64>()
             + bound(r.thresh, scale, 1.0);
         for (j, ((got, expected), bound)) in fit
-            .coefficients
+            .estimates()
             .iter()
             .zip(&r.coefficients)
             .zip(&allowed)
@@ -168,21 +162,20 @@ fn unscaled_gaussian_equals_glmnet_at_a_rescaled_ridge() {
     let mut factors = vec![1.0; p];
     factors[0] = 0.0;
     let at = |lambda: f64, scaling| {
-        ElasticNet {
-            tolerance: 1e-24,
-            scaling,
-            ..ElasticNet::ridge(Family::Gaussian, lambda)
-        }
-        .fit6(
-            x.as_ref(),
-            &reference.y_gaussian,
-            None,
-            None,
-            Some(&factors),
-            None,
-        )
-        .unwrap()
-        .coefficients
+        ElasticNet::ridge(Family::Gaussian, lambda)
+            .tolerance(1e-24)
+            .scaling(scaling)
+            .fit6(
+                x.as_ref(),
+                &reference.y_gaussian,
+                None,
+                None,
+                Some(&factors),
+                None,
+            )
+            .unwrap()
+            .estimates()
+            .to_vec()
     };
     let scaled = at(r.lambda, ResponseScaling::Glmnet);
     let unscaled = at(r.lambda / r.sy, ResponseScaling::None);
@@ -223,16 +216,11 @@ fn default_tolerance_converges_in_few_passes() {
         };
         let mut factors = vec![1.0; p];
         factors[0] = 0.0;
-        let fit = ElasticNet {
-            family,
-            lambda: r.lambda,
-            alpha: r.alpha,
-            ..ElasticNet::default()
-        }
-        .fit6(x.as_ref(), y, None, None, Some(&factors), None)
-        .unwrap();
-        assert!(fit.converged);
-        most = most.max(fit.passes.div_ceil(fit.iterations));
+        let fit = ElasticNet::new(family, r.lambda, r.alpha)
+            .fit6(x.as_ref(), y, None, None, Some(&factors), None)
+            .unwrap();
+        assert!(fit.converged());
+        most = most.max(fit.passes().div_ceil(fit.iterations()));
     }
     eprintln!("most passes per step {most}");
     assert!(most <= 60);

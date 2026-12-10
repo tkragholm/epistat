@@ -76,25 +76,29 @@ fn fits_match_nnet_multinom() {
             .fit4(x.as_ref(), &f.y, f.classes, weights)
             .unwrap();
         let label = format!("{} classes, weighted {}", f.classes, f.weighted);
-        assert!(fit.converged, "{label}");
-        assert!(!fit.fitted_at_boundary, "{label}");
+        assert!(fit.converged(), "{label}");
+        assert!(!fit.fitted_at_boundary(), "{label}");
         let want: Vec<f64> = f.coefficients.iter().flatten().copied().collect();
         eprintln!(
             "{label}: worst coefficient deviation {:e}",
-            fit.coefficients
+            fit.estimates()
                 .iter()
                 .zip(f.coefficients.iter().flatten())
                 .map(|(a, b)| (a - b).abs())
                 .fold(0.0, f64::max)
         );
         assert_close(
-            &fit.coefficients,
+            fit.estimates(),
             &want,
             Tolerance::exact().rel(1e-6).abs(1e-6),
         );
         let want: Vec<f64> = f.fitted.iter().flatten().copied().collect();
-        assert_close(&fit.probabilities, &want, Tolerance::exact().abs(1e-6));
-        assert_close(&[fit.deviance], &[f.deviance], Tolerance::exact().rel(1e-9));
+        assert_close(fit.probabilities(), &want, Tolerance::exact().abs(1e-6));
+        assert_close(
+            &[fit.deviance()],
+            &[f.deviance],
+            Tolerance::exact().rel(1e-9),
+        );
         let want: Vec<f64> = f.se.iter().flatten().copied().collect();
         let se: Vec<f64> = fit
             .standard_errors()
@@ -114,11 +118,10 @@ fn separation_does_not_converge_and_a_collinear_design_is_an_error() {
     // The class is determined by the sign of the covariate.
     let x = Mat::from_fn(8, 2, |i, j| if j == 0 { 1.0 } else { i as f64 - 3.5 });
     let y: Vec<usize> = (0..8).map(|i| usize::from(i >= 4)).collect();
+    // The information becomes singular on the way to the infinite
+    // estimates.
     let separated = Multinom::default().fit4(x.as_ref(), &y, 2, None);
-    assert!(
-        matches!(separated, Err(Error::Separation { .. })),
-        "{separated:?}"
-    );
+    assert!(matches!(separated, Err(Error::Singular)), "{separated:?}");
 
     let x = Mat::from_fn(8, 3, |i, j| match j {
         0 => 1.0,

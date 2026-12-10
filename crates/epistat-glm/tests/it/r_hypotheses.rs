@@ -9,9 +9,11 @@
 //! most five equations with condition numbers below `10^3`. Each is checked
 //! to `1e-9` relative, or `1e-15` absolute for a p-value near 0.
 
-use epistat_core::{CaseWeights, Level, Reference};
-use epistat_glm::hypotheses::{RobustReference, Variance, WaldReference};
-use epistat_glm::{Clusters, Family, Fit, Glm, GlmData, Link, SandwichType};
+use epistat_core::{CaseWeights, Level, NullDistribution};
+use epistat_glm::GlmFit;
+use epistat_glm::engine::GlmData;
+use epistat_glm::hypotheses::{RobustReference, WaldReference, WaldVcov};
+use epistat_glm::{Clusters, Family, Glm, Link, SandwichType};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -85,19 +87,19 @@ fn close(got: f64, want: f64, label: &str) -> f64 {
 const POISSON_NAMES: [&str; 5] = ["(Intercept)", "x1", "x2", "fb", "fc"];
 const GAUSSIAN_NAMES: [&str; 4] = ["(Intercept)", "x1", "x2", "x1:x2"];
 
-fn variance<'a>(key: &str, clusters: &'a Clusters) -> Variance<'a> {
+fn variance<'a>(key: &str, clusters: &'a Clusters) -> WaldVcov<'a> {
     match key {
-        "model" => Variance::Model,
-        "hc0" => Variance::Sandwich(SandwichType::Unadjusted),
-        "hc1" => Variance::Sandwich(SandwichType::Hc1),
-        "hc3" => Variance::Sandwich(SandwichType::Hc3),
-        "cl_count" => Variance::Clustered(clusters, SandwichType::ClusterCount),
-        "cl_hc1" => Variance::Clustered(clusters, SandwichType::Hc1),
+        "model" => WaldVcov::ModelBased,
+        "hc0" => WaldVcov::Robust(SandwichType::Unadjusted),
+        "hc1" => WaldVcov::Robust(SandwichType::Hc1),
+        "hc3" => WaldVcov::Robust(SandwichType::Hc3),
+        "cl_count" => WaldVcov::Cluster(clusters, SandwichType::ClusterCount),
+        "cl_hc1" => WaldVcov::Cluster(clusters, SandwichType::Hc1),
         other => panic!("no covariance {other}"),
     }
 }
 
-fn check_case(case: &Case, fit: &Fit, data: &GlmData<'_>, clusters: &Clusters) -> f64 {
+fn check_case(case: &Case, fit: &GlmFit, data: &GlmData<'_>, clusters: &Clusters) -> f64 {
     let mut largest = 0.0_f64;
     let tested: Vec<&str> = case.tested.iter().map(String::as_str).collect();
     let combos: Vec<Vec<(&str, f64)>> = case
@@ -110,27 +112,29 @@ fn check_case(case: &Case, fit: &Fit, data: &GlmData<'_>, clusters: &Clusters) -
         let label = format!("{} {}", case.name, per.covariance);
         let v = variance(&per.covariance, clusters);
         let chi = fit
-            .wald_test(data, &tested, v, WaldReference::ChiSquare)
+            .wald_test_data(data, &tested, v, WaldReference::ChiSquare)
             .unwrap();
-        largest = largest.max(close(chi.statistic.unwrap(), per.wald_chisq, &label));
-        largest = largest.max(close(chi.p_value.unwrap(), per.wald_chisq_p, &label));
-        let f = fit.wald_test(data, &tested, v, WaldReference::F).unwrap();
+        largest = largest.max(close(chi.statistic().unwrap(), per.wald_chisq, &label));
+        largest = largest.max(close(chi.p_value().unwrap(), per.wald_chisq_p, &label));
+        let f = fit
+            .wald_test_data(data, &tested, v, WaldReference::F)
+            .unwrap();
         assert_eq!(
-            f.distribution,
-            Reference::F {
+            f.distribution(),
+            NullDistribution::F {
                 df2: per.wald_f_df2
             },
             "{label}"
         );
-        largest = largest.max(close(f.statistic.unwrap(), per.wald_f, &label));
-        largest = largest.max(close(f.p_value.unwrap(), per.wald_f_p, &label));
+        largest = largest.max(close(f.statistic().unwrap(), per.wald_f, &label));
+        largest = largest.max(close(f.p_value().unwrap(), per.wald_f_p, &label));
         let joint = fit
-            .linear_hypothesis(data, &combos, v, WaldReference::ChiSquare)
+            .linear_hypothesis_data(data, &combos, v, WaldReference::ChiSquare)
             .unwrap();
-        largest = largest.max(close(joint.statistic.unwrap(), per.joint_chisq, &label));
-        largest = largest.max(close(joint.p_value.unwrap(), per.joint_p, &label));
+        largest = largest.max(close(joint.statistic().unwrap(), per.joint_chisq, &label));
+        largest = largest.max(close(joint.p_value().unwrap(), per.joint_p, &label));
         let estimates = fit
-            .linear_combinations(data, &combos, v, Level::P95)
+            .linear_combinations_data(data, &combos, v, Level::P95)
             .unwrap();
         for (k, e) in estimates.iter().enumerate() {
             let label = format!("{label} combination {k}");
@@ -152,27 +156,25 @@ fn hypotheses_match_car_multcomp_and_lmtest() {
         "/tests/data/hypotheses.json"
     ));
     let clusters = Clusters::from_labels_first_seen(&r.id).unwrap();
-    let tight = |family, link| Glm {
-        tolerance: 1e-12,
-        max_iterations: 100,
-        ..Glm::new(family, link)
-    };
+    let tight = |family, link| Glm::new(family, link).tolerance(1e-12).max_iterations(100);
     let x = matrix(&r.x);
     let pois_data = GlmData::builder(x.as_ref(), &r.y_pois)
         .offset(&r.offset)
         .names(&POISSON_NAMES)
         .build()
         .unwrap();
-    let pois = tight(Family::Poisson, Link::Log).fit(&pois_data).unwrap();
+    let pois = tight(Family::Poisson, Link::Log)
+        .fit_data(&pois_data)
+        .unwrap();
     let xg = matrix(&r.xg);
     let ones = vec![1.0; r.y_gauss.len()];
     let gauss_data = GlmData::builder(xg.as_ref(), &r.y_gauss)
-        .case_weights(CaseWeights::new(&ones).unwrap())
+        .weights(CaseWeights::new(&ones).unwrap())
         .names(&GAUSSIAN_NAMES)
         .build()
         .unwrap();
     let gauss = tight(Family::Gaussian, Link::Identity)
-        .fit(&gauss_data)
+        .fit_data(&gauss_data)
         .unwrap();
     let mut largest = 0.0_f64;
     for case in &r.cases {
@@ -189,7 +191,13 @@ fn hypotheses_match_car_multcomp_and_lmtest() {
         (RobustReference::Normal, &r.coeftest.glm),
     ] {
         let table = gauss
-            .robust_coefficients_with(&gauss_data, None, SandwichType::Hc3, Level::P95, reference)
+            .robust_coefficients_with_data(
+                &gauss_data,
+                None,
+                SandwichType::Hc3,
+                Level::P95,
+                reference,
+            )
             .unwrap();
         assert_eq!(table.df(), want.df, "{reference:?}");
         for (k, term) in table.terms().iter().enumerate() {
@@ -205,7 +213,7 @@ fn hypotheses_match_car_multcomp_and_lmtest() {
     // The default reference is the table of robust_coefficients.
     assert_eq!(
         gauss
-            .robust_coefficients_with(
+            .robust_coefficients_with_data(
                 &gauss_data,
                 None,
                 SandwichType::Hc3,
@@ -214,7 +222,7 @@ fn hypotheses_match_car_multcomp_and_lmtest() {
             )
             .unwrap(),
         gauss
-            .robust_coefficients(&gauss_data, None, SandwichType::Hc3, Level::P95)
+            .robust_coefficients_data(&gauss_data, None, SandwichType::Hc3, Level::P95)
             .unwrap()
     );
     println!("largest relative deviation from R: {largest:e}");

@@ -4,9 +4,11 @@
 
 #![expect(clippy::float_cmp, reason = "infinite limits are compared exactly")]
 
-use epistat_core::{CaseWeights, Level};
+use epistat_core::{CaseWeights, FitPolicy, Level};
+use epistat_glm::GlmFit;
+use epistat_glm::engine::GlmData;
 use epistat_glm::profile::Profile;
-use epistat_glm::{Error, Family, Fit, Glm, GlmData, Link};
+use epistat_glm::{Error, Family, Glm, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -89,7 +91,9 @@ fn model(case: &Case) -> Glm {
         "identity" => Link::Identity,
         other => panic!("unknown link {other}"),
     };
-    Glm::new(family, link)
+    // The separated case is profiled to its infinite limit, so its fit is
+    // accepted.
+    Glm::new(family, link).policy(FitPolicy::strict().accept_separation())
 }
 
 fn design(case: &Case) -> Mat<f64> {
@@ -98,7 +102,7 @@ fn design(case: &Case) -> Mat<f64> {
 
 fn data<'a>(case: &'a Case, x: &'a Mat<f64>) -> GlmData<'a> {
     GlmData::builder(x.as_ref(), &case.y)
-        .case_weights(CaseWeights::new(&case.weights).unwrap())
+        .weights(CaseWeights::new(&case.weights).unwrap())
         .offset(&case.offset)
         .build()
         .unwrap()
@@ -130,24 +134,24 @@ fn profile_intervals_match_r() {
     for case in &all_cases() {
         let x = design(case);
         let data = data(case, &x);
-        let fit = model(case).fit(&data).unwrap();
+        let fit = model(case).fit_data(&data).unwrap();
         // The deviance of the fit as R found it, to R's own tolerance.
         assert!(
-            (fit.deviance - case.deviance).abs() <= 1e-7 * case.deviance,
+            (fit.deviance() - case.deviance).abs() <= 1e-7 * case.deviance,
             "{}",
             case.name
         );
-        let got = fit.profile_intervals(&data, &options(case)).unwrap();
+        let got = fit.profile_intervals_data(&data, &options(case)).unwrap();
         let se = fit.standard_errors();
         let cutoff = epistat_stats::dist::Normal::STANDARD.quantile(0.5 + case.level / 2.0);
-        let dispersion = fit.dispersion.unwrap();
+        let dispersion = fit.dispersion().unwrap();
         for (j, interval) in got.iter().enumerate() {
             let interval = interval.unwrap();
             let se = se[j].unwrap();
-            let estimate = fit.coefficients[j].unwrap();
+            let estimate = fit.estimates()[j].unwrap();
             let tol = tolerance(
                 se.min(1.0 + estimate.abs()),
-                fit.deviance,
+                fit.deviance(),
                 dispersion,
                 cutoff,
             );
@@ -194,8 +198,8 @@ fn first_case() -> (Case, Mat<f64>) {
     (case, x)
 }
 
-fn fitted(case: &Case, x: &Mat<f64>) -> Fit {
-    model(case).fit(&data(case, x)).unwrap()
+fn fitted(case: &Case, x: &Mat<f64>) -> GlmFit {
+    model(case).fit_data(&data(case, x)).unwrap()
 }
 
 #[test]
@@ -205,7 +209,7 @@ fn bad_input_is_refused() {
     let fit = fitted(&case, &x);
     let options = Profile::default();
     assert!(matches!(
-        fit.profile_interval(&data, 9, &options),
+        fit.profile_interval_data(&data, 9, &options),
         Err(Error::Input(_))
     ));
     let bad = Profile {
@@ -213,30 +217,25 @@ fn bad_input_is_refused() {
         ..Profile::default()
     };
     assert!(matches!(
-        fit.profile_interval(&data, 1, &bad),
+        fit.profile_interval_data(&data, 1, &bad),
         Err(Error::Input(_))
     ));
     // Other data than the fit's.
     let mut y = case.y.clone();
     y[0] = if y[0] == 0.25 { 0.75 } else { 0.25 };
     let other = GlmData::builder(x.as_ref(), &y)
-        .case_weights(CaseWeights::new(&case.weights).unwrap())
+        .weights(CaseWeights::new(&case.weights).unwrap())
         .offset(&case.offset)
         .build()
         .unwrap();
     assert_eq!(
-        fit.profile_interval(&other, 1, &options).unwrap_err(),
+        fit.profile_interval_data(&other, 1, &options).unwrap_err(),
         Error::OtherData
     );
     // A ridge.
-    let ridge = Glm {
-        ridge: 0.5,
-        ..model(&case)
-    }
-    .fit(&data)
-    .unwrap();
+    let ridge = model(&case).ridge(0.5).fit_data(&data).unwrap();
     assert!(matches!(
-        ridge.profile_interval(&data, 1, &options),
+        ridge.profile_interval_data(&data, 1, &options),
         Err(Error::Unsupported { .. })
     ));
 }

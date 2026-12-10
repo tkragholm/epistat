@@ -21,10 +21,11 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::Level;
+use epistat_glm::engine::GlmData;
 use epistat_glm::firth::Firth;
 use epistat_glm::profile::Profile;
 use epistat_glm::separation;
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_204;
@@ -63,10 +64,10 @@ fn main() {
         }
         "profile_confint" => {
             let fit = Glm::new(Family::Binomial, Link::Logit)
-                .fit(&data)
+                .fit_data(&data)
                 .expect("fit");
             let (times, intervals) = common::timed(common::reps(), || {
-                fit.profile_intervals(&data, &Profile::default())
+                fit.profile_intervals_data(&data, &Profile::default())
                     .expect("profile")
             });
             for (j, ci) in intervals.iter().enumerate() {
@@ -78,11 +79,13 @@ fn main() {
         }
         "firth" => {
             let (times, (fit, intervals)) = common::timed(common::reps(), || {
-                let fit = Firth::default().fit(&data).expect("firth");
-                let intervals = fit.profile_intervals(&data, Level::P95).expect("profile");
+                let fit = Firth::default().fit_data(&data).expect("firth");
+                let intervals = fit
+                    .profile_intervals_data(&data, Level::P95)
+                    .expect("profile");
                 (fit, intervals)
             });
-            lines.push_all("coef", &fit.coefficients);
+            lines.push_all("coef", fit.estimates());
             for (j, ci) in intervals.iter().enumerate() {
                 lines.push_opt(&format!("lower{j}"), ci.lower);
                 lines.push_opt(&format!("upper{j}"), ci.upper);
@@ -91,9 +94,9 @@ fn main() {
         }
         "firth_fit" => {
             let (times, fit) = common::timed(common::reps(), || {
-                Firth::default().fit(&data).expect("firth")
+                Firth::default().fit_data(&data).expect("firth")
             });
-            lines.push_all("coef", &fit.coefficients);
+            lines.push_all("coef", fit.estimates());
             times
         }
         other => panic!("unknown method {other}"),

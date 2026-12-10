@@ -10,8 +10,10 @@
 //! relative.
 
 use epistat_core::CaseWeights;
-use epistat_glm::overdispersion::{Alternative, Trafo, dispersion_test};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::engine::GlmData;
+use epistat_glm::engine::dispersion_test;
+use epistat_glm::overdispersion::{Alternative, Trafo};
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -58,19 +60,17 @@ fn dispersion_test_matches_aer() {
         let x = Mat::from_fn(case.x.len(), case.x[0].len(), |i, j| case.x[i][j]);
         let mut builder = GlmData::builder(x.as_ref(), &case.y);
         if let Some(w) = &case.weights {
-            builder = builder.case_weights(CaseWeights::new(w).unwrap());
+            builder = builder.weights(CaseWeights::new(w).unwrap());
         }
         if let Some(o) = &case.offset {
             builder = builder.offset(o);
         }
         let data = builder.build().unwrap();
-        let fit = Glm {
-            tolerance: 1e-12,
-            max_iterations: 100,
-            ..Glm::new(Family::Poisson, Link::Log)
-        }
-        .fit(&data)
-        .unwrap();
+        let fit = Glm::new(Family::Poisson, Link::Log)
+            .tolerance(1e-12)
+            .max_iterations(100)
+            .fit_data(&data)
+            .unwrap();
         for t in &case.tests {
             let trafo = match t.trafo {
                 0 => Trafo::None,
@@ -83,10 +83,17 @@ fn dispersion_test_matches_aer() {
                 _ => Alternative::TwoSided,
             };
             let label = format!("{} trafo {} {}", case.name, t.trafo, t.alternative);
-            let got = dispersion_test(&fit, &data, trafo, alternative).unwrap();
-            largest = largest.max(close(got.estimate, t.estimate, &label));
-            largest = largest.max(close(got.test.statistic.unwrap(), t.statistic, &label));
-            largest = largest.max(close(got.test.p_value.unwrap(), t.p, &label));
+            let got = dispersion_test(
+                &epistat_glm::Overdispersion::new()
+                    .trafo(trafo)
+                    .alternative(alternative),
+                &fit,
+                &data,
+            )
+            .unwrap();
+            largest = largest.max(close(got.estimate(), t.estimate, &label));
+            largest = largest.max(close(got.test().statistic().unwrap(), t.statistic, &label));
+            largest = largest.max(close(got.test().p_value().unwrap(), t.p, &label));
         }
     }
     println!("largest relative deviation from AER: {largest:e}");

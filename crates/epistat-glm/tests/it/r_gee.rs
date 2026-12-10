@@ -28,8 +28,9 @@
 )]
 
 use epistat_core::InputError;
+use epistat_glm::engine::GlmData;
 use epistat_glm::{
-    Association, Correlation, Error, Family, Gee, Glm, GlmData, Link, RobustVariance, SandwichType,
+    Association, Correlation, Error, Family, Gee, Glm, Link, RobustVariance, SandwichType,
 };
 use epistat_inference::Clusters;
 use epistat_linalg::Mat;
@@ -91,13 +92,13 @@ struct Case {
 
 #[derive(Deserialize)]
 struct Entry {
-    geeglm: Fit,
-    gee: Option<Fit>,
+    geeglm: GlmFit,
+    gee: Option<GlmFit>,
     mancl: Option<Vec<f64>>,
 }
 
 #[derive(Deserialize)]
-struct Fit {
+struct GlmFit {
     coef: Vec<f64>,
     robust: Vec<f64>,
     naive: Vec<f64>,
@@ -128,8 +129,8 @@ fn model(case: &Case, structure: &str) -> Gee {
         other => panic!("structure {other}"),
     };
     let mut gee = Gee::new(family, link, correlation);
-    gee.tolerance = 1e-12;
-    gee.max_iterations = 500;
+    gee = gee.tolerance(1e-12);
+    gee = gee.max_iterations(500);
     gee
 }
 
@@ -176,26 +177,26 @@ fn yan_fine_fits_match_geeglm() {
             let gee = model(case, structure);
             let got = fit(case, &gee);
             let label = format!("{} {structure}", case.name);
-            assert!(got.converged, "{label}");
+            assert!(got.converged(), "{label}");
             let want = &entry.geeglm;
-            let a = worst(&some(&got.coefficients), &want.coef, &label);
+            let a = worst(&some(got.estimates()), &want.coef, &label);
             let b = worst(
-                &some(got.robust_covariance.as_slice()),
+                &some(got.robust_covariance().as_slice()),
                 &want.robust,
                 &label,
             );
-            let c = worst(&some(got.covariance.as_slice()), &want.naive, &label);
-            let d = worst(&[got.scale], &[want.scale], &label);
+            let c = worst(&some(got.covariance().as_slice()), &want.naive, &label);
+            let d = worst(&[got.scale()], &[want.scale], &label);
             let alpha = want.alpha.to_vec();
             let e = if alpha.is_empty() {
-                assert!(got.alpha.is_empty(), "{label}");
+                assert!(got.alpha().is_empty(), "{label}");
                 0.0
             } else {
-                worst(&got.alpha, &alpha, &label)
+                worst(got.alpha(), &alpha, &label)
             };
             eprintln!(
                 "{label}: coef {a:.1e} robust {b:.1e} naive {c:.1e} scale {d:.1e} alpha {e:.1e} in {} iterations",
-                got.iterations
+                got.iterations()
             );
             assert!(a < 1e-10 && d < 1e-10 && e < 1e-10, "{label}");
             assert!(b < 1e-9 && c < 1e-9, "{label}");
@@ -213,22 +214,22 @@ fn moment_fits_match_gee() {
         for (structure, entry) in &case.fits {
             let Some(want) = &entry.gee else { continue };
             let mut gee = model(case, structure);
-            gee.association = Association::Moment;
+            gee = gee.association(Association::Moment);
             let got = fit(case, &gee);
             let label = format!("{} {structure} (gee)", case.name);
-            let a = worst(&some(&got.coefficients), &want.coef, &label);
+            let a = worst(&some(got.estimates()), &want.coef, &label);
             let b = worst(
-                &some(got.robust_covariance.as_slice()),
+                &some(got.robust_covariance().as_slice()),
                 &want.robust,
                 &label,
             );
-            let c = worst(&some(got.covariance.as_slice()), &want.naive, &label);
-            let d = worst(&[got.scale], &[want.scale], &label);
+            let c = worst(&some(got.covariance().as_slice()), &want.naive, &label);
+            let d = worst(&[got.scale()], &[want.scale], &label);
             let alpha = want.alpha.to_vec();
             let e = if alpha.is_empty() {
                 0.0
             } else {
-                worst(&got.alpha, &alpha, &label)
+                worst(got.alpha(), &alpha, &label)
             };
             eprintln!(
                 "{label}: coef {a:.1e} robust {b:.1e} naive {c:.1e} scale {d:.1e} alpha {e:.1e}"
@@ -250,10 +251,10 @@ fn mancl_de_rouen_matches_the_transcription() {
         for (structure, entry) in &case.fits {
             let Some(want) = &entry.mancl else { continue };
             let mut gee = model(case, structure);
-            gee.variance = RobustVariance::ManclDeRouen;
+            gee = gee.variance(RobustVariance::ManclDeRouen);
             let got = fit(case, &gee);
             let label = format!("{} {structure} (Mancl and DeRouen)", case.name);
-            let dev = worst(&some(got.robust_covariance.as_slice()), want, &label);
+            let dev = worst(&some(got.robust_covariance().as_slice()), want, &label);
             eprintln!("{label}: {dev:.1e}");
             assert!(dev < 1e-9, "{label}");
             compared += 1;
@@ -270,9 +271,9 @@ fn independence_is_glm_with_the_clustered_sandwich() {
     let got = fit(case, &model(case, "independence"));
     // glm stops at a relative change of 1e-8 in the deviance, so its
     // coefficients are within about 1e-6 of the maximum.
-    let a = worst(&some(&got.coefficients), &r.independence_glm.coef, "coef");
+    let a = worst(&some(got.estimates()), &r.independence_glm.coef, "coef");
     let b = worst(
-        &some(got.robust_covariance.as_slice()),
+        &some(got.robust_covariance().as_slice()),
         &r.independence_glm.robust,
         "robust",
     );
@@ -282,13 +283,13 @@ fn independence_is_glm_with_the_clustered_sandwich() {
     let x = matrix(&case.x);
     let model = Glm::new(Family::Binomial, Link::Logit);
     let data = GlmData::builder(x.as_ref(), &case.y).build().unwrap();
-    let glm = model.fit(&data).unwrap();
+    let glm = model.fit_data(&data).unwrap();
     let clusters = Clusters::from_labels_first_seen(&case.cluster).unwrap();
     let own = glm
-        .sandwich(&data, Some(&clusters), SandwichType::Unadjusted)
+        .sandwich_data(&data, Some(&clusters), SandwichType::Unadjusted)
         .unwrap();
     let c = worst(
-        &some(got.robust_covariance.as_slice()),
+        &some(got.robust_covariance().as_slice()),
         &some(own.as_slice()),
         "own sandwich",
     );
@@ -319,16 +320,18 @@ fn an_aliased_column_is_none() {
             None,
         )
         .unwrap();
-    assert_eq!(got.rank, 3);
-    assert!(got.coefficients[3].is_none());
-    assert!(got.robust_covariance.get(3, 3).is_none() && got.robust_covariance.get(0, 3).is_none());
+    assert_eq!(got.rank(), 3);
+    assert!(got.estimates()[3].is_none());
+    assert!(
+        got.robust_covariance().get(3, 3).is_none() && got.robust_covariance().get(0, 3).is_none()
+    );
     let plain = fit(case, &gee);
     assert_eq!(
-        got.coefficients[..3]
+        got.estimates()[..3]
             .iter()
             .map(|v| v.unwrap())
             .collect::<Vec<_>>(),
-        some(&plain.coefficients)
+        some(plain.estimates())
     );
 }
 
@@ -364,8 +367,7 @@ fn bad_input_is_an_error() {
         run(&un, &case.cluster, None, None),
         Err(Error::Unsupported { .. })
     ));
-    let mut moment = gee;
-    moment.association = Association::Moment;
+    let moment = gee.clone().association(Association::Moment);
     assert!(matches!(
         run(&moment, &case.cluster, Some(&case.wave), Some(&ones)),
         Err(Error::Unsupported { .. })
@@ -407,15 +409,15 @@ fn unstructured_waves_that_never_meet_are_an_error() {
 
 fn bits(case: &Case, structure: &str, variance: RobustVariance) -> Vec<f64> {
     let mut gee = model(case, structure);
-    gee.tolerance = 1e-10;
-    gee.variance = variance;
+    gee = gee.tolerance(1e-10);
+    gee = gee.variance(variance);
     let got = fit(case, &gee);
-    let mut out = some(&got.coefficients);
-    out.extend(some(got.robust_covariance.as_slice()));
-    out.extend(some(got.covariance.as_slice()));
-    out.extend(&got.alpha);
-    out.push(got.scale);
-    out.extend(&got.fitted);
+    let mut out = some(got.estimates());
+    out.extend(some(got.robust_covariance().as_slice()));
+    out.extend(some(got.covariance().as_slice()));
+    out.extend(got.alpha());
+    out.push(got.scale());
+    out.extend(got.fitted());
     out
 }
 

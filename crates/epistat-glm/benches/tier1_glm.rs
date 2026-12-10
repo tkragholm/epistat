@@ -22,9 +22,12 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::Covariance;
+use epistat_glm::FeolsVcov;
+use epistat_glm::engine::FeolsData;
+use epistat_glm::engine::{GlmData, RiskData};
 use epistat_glm::{
-    Feols, FixedEffects, GlmData, NegBin, RiskScale, SandwichType, Singletons, Ssc, ThetaRule,
-    Vcov, risk_regression,
+    Feols, FixedEffects, NegBin, RiskRegression, RiskScale, SandwichType, Singletons, Ssc,
+    ThetaRule,
 };
 use epistat_inference::Clusters;
 use epistat_linalg::Mat;
@@ -85,23 +88,21 @@ fn main() {
     let times = match method.as_str() {
         "negbin" => {
             let x = design(&t, true);
-            let model = NegBin {
-                theta_rule: ThetaRule::RParity,
-                ..NegBin::new()
-            };
+            let model = NegBin::new().theta_rule(ThetaRule::RParity);
             let data = GlmData::builder(x.as_ref(), t.col("y"))
                 .offset(t.col("off"))
                 .build()
                 .expect("data");
-            let (times, fit) = common::timed(common::reps(), || model.fit(&data).expect("negbin"));
+            let (times, fit) =
+                common::timed(common::reps(), || model.fit_data(&data).expect("negbin"));
             coefficients(
                 &mut lines,
                 &["int", "x1", "x2", "x3"],
-                &fit.glm.coefficients,
-                &fit.glm.covariance,
+                fit.glm().estimates(),
+                fit.glm().covariance(),
             );
-            lines.push_opt("theta", fit.theta);
-            lines.push_opt("se_theta", fit.theta_se);
+            lines.push_opt("theta", fit.theta());
+            lines.push_opt("se_theta", fit.theta_se());
             times
         }
         "risk_robust" | "risk_cluster" => {
@@ -113,19 +114,17 @@ fn main() {
                 .build()
                 .expect("data");
             let (times, fit) = common::timed(common::reps(), || {
-                risk_regression(
-                    RiskScale::Ratio,
-                    &data,
-                    clustered.then_some(&clusters),
-                    SandwichType::Hc1,
-                )
-                .expect("risk regression")
+                let data = RiskData::new(data, clustered.then_some(&clusters)).expect("risk data");
+                RiskRegression::new(RiskScale::Ratio)
+                    .sandwich(SandwichType::Hc1)
+                    .fit_data(&data)
+                    .expect("risk regression")
             });
             coefficients(
                 &mut lines,
                 &["int", "x1", "x2", "x3"],
-                &fit.fit.coefficients,
-                &fit.robust_covariance,
+                fit.glm().estimates(),
+                fit.robust_covariance(),
             );
             times
         }
@@ -135,17 +134,21 @@ fn main() {
             let (times, (fit, cov)) = common::timed(common::reps(), || {
                 let fe = FixedEffects::new(&[&fam], None, Singletons::Remove).expect("families");
                 let fit = Feols::default()
-                    .fit(x.as_ref(), t.col("c"), &fe)
+                    .fit_data(
+                        &FeolsData::builder(x.as_ref(), t.col("c"), &fe)
+                            .build()
+                            .unwrap(),
+                    )
                     .expect("within");
                 let cov = fit
-                    .vcov(&fe, Vcov::Cluster(&[&fam]), Ssc::new())
+                    .vcov(&fe, FeolsVcov::Cluster(&[&fam]), Ssc::new())
                     .expect("clustered covariance");
                 (fit, cov)
             });
             coefficients(
                 &mut lines,
                 &["x1", "x2", "x3"],
-                &fit.coefficients,
+                fit.estimates(),
                 &cov.matrix,
             );
             times

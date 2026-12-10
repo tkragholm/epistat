@@ -5,7 +5,8 @@
 //! degenerate problem.
 
 use epistat_core::CaseWeights;
-use epistat_glm::{Bandwidth, GlmData, QrVariance, QuantReg};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Bandwidth, QrVariance, QuantReg};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -67,33 +68,37 @@ fn quantile_regression_matches_rq() {
         let x = matrix(&case.x);
         let mut builder = GlmData::builder(x.as_ref(), &case.y);
         if let Some(w) = &case.weights {
-            builder = builder.case_weights(CaseWeights::new(w).unwrap());
+            builder = builder.weights(CaseWeights::new(w).unwrap());
         }
         let data = builder.build().unwrap();
         let taus: Vec<f64> = case.fits.iter().map(|f| f.tau).collect();
-        let fits = QuantReg::new().fit_quantiles(&data, &taus).unwrap();
+        let fits = QuantReg::new()
+            .fit_quantiles_data(&data, &crate::common::taus(&taus))
+            .into_iter()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
         for (fit, want) in fits.iter().zip(&case.fits) {
             let label = format!("{} tau {}", case.name, want.tau);
-            assert!(fit.converged, "{label}");
+            assert!(fit.converged(), "{label}");
             // Both are exact solutions of the linear programme: the objective
             // agrees to the rounding of a sum of n terms, 1e-12 relative.
-            let d = (fit.objective - want.objective).abs() / want.objective;
+            let d = (fit.objective() - want.objective).abs() / want.objective;
             worst[0] = worst[0].max(d);
             assert!(d < 1e-12, "{label}: objective {d:e}");
-            if !fit.unique {
+            if !fit.unique() {
                 continue;
             }
-            assert!(fit.vertex, "{label}");
+            assert!(fit.vertex(), "{label}");
             // A unique vertex is br's: the coefficients agree to the solve of
             // a p x p system, 1e-10 relative to their scale.
-            for (got, w) in fit.coefficients.iter().zip(&want.br) {
+            for (got, w) in fit.estimates().iter().zip(&want.br) {
                 let d = (got - w).abs() / w.abs().max(1.0);
                 worst[1] = worst[1].max(d);
                 assert!(d < 1e-10, "{label}: {got} against {w}");
             }
             // The nid standard errors refit at tau +- h, which are vertices
             // as br's, so they agree to rounding, 1e-9 relative.
-            let se = fit.covariance.standard_errors();
+            let se = fit.covariance().standard_errors();
             for (j, w) in want.se_nid.iter().enumerate() {
                 let d = (se[j].unwrap() - w).abs() / w;
                 worst[2] = worst[2].max(d);
@@ -103,13 +108,12 @@ fn quantile_regression_matches_rq() {
                 (QrVariance::Iid(Bandwidth::HallSheather), &want.se_iid, 3),
                 (QrVariance::Kernel(Bandwidth::HallSheather), &want.se_ker, 4),
             ] {
-                let other = QuantReg {
-                    variance: kind,
-                    ..QuantReg::new()
-                }
-                .fit(&data, want.tau)
-                .unwrap();
-                let se = other.covariance.standard_errors();
+                let other = QuantReg::new()
+                    .variance(kind)
+                    .tau(epistat_core::OpenProbability::new(want.tau).unwrap())
+                    .fit_data(&data)
+                    .unwrap();
+                let se = other.covariance().standard_errors();
                 for (j, w) in want_se.iter().enumerate() {
                     let d = (se[j].unwrap() - w).abs() / w;
                     worst[k] = worst[k].max(d);
@@ -122,14 +126,13 @@ fn quantile_regression_matches_rq() {
     let x = matrix(&degenerate.x);
     let data = GlmData::builder(x.as_ref(), &degenerate.y).build().unwrap();
     for want in &degenerate.fits {
-        let fit = QuantReg {
-            variance: QrVariance::None,
-            ..QuantReg::new()
-        }
-        .fit(&data, want.tau)
-        .unwrap();
-        assert!(!fit.unique);
-        assert!((fit.objective - want.objective).abs() < 1e-12 * want.objective);
+        let fit = QuantReg::new()
+            .variance(QrVariance::None)
+            .tau(epistat_core::OpenProbability::new(want.tau).unwrap())
+            .fit_data(&data)
+            .unwrap();
+        assert!(!fit.unique());
+        assert!((fit.objective() - want.objective).abs() < 1e-12 * want.objective);
     }
     eprintln!(
         "largest relative deviation: objective {:e}, coefficients {:e}, se nid {:e}, iid {:e}, ker {:e}",

@@ -23,9 +23,8 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::Covariance;
-use epistat_glm::{
-    Correlation, Family, Gee, GeeData, Link, Ordinal, OrdinalData, OrdinalLink, brant,
-};
+use epistat_glm::engine::{GeeData, OrdinalData, brant};
+use epistat_glm::{Correlation, Family, Gee, Link, Ordinal, OrdinalLink};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_203;
@@ -126,21 +125,21 @@ fn gee(method: &str, t: &Table) -> (Vec<f64>, Lines) {
     let model = Gee::new(family, link, correlation);
     let (times, fit) = common::timed(common::reps(), || {
         let data = GeeData::builder(x.as_ref(), t.col(response), &cluster)
-            .waves(&wave)
+            .periods(&wave)
             .build()
             .expect("data");
-        model.fit(&data).expect("gee")
+        model.fit_data(&data).expect("gee")
     });
     let mut lines = Lines::default();
     report(
         &mut lines,
         &["int", "x1", "x2", "x3"],
-        &fit.coefficients,
-        &fit.robust_covariance,
+        fit.estimates(),
+        fit.robust_covariance(),
         0,
     );
-    lines.push_all("alpha", &fit.alpha);
-    lines.push("scale", fit.scale);
+    lines.push_all("alpha", fit.alpha());
+    lines.push("scale", fit.scale());
     (times, lines)
 }
 
@@ -171,7 +170,7 @@ fn main() {
                     let data = OrdinalData::builder(x.as_ref(), &y).build().expect("data");
                     brant(&data).expect("brant")
                 });
-                lines.push("omnibus", test.omnibus.statistic.unwrap_or(f64::NAN));
+                lines.push("omnibus", test.omnibus().statistic().unwrap_or(f64::NAN));
                 (times, lines)
             } else {
                 let model = Ordinal::new(OrdinalLink::Logit);
@@ -183,17 +182,19 @@ fn main() {
                     } else {
                         builder
                     };
-                    model.fit(&builder.build().expect("data")).expect("ordinal")
+                    model
+                        .fit_data(&builder.build().expect("data"))
+                        .expect("ordinal")
                 });
-                let k1 = fit.thresholds.len();
-                for (k, th) in fit.thresholds.iter().enumerate() {
+                let k1 = fit.thresholds().len();
+                for (k, th) in fit.thresholds().iter().enumerate() {
                     lines.push(&format!("theta{k}"), *th);
                     lines.push_opt(
                         &format!("se_theta{k}"),
-                        fit.covariance.get(k, k).map(f64::sqrt),
+                        fit.covariance().get(k, k).map(f64::sqrt),
                     );
                 }
-                report(&mut lines, names, &fit.coefficients, &fit.covariance, k1);
+                report(&mut lines, names, fit.estimates(), fit.covariance(), k1);
                 (times, lines)
             }
         }

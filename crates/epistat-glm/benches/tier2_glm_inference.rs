@@ -25,10 +25,14 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::Level;
 use epistat_glm::diagnostics::Residual;
-use epistat_glm::hypotheses::{Variance, WaldReference};
-use epistat_glm::nested::{NestedTest, compare};
-use epistat_glm::overdispersion::{Alternative, Trafo, dispersion_test};
-use epistat_glm::{Family, Glm, GlmData, Link, SandwichType};
+use epistat_glm::engine::GlmData;
+use epistat_glm::engine::compare;
+use epistat_glm::engine::dispersion_test;
+use epistat_glm::hypotheses::WaldReference;
+use epistat_glm::hypotheses::WaldVcov;
+use epistat_glm::nested::NestedTest;
+use epistat_glm::overdispersion::{Alternative, Trafo};
+use epistat_glm::{Family, Glm, Link, SandwichType};
 use epistat_linalg::Mat;
 use epistat_stats::quantile_plot::qqnorm;
 
@@ -72,7 +76,7 @@ fn main() {
         .build()
         .expect("data");
     let model = Glm::new(Family::Poisson, Link::Log);
-    let fit = model.fit(&data).expect("fit");
+    let fit = model.fit_data(&data).expect("fit");
     let mut lines = Lines::default();
     let reps = common::reps();
     let times = match method.as_str() {
@@ -85,13 +89,13 @@ fn main() {
                     Residual::Deviance,
                     Residual::Anscombe,
                 ]
-                .map(|kind| fit.residuals(&data, kind).expect("residuals"))
+                .map(|kind| fit.residuals_data(&data, kind).expect("residuals"))
             });
             lines.push("deviance_residual0", r[3][0]);
             times
         }
         "influence" => {
-            let (times, i) = common::timed(reps, || fit.influence(&data).expect("influence"));
+            let (times, i) = common::timed(reps, || fit.influence_data(&data).expect("influence"));
             lines.push_opt("cooks0", i.cooks_distance[0]);
             times
         }
@@ -109,52 +113,64 @@ fn main() {
                 .offset(&offset)
                 .build()
                 .expect("data");
-            let small_fit = model.fit(&small_data).expect("fit");
+            let small_fit = model.fit_data(&small_data).expect("fit");
             let (times, c) = common::timed(reps, || {
-                compare(&small_fit, &small_data, &fit, &data, NestedTest::ChiSquare)
-                    .expect("compare")
+                compare(
+                    &epistat_glm::Anova::new().test(NestedTest::ChiSquare),
+                    &small_fit,
+                    &small_data,
+                    &fit,
+                    &data,
+                )
+                .expect("compare")
             });
-            lines.push_opt("statistic", c.test.statistic);
+            lines.push_opt("statistic", c.test().statistic());
             times
         }
         "drop1" => {
             let (times, d) = common::timed(reps, || {
-                fit.drop1(&data, NestedTest::ChiSquare).expect("drop1")
+                fit.drop1_data(&data, NestedTest::ChiSquare).expect("drop1")
             });
             for row in &d.terms {
-                lines.push_opt(&format!("lrt_{}", row.term), row.test.statistic);
+                lines.push_opt(&format!("lrt_{}", row.term), row.test.statistic());
             }
             times
         }
         "dispersion" => {
             let (times, d) = common::timed(reps, || {
-                dispersion_test(&fit, &data, Trafo::Quadratic, Alternative::Greater)
-                    .expect("dispersion")
+                dispersion_test(
+                    &epistat_glm::Overdispersion::new()
+                        .trafo(Trafo::Quadratic)
+                        .alternative(Alternative::Greater),
+                    &fit,
+                    &data,
+                )
+                .expect("dispersion")
             });
-            lines.push("alpha", d.estimate);
+            lines.push("alpha", d.estimate());
             times
         }
         "wald" => {
             let (times, w) = common::timed(reps, || {
-                fit.wald_test(
+                fit.wald_test_data(
                     &data,
                     &["fb", "fc"],
-                    Variance::Sandwich(SandwichType::Hc3),
+                    WaldVcov::Robust(SandwichType::Hc3),
                     WaldReference::ChiSquare,
                 )
                 .expect("wald")
             });
-            lines.push_opt("statistic", w.statistic);
+            lines.push_opt("statistic", w.statistic());
             times
         }
         "combinations" => {
             let combos: [&[(&str, f64)]; 2] =
                 [&[("x1", 1.0), ("x2", 1.0)], &[("fb", 1.0), ("fc", -1.0)]];
             let (times, e) = common::timed(reps, || {
-                fit.linear_combinations(
+                fit.linear_combinations_data(
                     &data,
                     &combos,
-                    Variance::Sandwich(SandwichType::Hc3),
+                    WaldVcov::Robust(SandwichType::Hc3),
                     Level::P95,
                 )
                 .expect("combinations")
@@ -163,7 +179,9 @@ fn main() {
             times
         }
         "qqnorm" => {
-            let r = fit.residuals(&data, Residual::Deviance).expect("residuals");
+            let r = fit
+                .residuals_data(&data, Residual::Deviance)
+                .expect("residuals");
             let (times, q) = common::timed(reps, || qqnorm(&r).expect("qqnorm"));
             lines.push("x0", q.theoretical[0]);
             times

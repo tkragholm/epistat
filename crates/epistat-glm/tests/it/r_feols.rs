@@ -6,8 +6,10 @@
 
 use std::collections::HashMap;
 
-use epistat_glm::{Absorb, AbsorbMethod, Feols, FixedEffects, GDf, KFixef, Singletons, Ssc, Vcov};
-use epistat_linalg::Mat;
+use epistat_glm::FeolsVcov;
+use epistat_glm::engine::FeolsData;
+use epistat_glm::{Absorb, AbsorbMethod, Feols, FixedEffects, GDf, KFixef, Singletons, Ssc};
+use epistat_linalg::{Mat, MatRef};
 use epistat_testkit::{assert_same_on_threads, load_json};
 use serde::Deserialize;
 
@@ -91,7 +93,6 @@ fn ssc(spec: &SscSpec) -> Ssc {
         } else {
             GDf::Conventional
         },
-        ..Ssc::new()
     }
 }
 
@@ -132,7 +133,13 @@ fn rows_levels_and_parameters_match_fixest() {
         let fe = fixed_effects(case);
         assert_eq!(fe.rows(), case.kept.as_slice(), "{}", case.name);
         let x = design(case);
-        let fit = Feols::default().fit(x.as_ref(), &case.y, &fe).unwrap();
+        let fit = Feols::default()
+            .fit_data(
+                &FeolsData::builder(x.as_ref(), &case.y, &fe)
+                    .build()
+                    .unwrap(),
+            )
+            .unwrap();
         assert_eq!(fit.n_parameters(), case.nparams, "{}", case.name);
         let fx = fit.fixed_effects(&fe).unwrap();
         if let Some(references) = &case.references {
@@ -142,7 +149,7 @@ fn rows_levels_and_parameters_match_fixest() {
         let aliased: Vec<usize> = (0..case.coef.len())
             .filter(|&j| case.coef[j].is_none())
             .collect();
-        assert_eq!(fit.dropped_columns, aliased, "{}", case.name);
+        assert_eq!(fit.dropped_columns(), aliased, "{}", case.name);
     }
 }
 
@@ -180,7 +187,6 @@ fn the_criterion_bounds_the_distance_to_the_exact_projection() {
                     tolerance: tol,
                     max_iterations: 10_000,
                     method: AbsorbMethod::ConjugateGradient,
-                    ..Absorb::new()
                 },
             )
             .unwrap();
@@ -273,18 +279,20 @@ fn coefficients_covariances_and_fixed_effects_match_fixest() {
     for case in &reference.cases {
         let fe = fixed_effects(case);
         let x = design(case);
-        let fit = Feols {
-            absorb: TIGHT,
-            ..Feols::default()
-        }
-        .fit(x.as_ref(), &case.y, &fe)
-        .unwrap();
+        let fit = Feols::default()
+            .absorb(TIGHT)
+            .fit_data(
+                &FeolsData::builder(x.as_ref(), &case.y, &fe)
+                    .build()
+                    .unwrap(),
+            )
+            .unwrap();
         // Both sides' distance from the exact projection, relative to each
         // column's root mean square.
         let mine = demeaning_error(case, &fe, &TIGHT);
         let e = mine + case.fixest_error;
         let p = case.coef.len();
-        let k = fit.rank;
+        let k = fit.rank();
         let w = kept_weights(case);
         let n = w.len();
         let design = fit.design();
@@ -309,7 +317,7 @@ fn coefficients_covariances_and_fixed_effects_match_fixest() {
             .fold(0.0_f64, |a, &b| a.max(b.abs()));
         let tol_beta = (100.0 * EPS + e * e) * kappa * scale;
         for j in 0..p {
-            match (fit.coefficients[j], case.coef[j], case.exact_coef[j]) {
+            match (fit.estimates()[j], case.coef[j], case.exact_coef[j]) {
                 (Some(a), Some(b), Some(c)) => {
                     assert!((a - b).abs() <= tol_beta, "{} beta {j}: {a} {b}", case.name);
                     assert!(
@@ -323,7 +331,7 @@ fn coefficients_covariances_and_fixed_effects_match_fixest() {
             }
         }
         assert!(
-            (fit.r2_within.unwrap() - case.r2_within).abs() <= 100.0 * kappa * EPS + e * e,
+            (fit.r2_within().unwrap() - case.r2_within).abs() <= 100.0 * kappa * EPS + e * e,
             "{} r2",
             case.name
         );
@@ -344,7 +352,7 @@ fn coefficients_covariances_and_fixed_effects_match_fixest() {
             })
             .collect();
         let kept = fit.kept_columns().to_vec();
-        let beta: Vec<f64> = kept.iter().map(|&j| fit.coefficients[j].unwrap()).collect();
+        let beta: Vec<f64> = kept.iter().map(|&j| fit.estimates()[j].unwrap()).collect();
         // Each demeaned covariate is off by at most e rms_a per row, and each
         // residual by at most e (rms_y + sum |beta_b| rms_b).
         let delta_e = e
@@ -367,9 +375,9 @@ fn coefficients_covariances_and_fixed_effects_match_fixest() {
                 .map(|v| case.variables[v].as_slice())
                 .collect();
             let kind = match spec.kind.as_str() {
-                "iid" => Vcov::Iid,
-                "hetero" => Vcov::Hetero,
-                _ => Vcov::Cluster(&ways),
+                "iid" => FeolsVcov::Iid,
+                "hetero" => FeolsVcov::Hetero,
+                _ => FeolsVcov::Cluster(&ways),
             };
             let cov = fit.vcov(&fe, kind, ssc(&spec.ssc)).unwrap();
             assert_eq!(cov.df_k, spec.df_k, "{} {label} K", case.name);
@@ -416,9 +424,9 @@ fn coefficients_covariances_and_fixed_effects_match_fixest() {
                     let mut u = vec![0.0; g * k];
                     for i in 0..n {
                         for a in 0..k {
-                            s[of[i] * k + a] += w[i] * fit.residuals[i] * design[(i, a)];
+                            s[of[i] * k + a] += w[i] * fit.residuals()[i] * design[(i, a)];
                             u[of[i] * k + a] += w[i]
-                                * (fit.residuals[i].abs() * e * rms[kept[a]]
+                                * (fit.residuals()[i].abs() * e * rms[kept[a]]
                                     + design[(i, a)].abs() * delta_e);
                         }
                     }
@@ -530,12 +538,14 @@ fn fixed_effects_predict_the_fitted_sums_and_refuse_unidentified_rows() {
         .find(|c| c.name == "disconnected")
         .unwrap();
     let fe = fixed_effects(case);
-    let fit = Feols {
-        absorb: TIGHT,
-        ..Feols::default()
-    }
-    .fit(design(case).as_ref(), &case.y, &fe)
-    .unwrap();
+    let fit = Feols::default()
+        .absorb(TIGHT)
+        .fit_data(
+            &FeolsData::builder(design(case).as_ref(), &case.y, &fe)
+                .build()
+                .unwrap(),
+        )
+        .unwrap();
     let fx = fit.fixed_effects(&fe).unwrap();
     let factors: Vec<&[u32]> = case.factors.iter().map(Vec::as_slice).collect();
     let predicted = fx.predict(&factors).unwrap();
@@ -543,9 +553,9 @@ fn fixed_effects_predict_the_fitted_sums_and_refuse_unidentified_rows() {
     for (k, &i) in fe.rows().iter().enumerate() {
         let xb: f64 = kept
             .iter()
-            .map(|&j| case.x[i][j] * fit.coefficients[j].unwrap())
+            .map(|&j| case.x[i][j] * fit.estimates()[j].unwrap())
             .sum();
-        let fitted = case.y[i] - xb - fit.residuals[k];
+        let fitted = case.y[i] - xb - fit.residuals()[k];
         assert!((predicted[i].unwrap() - fitted).abs() < 1e-9, "row {i}");
     }
     // Unit 0 is in the first component and period 8 in the second, and code
@@ -571,15 +581,21 @@ fn zero_weights_select_the_same_fit_as_dropping_the_rows() {
     let fe = FixedEffects::new(&refs, Some(&weights), Singletons::Remove).unwrap();
     let x = Mat::from_fn(keep.len(), case.x[0].len(), |i, j| case.x[keep[i]][j]);
     let y: Vec<f64> = keep.iter().map(|&i| case.y[i]).collect();
-    let a = Feols::default().fit(x.as_ref(), &y, &fe).unwrap();
+    let a = Feols::default()
+        .fit_data(&FeolsData::builder(x.as_ref(), &y, &fe).build().unwrap())
+        .unwrap();
     let fe_full = fixed_effects(case);
     let b = Feols::default()
-        .fit(design(case).as_ref(), &case.y, &fe_full)
+        .fit_data(
+            &FeolsData::builder(design(case).as_ref(), &case.y, &fe_full)
+                .build()
+                .unwrap(),
+        )
         .unwrap();
     for j in 0..case.coef.len() {
         assert_eq!(
-            a.coefficients[j].map(f64::to_bits),
-            b.coefficients[j].map(f64::to_bits)
+            a.estimates()[j].map(f64::to_bits),
+            b.estimates()[j].map(f64::to_bits)
         );
     }
 }
@@ -587,15 +603,15 @@ fn zero_weights_select_the_same_fit_as_dropping_the_rows() {
 /// Every output of a fit, as bits, for comparing two fits.
 fn all_bits(fit: &epistat_glm::FeolsFit, fe: &FixedEffects, ways: &[&[u32]]) -> Vec<u64> {
     let mut out: Vec<u64> = fit
-        .coefficients
+        .estimates()
         .iter()
         .map(|c| c.map_or(1, f64::to_bits))
         .collect();
-    out.extend(fit.residuals.iter().map(|v| v.to_bits()));
-    out.extend([fit.rss.to_bits(), fit.sigma2.map_or(1, f64::to_bits)]);
-    out.extend([fit.r2_within.map_or(1, f64::to_bits), fit.rank as u64]);
-    out.extend(fit.iterations.iter().map(|&i| i as u64));
-    out.extend(fit.dropped_columns.iter().map(|&i| i as u64));
+    out.extend(fit.residuals().iter().map(|v| v.to_bits()));
+    out.extend([fit.rss().to_bits(), fit.sigma2().map_or(1, f64::to_bits)]);
+    out.extend([fit.r2_within().map_or(1, f64::to_bits), fit.rank() as u64]);
+    out.extend(fit.iterations().iter().map(|&i| i as u64));
+    out.extend(fit.dropped_columns().iter().map(|&i| i as u64));
     let d = fit.design();
     for j in 0..d.ncols() {
         out.extend((0..d.nrows()).map(|i| d[(i, j)].to_bits()));
@@ -604,7 +620,7 @@ fn all_bits(fit: &epistat_glm::FeolsFit, fe: &FixedEffects, ways: &[&[u32]]) -> 
     for j in 0..b.ncols() {
         out.extend((0..b.nrows()).map(|i| b[(i, j)].to_bits()));
     }
-    for kind in [Vcov::Iid, Vcov::Hetero, Vcov::Cluster(ways)] {
+    for kind in [FeolsVcov::Iid, FeolsVcov::Hetero, FeolsVcov::Cluster(ways)] {
         let cov = fit.vcov(fe, kind, Ssc::new()).unwrap();
         out.extend(
             cov.matrix
@@ -636,11 +652,14 @@ fn a_fit_of_an_owned_design_has_the_bits_of_a_fit_of_a_borrowed_one() {
             _ => x[(i, j - 1)],
         });
         for x in [x, aliased] {
-            let feols = Feols {
-                absorb: TIGHT,
-                ..Feols::default()
-            };
-            let a = feols.fit(x.as_ref(), &case.y, &fe).unwrap();
+            let feols = Feols::default().absorb(TIGHT);
+            let a = feols
+                .fit_data(
+                    &FeolsData::builder(x.as_ref(), &case.y, &fe)
+                        .build()
+                        .unwrap(),
+                )
+                .unwrap();
             let b = feols.fit_owned(x.clone(), &case.y, &fe).unwrap();
             assert_eq!(
                 all_bits(&a, &fe, &ways),
@@ -654,13 +673,19 @@ fn a_fit_of_an_owned_design_has_the_bits_of_a_fit_of_a_borrowed_one() {
         let row = fe.rows()[fe.n_rows() / 2];
         x[(row, 0)] = f64::NAN;
         let feols = Feols::default();
+        let borrowed = |x: MatRef<'_, f64>| {
+            FeolsData::builder(x, &case.y, &fe)
+                .build()
+                .and_then(|d| feols.fit_data(&d))
+                .unwrap_err()
+        };
         assert_eq!(
-            feols.fit(x.as_ref(), &case.y, &fe).unwrap_err(),
+            borrowed(x.as_ref()),
             feols.fit_owned(x.clone(), &case.y, &fe).unwrap_err()
         );
         let short = Mat::<f64>::zeros(x.nrows() - 1, x.ncols());
         assert_eq!(
-            feols.fit(short.as_ref(), &case.y, &fe).unwrap_err(),
+            borrowed(short.as_ref()),
             feols.fit_owned(short, &case.y, &fe).unwrap_err()
         );
     }
@@ -672,14 +697,20 @@ fn fit_bits() -> Vec<f64> {
     for case in &reference.cases {
         let fe = fixed_effects(case);
         let fit = Feols::default()
-            .fit(design(case).as_ref(), &case.y, &fe)
+            .fit_data(
+                &FeolsData::builder(design(case).as_ref(), &case.y, &fe)
+                    .build()
+                    .unwrap(),
+            )
             .unwrap();
-        out.extend(fit.coefficients.iter().flatten());
-        out.extend(fit.residuals.iter().take(50));
+        out.extend(fit.estimates().iter().flatten());
+        out.extend(fit.residuals().iter().take(50));
         let mut names: Vec<&String> = case.variables.keys().collect();
         names.sort();
         let ways: Vec<&[u32]> = vec![case.variables[names[0]].as_slice()];
-        let cov = fit.vcov(&fe, Vcov::Cluster(&ways), Ssc::new()).unwrap();
+        let cov = fit
+            .vcov(&fe, FeolsVcov::Cluster(&ways), Ssc::new())
+            .unwrap();
         out.extend(cov.matrix.as_slice().iter().flatten());
         let fx = fit.fixed_effects(&fe).unwrap();
         for v in &fx.values {
@@ -711,13 +742,17 @@ fn influence_sums_are_the_sums_of_the_row_influence() {
     let case = &reference.cases[0];
     let fe = fixed_effects(case);
     let fit = Feols::default()
-        .fit(design(case).as_ref(), &case.y, &fe)
+        .fit_data(
+            &FeolsData::builder(design(case).as_ref(), &case.y, &fe)
+                .build()
+                .unwrap(),
+        )
         .unwrap();
     let rows = fit.influence(&fe).unwrap();
     let units = fe.codes(0);
     let count = fe.levels()[0];
     let sums = fit.influence_sums(&fe, units, count).unwrap();
-    for a in 0..fit.rank {
+    for a in 0..fit.rank() {
         let mut want = vec![0.0; count];
         let mut size = vec![0.0_f64; count];
         for (k, &u) in units.iter().enumerate() {
@@ -762,7 +797,6 @@ fn solving_from_level_sums_gives_the_projection_of_the_column() {
                 tolerance: tol,
                 max_iterations: 10_000,
                 method: AbsorbMethod::ConjugateGradient,
-                ..Absorb::new()
             };
             let alpha = fe.solve_sums(&refs, &control).unwrap();
             let fitted = fe.fitted(&alpha);

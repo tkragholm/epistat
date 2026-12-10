@@ -28,12 +28,14 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::{Bootstrap, Level, Seed};
 use epistat_glm::calibration::{Grouping, calibration_line};
-use epistat_glm::design::{Baseline, Design};
+use epistat_glm::engine::GlmData;
+use epistat_glm::engine::{eliminate, step};
 use epistat_glm::nested::NestedTest;
 use epistat_glm::selection_bootstrap::bootstrap_selection;
-use epistat_glm::stepwise::{Elimination, Step, eliminate, step};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::stepwise::{Elimination, Step};
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
+use epistat_linalg::design::{Design, Factor, Intercept, Terms};
 
 const SEED: u64 = 20_261_206;
 const NAMES: [&str; 7] = ["(Intercept)", "x1", "x2", "x3", "x4", "fb", "fc"];
@@ -72,17 +74,17 @@ fn main() {
         .build()
         .expect("data");
     let model = Glm::new(Family::Binomial, Link::Logit);
-    let fit = model.fit(&data).expect("fit");
+    let fit = model.fit_data(&data).expect("fit");
     let mut lines = Lines::default();
     let reps = common::reps();
     let times = match method.as_str() {
         "scores" => {
-            let (times, s) = common::timed(reps, || fit.scores(&data).expect("scores"));
+            let (times, s) = common::timed(reps, || fit.scores_data(&data).expect("scores"));
             lines.push("score0", s.as_slice()[0]);
             times
         }
         "bread" => {
-            let (times, b) = common::timed(reps, || fit.bread(&data).expect("bread"));
+            let (times, b) = common::timed(reps, || fit.bread_data(&data).expect("bread"));
             lines.push("bread0", b.as_slice()[0]);
             times
         }
@@ -90,7 +92,7 @@ fn main() {
             let groups: Vec<u32> = (0..n as u32).map(|i| i / 10).collect();
             let clusters = epistat_glm::Clusters::per_row(&groups).expect("clusters");
             let (times, v) = common::timed(reps, || {
-                fit.coefficient_influence(&data)
+                fit.coefficient_influence_data(&data)
                     .expect("influence")
                     .variance(Some(&clusters))
                     .expect("variance")
@@ -100,15 +102,15 @@ fn main() {
         }
         "hosmer_lemeshow" => {
             let (times, h) = common::timed(reps, || {
-                fit.hosmer_lemeshow(&data, Grouping::Quantiles(10))
+                fit.hosmer_lemeshow_data(&data, Grouping::Quantiles(10))
                     .expect("hosmer_lemeshow")
             });
-            lines.push_opt("statistic", h.test.statistic);
+            lines.push_opt("statistic", h.test.statistic());
             times
         }
         "calibration_line" => {
             let (times, c) = common::timed(reps, || {
-                calibration_line(y, &fit.fitted, Level::P95).expect("calibration_line")
+                calibration_line(y, fit.fitted(), Level::P95).expect("calibration_line")
             });
             lines.push("slope", c.slope.estimate);
             times
@@ -119,35 +121,35 @@ fn main() {
                 .terms(&TERMS[..2])
                 .build()
                 .expect("data");
-            let small_fit = model.fit(&small_data).expect("fit");
+            let small_fit = model.fit_data(&small_data).expect("fit");
             let (times, a) = common::timed(reps, || {
                 small_fit
                     .add1(&small_data, &data, NestedTest::ChiSquare)
                     .expect("add1")
             });
             for row in &a.terms {
-                lines.push_opt(&format!("lrt_{}", row.term), row.test.statistic);
+                lines.push_opt(&format!("lrt_{}", row.term), row.test.statistic());
             }
             times
         }
         "step" => {
             let (times, s) = common::timed(reps, || {
-                step(&model, &data, &Step::default()).expect("step")
+                step(&Step::new(model.clone()), &data).expect("step")
             });
-            lines.push("selected_columns", s.columns.len() as f64);
+            lines.push("selected_columns", s.columns().len() as f64);
             times
         }
         "eliminate" => {
             let (times, s) = common::timed(reps, || {
-                eliminate(&model, &data, &Elimination::new(0.05)).expect("eliminate")
+                eliminate(&Elimination::new(model.clone(), 0.05), &data).expect("eliminate")
             });
-            lines.push("selected_columns", s.columns.len() as f64);
+            lines.push("selected_columns", s.columns().len() as f64);
             times
         }
         "bootstrap" => {
             let (times, b) = common::timed(reps, || {
                 bootstrap_selection(&data, Bootstrap::new(20, Seed(SEED)), "x2", |d| {
-                    Ok(eliminate(&model, d, &Elimination::new(0.05))?.into())
+                    Ok(eliminate(&Elimination::new(model.clone(), 0.05), d)?.into())
                 })
                 .expect("bootstrap")
             });
@@ -156,14 +158,17 @@ fn main() {
         }
         "design" => {
             let codes: Vec<u32> = f.iter().map(|&v| v as u32).collect();
+            let table = epistat_core::Table::builder()
+                .col("x1", columns[0])
+                .col("f", &codes)
+                .build()
+                .expect("table");
+            let terms = Terms::new()
+                .numeric("x1")
+                .factor(Factor::new("f").reference("0"))
+                .interaction(["x1", "f"]);
             let (times, d) = common::timed(reps, || {
-                Design::builder(t.len())
-                    .intercept()
-                    .numeric("x1", columns[0])
-                    .factor("f", &codes, Baseline::First)
-                    .interaction(&["x1", "f"])
-                    .build()
-                    .expect("design")
+                Design::build(&terms, &table, Intercept::Included).expect("design")
             });
             lines.push("columns", d.x().ncols() as f64);
             times

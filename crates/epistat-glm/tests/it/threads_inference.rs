@@ -5,9 +5,11 @@
 //! a row-major design of several chunks.
 
 use epistat_glm::diagnostics::Residual;
+use epistat_glm::engine::GlmData;
+use epistat_glm::engine::step;
 use epistat_glm::nested::NestedTest;
-use epistat_glm::stepwise::{Step, step};
-use epistat_glm::{Family, Glm, GlmData, Link, SandwichType};
+use epistat_glm::stepwise::Step;
+use epistat_glm::{Family, Glm, Link, SandwichType};
 use epistat_linalg::Mat;
 use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
 
@@ -56,18 +58,18 @@ fn diagnostics_and_refits_do_not_depend_on_the_number_of_threads() {
     let names = ["(Intercept)", "z", "e", "noise"];
     let data = GlmData::builder(x, &y).names(&names).build().unwrap();
     let model = Glm::new(Family::Poisson, Link::Log);
-    let fit = model.fit(&data).unwrap();
+    let fit = model.fit_data(&data).unwrap();
     assert_same_on_pools(&POOLS, || {
-        let mut out = fit.residuals(&data, Residual::Deviance).unwrap();
-        let influence = fit.influence(&data).unwrap();
+        let mut out = fit.residuals_data(&data, Residual::Deviance).unwrap();
+        let influence = fit.influence_data(&data).unwrap();
         out.extend(influence.cooks_distance.iter().map(|v| v.unwrap()));
-        let sandwich = fit.sandwich(&data, None, SandwichType::Hc3).unwrap();
+        let sandwich = fit.sandwich_data(&data, None, SandwichType::Hc3).unwrap();
         out.extend(sandwich.as_slice().iter().map(|v| v.unwrap()));
-        let drop1 = fit.drop1(&data, NestedTest::ChiSquare).unwrap();
+        let drop1 = fit.drop1_data(&data, NestedTest::ChiSquare).unwrap();
         out.extend(drop1.terms.iter().map(|row| row.deviance));
-        let selection = step(&model, &data, &Step::default()).unwrap();
-        out.extend(selection.columns.iter().map(|&j| j as f64));
-        out.extend(selection.fit.coefficients.iter().map(|c| c.unwrap()));
+        let selection = step(&Step::new(model.clone()), &data).unwrap();
+        out.extend(selection.columns().iter().map(|&j| j as f64));
+        out.extend(selection.fit().estimates().iter().map(|c| c.unwrap()));
         out
     });
 }

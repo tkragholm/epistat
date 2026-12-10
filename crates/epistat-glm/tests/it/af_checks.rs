@@ -33,14 +33,14 @@ fn data(protective: bool) -> (Mat<f64>, Mat<f64>, Vec<f64>) {
     (x, x0, y)
 }
 
-fn fitted(x: &Mat<f64>, y: &[f64]) -> epistat_glm::Fit {
+fn fitted(x: &Mat<f64>, y: &[f64]) -> epistat_glm::GlmFit {
     Glm::new(Family::Binomial, Link::Logit)
         .fit5(x.as_ref(), y, None, None, None)
         .unwrap()
 }
 
 fn run(
-    fit: &epistat_glm::Fit,
+    fit: &epistat_glm::GlmFit,
     x: &Mat<f64>,
     x0: &Mat<f64>,
     y: &[f64],
@@ -69,33 +69,18 @@ fn a_harmful_exposure_gives_a_positive_fraction_and_a_protective_one_a_negative(
 }
 
 #[test]
-#[expect(
-    deprecated,
-    reason = "only the slice weights admit a column of zeros, which CaseWeights refuses"
-)]
-fn nobody_exposed_gives_zero_and_no_events_gives_nothing() {
+fn nobody_exposed_gives_zero_and_no_weight_is_refused_before_the_fit() {
     let (x, _, y) = data(false);
     let fit = fitted(&x, &y);
     let same = run(&fit, &x, &x, &y, None, None, &AfOptions::default()).unwrap();
     assert!(same.af.unwrap().estimate.abs() < 1e-12);
+    // A fit's weights are case weights, which refuse a column of zeros, so
+    // no fit with no weighted rows reaches the attributable fraction.
     let zeros = vec![0.0; y.len()];
-    let zero_data = epistat_glm::GlmData::builder(x.as_ref(), &y)
-        .weights(&zeros)
-        .build()
-        .unwrap();
-    let none_fit = Glm::new(Family::Binomial, Link::Logit)
-        .fit(&zero_data)
-        .unwrap();
-    let a = attributable_logistic(
-        &none_fit,
-        &zero_data,
-        x.as_ref(),
-        None,
-        &AfOptions::default(),
-    )
-    .unwrap();
-    assert!(a.af.is_none());
-    assert_eq!(a.n_cases, 0);
+    assert!(matches!(
+        epistat_core::CaseWeights::new(&zeros),
+        Err(epistat_core::InputError::AllZero { .. })
+    ));
 }
 
 #[test]
@@ -106,7 +91,6 @@ fn an_exposure_effect_of_one_sided_size_keeps_the_log_limits_below_one() {
         design: Design::CaseControl,
         scale: IntervalScale::LogComplement,
         level: Level::confidence(0.999_999).unwrap(),
-        ..AfOptions::default()
     };
     let a = run(&fit, &x, &x0, &y, None, None, &options).unwrap();
     assert!(a.af.unwrap().upper().unwrap() < 1.0);

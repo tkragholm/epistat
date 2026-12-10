@@ -5,7 +5,9 @@
 //! clustered by family, with an offset and with weights.
 
 use epistat_core::CaseWeights;
-use epistat_glm::{Clusters, ConditionalPoisson, GlmData};
+use epistat_glm::engine::ConditionalPoissonData;
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Clusters, ConditionalPoisson};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -46,27 +48,25 @@ fn conditional_poisson_matches_gnm_and_fepois() {
     for case in &r.cases {
         let mut builder = GlmData::builder(x.as_ref(), &r.y).offset(&r.offset);
         if let Some(w) = &case.weights {
-            builder = builder.case_weights(CaseWeights::new(w).unwrap());
+            builder = builder.weights(CaseWeights::new(w).unwrap());
         }
         let data = builder.build().unwrap();
         let fit = ConditionalPoisson::new()
-            .fit(&data, &groups)
-            .unwrap()
-            .require_converged()
+            .fit_data(&ConditionalPoissonData::new(data, &groups).unwrap())
             .unwrap();
-        assert_eq!(fit.n_used, case.nobs);
-        assert_eq!(fit.n_informative_groups, case.n_groups);
+        assert_eq!(fit.n_used(), case.nobs);
+        assert_eq!(fit.n_informative_groups(), case.n_groups);
         // The family-level column has no variation within families.
-        assert!(fit.coefficients[2].is_none());
-        let se = fit.covariance.standard_errors();
-        let robust = fit.robust_covariance.standard_errors();
+        assert!(fit.estimates()[2].is_none());
+        let se = fit.covariance().standard_errors();
+        let robust = fit.robust_covariance().standard_errors();
         for j in 0..2 {
             // gnm and fepois stop at 1e-12 relative changes of the deviance,
             // which leaves them about 1e-6 standard errors from the maximum
             // (the two differ from each other by 2e-7 of a standard error
             // here); this fit stops within 1e-5 standard errors before its
             // last Newton step, which lands within rounding.
-            let got = fit.coefficients[j].unwrap();
+            let got = fit.estimates()[j].unwrap();
             let d = (got - case.coef[j]).abs() / case.se_model[j];
             worst[0] = worst[0].max(d);
             assert!(d < 1e-5, "coefficient {j}: {d:e}");

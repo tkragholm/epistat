@@ -2,8 +2,9 @@
 //! `pscl::zeroinfl` (pscl 1.5.9), Poisson and negative binomial, with an
 //! offset in the count part and frequency weights.
 
-use epistat_core::{CaseWeights, Tidy};
-use epistat_glm::{CountDist, GlmData, Hurdle, ZeroCountFit, ZeroInfl};
+use epistat_core::{CaseWeights, Fitted, Tidy};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{CountDist, Hurdle, ZeroCountFit, ZeroInfl};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -66,14 +67,14 @@ fn fit(r: &Reference, case: &Case, x: &Mat<f64>, z: &Mat<f64>) -> ZeroCountFit {
     let mut count = GlmData::builder(x.as_ref(), &case.y).offset(&r.offset);
     let mut zero = GlmData::builder(z.as_ref(), &case.y);
     if let Some(w) = &case.weights {
-        count = count.case_weights(CaseWeights::new(w).unwrap());
-        zero = zero.case_weights(CaseWeights::new(w).unwrap());
+        count = count.weights(CaseWeights::new(w).unwrap());
+        zero = zero.weights(CaseWeights::new(w).unwrap());
     }
     let (count, zero) = (count.build().unwrap(), zero.build().unwrap());
     if case.model == "hurdle" {
-        Hurdle::new(dist).fit(&count, &zero).unwrap()
+        Hurdle::new(dist).fit_data(&count, &zero).unwrap()
     } else {
-        ZeroInfl::new(dist).fit(&count, &zero).unwrap()
+        ZeroInfl::new(dist).fit_data(&count, &zero).unwrap()
     }
 }
 
@@ -85,17 +86,17 @@ fn hurdle_and_zero_inflated_fits_match_pscl() {
     let mut worst = [0.0_f64; 4];
     for case in &r.cases {
         let label = format!("{} {}", case.model, case.dist);
-        let fit = fit(&r, case, &x, &z).require_converged().unwrap();
+        let fit = fit(&r, case, &x, &z);
         // pscl stops BFGS at a relative change of the log likelihood of
         // reltol = 1e-14 (set in the script), about 2e-11 absolute here, which
         // leaves it within sqrt(2 * 2e-11), about 1e-5, standard errors of
         // the maximum; Newton's method here stops within 1e-10 of a standard
         // error. Coefficients are compared in standard errors with 1e-4.
-        let se = fit.covariance.standard_errors();
+        let se = fit.covariance().standard_errors();
         for (j, (got, want)) in fit
-            .count
+            .count()
             .iter()
-            .chain(&fit.zero)
+            .chain(fit.zero())
             .zip(case.count.iter().chain(&case.zero))
             .enumerate()
         {
@@ -105,7 +106,7 @@ fn hurdle_and_zero_inflated_fits_match_pscl() {
         }
         // The log likelihood at the two points differs by the same 2e-11
         // absolute, below 1e-12 relative.
-        let d = (fit.log_likelihood - case.loglik).abs() / case.loglik.abs();
+        let d = (fit.log_likelihood() - case.loglik).abs() / case.loglik.abs();
         worst[1] = worst[1].max(d);
         assert!(d < 1e-12, "{label} log likelihood {d:e}");
         // pscl's covariance is the inverse of a Hessian from central
@@ -120,13 +121,13 @@ fn hurdle_and_zero_inflated_fits_match_pscl() {
             assert!(d < 1e-5, "{label} se {j}: {d:e} {:?} {want}", se[j]);
         }
         if let Some(theta) = case.theta {
-            let d = (fit.theta.unwrap() - theta).abs() / (theta * case.se_log_theta.unwrap());
+            let d = (fit.theta().unwrap() - theta).abs() / (theta * case.se_log_theta.unwrap());
             assert!(d < 1e-4, "{label} theta {d:e}");
-            let d = (fit.log_theta_se.unwrap() - case.se_log_theta.unwrap()).abs()
+            let d = (fit.log_theta_se().unwrap() - case.se_log_theta.unwrap()).abs()
                 / case.se_log_theta.unwrap();
             assert!(d < 1e-5, "{label} se of ln theta {d:e}");
         } else {
-            assert!(fit.theta.is_none() && fit.log_theta_se.is_none());
+            assert!(fit.theta().is_none() && fit.log_theta_se().is_none());
         }
         let glance = fit.glance();
         assert_eq!(fit.n_parameters(), case.df, "{label}");
@@ -147,7 +148,7 @@ fn hurdle_and_zero_inflated_fits_match_pscl() {
                 assert!(d < 1e-5, "{label} {what}: {g} against {w}");
             }
         };
-        check(&fit.fitted[..10], &case.fitted, "fitted", &mut worst[3]);
+        check(&fit.fitted()[..10], &case.fitted, "fitted", &mut worst[3]);
         let p = fit
             .predict(new_x.as_ref(), new_z.as_ref(), Some(&r.new_offset), None)
             .unwrap();
@@ -163,7 +164,7 @@ fn hurdle_and_zero_inflated_fits_match_pscl() {
             check(&p.zero_part, &case.predict.zero, "zero", &mut worst[3]);
         }
         let table = fit.tidy().unwrap();
-        assert_eq!(table.len(), fit.count.len() + fit.zero.len());
+        assert_eq!(table.len(), fit.count().len() + fit.zero().len());
         assert!(table.get("count_x1").is_some() && table.get("zero_x0").is_some());
     }
     eprintln!(

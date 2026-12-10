@@ -76,8 +76,8 @@ fn logistic_fractions_match_af_and_the_stacked_sandwich() {
     assert!(reference.versions.af.starts_with("0.1.5"));
     assert_ne!(reference.versions.num_deriv, "");
     let mut model = Glm::new(Family::Binomial, Link::Logit);
-    model.tolerance = 1e-14;
-    model.max_iterations = 100;
+    model = model.tolerance(1e-14);
+    model = model.max_iterations(100);
     let mut worst = (0.0f64, 0.0f64, 0.0f64);
     for c in &reference.glm {
         let x = matrix(&c.x);
@@ -94,7 +94,6 @@ fn logistic_fractions_match_af_and_the_stacked_sandwich() {
             design,
             level: Level::confidence(0.95).unwrap(),
             scale: IntervalScale::Identity,
-            ..AfOptions::default()
         };
         let data = glm_data(x.as_ref(), &c.y, c.weights.as_deref(), None, None).unwrap();
         let clusters = c

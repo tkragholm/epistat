@@ -57,15 +57,15 @@ fn fits_match_r() {
         let fit = Glm::new(family, link)
             .fit5(x.as_ref(), &r.y, weights, offset, None)
             .unwrap();
-        assert!(fit.converged, "{}", r.name);
-        assert_eq!(fit.iterations, r.iterations, "{}", r.name);
-        assert_close(&all(&fit.coefficients), &r.coefficients, close);
+        assert!(fit.converged(), "{}", r.name);
+        assert_eq!(fit.iterations(), r.iterations, "{}", r.name);
+        assert_close(&all(fit.estimates()), &r.coefficients, close);
         assert_close(
             &all(&fit.standard_errors()),
             &r.se,
             Tolerance::exact().rel(1e-10),
         );
-        assert_close(&[fit.deviance], &[r.deviance], close);
+        assert_close(&[fit.deviance()], &[r.deviance], close);
     }
 }
 
@@ -117,16 +117,16 @@ fn tweedie_fits_match_statmod() {
                 None,
             )
             .unwrap();
-        assert!(fit.converged, "power {}", r.power);
-        assert_eq!(fit.iterations, r.iterations, "power {}", r.power);
-        let (beta, se) = (all(&fit.coefficients), all(&fit.standard_errors()));
+        assert!(fit.converged(), "power {}", r.power);
+        assert_eq!(fit.iterations(), r.iterations, "power {}", r.power);
+        let (beta, se) = (all(fit.estimates()), all(&fit.standard_errors()));
         eprintln!(
             "tweedie {}: worst relative deviation, coefficients {:e}, se {:e}, deviance {:e}, dispersion {:e}",
             r.power,
             worst(&beta, &r.coefficients),
             worst(&se, &r.se),
-            worst(&[fit.deviance], &[r.deviance]),
-            worst(&[fit.dispersion.unwrap()], &[r.dispersion]),
+            worst(&[fit.deviance()], &[r.deviance]),
+            worst(&[fit.dispersion().unwrap()], &[r.dispersion]),
         );
         assert_close(
             &beta,
@@ -135,7 +135,7 @@ fn tweedie_fits_match_statmod() {
         );
         assert_close(&se, &r.se, Tolerance::exact().rel(1e-10));
         assert_close(
-            &[fit.deviance, fit.dispersion.unwrap()],
+            &[fit.deviance(), fit.dispersion().unwrap()],
             &[r.deviance, r.dispersion],
             Tolerance::exact().rel(1e-11),
         );
@@ -190,15 +190,15 @@ fn aliased_columns_are_none_as_in_r() {
         // count is the reference's only when that noise is far below the
         // convergence test's 1e-8; otherwise it depends on the noise.
         let deviance_noise = rel * rel;
-        assert_eq!(fit.rank, r.rank, "{}", r.name);
-        assert!(fit.converged, "{}", r.name);
+        assert_eq!(fit.rank(), r.rank, "{}", r.name);
+        assert!(fit.converged(), "{}", r.name);
         if deviance_noise < 1e-10 {
-            assert_eq!(fit.iterations, r.iterations, "{}", r.name);
+            assert_eq!(fit.iterations(), r.iterations, "{}", r.name);
         }
         let missing =
             |values: &[Option<f64>]| values.iter().map(Option::is_none).collect::<Vec<_>>();
         assert_eq!(
-            missing(&fit.coefficients),
+            missing(fit.estimates()),
             missing(&r.coefficients),
             "{}",
             r.name
@@ -210,19 +210,19 @@ fn aliased_columns_are_none_as_in_r() {
             r.name
         );
         let present = |values: &[Option<f64>]| values.iter().flatten().copied().collect::<Vec<_>>();
-        let (beta, se) = (present(&fit.coefficients), present(&fit.standard_errors()));
+        let (beta, se) = (present(fit.estimates()), present(&fit.standard_errors()));
         let (beta_r, se_r) = (present(&r.coefficients), present(&r.se));
         eprintln!(
             "{}: worst relative deviation, coefficients {:e}, se {:e}, deviance {:e}",
             r.name,
             worst(&beta, &beta_r),
             worst(&se, &se_r),
-            worst(&[fit.deviance], &[r.deviance]),
+            worst(&[fit.deviance()], &[r.deviance]),
         );
         assert_close(&beta, &beta_r, Tolerance::exact().rel(rel));
         assert_close(&se, &se_r, Tolerance::exact().rel(rel));
         assert_close(
-            &[fit.deviance],
+            &[fit.deviance()],
             &[r.deviance],
             Tolerance::exact().rel(deviance_noise.max(1e-7)),
         );
@@ -288,15 +288,15 @@ fn cloglog_fits_match_r() {
         let fit = Glm::new(family, Link::Cloglog)
             .fit5(x.as_ref(), y, weighted.then_some(weights), offset, None)
             .unwrap();
-        assert!(fit.converged, "{}", r.name);
-        assert_eq!(fit.iterations, r.iterations, "{}", r.name);
-        let (beta, se) = (all(&fit.coefficients), all(&fit.standard_errors()));
+        assert!(fit.converged(), "{}", r.name);
+        assert_eq!(fit.iterations(), r.iterations, "{}", r.name);
+        let (beta, se) = (all(fit.estimates()), all(&fit.standard_errors()));
         eprintln!(
             "cloglog {}: worst relative deviation, coefficients {:e}, se {:e}, deviance {:e}",
             r.name,
             worst(&beta, &r.coefficients),
             worst(&se, &r.se),
-            worst(&[fit.deviance], &[r.deviance]),
+            worst(&[fit.deviance()], &[r.deviance]),
         );
         assert_close(
             &beta,
@@ -305,7 +305,7 @@ fn cloglog_fits_match_r() {
         );
         assert_close(&se, &r.se, Tolerance::exact().rel(1e-10));
         assert_close(
-            &[fit.deviance, fit.dispersion.unwrap()],
+            &[fit.deviance(), fit.dispersion().unwrap()],
             &[r.deviance, r.dispersion],
             Tolerance::exact().rel(1e-11),
         );
@@ -357,15 +357,15 @@ fn probit_fits_match_r() {
         let fit = Glm::new(Family::Binomial, Link::Probit)
             .fit5(x.as_ref(), y, weights, offset, None)
             .unwrap();
-        assert!(fit.converged, "{}", r.name);
-        assert_eq!(fit.iterations, r.iterations, "{}", r.name);
-        let (beta, se) = (all(&fit.coefficients), all(&fit.standard_errors()));
+        assert!(fit.converged(), "{}", r.name);
+        assert_eq!(fit.iterations(), r.iterations, "{}", r.name);
+        let (beta, se) = (all(fit.estimates()), all(&fit.standard_errors()));
         eprintln!(
             "probit {}: worst relative deviation, coefficients {:e}, se {:e}, deviance {:e}",
             r.name,
             worst(&beta, &r.coefficients),
             worst(&se, &r.se),
-            worst(&[fit.deviance], &[r.deviance]),
+            worst(&[fit.deviance()], &[r.deviance]),
         );
         assert_close(
             &beta,
@@ -374,7 +374,7 @@ fn probit_fits_match_r() {
         );
         assert_close(&se, &r.se, Tolerance::exact().rel(1e-10));
         assert_close(
-            &[fit.deviance],
+            &[fit.deviance()],
             &[r.deviance],
             Tolerance::exact().rel(1e-11),
         );

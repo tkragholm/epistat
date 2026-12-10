@@ -2,8 +2,10 @@
 //! refusal of a separated binomial fit.
 
 use epistat_core::CaseWeights;
+use epistat_core::{Concern, FitPolicy, Fitted};
+use epistat_glm::engine::GlmData;
 use epistat_glm::separation::{self, Kind, Limit};
-use epistat_glm::{Error, Family, Glm, GlmData, Link, OnSeparation};
+use epistat_glm::{CountDist, Error, Family, Glm, Hurdle, Link, ZeroInfl};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -52,7 +54,7 @@ fn check_matches_detectseparation() {
     for case in &cases() {
         let x = design(case);
         let data = GlmData::builder(x.as_ref(), &case.y)
-            .case_weights(CaseWeights::new(&case.weights).unwrap())
+            .weights(CaseWeights::new(&case.weights).unwrap())
             .build()
             .unwrap();
         let got = separation::check(&data).unwrap();
@@ -91,37 +93,45 @@ fn refusal_names_the_infinite_columns_and_leaves_other_fits_alone() {
     for case in &cases() {
         let x = design(case);
         let data = GlmData::builder(x.as_ref(), &case.y)
-            .case_weights(CaseWeights::new(&case.weights).unwrap())
+            .weights(CaseWeights::new(&case.weights).unwrap())
             .build()
             .unwrap();
-        let strict = Glm {
-            separation: OnSeparation::Refuse,
-            ..Glm::new(Family::Binomial, Link::Logit)
-        };
-        let got = strict.fit(&data);
+        let strict = Glm::new(Family::Binomial, Link::Logit);
+        let got = strict.fit_data(&data);
         if case.separated {
-            let columns: Vec<usize> = (0..case.limits.len())
+            let columns: Vec<String> = (0..case.limits.len())
                 .filter(|&j| matches!(case.limits[j].as_str(), "plus" | "minus"))
+                .map(|j| format!("x{j}"))
                 .collect();
+            let error = got.unwrap_err();
+            let refusal = error.refusal().expect("a refusal");
+            assert_eq!(refusal.concern(), Concern::Separation, "{}", case.name);
             assert_eq!(
-                got.unwrap_err(),
-                Error::Separation { columns },
+                refusal.diagnostics().separated(),
+                Some(columns.as_slice()),
                 "{}",
                 case.name
             );
+            assert!(error.fit().is_some(), "{}", case.name);
         } else {
-            let plain = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
+            let plain = Glm::new(Family::Binomial, Link::Logit)
+                .policy(FitPolicy::strict().accept_separation())
+                .fit_data(&data)
+                .unwrap();
             let strict = got.unwrap();
             let bits =
                 |v: &[Option<f64>]| v.iter().map(|c| c.map(f64::to_bits)).collect::<Vec<_>>();
-            assert_eq!(bits(&strict.coefficients), bits(&plain.coefficients));
-            assert_eq!(strict.deviance.to_bits(), plain.deviance.to_bits());
+            assert_eq!(bits(strict.estimates()), bits(plain.estimates()));
+            assert_eq!(strict.deviance().to_bits(), plain.deviance().to_bits());
         }
     }
 }
 
+/// The binomial families under the logit, probit and complementary log-log
+/// links and the count families under the log link can have infinite
+/// estimates; the log-binomial and the identity links cannot.
 #[test]
-fn refusal_applies_to_binomial_links_with_infinite_estimates_only() {
+fn refusal_applies_to_families_and_links_with_infinite_estimates_only() {
     let case = cases()
         .into_iter()
         .find(|c| c.name == "quasi_table")
@@ -132,15 +142,20 @@ fn refusal_applies_to_binomial_links_with_infinite_estimates_only() {
         (Family::QuasiBinomial, Link::Logit, true),
         (Family::Binomial, Link::Probit, true),
         (Family::Binomial, Link::Cloglog, true),
-        (Family::Poisson, Link::Log, false),
+        (Family::Poisson, Link::Log, true),
+        (Family::QuasiPoisson, Link::Log, true),
+        (Family::NegativeBinomial { theta: 2.0 }, Link::Log, true),
+        (Family::Tweedie { power: 1.5 }, Link::Log, true),
+        (Family::Poisson, Link::Identity, false),
+        (Family::Gaussian, Link::Identity, false),
     ] {
-        let model = Glm {
-            separation: OnSeparation::Refuse,
-            ..Glm::new(family, link)
-        };
-        let got = model.fit(&data);
+        let model = Glm::new(family, link);
+        let got = model.fit_data(&data);
         assert_eq!(
-            matches!(got, Err(Error::Separation { .. })),
+            got.as_ref()
+                .err()
+                .and_then(|e| e.refusal())
+                .is_some_and(|r| r.concern() == Concern::Separation),
             refused,
             "{family:?} {link:?}"
         );
@@ -242,4 +257,178 @@ fn a_basis_left_singular_by_rounding_is_recovered() {
     let got = separation::check(&data).unwrap();
     assert_eq!(got.kind, Kind::QuasiComplete);
     assert_eq!(got.limits[7], Some(Limit::PlusInfinity));
+}
+
+/// Counts in which the rows of the second column have no event, so that its
+/// estimate goes to minus infinity under the log link, and the same counts
+/// with one event there, which are not separated.
+fn counts() -> (Mat<f64>, Vec<f64>, Vec<f64>) {
+    let n = 40;
+    let x = Mat::from_fn(n, 2, |i, j| {
+        if j == 0 {
+            1.0
+        } else {
+            f64::from(u8::from(i % 4 == 0))
+        }
+    });
+    let separated: Vec<f64> = (0..n)
+        .map(|i| {
+            if i % 4 == 0 {
+                0.0
+            } else {
+                ((i * 7) % 5) as f64
+            }
+        })
+        .collect();
+    let mut finite = separated.clone();
+    finite[8] = 2.0;
+    (x, separated, finite)
+}
+
+#[test]
+fn count_families_refuse_a_group_without_events_and_accept_it_when_asked() {
+    let (x, separated, finite) = counts();
+    let names = ["(Intercept)", "group"];
+    for family in [
+        Family::Poisson,
+        Family::QuasiPoisson,
+        Family::NegativeBinomial { theta: 2.0 },
+        Family::Tweedie { power: 1.5 },
+    ] {
+        let data = GlmData::builder(x.as_ref(), &separated)
+            .names(&names)
+            .build()
+            .unwrap();
+        let error = Glm::new(family, Link::Log).fit_data(&data).unwrap_err();
+        let refusal = error.refusal().expect("a refusal");
+        assert_eq!(refusal.concern(), Concern::Separation, "{family:?}");
+        assert_eq!(
+            refusal.diagnostics().separated(),
+            Some(&["group".to_owned()][..]),
+            "{family:?}"
+        );
+        // The Tweedie deviance of a zero falls only as the square root of
+        // its mean, so that fit runs to the iteration limit on the way to
+        // the infinite estimate.
+        let policy = match family {
+            Family::Tweedie { .. } => FitPolicy::strict()
+                .accept_separation()
+                .accept_non_convergence(),
+            _ => FitPolicy::strict().accept_separation(),
+        };
+        let accepted = Glm::new(family, Link::Log)
+            .policy(policy)
+            .fit_data(&data)
+            .unwrap();
+        // A policy that accepts separation does not look for it.
+        assert_eq!(accepted.diagnostics().separated(), None, "{family:?}");
+        assert!(accepted.estimates()[1].unwrap() < -10.0, "{family:?}");
+        let data = GlmData::builder(x.as_ref(), &finite)
+            .names(&names)
+            .build()
+            .unwrap();
+        let fit = Glm::new(family, Link::Log).fit_data(&data).unwrap();
+        assert_eq!(fit.diagnostics().separated(), None, "{family:?}");
+    }
+}
+
+#[test]
+fn the_count_parts_of_hurdle_and_zero_inflated_fits_refuse_separation() {
+    let (x, separated, finite) = counts();
+    let z = Mat::from_fn(x.nrows(), 1, |_, _| 1.0);
+    let names = ["(Intercept)", "group"];
+    let zero_names = ["(Intercept)"];
+    // A group without a positive count separates the zero-inflated count
+    // part; a group whose positive counts are all 1 separates the hurdle's
+    // truncated count part.
+    let mut ones = finite.clone();
+    for i in (0..ones.len()).step_by(4) {
+        ones[i] = f64::from(u8::from(i % 8 == 0));
+    }
+    for (hurdle, y, clean) in [(false, &separated, &finite), (true, &ones, &finite)] {
+        let fit = |y: &[f64], policy: FitPolicy| {
+            let count = GlmData::builder(x.as_ref(), y)
+                .names(&names)
+                .build()
+                .unwrap();
+            let zero = GlmData::builder(z.as_ref(), y)
+                .names(&zero_names)
+                .build()
+                .unwrap();
+            if hurdle {
+                Hurdle::new(CountDist::Poisson)
+                    .policy(policy)
+                    .fit_data(&count, &zero)
+            } else {
+                ZeroInfl::new(CountDist::Poisson)
+                    .policy(policy)
+                    .fit_data(&count, &zero)
+            }
+        };
+        let error = fit(y, FitPolicy::strict()).unwrap_err();
+        let refusal = error.refusal().expect("a refusal");
+        assert_eq!(refusal.concern(), Concern::Separation, "hurdle {hurdle}");
+        assert_eq!(
+            refusal.diagnostics().separated(),
+            Some(&["count_group".to_owned()][..]),
+            "hurdle {hurdle}"
+        );
+        let accepted = fit(
+            y,
+            FitPolicy::strict()
+                .accept_separation()
+                .accept_non_convergence(),
+        );
+        assert!(accepted.is_ok(), "hurdle {hurdle}: {accepted:?}");
+        let fit = fit(clean, FitPolicy::strict()).unwrap();
+        assert_eq!(fit.diagnostics().separated(), None, "hurdle {hurdle}");
+    }
+}
+
+/// Under a ridge every penalised coefficient is finite, so only an outcome
+/// at a bound in every row, which sends the intercept to infinity, is
+/// refused.
+#[test]
+fn a_ridge_fit_is_refused_only_when_every_outcome_is_at_a_bound() {
+    let case = cases()
+        .into_iter()
+        .find(|c| c.name == "quasi_table")
+        .unwrap();
+    let x = design(&case);
+    let data = GlmData::builder(x.as_ref(), &case.y).build().unwrap();
+    assert!(
+        Glm::new(Family::Binomial, Link::Logit)
+            .fit_data(&data)
+            .is_err()
+    );
+    let fit = Glm::new(Family::Binomial, Link::Logit)
+        .ridge(1.0)
+        .fit_data(&data)
+        .unwrap();
+    assert_eq!(fit.diagnostics().separated(), None);
+    assert!(fit.estimates().iter().all(|b| b.unwrap().is_finite()));
+    let zeros = vec![0.0; case.y.len()];
+    let data = GlmData::builder(x.as_ref(), &zeros).build().unwrap();
+    for family in [Family::Binomial, Family::Poisson] {
+        let link = if family == Family::Binomial {
+            Link::Logit
+        } else {
+            Link::Log
+        };
+        let error = Error::from(
+            Glm::new(family, link)
+                .ridge(1.0)
+                .fit_data(&data)
+                .unwrap_err(),
+        );
+        let Error::Refused(refusal) = &error else {
+            panic!("{family:?}: {error:?}")
+        };
+        assert_eq!(refusal.concern(), Concern::Separation, "{family:?}");
+        assert_eq!(
+            refusal.diagnostics().separated(),
+            Some(&["x0".to_owned()][..]),
+            "{family:?}"
+        );
+    }
 }

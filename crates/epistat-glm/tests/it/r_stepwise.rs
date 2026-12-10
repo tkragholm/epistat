@@ -21,9 +21,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use epistat_core::CaseWeights;
+use epistat_glm::engine::GlmData;
+use epistat_glm::engine::{eliminate, step};
 use epistat_glm::nested::NestedTest;
-use epistat_glm::stepwise::{Change, Criterion, Direction, Elimination, Step, eliminate, step};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::stepwise::{Change, Criterion, Direction, Elimination, Step};
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
 use epistat_linalg::design::select_columns;
 use epistat_testkit::load_json;
@@ -98,11 +100,7 @@ fn model(name: &str) -> Glm {
         "poisson_log" => (Family::Poisson, Link::Log),
         other => panic!("no model for {other}"),
     };
-    Glm {
-        tolerance: 1e-12,
-        max_iterations: 100,
-        ..Glm::new(family, link)
-    }
+    Glm::new(family, link).tolerance(1e-12).max_iterations(100)
 }
 
 fn test_of(name: &str) -> NestedTest {
@@ -168,7 +166,7 @@ fn view<'a>(
         .names(names)
         .terms(terms);
     if let Some(w) = &case.weights {
-        builder = builder.case_weights(CaseWeights::new(w).unwrap());
+        builder = builder.weights(CaseWeights::new(w).unwrap());
     }
     if let Some(o) = &case.offset {
         builder = builder.offset(o);
@@ -198,7 +196,7 @@ fn add1_matches_r() {
             .map(|j| terms[j])
             .collect();
         let small_data = view(case, &small, &small_names, &small_terms);
-        let fit = model(&case.name).fit(&small_data).unwrap();
+        let fit = model(&case.name).fit_data(&small_data).unwrap();
         for want in &case.add1 {
             let label = format!("{} add1 {}", case.name, want.test);
             let table = fit.add1(&small_data, &upper, test_of(&want.test)).unwrap();
@@ -211,8 +209,8 @@ fn add1_matches_r() {
                 assert_eq!(row.df, want.df[k], "{label}: df");
                 close(row.deviance, want.deviance[k + 1], &label);
                 close(row.aic.unwrap(), want.aic[k + 1], &label);
-                close(row.test.statistic.unwrap(), want.statistic[k], &label);
-                close_p(row.test.p_value, want.p[k], &label);
+                close(row.test.statistic().unwrap(), want.statistic[k], &label);
+                close_p(row.test.p_value(), want.p[k], &label);
             }
         }
     }
@@ -234,24 +232,24 @@ fn step_matches_r() {
             );
             let lower: Vec<&str> = want.lower.iter().map(String::as_str).collect();
             let start: &[&str] = &["x1", "x4"];
-            let options = Step {
-                direction: match want.direction.as_str() {
+            let mut options = Step::new(model(&case.name))
+                .direction(match want.direction.as_str() {
                     "backward" => Direction::Backward,
                     "forward" => Direction::Forward,
                     _ => Direction::Both,
-                },
-                criterion: if (want.k - 2.0).abs() < 1e-12 {
+                })
+                .criterion(if (want.k - 2.0).abs() < 1e-12 {
                     Criterion::Aic
                 } else {
                     Criterion::Bic
-                },
-                lower: &lower,
-                start: (want.start == "small").then_some(start),
-                ..Step::default()
-            };
-            let selected = step(&model(&case.name), &upper, &options).unwrap();
+                })
+                .lower(lower.iter().copied());
+            if want.start == "small" {
+                options = options.start(start.iter().copied());
+            }
+            let selected = step(&options, &upper).unwrap();
             let changes: Vec<String> = selected
-                .path
+                .path()
                 .iter()
                 .map(|r| match &r.change {
                     None => String::new(),
@@ -261,7 +259,7 @@ fn step_matches_r() {
                 })
                 .collect();
             assert_eq!(changes, want.step, "{label}: path");
-            for (k, row) in selected.path.iter().enumerate() {
+            for (k, row) in selected.path().iter().enumerate() {
                 let label = format!("{label} step {k}");
                 assert_eq!(row.df, want.df[k], "{label}: df");
                 assert_eq!(row.residual_df, want.resid_df[k], "{label}: residual df");
@@ -272,7 +270,7 @@ fn step_matches_r() {
                 }
             }
             let mut got: Vec<&str> = selected
-                .terms
+                .terms()
                 .iter()
                 .map(String::as_str)
                 .filter(|t| *t != "(Intercept)")
@@ -282,7 +280,7 @@ fn step_matches_r() {
             expected.sort_unstable();
             assert_eq!(got, expected, "{label}: terms");
             for (name, &value) in &want.coef {
-                let b = selected.fit.coefficient(name).unwrap();
+                let b = selected.fit().coefficient(name).unwrap();
                 assert!(
                     (b - value).abs() < 1e-5,
                     "{label} {name}: {b} against {value}"
@@ -304,13 +302,10 @@ fn elimination_matches_the_drop1_loop() {
         let upper = view(case, &data.x, &names, &terms);
         for want in &case.eliminate {
             let label = format!("{} eliminate {}", case.name, want.test);
-            let options = Elimination {
-                test: test_of(&want.test),
-                ..Elimination::new(want.alpha)
-            };
-            let selected = eliminate(&model(&case.name), &upper, &options).unwrap();
+            let options = Elimination::new(model(&case.name), want.alpha).test(test_of(&want.test));
+            let selected = eliminate(&options, &upper).unwrap();
             let dropped: Vec<&str> = selected
-                .path
+                .path()
                 .iter()
                 .filter_map(|r| match &r.change {
                     Some(Change::Drop(t)) => Some(t.as_str()),
@@ -319,7 +314,7 @@ fn elimination_matches_the_drop1_loop() {
                 .collect();
             assert_eq!(dropped, want.dropped, "{label}: dropped");
             let mut got: Vec<&str> = selected
-                .terms
+                .terms()
                 .iter()
                 .map(String::as_str)
                 .filter(|t| *t != "(Intercept)")
@@ -328,7 +323,7 @@ fn elimination_matches_the_drop1_loop() {
             got.sort_unstable();
             expected.sort_unstable();
             assert_eq!(got, expected, "{label}: terms");
-            close(selected.fit.deviance, want.deviance, &label);
+            close(selected.fit().deviance(), want.deviance, &label);
         }
     }
     println!("largest relative deviation from R so far: {:e}", largest());

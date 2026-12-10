@@ -2,11 +2,12 @@
 //! penalised logistic regression give identical bits in rayon pools of 1,
 //! 2, 3, 4 and 8 threads.
 
-use epistat_core::Level;
+use epistat_core::{FitPolicy, Level};
+use epistat_glm::engine::GlmData;
 use epistat_glm::firth::Firth;
 use epistat_glm::profile::Profile;
 use epistat_glm::separation;
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
 
@@ -49,9 +50,14 @@ fn separation_does_not_depend_on_the_number_of_threads() {
 fn profile_intervals_do_not_depend_on_the_number_of_threads() {
     let (x, y) = sample(2_000);
     let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
-    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
+    let fit = Glm::new(Family::Binomial, Link::Logit)
+        .policy(FitPolicy::strict().accept_separation())
+        .fit_data(&data)
+        .unwrap();
     assert_same_on_pools(&POOLS, || {
-        let got = fit.profile_intervals(&data, &Profile::default()).unwrap();
+        let got = fit
+            .profile_intervals_data(&data, &Profile::default())
+            .unwrap();
         assert_eq!(got[3].unwrap().lower, Some(f64::NEG_INFINITY));
         got.iter()
             .flat_map(|ci| {
@@ -67,11 +73,11 @@ fn firth_does_not_depend_on_the_number_of_threads() {
     let (x, y) = sample(1_000);
     let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
     assert_same_on_pools(&POOLS, || {
-        let fit = Firth::default().fit(&data).unwrap();
+        let fit = Firth::default().fit_data(&data).unwrap();
         // The dummy without events, whose estimate is finite only through
         // the penalty.
-        let ci = fit.profile_interval(&data, 3, Level::P95).unwrap();
-        let mut out = fit.coefficients.clone();
+        let ci = fit.profile_interval_data(&data, 3, Level::P95).unwrap();
+        let mut out = fit.estimates().to_vec();
         out.extend([ci.lower.unwrap(), ci.upper.unwrap()]);
         out
     });

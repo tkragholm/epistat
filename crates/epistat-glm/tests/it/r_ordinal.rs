@@ -29,7 +29,8 @@
 //! offset is wrong.
 
 use epistat_core::InputError;
-use epistat_glm::{Error, Ordinal, OrdinalLink, brant};
+use epistat_glm::engine::brant;
+use epistat_glm::{Error, Ordinal, OrdinalLink};
 use epistat_linalg::Mat;
 use epistat_testkit::{assert_same_on_threads, load_json};
 use serde::Deserialize;
@@ -161,7 +162,7 @@ fn link(name: &str) -> OrdinalLink {
         "logit" => OrdinalLink::Logit,
         "probit" => OrdinalLink::Probit,
         "cloglog" => OrdinalLink::Cloglog,
-        "loglog" => OrdinalLink::Loglog,
+        "loglog" => OrdinalLink::LogLog,
         other => panic!("link {other}"),
     }
 }
@@ -182,7 +183,7 @@ fn some(values: &[Option<f64>]) -> Vec<f64> {
 /// The covariance of the parameters in the order of the reference, which has
 /// no aliased columns.
 fn full_covariance(fit: &epistat_glm::OrdinalFit) -> Vec<f64> {
-    some(fit.covariance.as_slice())
+    some(fit.covariance().as_slice())
 }
 
 #[test]
@@ -209,30 +210,30 @@ fn check_panel(panel: &Panel, name: &str, with_offset: bool) {
             .fit5(x.as_ref(), &panel.y, Some(&panel.weights), offset, None)
             .unwrap();
         let label = format!("{name} {}", r.link);
-        assert!(fit.converged && !fit.fitted_at_boundary, "{label}");
-        let a = worst(&fit.thresholds, &r.theta, &label);
-        let b = worst(&some(&fit.coefficients), &r.beta, &label);
+        assert!(fit.converged() && !fit.fitted_at_boundary(), "{label}");
+        let a = worst(fit.thresholds(), &r.theta, &label);
+        let b = worst(&some(fit.estimates()), &r.beta, &label);
         let c = worst(&full_covariance(&fit), &r.vcov, &label);
-        let d = (fit.log_likelihood - r.loglik).abs() / r.loglik.abs();
-        let e = (fit.null_log_likelihood - r.null_loglik).abs() / r.null_loglik.abs();
+        let d = (fit.log_likelihood() - r.loglik).abs() / r.loglik.abs();
+        let e = (fit.null_log_likelihood() - r.null_loglik).abs() / r.null_loglik.abs();
         let probs = fit.probabilities(x.as_ref(), None, offset).unwrap();
         let f = worst(&probs, &r.probs, &label);
         eprintln!(
             "{label}: thresholds {a:.1e} coef {b:.1e} vcov {c:.1e} loglik {d:.1e} null {e:.1e} probs {f:.1e} in {} iterations",
-            fit.iterations
+            fit.iterations()
         );
         let bound = if r.link == "cloglog" { 1e-7 } else { 1e-8 };
         assert!(a < bound && b < bound && c < bound && f < bound, "{label}");
         assert!(d < 1e-11 && e < 1e-11, "{label}");
         if let Some(p) = &r.polr {
-            let a = worst(&fit.thresholds, &p.theta, &label);
-            let b = worst(&some(&fit.coefficients), &p.beta, &label);
+            let a = worst(fit.thresholds(), &p.theta, &label);
+            let b = worst(&some(fit.estimates()), &p.beta, &label);
             let c = worst(
                 &full_covariance(&fit)[..],
                 &polr_layout(&p.vcov, &fit),
                 &label,
             );
-            let d = (-2.0 * fit.log_likelihood - p.deviance).abs() / p.deviance;
+            let d = (-2.0 * fit.log_likelihood() - p.deviance).abs() / p.deviance;
             eprintln!(
                 "{label} against polr: thresholds {a:.1e} coef {b:.1e} vcov {c:.1e} deviance {d:.1e}"
             );
@@ -243,8 +244,8 @@ fn check_panel(panel: &Panel, name: &str, with_offset: bool) {
 
 /// polr's covariance is of the coefficients and then the thresholds.
 fn polr_layout(vcov: &[f64], fit: &epistat_glm::OrdinalFit) -> Vec<f64> {
-    let k1 = fit.thresholds.len();
-    let p = fit.coefficients.len();
+    let k1 = fit.thresholds().len();
+    let p = fit.estimates().len();
     let t = k1 + p;
     let at = |i: usize| if i < k1 { p + i } else { i - k1 };
     let mut out = vec![0.0; t * t];
@@ -275,13 +276,13 @@ fn logit_without_the_offset_matches_orm() {
     let fit = Ordinal::new(OrdinalLink::Logit)
         .fit5(x.as_ref(), &r.sim.y, Some(&r.sim.weights), None, None)
         .unwrap();
-    let clm = worst(&fit.thresholds, &orm.theta_clm, "clm thresholds").max(worst(
-        &some(&fit.coefficients),
+    let clm = worst(fit.thresholds(), &orm.theta_clm, "clm thresholds").max(worst(
+        &some(fit.estimates()),
         &orm.beta_clm,
         "clm beta",
     ));
-    let a = worst(&fit.thresholds, &orm.theta, "orm thresholds");
-    let b = worst(&some(&fit.coefficients), &orm.beta, "orm beta");
+    let a = worst(fit.thresholds(), &orm.theta, "orm thresholds");
+    let b = worst(&some(fit.estimates()), &orm.beta, "orm beta");
     eprintln!("without offset: clm {clm:.1e}, orm thresholds {a:.1e} coef {b:.1e}");
     assert!(clm < 1e-8 && a < 1e-8 && b < 1e-8);
 }
@@ -300,7 +301,7 @@ fn cluster_robust_covariance_matches_the_scores_in_r() {
             r.sim.cluster.as_deref(),
         )
         .unwrap();
-    let robust = some(fit.robust_covariance.as_ref().unwrap().as_slice());
+    let robust = some(fit.robust_covariance().as_ref().unwrap().as_slice());
     let dev = worst(&robust, logit.cluster.as_ref().unwrap(), "robust");
     eprintln!("cluster robust against the scores written out in R: {dev:.1e}");
     assert!(dev < 1e-7);
@@ -315,23 +316,23 @@ fn partial_proportional_odds_matches_clm_and_vglm() {
     let fit = Ordinal::new(OrdinalLink::Logit)
         .fit_partial(x.as_ref(), w.as_ref(), &p.y, None, None, None)
         .unwrap();
-    assert!(fit.converged);
-    assert_eq!(fit.ordering_violations, 0);
-    let a = worst(&fit.thresholds, &p.theta, "thresholds");
-    let b = worst(&some(&fit.coefficients), &p.beta.to_vec(), "beta");
-    let c = worst(&fit.nominal, &p.tau, "tau");
-    let d = (fit.log_likelihood - p.loglik).abs() / p.loglik.abs();
+    assert!(fit.converged());
+    assert_eq!(fit.ordering_violations(), 0);
+    let a = worst(fit.thresholds(), &p.theta, "thresholds");
+    let b = worst(&some(fit.estimates()), &p.beta.to_vec(), "beta");
+    let c = worst(fit.nominal(), &p.tau, "tau");
+    let d = (fit.log_likelihood() - p.loglik).abs() / p.loglik.abs();
     // VGAM lists the category-specific coefficients covariate by covariate.
-    let k1 = fit.thresholds.len();
+    let k1 = fit.thresholds().len();
     let q = 2;
     let vtau: Vec<f64> = (0..k1)
         .flat_map(|k| (0..q).map(move |l| (k, l)))
         .map(|(k, l)| p.vglm_tau[l * k1 + k])
         .collect();
-    let e = worst(&fit.thresholds, &p.vglm_theta, "vglm thresholds");
-    let f = worst(&fit.nominal, &vtau, "vglm tau");
-    let g = worst(&some(&fit.coefficients), &p.vglm_beta.to_vec(), "vglm beta");
-    let h = (fit.log_likelihood - p.vglm_loglik).abs() / p.loglik.abs();
+    let e = worst(fit.thresholds(), &p.vglm_theta, "vglm thresholds");
+    let f = worst(fit.nominal(), &vtau, "vglm tau");
+    let g = worst(&some(fit.estimates()), &p.vglm_beta.to_vec(), "vglm beta");
+    let h = (fit.log_likelihood() - p.vglm_loglik).abs() / p.loglik.abs();
     eprintln!(
         "partial: clm thresholds {a:.1e} beta {b:.1e} tau {c:.1e} loglik {d:.1e}; vglm thresholds {e:.1e} beta {g:.1e} tau {f:.1e} loglik {h:.1e}"
     );
@@ -347,20 +348,20 @@ fn brant_test_matches_the_transcription() {
             &ordinal_data(x.as_ref(), None, &case.y, Some(&case.weights), None, None).unwrap(),
         )
         .unwrap();
-        let b = worst(&got.coefficients, &case.coefficients, "slopes");
-        let o = (got.omnibus.statistic.unwrap() - case.omnibus).abs() / case.omnibus;
+        let b = worst(got.estimates(), &case.coefficients, "slopes");
+        let o = (got.omnibus().statistic().unwrap() - case.omnibus).abs() / case.omnibus;
         let per: Vec<f64> = got
-            .per_covariate
+            .per_covariate()
             .iter()
-            .map(|w| w.statistic.unwrap())
+            .map(|w| w.statistic().unwrap())
             .collect();
         let c = worst(&per, &case.per_covariate, "per covariate");
         eprintln!("brant: slopes {b:.1e} omnibus {o:.1e} per covariate {c:.1e}");
-        assert_eq!(got.omnibus.df, Some(case.omnibus_df as f64));
+        assert_eq!(got.omnibus().df(), Some(case.omnibus_df as f64));
         assert!(
-            got.per_covariate
+            got.per_covariate()
                 .iter()
-                .all(|w| w.df == Some(case.per_df as f64))
+                .all(|w| w.df() == Some(case.per_df as f64))
         );
         assert!(b < 1e-9 && o < 1e-9 && c < 1e-9);
     }
@@ -385,11 +386,11 @@ fn brant_test_matches_the_brant_package() {
             &ordinal_data(x.as_ref(), None, &case.y, Some(&case.weights), None, None).unwrap(),
         )
         .unwrap();
-        let o = (got.omnibus.statistic.unwrap() - case.pkg_omnibus).abs() / case.pkg_omnibus;
+        let o = (got.omnibus().statistic().unwrap() - case.pkg_omnibus).abs() / case.pkg_omnibus;
         let per: Vec<f64> = got
-            .per_covariate
+            .per_covariate()
             .iter()
-            .map(|w| w.statistic.unwrap())
+            .map(|w| w.statistic().unwrap())
             .collect();
         let c = per
             .iter()
@@ -397,8 +398,12 @@ fn brant_test_matches_the_brant_package() {
             .map(|(a, b)| (a - b).abs() / b)
             .fold(0.0_f64, f64::max);
         eprintln!("brant package: omnibus {o:.1e} per covariate {c:.1e}");
-        assert_eq!(got.omnibus.df, Some(case.pkg_omnibus_df as f64));
-        let dfs: Vec<Option<f64>> = got.per_covariate.iter().map(|w| w.df).collect();
+        assert_eq!(got.omnibus().df(), Some(case.pkg_omnibus_df as f64));
+        let dfs: Vec<Option<f64>> = got
+            .per_covariate()
+            .iter()
+            .map(epistat_core::Test::df)
+            .collect();
         let expected: Vec<Option<f64>> = case.pkg_per_df.iter().map(|&d| Some(d as f64)).collect();
         assert_eq!(dfs, expected);
         assert!(o < 2e-3 && c < 2e-3);
@@ -413,10 +418,10 @@ fn errors_and_separation() {
     let y: Vec<u32> = (0..12).map(|i| i / 4).collect();
     let got = model.fit5(x.as_ref(), &y, None, None, None);
     assert!(
-        matches!(got, Err(Error::Separation { .. }))
+        got.as_ref().is_err_and(is_separation)
             || got
                 .as_ref()
-                .is_ok_and(|f| !f.converged && f.fitted_at_boundary),
+                .is_ok_and(|f| !f.converged() && f.fitted_at_boundary()),
         "{got:?}"
     );
     let x = Mat::from_fn(9, 1, |i, _| ((i * 5) % 7) as f64);
@@ -470,10 +475,10 @@ fn an_aliased_column_is_none() {
             None,
         )
         .unwrap();
-    assert!(fit.coefficients[p].is_none());
-    let t = fit.thresholds.len() + p + 1;
-    assert!(fit.covariance.get(t - 1, t - 1).is_none());
-    assert!(fit.covariance.get(0, 0).is_some());
+    assert!(fit.estimates()[p].is_none());
+    let t = fit.thresholds().len() + p + 1;
+    assert!(fit.covariance().get(t - 1, t - 1).is_none());
+    assert!(fit.covariance().get(0, 0).is_some());
 }
 
 fn all_bits() -> Vec<f64> {
@@ -494,20 +499,20 @@ fn all_bits() -> Vec<f64> {
                 r.sim.cluster.as_deref(),
             )
             .unwrap();
-        out.extend(&fit.thresholds);
-        out.extend(some(&fit.coefficients));
-        out.extend(some(fit.covariance.as_slice()));
-        out.extend(some(fit.robust_covariance.as_ref().unwrap().as_slice()));
-        out.push(fit.log_likelihood);
+        out.extend(fit.thresholds());
+        out.extend(some(fit.estimates()));
+        out.extend(some(fit.covariance().as_slice()));
+        out.extend(some(fit.robust_covariance().as_ref().unwrap().as_slice()));
+        out.push(fit.log_likelihood());
     }
     let p = &r.ppo;
     let (x, w) = (matrix(&p.x), matrix(&p.nominal));
     let fit = Ordinal::new(OrdinalLink::Logit)
         .fit_partial(x.as_ref(), w.as_ref(), &p.y, None, None, None)
         .unwrap();
-    out.extend(&fit.thresholds);
-    out.extend(&fit.nominal);
-    out.extend(some(fit.covariance.as_slice()));
+    out.extend(fit.thresholds());
+    out.extend(fit.nominal());
+    out.extend(some(fit.covariance().as_slice()));
     let c = &r.brant[1];
     let got = brant(
         &ordinal_data(
@@ -521,8 +526,8 @@ fn all_bits() -> Vec<f64> {
         .unwrap(),
     )
     .unwrap();
-    out.extend(&got.coefficients);
-    out.push(got.omnibus.statistic.unwrap());
+    out.extend(got.estimates());
+    out.push(got.omnibus().statistic().unwrap());
     out
 }
 

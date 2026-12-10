@@ -15,7 +15,8 @@
 
 use epistat_core::{CaseWeights, Level};
 use epistat_glm::diagnostics::{GoodnessOfFit, Residual};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -86,11 +87,7 @@ fn model(name: &str) -> Glm {
         "tweedie_log" => (Family::Tweedie { power: 1.5 }, Link::Log),
         other => panic!("no model for {other}"),
     };
-    Glm {
-        tolerance: 1e-12,
-        max_iterations: 100,
-        ..Glm::new(family, link)
-    }
+    Glm::new(family, link).tolerance(1e-12).max_iterations(100)
 }
 
 /// The largest deviation over the largest absolute reference value, with
@@ -129,21 +126,21 @@ fn diagnostics_match_r() {
         let x = matrix(&case.x);
         let mut builder = GlmData::builder(x.as_ref(), &case.y);
         if let Some(w) = &case.weights {
-            builder = builder.case_weights(CaseWeights::new(w).unwrap());
+            builder = builder.weights(CaseWeights::new(w).unwrap());
         }
         if let Some(o) = &case.offset {
             builder = builder.offset(o);
         }
         let data = builder.build().unwrap();
-        let fit = model(name).fit(&data).unwrap().require_converged().unwrap();
+        let fit = model(name).fit_data(&data).unwrap();
         let label = |what: &str| format!("{name} {what}");
-        let mut largest = worst(&fit.coefficients, &case.coef, &label("coefficients"));
+        let mut largest = worst(fit.estimates(), &case.coef, &label("coefficients"));
         largest = largest.max(worst(
-            &[fit.dispersion, Some(fit.deviance)],
+            &[fit.dispersion(), Some(fit.deviance())],
             &[Some(case.dispersion), Some(case.deviance)],
             &label("dispersion and deviance"),
         ));
-        assert_eq!(fit.residual_df as f64, case.df_residual, "{name}");
+        assert_eq!(fit.residual_df() as f64, case.df_residual, "{name}");
 
         for (kind, want) in [
             (Residual::Response, &case.response),
@@ -154,7 +151,7 @@ fn diagnostics_match_r() {
             // R's binomial family sets the response of a row of weight 0 to
             // 0 before the fit, so its response and working residuals there
             // are those of y = 0. Those rows are left out of the comparison.
-            let mut got = some(&fit.residuals(&data, kind).unwrap());
+            let mut got = some(&fit.residuals_data(&data, kind).unwrap());
             let mut want = some(want);
             if name.starts_with("binomial") {
                 for i in 0..got.len() {
@@ -167,14 +164,21 @@ fn diagnostics_match_r() {
         }
         match &case.anscombe {
             Some(want) => {
-                let got = fit.residuals(&data, Residual::Anscombe).unwrap();
+                let got = fit.residuals_data(&data, Residual::Anscombe).unwrap();
                 largest = largest.max(worst(&some(&got), &some(want), &label("Anscombe")));
             }
-            None => assert!(fit.residuals(&data, Residual::Anscombe).is_err(), "{name}"),
+            None => assert!(
+                fit.residuals_data(&data, Residual::Anscombe).is_err(),
+                "{name}"
+            ),
         }
 
-        let influence = fit.influence(&data).unwrap();
-        assert_eq!(fit.leverages(&data).unwrap(), influence.leverage, "{name}");
+        let influence = fit.influence_data(&data).unwrap();
+        assert_eq!(
+            fit.leverages_data(&data).unwrap(),
+            influence.leverage,
+            "{name}"
+        );
         for (got, want, what) in [
             (&influence.leverage, &case.hat, "hat values"),
             (
@@ -193,7 +197,7 @@ fn diagnostics_match_r() {
             largest = largest.max(worst(got, want, &label(what)));
         }
 
-        let x2 = fit.pearson_chi_square(&data).unwrap();
+        let x2 = fit.pearson_chi_square_data(&data).unwrap();
         largest = largest.max(worst(
             &[Some(x2)],
             &[Some(case.pearson_chi_square)],
@@ -203,11 +207,11 @@ fn diagnostics_match_r() {
             (GoodnessOfFit::Deviance, case.gof_deviance),
             (GoodnessOfFit::Pearson, case.gof_pearson),
         ] {
-            match (fit.goodness_of_fit(&data, statistic), want) {
+            match (fit.goodness_of_fit_data(&data, statistic), want) {
                 (Ok(test), Some(p)) => {
-                    assert_eq!(test.df, Some(case.df_residual), "{name}");
+                    assert_eq!(test.df(), Some(case.df_residual), "{name}");
                     largest = largest.max(worst(
-                        &[test.p_value],
+                        &[test.p_value()],
                         &[Some(p)],
                         &label("goodness of fit"),
                     ));

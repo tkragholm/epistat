@@ -1,12 +1,14 @@
 //! The scores and bread of a fit, the calibration of a binary prediction and
 //! the stepwise selections refuse bad input with an error, not a panic.
 
-use epistat_core::{Bootstrap, Classify, Level, Seed};
+use epistat_core::{Bootstrap, Level, Seed};
 use epistat_glm::calibration::{Grouping, calibration_line, hosmer_lemeshow};
+use epistat_glm::engine::GlmData;
+use epistat_glm::engine::{eliminate, step};
 use epistat_glm::nested::NestedTest;
 use epistat_glm::selection_bootstrap::{Draw, bootstrap_selection};
-use epistat_glm::stepwise::{Criterion, Elimination, Step, eliminate, step};
-use epistat_glm::{Error, Family, Glm, GlmData, Link};
+use epistat_glm::stepwise::{Criterion, Elimination, Step};
+use epistat_glm::{Error, Family, Glm, Link};
 use epistat_linalg::Mat;
 
 const N: usize = 30;
@@ -25,8 +27,8 @@ fn binary() -> Vec<f64> {
         .collect()
 }
 
-fn code(error: &Error) -> &'static str {
-    error.code()
+fn code(error: &Error) -> String {
+    crate::common::variant(error)
 }
 
 #[test]
@@ -34,12 +36,17 @@ fn scores_and_bread_refuse_other_data() {
     let x = design();
     let y = binary();
     let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
-    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
+    let fit = Glm::new(Family::Binomial, Link::Logit)
+        .fit_data(&data)
+        .unwrap();
     let mut other = y.clone();
     other[0] = 1.0 - other[0];
     let other = GlmData::builder(x.as_ref(), &other).build().unwrap();
-    assert_eq!(code(&fit.scores(&other).unwrap_err()), "glm.other_data");
-    assert_eq!(code(&fit.bread(&other).unwrap_err()), "glm.other_data");
+    assert_eq!(
+        code(&fit.scores_data(&other).unwrap_err()),
+        "glm.other_data"
+    );
+    assert_eq!(code(&fit.bread_data(&other).unwrap_err()), "glm.other_data");
 }
 
 #[test]
@@ -93,27 +100,31 @@ fn hosmer_lemeshow_of_a_fit_takes_a_binomial_fit_without_weights() {
     let x = design();
     let y = binary();
     let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
-    let poisson = Glm::new(Family::Poisson, Link::Log).fit(&data).unwrap();
+    let poisson = Glm::new(Family::Poisson, Link::Log)
+        .fit_data(&data)
+        .unwrap();
     let g = Grouping::default();
     assert_eq!(
-        code(&poisson.hosmer_lemeshow(&data, g).unwrap_err()),
+        code(&poisson.hosmer_lemeshow_data(&data, g).unwrap_err()),
         "glm.unsupported"
     );
     let w = vec![2.0; N];
     let weighted = GlmData::builder(x.as_ref(), &y)
-        .case_weights(epistat_core::CaseWeights::new(&w).unwrap())
+        .weights(epistat_core::CaseWeights::new(&w).unwrap())
         .build()
         .unwrap();
     let fit = Glm::new(Family::Binomial, Link::Logit)
-        .fit(&weighted)
+        .fit_data(&weighted)
         .unwrap();
     assert_eq!(
-        code(&fit.hosmer_lemeshow(&weighted, g).unwrap_err()),
+        code(&fit.hosmer_lemeshow_data(&weighted, g).unwrap_err()),
         "glm.unsupported"
     );
-    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
-    let own = fit.hosmer_lemeshow(&data, g).unwrap();
-    assert_eq!(own, hosmer_lemeshow(&y, &fit.fitted, g).unwrap());
+    let fit = Glm::new(Family::Binomial, Link::Logit)
+        .fit_data(&data)
+        .unwrap();
+    let own = fit.hosmer_lemeshow_data(&data, g).unwrap();
+    assert_eq!(own, hosmer_lemeshow(&y, fit.fitted(), g).unwrap());
 }
 
 #[test]
@@ -126,51 +137,33 @@ fn selection_refuses_unknown_terms_bad_penalties_and_quasi_families() {
         .build()
         .unwrap();
     let glm = Glm::new(Family::Binomial, Link::Logit);
-    let run = |options: &Step<'_>| code(&step(&glm, &data, options).unwrap_err());
-    assert_eq!(
-        run(&Step {
-            lower: &["c"],
-            ..Step::default()
-        }),
-        "glm.invalid"
-    );
-    assert_eq!(
-        run(&Step {
-            lower: &["a"],
-            start: Some(&["b"]),
-            ..Step::default()
-        }),
-        "glm.invalid"
-    );
+    let run = |options: &Step| code(&step(options, &data).unwrap_err());
+    let spec = Step::new(glm.clone());
+    assert_eq!(run(&spec.clone().lower(["c"])), "glm.invalid");
+    assert_eq!(run(&spec.clone().lower(["a"]).start(["b"])), "glm.invalid");
     for k in [-1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            run(&Step {
-                criterion: Criterion::Penalty(k),
-                ..Step::default()
-            }),
+            run(&spec.clone().criterion(Criterion::Penalty(k))),
             "input.domain"
         );
     }
     let quasi = Glm::new(Family::QuasiBinomial, Link::Logit);
     assert_eq!(
-        code(&step(&quasi, &data, &Step::default()).unwrap_err()),
+        code(&step(&Step::new(quasi), &data).unwrap_err()),
         "glm.unsupported"
     );
     for alpha in [0.0, 1.0, f64::NAN] {
         assert_eq!(
-            code(&eliminate(&glm, &data, &Elimination::new(alpha)).unwrap_err()),
+            code(&eliminate(&Elimination::new(glm.clone(), alpha), &data).unwrap_err()),
             "input.domain"
         );
     }
     let sampled = vec![1.5; N];
     let sampled = GlmData::builder(x.as_ref(), &y)
-        .case_weights(epistat_core::CaseWeights::sampling(&sampled).unwrap())
+        .weights(epistat_core::CaseWeights::sampling(&sampled).unwrap())
         .build()
         .unwrap();
-    assert_eq!(
-        code(&step(&glm, &sampled, &Step::default()).unwrap_err()),
-        "glm.unsupported"
-    );
+    assert_eq!(code(&step(&spec, &sampled).unwrap_err()), "glm.unsupported");
 }
 
 #[test]
@@ -186,7 +179,9 @@ fn add1_refuses_a_larger_design_of_other_rows_or_columns() {
         .terms(&["(Intercept)", "a"])
         .build()
         .unwrap();
-    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
+    let fit = Glm::new(Family::Binomial, Link::Logit)
+        .fit_data(&data)
+        .unwrap();
     let mut other = y.clone();
     other[1] = 1.0 - other[1];
     let other = GlmData::builder(x.as_ref(), &other)
@@ -232,7 +227,7 @@ fn a_selection_bootstrap_reports_failed_replicates_and_absent_terms() {
     // One that fails on every resample, but not on the data, counts them.
     let result = bootstrap_selection(&data, bootstrap, "a", |d| {
         if d.y() == data.y() {
-            Ok(step(&glm, d, &Step::default())?.into())
+            Ok(step(&Step::new(glm.clone()), d)?.into())
         } else {
             Err(Error::Undefined("a selection"))
         }
@@ -243,66 +238,10 @@ fn a_selection_bootstrap_reports_failed_replicates_and_absent_terms() {
     assert!(result.inclusion.iter().all(|i| i.frequency.is_none()));
     // A coefficient no model has is never selected.
     let result = bootstrap_selection(&data, bootstrap, "c", |d| {
-        Ok(step(&glm, d, &Step::default())?.into())
+        Ok(step(&Step::new(glm.clone()), d)?.into())
     })
     .unwrap();
     assert!(result.draws.iter().all(|d| *d == Draw::NotSelected));
     assert_eq!(result.when_selected().defined().count(), 0);
     assert_eq!(result.absent_as_zero().defined().count(), 8);
-}
-
-#[test]
-fn a_design_refuses_bad_factors_columns_and_labels() {
-    use epistat_glm::design::{Baseline, Design, indicators};
-    let empty: [u32; 0] = [];
-    assert_eq!(
-        code(&indicators(&empty, Baseline::First).unwrap_err()),
-        "input.empty"
-    );
-    assert_eq!(
-        code(&indicators(&[1, 2, 1], Baseline::Level(3)).unwrap_err()),
-        "glm.invalid"
-    );
-    assert_eq!(
-        code(&indicators(&[4, 4], Baseline::First).unwrap_err()),
-        "glm.invalid"
-    );
-    assert!(indicators(&[4, 4], Baseline::None).is_ok());
-    let build = |b: epistat_glm::design::DesignBuilder| code(&b.build().unwrap_err());
-    let a = [1.0, 2.0, 3.0];
-    assert_eq!(
-        build(Design::builder(3).numeric("a", &[1.0, 2.0])),
-        "input.length"
-    );
-    assert_eq!(
-        build(Design::builder(3).numeric("a", &[1.0, f64::NAN, 2.0])),
-        "input.not_finite"
-    );
-    assert_eq!(
-        build(Design::builder(3).factor("f", &["x", "y"], Baseline::First)),
-        "input.length"
-    );
-    assert_eq!(
-        build(Design::builder(3).numeric("a", &a).numeric("a", &a)),
-        "glm.invalid"
-    );
-    assert_eq!(
-        build(Design::builder(3).numeric("a", &a).interaction(&["a", "b"])),
-        "glm.invalid"
-    );
-    assert_eq!(
-        build(Design::builder(3).numeric("a", &a).interaction(&["a"])),
-        "glm.invalid"
-    );
-    assert_eq!(build(Design::builder(3)), "input.empty");
-    assert_eq!(build(Design::builder(0).intercept()), "input.empty");
-    // The first error is the one reported.
-    assert_eq!(
-        build(
-            Design::builder(3)
-                .numeric("a", &[1.0])
-                .factor("f", &[1, 1, 1], Baseline::First)
-        ),
-        "input.length"
-    );
 }

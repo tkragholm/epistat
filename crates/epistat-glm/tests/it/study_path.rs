@@ -14,7 +14,7 @@
 //! appends them to that file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test --test it study_path:: -- --nocapture`.
 
-use epistat_glm::park::modified_park_test;
+use epistat_glm::engine::modified_park_test;
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 /// A fingerprint that hashes NaN and `None` alike, so a value that becomes
@@ -73,15 +73,16 @@ fn cases() -> Vec<(&'static str, u64)> {
         let (fitted, outcome, weight) = slice(n, seed);
         let mut h = Hash::new();
         for weights in [None, Some(weight.as_slice())] {
-            let test = modified_park_test(&fitted, &outcome, weights)
-                .expect("a fit")
-                .expect("a test");
-            h.f(test.intercept);
-            h.f(test.power);
-            h.f(test.se);
-            h.word(test.rows as u64);
-            h.word(u64::from(test.converged));
-            h.word(test.iterations as u64);
+            let test =
+                modified_park_test(&epistat_glm::park::Park::new(), &fitted, &outcome, weights)
+                    .expect("a fit")
+                    .expect("a test");
+            h.f(test.intercept());
+            h.f(test.power());
+            h.f(test.se());
+            h.word(test.rows() as u64);
+            h.word(u64::from(test.converged()));
+            h.word(test.iterations() as u64);
         }
         out.push((name, h.finish()));
     }

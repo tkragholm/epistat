@@ -4,9 +4,10 @@
 #![allow(dead_code, reason = "each test file uses part of this module")]
 
 use epistat_core::CaseWeights;
+use epistat_glm::engine::{GeeData, GlmData, MultinomData, OrdinalData};
 use epistat_glm::{
-    ElasticNet, ElasticNetFit, Error, Fit, Gee, GeeData, GeeFit, Glm, GlmData, Multinom,
-    MultinomData, MultinomFit, NegBin, NegBinFit, Ordinal, OrdinalData, OrdinalFit,
+    ElasticNet, ElasticNetFit, Error, Gee, GeeFit, Glm, GlmFit, Multinom, MultinomFit, NegBin,
+    NegBinFit, Ordinal, OrdinalFit,
 };
 use epistat_linalg::MatRef;
 
@@ -20,7 +21,7 @@ pub fn glm_data<'a>(
 ) -> Result<GlmData<'a>, Error> {
     let mut builder = GlmData::builder(x, y);
     if let Some(w) = weights {
-        builder = builder.case_weights(CaseWeights::new(w)?);
+        builder = builder.weights(CaseWeights::new(w)?);
     }
     if let Some(o) = offset {
         builder = builder.offset(o);
@@ -39,7 +40,7 @@ pub trait GlmParts {
         weights: Option<&[f64]>,
         offset: Option<&[f64]>,
         start: Option<&[f64]>,
-    ) -> Result<Fit, Error>;
+    ) -> Result<GlmFit, Error>;
 }
 
 impl GlmParts for Glm {
@@ -50,8 +51,8 @@ impl GlmParts for Glm {
         weights: Option<&[f64]>,
         offset: Option<&[f64]>,
         start: Option<&[f64]>,
-    ) -> Result<Fit, Error> {
-        self.fit(&glm_data(x, y, weights, offset, start)?)
+    ) -> Result<GlmFit, Error> {
+        Ok(self.fit_data(&glm_data(x, y, weights, offset, start)?)?)
     }
 }
 
@@ -81,7 +82,7 @@ impl NegBinParts for NegBin {
         weights: Option<&[f64]>,
         offset: Option<&[f64]>,
     ) -> Result<NegBinFit, Error> {
-        self.fit(&glm_data(x, y, weights, offset, None)?)
+        Ok(self.fit_data(&glm_data(x, y, weights, offset, None)?)?)
     }
     fn fit_from(
         &self,
@@ -91,7 +92,7 @@ impl NegBinParts for NegBin {
         offset: Option<&[f64]>,
         start: Option<&[f64]>,
     ) -> Result<NegBinFit, Error> {
-        self.fit(&glm_data(x, y, weights, offset, start)?)
+        Ok(self.fit_data(&glm_data(x, y, weights, offset, start)?)?)
     }
 }
 
@@ -117,11 +118,11 @@ impl ElasticNetParts for ElasticNet {
         penalty_factor: Option<&[f64]>,
         start: Option<&[f64]>,
     ) -> Result<ElasticNetFit, Error> {
-        let model = ElasticNet {
-            penalty_factor: penalty_factor.map(<[f64]>::to_vec),
-            ..self.clone()
-        };
-        model.fit(&glm_data(x, y, weights, offset, start)?)
+        let mut model = self.clone();
+        if let Some(factors) = penalty_factor {
+            model = model.penalty_factor(factors.to_vec());
+        }
+        Ok(model.fit_data(&glm_data(x, y, weights, offset, start)?)?)
     }
 }
 
@@ -145,9 +146,9 @@ impl MultinomParts for Multinom {
     ) -> Result<MultinomFit, Error> {
         let mut builder = MultinomData::builder(x, y, classes);
         if let Some(w) = weights {
-            builder = builder.case_weights(CaseWeights::new(w)?);
+            builder = builder.weights(CaseWeights::new(w)?);
         }
-        self.fit(&builder.build()?)
+        Ok(self.fit_data(&builder.build()?)?)
     }
 }
 
@@ -175,15 +176,15 @@ impl GeeParts for Gee {
     ) -> Result<GeeFit, Error> {
         let mut builder = GeeData::builder(x, y, cluster);
         if let Some(w) = wave {
-            builder = builder.waves(w);
+            builder = builder.periods(w);
         }
         if let Some(w) = weights {
-            builder = builder.case_weights(CaseWeights::new(w)?);
+            builder = builder.weights(CaseWeights::new(w)?);
         }
         if let Some(o) = offset {
             builder = builder.offset(o);
         }
-        self.fit(&builder.build()?)
+        Ok(self.fit_data(&builder.build()?)?)
     }
 }
 
@@ -201,13 +202,13 @@ pub fn ordinal_data<'a>(
         builder = builder.nominal(m);
     }
     if let Some(w) = weights {
-        builder = builder.case_weights(CaseWeights::new(w)?);
+        builder = builder.weights(CaseWeights::new(w)?);
     }
     if let Some(o) = offset {
         builder = builder.offset(o);
     }
     if let Some(c) = cluster {
-        builder = builder.clusters(c);
+        builder = builder.cluster(c);
     }
     builder.build()
 }
@@ -241,7 +242,7 @@ impl OrdinalParts for Ordinal {
         offset: Option<&[f64]>,
         cluster: Option<&[u32]>,
     ) -> Result<OrdinalFit, Error> {
-        self.fit(&ordinal_data(x, None, y, weights, offset, cluster)?)
+        Ok(self.fit_data(&ordinal_data(x, None, y, weights, offset, cluster)?)?)
     }
     fn fit_partial(
         &self,
@@ -252,13 +253,55 @@ impl OrdinalParts for Ordinal {
         offset: Option<&[f64]>,
         cluster: Option<&[u32]>,
     ) -> Result<OrdinalFit, Error> {
-        self.fit(&ordinal_data(
+        Ok(self.fit_data(&ordinal_data(
             x,
             Some(nominal),
             y,
             weights,
             offset,
             cluster,
-        )?)
+        )?)?)
     }
+}
+
+/// The name of the variant of a glm error, `glm.` and the variant in snake
+/// case, for the crate's own variants, and the code of the core concept for
+/// a wrapped error or a refusal: a check of the variant, finer than the
+/// concept that several variants share.
+pub fn variant(error: &Error) -> String {
+    use epistat_core::Classify;
+    let own = match error {
+        Error::OtherData => "other_data",
+        Error::Response { .. } => "response",
+        Error::Invalid(_) => "invalid",
+        Error::DuplicateWave { .. } => "duplicate_wave",
+        Error::Intercept { .. } => "intercept",
+        Error::NotIntercept { .. } => "not_intercept",
+        Error::EmptyClass { .. } => "empty_class",
+        Error::ConstantResponse => "constant_response",
+        Error::Unsupported { .. } => "unsupported",
+        Error::NoValidStart => "no_valid_start",
+        Error::StepHalving => "step_halving",
+        Error::NotConverged { .. } => "not_converged",
+        Error::Aliased { .. } => "aliased",
+        Error::Singular => "singular",
+        Error::NotPositiveDefinite => "not_positive_definite",
+        Error::CorrelationRange(_) => "correlation_range",
+        Error::Undefined(_) => "undefined",
+        _ => return error.code().as_str().to_owned(),
+    };
+    format!("glm.{own}")
+}
+
+/// The quantiles `values`, each strictly between 0 and 1.
+pub fn taus(values: &[f64]) -> Vec<epistat_core::OpenProbability> {
+    values
+        .iter()
+        .map(|&tau| epistat_core::OpenProbability::new(tau).unwrap())
+        .collect()
+}
+
+/// Whether `error` is the refusal of a separated fit.
+pub fn is_separation(error: &Error) -> bool {
+    matches!(error, Error::Refused(r) if r.concern() == epistat_core::Concern::Separation)
 }

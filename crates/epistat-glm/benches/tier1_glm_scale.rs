@@ -17,7 +17,8 @@
 mod common;
 
 use common::{Lines, Rng};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_124;
@@ -81,18 +82,18 @@ fn main() {
     let model = Glm::new(Family::Binomial, Link::Logit);
     let (times, fit) = common::timed(common::reps(), || {
         let data = GlmData::builder(x.as_ref(), &y).build().expect("data");
-        model.fit(&data).expect("logistic fit")
+        model.fit_data(&data).expect("logistic fit")
     });
     let mut lines = Lines::default();
     let se = fit.standard_errors();
-    for (j, (&coef, &se)) in fit.coefficients.iter().zip(&se).enumerate() {
+    for (j, (&coef, &se)) in fit.estimates().iter().zip(&se).enumerate() {
         lines.push_opt(&format!("coef_{j}"), coef);
         lines.push_opt(&format!("se_{j}"), se);
     }
-    lines.push("deviance", fit.deviance);
-    lines.push("iterations", fit.iterations as f64);
-    lines.push("fitted_hash", hash(&fit.fitted));
-    lines.push("eta_hash", hash(&fit.linear_predictor));
-    lines.push("weights_hash", hash(&fit.working_weights));
+    lines.push("deviance", fit.deviance());
+    lines.push("iterations", fit.iterations() as f64);
+    lines.push("fitted_hash", hash(fit.fitted()));
+    lines.push("eta_hash", hash(fit.linear_predictor()));
+    lines.push("weights_hash", hash(fit.working_weights()));
     common::finish(&method, n, &times, &lines);
 }

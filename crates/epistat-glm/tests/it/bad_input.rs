@@ -4,12 +4,15 @@
 //! kind is not tried.
 
 use epistat_core::CaseWeights;
-use epistat_glm::park::{classic_park_test, modified_park_test, modified_park_test_with};
-use epistat_glm::{
-    ElasticNet, Family, Feols, FixedEffects, Gee, GeeData, Glm, GlmData, Link, Multinom,
-    MultinomData, NegBin, Ordinal, OrdinalData, OrdinalLink, Singletons, between_within, brant,
+use epistat_glm::engine::{
+    FeolsData, GeeData, GlmData, MultinomData, OrdinalData, RiskData, between_within, brant,
+    classic_park_test, modified_park_test,
 };
-use epistat_glm::{RiskScale, SandwichType, risk_regression};
+use epistat_glm::park::{ClassicPark, Park};
+use epistat_glm::{
+    ElasticNet, Family, Feols, FixedEffects, Gee, Glm, Link, Multinom, NegBin, Ordinal,
+    OrdinalLink, RiskRegression, RiskScale, SandwichType, Singletons,
+};
 use epistat_inference::Clusters;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
@@ -74,7 +77,7 @@ fn the_glm_views_refuse_bad_columns() {
                     let w = column(&w);
                     CaseWeights::new(&w)
                         .map_err(epistat_glm::Error::from)
-                        .and_then(|w| GlmData::builder(x.as_ref(), &y).case_weights(w).build())
+                        .and_then(|w| GlmData::builder(x.as_ref(), &y).weights(w).build())
                         .map(|_| ())
                 }
                 _ => GlmData::builder(x.as_ref(), &y)
@@ -99,7 +102,7 @@ fn the_models_refuse_bad_columns() {
             let y = bad.column(&y);
             GlmData::builder(x.as_ref(), &y)
                 .build()
-                .and_then(|d| Glm::new(Family::Poisson, Link::Log).fit(&d))
+                .and_then(|d| Ok(Glm::new(Family::Poisson, Link::Log).fit_data(&d)?))
         })
     });
     assert_rejects_bad_input_with_codes("NegBin::fit", code, |bad| {
@@ -107,20 +110,15 @@ fn the_models_refuse_bad_columns() {
             let y = bad.column(&y);
             GlmData::builder(x.as_ref(), &y)
                 .build()
-                .and_then(|d| NegBin::new().fit(&d))
+                .and_then(|d| Ok(NegBin::new().fit_data(&d)?))
         })
     });
     assert_rejects_bad_input_with_codes("ElasticNet::fit", code, |bad| {
         (!skip(bad)).then(|| {
             let y = bad.column(&y);
-            GlmData::builder(x.as_ref(), &y).build().and_then(|d| {
-                ElasticNet {
-                    lambda: 0.1,
-                    alpha: 0.5,
-                    ..ElasticNet::default()
-                }
-                .fit(&d)
-            })
+            GlmData::builder(x.as_ref(), &y)
+                .build()
+                .and_then(|d| Ok(ElasticNet::new(Family::Gaussian, 0.1, 0.5).fit_data(&d)?))
         })
     });
     assert_rejects_bad_input_with_codes("Gee::fit", code, |bad| {
@@ -129,12 +127,12 @@ fn the_models_refuse_bad_columns() {
             GeeData::builder(x.as_ref(), &y, &cluster)
                 .build()
                 .and_then(|d| {
-                    Gee::new(
+                    Ok(Gee::new(
                         Family::Poisson,
                         Link::Log,
                         epistat_glm::Correlation::Exchangeable,
                     )
-                    .fit(&d)
+                    .fit_data(&d)?)
                 })
         })
     });
@@ -144,7 +142,7 @@ fn the_models_refuse_bad_columns() {
             let z = Mat::from_fn(x.nrows(), 1, |i, _| x[(i, 1)]);
             OrdinalData::builder(z.as_ref(), &category)
                 .build()
-                .and_then(|d| Ordinal::new(OrdinalLink::Logit).fit(&d))
+                .and_then(|d| Ok(Ordinal::new(OrdinalLink::Logit).fit_data(&d)?))
         })
     });
     assert_rejects_bad_input_with_codes("brant", BadInput::code, |bad| {
@@ -161,43 +159,18 @@ fn the_models_refuse_bad_columns() {
             let x = spoiled(bad);
             MultinomData::builder(x.as_ref(), &class, 3)
                 .build()
-                .and_then(|d| Multinom::default().fit(&d))
+                .and_then(|d| Ok(Multinom::default().fit_data(&d)?))
         })
     });
-    assert_rejects_bad_input_with_codes("risk_regression", code, |bad| {
+    assert_rejects_bad_input_with_codes("RiskRegression::fit", code, |bad| {
         (!skip(bad)).then(|| {
             let b = bad.column(&b);
-            GlmData::builder(x.as_ref(), &b)
-                .build()
-                .and_then(|d| risk_regression(RiskScale::Ratio, &d, None, SandwichType::Hc1))
-        })
-    });
-}
-
-#[test]
-#[expect(
-    deprecated,
-    reason = "the free sandwich keeps its checks until its removal"
-)]
-fn the_free_sandwich_refuses_bad_columns() {
-    let x = design();
-    let y = counts();
-    let model = Glm::new(Family::Poisson, Link::Log);
-    let fit = model
-        .fit(&GlmData::builder(x.as_ref(), &y).build().unwrap())
-        .unwrap();
-    let skip = |bad: BadInput| bad == BadInput::Unsorted;
-    assert_rejects_bad_input_with_codes("robust_covariance", code, |bad| {
-        (!skip(bad)).then(|| {
-            let y = bad.column(&y);
-            epistat_glm::robust_covariance(
-                &model,
-                &fit,
-                x.as_ref(),
-                &y,
-                None,
-                SandwichType::Unadjusted,
-            )
+            GlmData::builder(x.as_ref(), &b).build().and_then(|d| {
+                let data = RiskData::new(d, None)?;
+                Ok(RiskRegression::new(RiskScale::Ratio)
+                    .sandwich(SandwichType::Hc1)
+                    .fit_data(&data)?)
+            })
         })
     });
 }
@@ -210,7 +183,12 @@ fn feols_and_the_park_tests_refuse_bad_columns() {
     let fe = FixedEffects::new(&[&unit], None, Singletons::Keep).unwrap();
     let z = Mat::from_fn(N, 1, |i, _| x[(i, 1)]);
     assert_rejects_bad_input_with_codes("Feols::fit", code, |bad| {
-        (bad != BadInput::Unsorted).then(|| Feols::default().fit(z.as_ref(), &bad.column(&y), &fe))
+        (bad != BadInput::Unsorted).then(|| {
+            let y = bad.column(&y);
+            FeolsData::builder(z.as_ref(), &y, &fe)
+                .build()
+                .and_then(|d| Feols::default().fit_data(&d))
+        })
     });
     assert_rejects_bad_input_with_codes("FixedEffects::new", code, |bad| {
         (bad != BadInput::Unsorted)
@@ -219,10 +197,11 @@ fn feols_and_the_park_tests_refuse_bad_columns() {
     let fitted: Vec<f64> = (0..N).map(|i| 1.0 + i as f64).collect();
     assert_rejects_bad_input_with_codes("modified_park_test", code, |bad| {
         matches!(bad, BadInput::Mismatched)
-            .then(|| modified_park_test(&fitted, &bad.column(&y), None))
+            .then(|| modified_park_test(&Park::new(), &fitted, &bad.column(&y), None))
     });
     assert_rejects_bad_input_with_codes("classic_park_test", code, |bad| {
-        matches!(bad, BadInput::Mismatched).then(|| classic_park_test(&fitted, &bad.column(&y)))
+        matches!(bad, BadInput::Mismatched)
+            .then(|| classic_park_test(&ClassicPark::new(), &fitted, &bad.column(&y)))
     });
 }
 
@@ -231,10 +210,10 @@ fn the_park_controls_and_the_between_within_split_refuse_a_wrong_length() {
     let y = counts();
     let fitted: Vec<f64> = (0..N).map(|i| 1.0 + i as f64).collect();
     let length = |_: BadInput| "input.length";
-    assert_rejects_bad_input_with_codes("modified_park_test_with", length, |bad| {
+    assert_rejects_bad_input_with_codes("Park with a model", length, |bad| {
         matches!(bad, BadInput::Mismatched).then(|| {
-            modified_park_test_with(
-                Glm::new(Family::Gamma, Link::Log),
+            modified_park_test(
+                &Park::new().model(Glm::new(Family::Gamma, Link::Log)),
                 &fitted,
                 &bad.column(&y),
                 None,

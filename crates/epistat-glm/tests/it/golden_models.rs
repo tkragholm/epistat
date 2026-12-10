@@ -8,9 +8,11 @@
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
+use epistat_glm::engine::ConditionalPoissonData;
+use epistat_glm::engine::GlmData;
 use epistat_glm::{
-    Bandwidth, Clusters, ConditionalPoisson, CountDist, GlmData, Hurdle, LogBinomial, QrVariance,
-    QuantReg, ZeroCountFit, ZeroInfl,
+    Bandwidth, Clusters, ConditionalPoisson, CountDist, Hurdle, LogBinomial, QrVariance, QuantReg,
+    ZeroCountFit, ZeroInfl,
 };
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
@@ -109,18 +111,18 @@ fn rows(n: usize) -> Rows {
 }
 
 fn zero_count(label: &str, fit: &ZeroCountFit, out: &mut Vec<(String, Vec<f64>)>) {
-    let mut values = fit.count.clone();
-    values.extend(&fit.zero);
-    values.push(fit.theta.unwrap_or(f64::NAN));
-    values.push(fit.log_likelihood);
+    let mut values = fit.count().to_vec();
+    values.extend(fit.zero());
+    values.push(fit.theta().unwrap_or(f64::NAN));
+    values.push(fit.log_likelihood());
     values.extend(
-        fit.covariance
+        fit.covariance()
             .as_slice()
             .iter()
             .map(|v| v.unwrap_or(f64::NAN)),
     );
     out.push((format!("{label}/estimates"), values));
-    out.push((format!("{label}/fitted"), fit.fitted.clone()));
+    out.push((format!("{label}/fitted"), fit.fitted().to_vec()));
 }
 
 /// Every output, named, in a fixed order.
@@ -133,9 +135,9 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         .unwrap();
     let zero = GlmData::builder(r.x.as_ref(), &r.counts).build().unwrap();
     for dist in [CountDist::Poisson, CountDist::NegBin] {
-        let fit = Hurdle::new(dist).fit(&count, &zero).unwrap();
+        let fit = Hurdle::new(dist).fit_data(&count, &zero).unwrap();
         zero_count(&format!("hurdle/{dist:?}"), &fit, &mut out);
-        let fit = ZeroInfl::new(dist).fit(&count, &zero).unwrap();
+        let fit = ZeroInfl::new(dist).fit_data(&count, &zero).unwrap();
         zero_count(&format!("zeroinfl/{dist:?}"), &fit, &mut out);
     }
     for (label, threshold) in [("any", 1.0), ("three", 3.0)] {
@@ -145,13 +147,13 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
             .map(|&c| f64::from(u8::from(c >= threshold)))
             .collect();
         let data = GlmData::builder(r.x.as_ref(), &y).build().unwrap();
-        let fit = LogBinomial::new().fit(&data).unwrap();
-        let mut values = fit.coefficients.clone();
-        values.push(fit.log_likelihood);
-        values.push(f64::from(u8::from(fit.on_boundary)));
-        values.push(fit.n_active_constraints as f64);
+        let fit = LogBinomial::new().fit_data(&data).unwrap();
+        let mut values = fit.estimates().to_vec();
+        values.push(fit.log_likelihood());
+        values.push(f64::from(u8::from(fit.on_boundary())));
+        values.push(fit.n_active_constraints() as f64);
         values.extend(
-            fit.covariance
+            fit.covariance()
                 .as_slice()
                 .iter()
                 .map(|v| v.unwrap_or(f64::NAN)),
@@ -162,15 +164,15 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         .map(|i| u32::try_from(i / 3).unwrap())
         .collect();
     let fit = ConditionalPoisson::new()
-        .fit(&count, &Clusters::from_codes(&families))
+        .fit_data(&ConditionalPoissonData::new(count, &Clusters::from_codes(&families)).unwrap())
         .unwrap();
     let mut values: Vec<f64> = fit
-        .coefficients
+        .estimates()
         .iter()
         .map(|c| c.unwrap_or(f64::NAN))
         .collect();
-    values.push(fit.log_likelihood);
-    for cov in [&fit.covariance, &fit.robust_covariance] {
+    values.push(fit.log_likelihood());
+    for cov in [&fit.covariance(), &fit.robust_covariance()] {
         values.extend(cov.as_slice().iter().map(|v| v.unwrap_or(f64::NAN)));
     }
     out.push(("conditional_poisson".to_owned(), values));
@@ -182,23 +184,23 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         QrVariance::Iid(Bandwidth::Bofinger),
         QrVariance::Kernel(Bandwidth::HallSheather),
     ] {
-        let fits = QuantReg {
-            variance,
-            ..QuantReg::new()
-        }
-        .fit_quantiles(&data, &[0.1, 0.5, 0.9])
-        .unwrap();
+        let fits = QuantReg::new()
+            .variance(variance)
+            .fit_quantiles_data(&data, &crate::common::taus(&[0.1, 0.5, 0.9]))
+            .into_iter()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>();
         for fit in fits {
-            let mut values = fit.coefficients.clone();
-            values.push(fit.objective);
-            values.push(f64::from(u8::from(fit.unique)));
+            let mut values = fit.estimates().to_vec();
+            values.push(fit.objective());
+            values.push(f64::from(u8::from(fit.unique())));
             values.extend(
-                fit.covariance
+                fit.covariance()
                     .as_slice()
                     .iter()
                     .map(|v| v.unwrap_or(f64::NAN)),
             );
-            out.push((format!("quantreg/{variance:?}/{}", fit.tau), values));
+            out.push((format!("quantreg/{variance:?}/{}", fit.tau()), values));
         }
     }
     out

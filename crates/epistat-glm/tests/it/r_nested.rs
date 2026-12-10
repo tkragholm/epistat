@@ -14,8 +14,10 @@
 //! absolute.
 
 use epistat_core::CaseWeights;
-use epistat_glm::nested::{NestedTest, compare};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::engine::GlmData;
+use epistat_glm::engine::compare;
+use epistat_glm::nested::NestedTest;
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -72,11 +74,7 @@ fn model(name: &str) -> Glm {
         "gamma_log" => (Family::Gamma, Link::Log),
         other => panic!("no model for {other}"),
     };
-    Glm {
-        tolerance: 1e-12,
-        max_iterations: 100,
-        ..Glm::new(family, link)
-    }
+    Glm::new(family, link).tolerance(1e-12).max_iterations(100)
 }
 
 #[track_caller]
@@ -99,7 +97,7 @@ fn test_of(name: &str) -> NestedTest {
 fn view<'a>(case: &'a Case, x: &'a Mat<f64>, terms: Option<&'a [&'a str]>) -> GlmData<'a> {
     let mut builder = GlmData::builder(x.as_ref(), &case.y);
     if let Some(w) = &case.weights {
-        builder = builder.case_weights(CaseWeights::new(w).unwrap());
+        builder = builder.weights(CaseWeights::new(w).unwrap());
     }
     if let Some(o) = &case.offset {
         builder = builder.offset(o);
@@ -123,20 +121,30 @@ fn nested_tests_match_anova_and_drop1() {
         let name = case.name.as_str();
         let (x, x0) = (matrix(&case.x), matrix(&case.x0));
         let (d0, d1) = (view(case, &x0, None), view(case, &x, Some(&TERMS)));
-        let (m0, m1) = (model(name).fit(&d0).unwrap(), model(name).fit(&d1).unwrap());
-        largest = largest.max(close(m0.deviance, case.deviance[0], name));
-        largest = largest.max(close(m1.deviance, case.deviance[1], name));
+        let (m0, m1) = (
+            model(name).fit_data(&d0).unwrap(),
+            model(name).fit_data(&d1).unwrap(),
+        );
+        largest = largest.max(close(m0.deviance(), case.deviance[0], name));
+        largest = largest.max(close(m1.deviance(), case.deviance[1], name));
         for a in &case.anova {
             let label = format!("{name} anova {}", a.test);
-            let got = compare(&m0, &d0, &m1, &d1, test_of(&a.test)).unwrap();
-            assert_eq!(got.df, a.df, "{label}");
-            largest = largest.max(close(got.deviance_change, a.deviance, &label));
-            largest = largest.max(close(got.test.statistic.unwrap(), a.statistic, &label));
-            largest = largest.max(close(got.test.p_value.unwrap(), a.p, &label));
+            let got = compare(
+                &epistat_glm::Anova::new().test(test_of(&a.test)),
+                &m0,
+                &d0,
+                &m1,
+                &d1,
+            )
+            .unwrap();
+            assert_eq!(got.df(), a.df, "{label}");
+            largest = largest.max(close(got.deviance_change(), a.deviance, &label));
+            largest = largest.max(close(got.test().statistic().unwrap(), a.statistic, &label));
+            largest = largest.max(close(got.test().p_value().unwrap(), a.p, &label));
         }
         for d in &case.drop1 {
             let label = format!("{name} drop1 {}", d.test);
-            let got = m1.drop1(&d1, test_of(&d.test)).unwrap();
+            let got = m1.drop1_data(&d1, test_of(&d.test)).unwrap();
             let terms: Vec<&str> = got.terms.iter().map(|t| t.term.as_str()).collect();
             assert_eq!(terms, d.terms, "{label}");
             largest = largest.max(close(got.deviance, d.deviance[0], &label));
@@ -154,8 +162,8 @@ fn nested_tests_match_anova_and_drop1() {
                     (None, _) => {}
                     (Some(_), None) => panic!("{label}: an AIC where R has none"),
                 }
-                largest = largest.max(close(row.test.statistic.unwrap(), d.statistic[k], &label));
-                largest = largest.max(close(row.test.p_value.unwrap(), d.p[k], &label));
+                largest = largest.max(close(row.test.statistic().unwrap(), d.statistic[k], &label));
+                largest = largest.max(close(row.test.p_value().unwrap(), d.p[k], &label));
             }
         }
     }

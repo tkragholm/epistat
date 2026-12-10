@@ -12,11 +12,14 @@
 
 use epistat_core::{Bootstrap, CaseWeights, Level, Seed};
 use epistat_glm::calibration::{Grouping, calibration_line, hosmer_lemeshow};
+use epistat_glm::engine::GlmData;
+use epistat_glm::engine::{eliminate, step};
 use epistat_glm::nested::NestedTest;
 use epistat_glm::selection_bootstrap::{Draw, bootstrap_selection};
-use epistat_glm::stepwise::{Criterion, Direction, Elimination, Selection, Step, eliminate, step};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::stepwise::{Criterion, Direction, Elimination, Selection, Step};
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
+use epistat_linalg::design::{Design, Factor, Intercept, Terms};
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
 /// `(name, length, digest)` of each recorded output.
@@ -79,7 +82,7 @@ fn sample(n: usize) -> (Mat<f64>, Vec<f64>, Vec<f64>) {
 fn outputs() -> Vec<(String, Vec<f64>)> {
     let (x, y, weights) = sample(5_000);
     let data = GlmData::builder(x.as_ref(), &y)
-        .case_weights(CaseWeights::new(&weights).unwrap())
+        .weights(CaseWeights::new(&weights).unwrap())
         .build()
         .unwrap();
     let mut out = Vec::new();
@@ -87,14 +90,14 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         ("binomial", Family::Binomial),
         ("quasibinomial", Family::QuasiBinomial),
     ] {
-        let fit = Glm::new(family, Link::Logit).fit(&data).unwrap();
+        let fit = Glm::new(family, Link::Logit).fit_data(&data).unwrap();
         out.push((
             format!("{label}/scores"),
-            fit.scores(&data).unwrap().into_vec(),
+            fit.scores_data(&data).unwrap().into_vec(),
         ));
         out.push((
             format!("{label}/bread"),
-            fit.bread(&data).unwrap().into_vec(),
+            fit.bread_data(&data).unwrap().into_vec(),
         ));
     }
 
@@ -104,18 +107,20 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     let data = GlmData::builder(unweighted.as_ref(), &y_used)
         .build()
         .unwrap();
-    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
+    let fit = Glm::new(Family::Binomial, Link::Logit)
+        .fit_data(&data)
+        .unwrap();
     // A miscalibrated risk: the fitted log odds stretched and shifted.
     let risk: Vec<f64> = fit
-        .linear_predictor
+        .linear_predictor()
         .iter()
         .map(|eta| 1.0 / (1.0 + (-(0.2 + 1.3 * eta)).exp()))
         .collect();
     for grouping in [Grouping::Quantiles(10), Grouping::EqualSize(10)] {
         let hl = hosmer_lemeshow(&y_used, &risk, grouping).unwrap();
         let mut values = vec![
-            hl.test.statistic.unwrap_or(f64::NAN),
-            hl.test.p_value.unwrap_or(f64::NAN),
+            hl.test.statistic().unwrap_or(f64::NAN),
+            hl.test.p_value().unwrap_or(f64::NAN),
         ];
         for g in &hl.groups {
             values.extend([g.lower, g.upper, g.n as f64, g.observed, g.expected]);
@@ -127,7 +132,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     for e in [line.intercept, line.slope, line.in_the_large] {
         values.extend([e.estimate, e.se.unwrap_or(f64::NAN)]);
     }
-    values.push(line.unreliability.statistic.unwrap_or(f64::NAN));
+    values.push(line.unreliability.statistic().unwrap_or(f64::NAN));
     out.push(("calibration/line".to_owned(), values));
 
     // Stepwise selection among an interaction and five other terms, with
@@ -142,62 +147,57 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     let terms = ["(Intercept)", "x1", "x2", "x3", "f", "f", "x1:x2"];
     let names = ["(Intercept)", "x1", "x2", "x3", "fb", "fc", "x1:x2"];
     let data = GlmData::builder(xi.as_ref(), &y)
-        .case_weights(CaseWeights::new(&weights).unwrap())
+        .weights(CaseWeights::new(&weights).unwrap())
         .names(&names)
         .terms(&terms)
         .build()
         .unwrap();
     let glm = Glm::new(Family::Binomial, Link::Logit);
     let path = |s: &Selection| {
-        let mut values: Vec<f64> = s.columns.iter().map(|&c| c as f64).collect();
-        for r in &s.path {
+        let mut values: Vec<f64> = s.columns().iter().map(|&c| c as f64).collect();
+        for r in s.path() {
             values.extend([
                 r.residual_deviance,
                 r.criterion.unwrap_or(f64::NAN),
                 r.p_value.unwrap_or(f64::NAN),
             ]);
         }
-        values.extend(s.fit.coefficients.iter().map(|c| c.unwrap_or(f64::NAN)));
+        values.extend(s.fit().estimates().iter().map(|c| c.unwrap_or(f64::NAN)));
         values
     };
     for (label, options) in [
-        ("both_aic", Step::default()),
+        ("both_aic", Step::new(glm.clone())),
         (
             "forward_bic",
-            Step {
-                direction: Direction::Forward,
-                criterion: Criterion::Bic,
-                ..Step::default()
-            },
+            Step::new(glm.clone())
+                .direction(Direction::Forward)
+                .criterion(Criterion::Bic),
         ),
     ] {
         out.push((
             format!("stepwise/{label}"),
-            path(&step(&glm, &data, &options).unwrap()),
+            path(&step(&options, &data).unwrap()),
         ));
     }
-    let options = Elimination {
-        test: NestedTest::ChiSquare,
-        ..Elimination::new(0.05)
-    };
+    let options = Elimination::new(glm.clone(), 0.05).test(NestedTest::ChiSquare);
     out.push((
         "stepwise/eliminate".to_owned(),
-        path(&eliminate(&glm, &data, &options).unwrap()),
+        path(&eliminate(&options, &data).unwrap()),
     ));
     let small = Mat::from_fn(x.nrows(), 2, |i, j| x[(i, j)]);
     let small_data = GlmData::builder(small.as_ref(), &y)
-        .case_weights(CaseWeights::new(&weights).unwrap())
+        .weights(CaseWeights::new(&weights).unwrap())
         .terms(&terms[..2])
         .build()
         .unwrap();
-    let fit = glm.fit(&small_data).unwrap();
+    let fit = glm.fit_data(&small_data).unwrap();
     let table = fit.add1(&small_data, &data, NestedTest::ChiSquare).unwrap();
     let mut values = Vec::new();
     for row in &table.terms {
         values.extend([
             row.deviance,
             row.aic.unwrap_or(f64::NAN),
-            row.test.statistic.unwrap_or(f64::NAN),
+            row.test.statistic().unwrap_or(f64::NAN),
         ]);
     }
     out.push(("stepwise/add1".to_owned(), values));
@@ -211,7 +211,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         .build()
         .unwrap();
     let result = bootstrap_selection(&head_data, Bootstrap::new(20, Seed(7)), "x2", |d| {
-        Ok(eliminate(&glm, d, &Elimination::new(0.1))?.into())
+        Ok(eliminate(&Elimination::new(glm.clone(), 0.1), d)?.into())
     })
     .unwrap();
     let mut values: Vec<f64> = result.inclusion.iter().map(|i| i.count as f64).collect();
@@ -228,13 +228,16 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         .map(|i| u32::from(x[(i, 4)] > 0.5) + 2 * u32::from(x[(i, 5)] > 0.5))
         .collect();
     let column: Vec<f64> = (0..x.nrows()).map(|i| x[(i, 1)]).collect();
-    let design = epistat_glm::design::Design::builder(x.nrows())
-        .intercept()
-        .numeric("x1", &column)
-        .factor("f", &level, epistat_glm::design::Baseline::Level(2))
-        .interaction(&["x1", "f"])
+    let table = epistat_core::Table::builder()
+        .col("x1", &column)
+        .col("f", &level)
         .build()
         .unwrap();
+    let terms = Terms::new()
+        .numeric("x1")
+        .factor(Factor::new("f").reference("2"))
+        .interaction(["x1", "f"]);
+    let design = Design::build(&terms, &table, Intercept::Included).unwrap();
     let d = design.x();
     let values: Vec<f64> = (0..d.ncols())
         .flat_map(|j| (0..d.nrows()).map(move |i| d[(i, j)]))

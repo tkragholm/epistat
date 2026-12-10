@@ -24,8 +24,11 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_core::OpenProbability;
+use epistat_glm::engine::ConditionalPoissonData;
+use epistat_glm::engine::GlmData;
 use epistat_glm::{
-    Clusters, ConditionalPoisson, CountDist, GlmData, Hurdle, LogBinomial, QuantReg, ZeroInfl,
+    Clusters, ConditionalPoisson, CountDist, Hurdle, LogBinomial, QuantReg, ZeroInfl,
 };
 use epistat_linalg::Mat;
 
@@ -78,31 +81,33 @@ fn main() {
     let times = match method.as_str() {
         "hurdle_poisson" | "hurdle_negbin" => {
             let (times, fit) = common::timed(reps, || {
-                Hurdle::new(dist).fit(&count, &zero).expect("hurdle")
+                Hurdle::new(dist).fit_data(&count, &zero).expect("hurdle")
             });
-            lines.push_all("count", &fit.count);
-            lines.push_all("zero", &fit.zero);
-            lines.push("loglik", fit.log_likelihood);
+            lines.push_all("count", fit.count());
+            lines.push_all("zero", fit.zero());
+            lines.push("loglik", fit.log_likelihood());
             times
         }
         "zeroinfl_poisson" | "zeroinfl_negbin" => {
             let (times, fit) = common::timed(reps, || {
-                ZeroInfl::new(dist).fit(&count, &zero).expect("zeroinfl")
+                ZeroInfl::new(dist)
+                    .fit_data(&count, &zero)
+                    .expect("zeroinfl")
             });
-            lines.push_all("count", &fit.count);
-            lines.push_all("zero", &fit.zero);
-            lines.push("loglik", fit.log_likelihood);
+            lines.push_all("count", fit.count());
+            lines.push_all("zero", fit.zero());
+            lines.push("loglik", fit.log_likelihood());
             times
         }
         "logbinomial" => {
             let any: Vec<f64> = y.iter().map(|&c| f64::from(u8::from(c > 0.0))).collect();
             let data = GlmData::builder(x.as_ref(), &any).build().expect("data");
             let (times, fit) = common::timed(reps, || {
-                LogBinomial::new().fit(&data).expect("log-binomial")
+                LogBinomial::new().fit_data(&data).expect("log-binomial")
             });
-            lines.push_all("beta", &fit.coefficients);
-            lines.push("loglik", fit.log_likelihood);
-            lines.push("active", fit.n_active_constraints as f64);
+            lines.push_all("beta", fit.estimates());
+            lines.push("loglik", fit.log_likelihood());
+            lines.push("active", fit.n_active_constraints() as f64);
             times
         }
         "quantreg" => {
@@ -113,14 +118,20 @@ fn main() {
             let data = GlmData::builder(x.as_ref(), &outcome)
                 .build()
                 .expect("data");
+            let taus = [0.1, 0.5, 0.9].map(|tau| OpenProbability::new(tau).expect("tau"));
             let (times, fits) = common::timed(reps, || {
                 QuantReg::new()
-                    .fit_quantiles(&data, &[0.1, 0.5, 0.9])
-                    .expect("quantreg")
+                    .fit_quantiles_data(&data, &taus)
+                    .into_iter()
+                    .map(|fit| fit.expect("quantreg"))
+                    .collect::<Vec<_>>()
             });
             for fit in &fits {
-                lines.push_all(&format!("beta_{}_", fit.tau), &fit.coefficients);
-                lines.push(&format!("iterations_{}", fit.tau), fit.iterations as f64);
+                lines.push_all(&format!("beta_{}_", fit.tau()), fit.estimates());
+                lines.push(
+                    &format!("iterations_{}", fit.tau()),
+                    fit.iterations() as f64,
+                );
             }
             times
         }
@@ -129,13 +140,13 @@ fn main() {
             let groups = Clusters::from_codes(&codes);
             let (times, fit) = common::timed(reps, || {
                 ConditionalPoisson::new()
-                    .fit(&count, &groups)
+                    .fit_data(&ConditionalPoissonData::new(count, &groups).unwrap())
                     .expect("conditional Poisson")
             });
-            for (j, c) in fit.coefficients.iter().enumerate() {
+            for (j, c) in fit.estimates().iter().enumerate() {
                 lines.push_opt(&format!("beta{j}"), *c);
             }
-            lines.push("loglik", fit.log_likelihood);
+            lines.push("loglik", fit.log_likelihood());
             times
         }
         other => panic!("unknown method {other}"),

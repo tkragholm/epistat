@@ -18,7 +18,8 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_glm::attributable::{AfOptions, Design, attributable_logistic};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, Link};
 use epistat_inference::Clusters;
 use epistat_linalg::Mat;
 
@@ -53,7 +54,7 @@ fn main() {
     let x0 = Mat::from_fn(n, 4, |i, j| if j == 1 || j == 3 { 0.0 } else { x[(i, j)] });
     let data = GlmData::builder(x.as_ref(), y).build().expect("data");
     let fit = Glm::new(Family::Binomial, Link::Logit)
-        .fit(&data)
+        .fit_data(&data)
         .expect("fit");
     let opts = AfOptions {
         design,
