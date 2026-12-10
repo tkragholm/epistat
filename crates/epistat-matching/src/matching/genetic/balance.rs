@@ -99,6 +99,43 @@ impl GeneticFit {
     pub const fn bootstrap(&self) -> usize {
         self.bootstrap
     }
+
+    /// The fit with another balance measure.
+    #[must_use]
+    pub const fn with_measure(mut self, measure: BalanceMeasure) -> Self {
+        self.measure = measure;
+        self
+    }
+
+    /// The fit with another reduction of the p-values.
+    #[must_use]
+    pub const fn with_loss(mut self, loss: LossRule) -> Self {
+        self.loss = loss;
+        self
+    }
+
+    /// The fit with or without a Kolmogorov-Smirnov test per covariate.
+    #[must_use]
+    pub const fn with_ks(mut self, ks: bool) -> Self {
+        self.ks = ks;
+        self
+    }
+
+    /// The fit with the paired t-test, or with Welch's unpaired test when
+    /// `paired` is false.
+    #[must_use]
+    pub const fn with_paired(mut self, paired: bool) -> Self {
+        self.paired = paired;
+        self
+    }
+
+    /// The fit with `replicates` bootstrap replicates of the
+    /// Kolmogorov-Smirnov p-value.
+    #[must_use]
+    pub const fn with_bootstrap(mut self, replicates: usize) -> Self {
+        self.bootstrap = replicates;
+        self
+    }
 }
 
 impl Default for GeneticFit {
