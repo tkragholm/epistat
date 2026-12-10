@@ -411,7 +411,7 @@ mod tests {
 
     #[test]
     fn conditional_workspace_matches_clarabel_with_nuisance_columns_across_rhs_changes() {
-        let mut rng = Stream::seeded(20_260_905);
+        let mut rng = Stream::seeded(epistat_core::Seed(20_260_905));
         for _ in 0..40 {
             let rows = rng.random_range(6..30);
             let k = rng.random_range(1..rows.min(8));

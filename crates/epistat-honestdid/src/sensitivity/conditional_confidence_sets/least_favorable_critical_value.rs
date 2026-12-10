@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn the_kept_values_hold_the_order_statistic() {
-        let mut rng = Stream::seeded(5);
+        let mut rng = Stream::seeded(epistat_core::Seed(5));
         for n in [1, 2, 3, 10, 999, 1_000] {
             let mut values = vec![0.0; n];
             rng.fill_normals(&mut values);

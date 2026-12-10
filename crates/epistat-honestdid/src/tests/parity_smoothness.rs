@@ -366,8 +366,14 @@ fn smoothness_intervals_do_not_depend_on_the_thread_count() {
     ];
     assert_same_on_threads(|| {
         let mut out = Vec::new();
-        let problem = build_smoothness_multi_flci_problem(&input, &weights, 0.05, inference)
-            .expect("multi problem");
+        let problem = build_smoothness_multi_flci_problem(
+            &input,
+            &weights,
+            0.05,
+            inference,
+            &crate::sensitivity::SolverCounter::new(),
+        )
+        .expect("multi problem");
         let multi = compute_smoothness_multi_flci(&problem).expect("multi flci");
         for point in &multi.points {
             out.extend([point.flci.0, point.flci.1]);

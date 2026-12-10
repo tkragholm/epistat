@@ -173,33 +173,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codes_are_distinct_and_kinds_follow_the_variant() {
-        let errors = [
-            Error::Unsupported { what: "x" },
-            Error::NotPositiveDefinite { what: "x" },
-            Error::NoSlope {
-                target: 0.5,
-                upper: 1.0,
-                power_at_upper: 0.1,
-            },
-            Error::PassProbabilityZero,
-            Error::Solver {
-                program: "x",
-                status: SolverStatus::Infeasible,
-            },
-            Error::CriticalValue { what: "x" },
-            Error::Degenerate { what: "x" },
-            Error::NoAcceptedValues,
-            Error::Internal { what: "x" },
+    fn each_variant_has_its_concept_and_origin() {
+        let own = [
+            (
+                Error::Unsupported { what: "x" },
+                Concept::UnsupportedCombination,
+            ),
+            (Error::NotPositiveDefinite { what: "x" }, Concept::Domain),
+            (
+                Error::NoSlope {
+                    target: 0.5,
+                    upper: 1.0,
+                    power_at_upper: 0.1,
+                },
+                Concept::Numerical,
+            ),
+            (Error::PassProbabilityZero, Concept::Undefined),
+            (
+                Error::Solver {
+                    program: "x",
+                    status: SolverStatus::Infeasible,
+                },
+                Concept::Infeasible,
+            ),
+            (Error::CriticalValue { what: "x" }, Concept::Numerical),
+            (Error::Degenerate { what: "x" }, Concept::Numerical),
+            (Error::NoAcceptedValues, Concept::Numerical),
+            (Error::Internal { what: "x" }, Concept::Numerical),
         ];
-        epistat_testkit::assert_codes_unique("honestdid", &errors);
+        for (error, concept) in &own {
+            assert_eq!(error.code(), *concept, "{error:?}");
+            assert_eq!(error.origin(), ORIGIN, "{error:?}");
+        }
+        let errors: Vec<Error> = own.into_iter().map(|(error, _)| error).collect();
         epistat_testkit::assert_codes_documented(include_str!("error.rs"), &errors);
-        assert_eq!(errors[0].kind(), ErrorKind::Unsupported);
-        assert_eq!(errors[4].kind(), ErrorKind::Numerical);
+        assert_eq!(errors[0].kind(), epistat_core::ErrorKind::Unsupported);
+        assert_eq!(errors[4].kind(), epistat_core::ErrorKind::Numerical);
         let input = Error::from(InputError::Empty { what: "x" });
-        assert_eq!(input.kind(), ErrorKind::Input);
-        assert_eq!(input.code(), "input.empty");
+        assert_eq!(input.kind(), epistat_core::ErrorKind::Input);
+        assert_eq!(input.code(), Concept::Empty);
         let optim = Error::from(epistat_optim::Error::Infeasible);
         assert_eq!(optim.code(), epistat_optim::Error::Infeasible.code());
+        assert_eq!(optim.origin(), epistat_optim::Error::Infeasible.origin());
     }
 }

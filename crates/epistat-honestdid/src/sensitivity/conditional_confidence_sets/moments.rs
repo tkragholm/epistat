@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn the_vertices_solve_the_programs_the_simplex_solves() {
-        let mut rng = Stream::seeded(17);
+        let mut rng = Stream::seeded(epistat_core::Seed(17));
         let counter = SolverCounter::new();
         for (periods, second, adjacent) in [
             (1, false, true),
@@ -438,7 +438,7 @@ mod tests {
 
     #[test]
     fn rows_without_opposites_are_left_to_the_simplex() {
-        let mut rng = Stream::seeded(23);
+        let mut rng = Stream::seeded(epistat_core::Seed(23));
         let (a_post, y, sigma) = paired(4, false, true, &mut rng);
         let mut unpaired = a_post.clone();
         unpaired[3][0] += 0.5;

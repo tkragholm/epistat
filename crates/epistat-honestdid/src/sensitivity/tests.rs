@@ -1012,9 +1012,14 @@ fn relative_magnitude_multi_flci_precomputed_builder_matches_direct_builder() {
     };
     let post_weight_sets = vec![vec![1.0, 0.0], vec![0.5, 0.5]];
     let inference = InferenceConfig::new(0.95);
-    let direct =
-        build_relative_magnitude_multi_flci_problem(&input, &post_weight_sets, 1.0, inference)
-            .expect("direct multi-flci problem");
+    let direct = build_relative_magnitude_multi_flci_problem(
+        &input,
+        &post_weight_sets,
+        1.0,
+        inference,
+        &crate::sensitivity::SolverCounter::new(),
+    )
+    .expect("direct multi-flci problem");
     let precomputed = build_relative_magnitude_multi_flci_problem_with_precomputed_sets(
         &input,
         &post_weight_sets,
@@ -1367,6 +1372,7 @@ fn a_near_tie_of_the_two_largest_pre_steps_solves_on_the_joint_path() {
                 crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
             ),
             joint_config,
+            &crate::sensitivity::SolverCounter::new(),
         )
         .unwrap_or_else(|error| panic!("Mbar {mbar}: {error}"));
         assert_eq!(region.points.len(), input.num_post_periods());
@@ -1476,6 +1482,7 @@ fn surface_counts(random_unit_directions: usize, random_seed: u64) -> SolverCoun
             random_unit_directions,
             random_seed,
         },
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("surface region");
     SolverCounts {

@@ -907,6 +907,7 @@ fn honest_joint_path_region_default_matches_explicit_lf_config() {
             crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
         ),
         HonestJointPathConfig::default_for_production(),
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("explicit joint region");
 
@@ -956,6 +957,7 @@ fn honest_joint_path_region_gaussian_is_no_wider_than_bonferroni() {
             simulation_draws: 1_000,
             simulation_seed: 42,
         },
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("bonf joint region");
 
@@ -976,6 +978,7 @@ fn honest_joint_path_region_gaussian_is_no_wider_than_bonferroni() {
             simulation_draws: 10_000,
             simulation_seed: 42,
         },
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("gaussian joint region");
 
@@ -1069,6 +1072,7 @@ fn honest_directional_region_basis_matches_joint_path_points() {
             crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
         ),
         joint_config,
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("joint path region");
 
@@ -1090,6 +1094,7 @@ fn honest_directional_region_basis_matches_joint_path_points() {
             crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
         ),
         joint_config,
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("directional region");
 
@@ -1140,6 +1145,7 @@ fn honest_optimization_surface_pairwise_only_builds_expected_direction_count() {
             random_unit_directions: 0,
             random_seed: 7,
         },
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("optimization surface region");
 
@@ -1195,6 +1201,7 @@ fn check_adaptive_surface_matches_full_grid(random_seed: u64) {
         ),
         joint_config,
         surface_config,
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("full optimization surface region");
 
@@ -1217,6 +1224,7 @@ fn check_adaptive_surface_matches_full_grid(random_seed: u64) {
                 max_iterations: 10,
             },
         },
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("adaptive optimization surface region");
 
@@ -1256,6 +1264,7 @@ fn honest_delta_rm_multi_flci_single_functional_matches_scalar_flci() {
         std::slice::from_ref(&post_weights),
         1.0,
         inference,
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("multi flci problem");
     let multi = compute_relative_magnitude_multi_flci(&multi_problem).expect("multi flci");
@@ -1292,9 +1301,14 @@ fn honest_delta_rm_multi_flci_gaussian_is_no_wider_than_bonferroni() {
     diff[0] = 1.0;
     diff[1] = -1.0;
     let post_weight_sets = vec![first, second, diff];
-    let problem =
-        build_relative_magnitude_multi_flci_problem(&input, &post_weight_sets, 1.0, inference)
-            .expect("multi flci problem");
+    let problem = build_relative_magnitude_multi_flci_problem(
+        &input,
+        &post_weight_sets,
+        1.0,
+        inference,
+        &crate::sensitivity::SolverCounter::new(),
+    )
+    .expect("multi flci problem");
 
     let bonf = compute_relative_magnitude_multi_flci_with_config(
         &problem,
@@ -1310,6 +1324,7 @@ fn honest_delta_rm_multi_flci_gaussian_is_no_wider_than_bonferroni() {
             simulation_draws: 1_000,
             simulation_seed: 42,
         },
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("bonf multi flci");
     let gaussian = compute_relative_magnitude_multi_flci_with_config(
@@ -1326,6 +1341,7 @@ fn honest_delta_rm_multi_flci_gaussian_is_no_wider_than_bonferroni() {
             simulation_draws: 10_000,
             simulation_seed: 42,
         },
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("gaussian multi flci");
 
@@ -1387,11 +1403,21 @@ fn honest_post_functional_multi_flci_wrapper_matches_direct_problem_path() {
     let mut l_avg = vec![0.0; input.num_post_periods()];
     l_avg[0] = 0.5;
     l_avg[1] = 0.5;
-    let direct_problem =
-        build_relative_magnitude_multi_flci_problem(&input, &[l_period, l_avg], 1.0, inference)
-            .expect("direct problem");
-    let direct = compute_relative_magnitude_multi_flci_with_config(&direct_problem, config, joint)
-        .expect("direct multi flci");
+    let direct_problem = build_relative_magnitude_multi_flci_problem(
+        &input,
+        &[l_period, l_avg],
+        1.0,
+        inference,
+        &crate::sensitivity::SolverCounter::new(),
+    )
+    .expect("direct problem");
+    let direct = compute_relative_magnitude_multi_flci_with_config(
+        &direct_problem,
+        config,
+        joint,
+        &crate::sensitivity::SolverCounter::new(),
+    )
+    .expect("direct multi flci");
 
     assert!((wrapped.pointwise_confidence_level - direct.pointwise_confidence_level).abs() < 1e-12);
     assert_eq!(wrapped.points.len(), direct.points.len());
@@ -1532,6 +1558,7 @@ fn honest_joint_path_region_bonferroni_matches_r_fixture() {
                 simulation_draws: 1_000,
                 simulation_seed: 123,
             },
+            &crate::sensitivity::SolverCounter::new(),
         )
         .expect("joint path region");
         assert!(
@@ -1601,6 +1628,7 @@ fn honest_directional_region_bonferroni_matches_r_fixture() {
                 simulation_draws: 1_000,
                 simulation_seed: 123,
             },
+            &crate::sensitivity::SolverCounter::new(),
         )
         .expect("directional region");
         assert!(
@@ -1658,6 +1686,7 @@ fn honest_multi_flci_scaffold_fixture_drives_joint_solver() {
         &fixture.post_weight_sets,
         1.0,
         inference,
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("build multi flci problem");
     let result = compute_relative_magnitude_multi_flci(&problem).expect("solve multi flci");
@@ -1709,6 +1738,7 @@ fn honest_joint_gaussian_calibration_matches_r_scaffold() {
             simulation_draws: 200_000,
             simulation_seed: 20_260_310,
         },
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("gaussian joint region");
 
@@ -1767,6 +1797,7 @@ fn honest_directional_gaussian_calibration_matches_r_scaffold() {
             simulation_draws: 200_000,
             simulation_seed: 20_260_310,
         },
+        &crate::sensitivity::SolverCounter::new(),
     )
     .expect("gaussian directional region");
 

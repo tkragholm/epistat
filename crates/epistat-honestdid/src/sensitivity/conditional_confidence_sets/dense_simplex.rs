@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn matches_clarabel_on_random_feasible_bounded_programs() {
-        let mut rng = Stream::seeded(20_260_904);
+        let mut rng = Stream::seeded(epistat_core::Seed(20_260_904));
         for trial in 0..200 {
             let m = rng.random_range(2..9);
             let n = rng.random_range(m..m + 24);
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn warm_start_after_a_cost_change_matches_a_cold_solve() {
-        let mut rng = Stream::seeded(7);
+        let mut rng = Stream::seeded(epistat_core::Seed(7));
         for _ in 0..100 {
             let m = rng.random_range(2..8);
             let n = rng.random_range(m + 2..m + 20);
@@ -175,7 +175,7 @@ mod tests {
     fn survives_a_degenerate_start_and_many_pivots() {
         // g = e_0 is the production shape: every artificial but one starts at
         // zero, so phase one is degenerate from the first pivot.
-        let mut rng = Stream::seeded(99);
+        let mut rng = Stream::seeded(epistat_core::Seed(99));
         for _ in 0..50 {
             let m = 20;
             let n = 40;
