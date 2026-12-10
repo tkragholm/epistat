@@ -2,10 +2,10 @@
 //! binary.
 
 mod bad_input;
-mod common;
 mod bounds_checks;
 mod bounds_intersection_checks;
 mod bounds_ratio_checks;
+mod common;
 mod exact_logistic;
 mod golden_bias;
 mod golden_bounds;
@@ -31,3 +31,4 @@ mod r_rates_compare;
 mod r_sequence_symmetry;
 mod r_sir;
 mod study_path;
+mod table_doors;
