@@ -2,5 +2,6 @@
 //! as one binary.
 
 mod api;
+mod calls;
 mod solver_counts;
 mod study_path;

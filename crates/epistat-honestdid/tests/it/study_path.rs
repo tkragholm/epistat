@@ -24,17 +24,17 @@
 //! appends them to that file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test -p epistat-honestdid --test it study_path:: -- --nocapture`.
 
+use crate::calls;
+use crate::calls::{HonestOptions, JointPathOptions};
+use epistat_core::CellFailure;
 use epistat_core::{Bootstrap, Covariance, EventStudy, Level, Seed};
-use epistat_did::StaggeredPanel;
 use epistat_did::att_gt::{
-    self, Aggte, AggteOptions, AggteType, AttGt, AttGtOptions, BasePeriod, ComparisonGroup,
-    NuisanceOptions, UnbalancedPanel,
+    Aggregation, Aggte, AttGt, AttGtFit, BasePeriod, Comparison, PoorOverlap, UnbalancedPanel,
 };
-use epistat_did::did_cluster_sums;
-use epistat_honestdid::honest::{
-    self, Calibration, Grid, HonestOptions, JointPathOptions, OneSided, Restriction, RmBound,
-    Target,
-};
+use epistat_did::engine::{StaggeredPanel, did_cluster_sums};
+use epistat_did::two_period::{NuisanceOptions, RepeatedCrossSection};
+use epistat_honestdid::honest::JointCalibration;
+use epistat_honestdid::honest::{self, Grid, OneSided, Restriction, RmBound, Target};
 use epistat_inference::Clusters;
 use epistat_linalg::MatRef;
 use epistat_testkit::{Fingerprint, SplitMix64};
@@ -219,36 +219,35 @@ fn columns(rows: &[Row]) -> Columns {
 /// the study sets, seeded as the estimator's former default.
 fn study_att_gt(
     data: &Columns,
-    comparison_group: ComparisonGroup,
+    comparison: Comparison,
     anticipation: i64,
     clustered: bool,
-) -> AttGt {
+) -> AttGtFit {
     let covariates = MatRef::from_column_major_slice(&data.covariates, data.unit.len(), 3);
     let builder = StaggeredPanel::builder(&data.unit, &data.period, &data.cohort, &data.outcome)
         .weights(epistat_core::CaseWeights::new(&data.weight).expect("weights"))
         .covariates(covariates)
         .comparison_cohort(&data.matched);
     let builder = if clustered {
-        builder.clusters(&data.cluster)
+        builder.cluster(&data.cluster)
     } else {
         builder
     };
     let panel = builder.build().expect("panel");
-    let options = AttGtOptions {
-        comparison_group,
-        base_period: BasePeriod::Universal,
-        anticipation,
-        unbalanced: UnbalancedPanel::PerCell,
-        refuse_poor_overlap: false,
-        nuisance: NuisanceOptions {
-            legacy_repeated_cross_section: true,
-            ..NuisanceOptions::default()
-        },
-        level: Level::confidence(CONFIDENCE).expect("level"),
-        bootstrap: (!clustered).then_some(Bootstrap::new(1, Seed(17_431))),
-        ..AttGtOptions::default()
+    let spec = AttGt::new(comparison)
+        .base_period(BasePeriod::Universal)
+        .anticipation(anticipation)
+        .unbalanced(UnbalancedPanel::PerCell)
+        .cells(CellFailure::Skip)
+        .poor_overlap(PoorOverlap::Accept)
+        .nuisance(NuisanceOptions::new().repeated_cross_section(RepeatedCrossSection::Legacy))
+        .level(Level::confidence(CONFIDENCE).expect("level"));
+    let spec = if clustered {
+        spec
+    } else {
+        spec.bootstrap(Bootstrap::new(1, Seed(17_431)))
     };
-    att_gt::estimate(&panel, &options).expect("ATT(g,t)")
+    spec.fit_data(&panel).expect("ATT(g,t)")
 }
 
 /// The study's scale: the root of the largest variance.
@@ -293,7 +292,7 @@ fn scaled(study: &EventStudy, scale: f64) -> EventStudy {
 fn event_study(dynamic: &Aggte, clusters: &Clusters) -> EventStudy {
     let influence = dynamic.influence();
     let rows: Vec<_> = dynamic
-        .points
+        .points()
         .iter()
         .enumerate()
         .filter(|(_, row)| row.key != -1 && (-5..=8).contains(&row.key))
@@ -320,14 +319,10 @@ fn event_study(dynamic: &Aggte, clusters: &Clusters) -> EventStudy {
 
 /// The event-time aggregation of the family-clustered fit and the family
 /// clusters, as the study forms them.
-fn dynamic(clustered: &AttGt) -> (Aggte, Clusters) {
+fn dynamic(clustered: &AttGtFit) -> (Aggte, Clusters) {
     let families = clustered.clusters().expect("clusters").to_vec();
     let clusters = Clusters::from_labels_first_seen(&families).unwrap();
-    let options = AggteOptions {
-        aggregation: AggteType::Dynamic,
-        level: Level::confidence(CONFIDENCE).expect("level"),
-        ..AggteOptions::default()
-    };
+    let options = Aggregation::dynamic().level(Level::confidence(CONFIDENCE).expect("level"));
     (
         clustered.aggregate(&options).expect("aggregation"),
         clusters,
@@ -362,7 +357,7 @@ fn honest(out: &mut Vec<(&'static str, u64)>, study: &EventStudy) {
     let offset = input.n_pre();
     let mut h = Hash::new();
     for post_weights in &functionals {
-        let summary = honest::summarize(
+        let summary = calls::summarize(
             &input,
             &Target::Weights(post_weights.clone()),
             &restriction,
@@ -387,20 +382,26 @@ fn honest(out: &mut Vec<(&'static str, u64)>, study: &EventStudy) {
         }
         h.f(estimate * scale);
         h.f(variance.max(0.0).sqrt() * scale);
-        for row in &summary.rows {
-            h.f(row.value);
-            h.o(row.interval.and_then(|i| i.lower).map(|v| v * scale));
-            h.o(row.interval.and_then(|i| i.upper).map(|v| v * scale));
-            h.o(row.identified.and_then(|set| set.lower).map(|v| v * scale));
-            h.o(row.identified.and_then(|set| set.upper).map(|v| v * scale));
-            h.text(row.delta.label());
+        for row in summary.rows() {
+            h.f(row.value());
+            h.o(row.interval().and_then(|i| i.lower).map(|v| v * scale));
+            h.o(row.interval().and_then(|i| i.upper).map(|v| v * scale));
+            h.o(row
+                .identified()
+                .and_then(|set| set.lower)
+                .map(|v| v * scale));
+            h.o(row
+                .identified()
+                .and_then(|set| set.upper)
+                .map(|v| v * scale));
+            h.text(row.delta().label());
         }
     }
     out.push(("honest/relative_magnitude", h.finish()));
 
     let mut h = Hash::new();
     for m in JOINT_GRID {
-        let region = honest::joint_path(
+        let region = calls::joint_path(
             &input,
             &Restriction::RelativeMagnitude {
                 mbar: Grid::Values(vec![m]),
@@ -409,26 +410,26 @@ fn honest(out: &mut Vec<(&'static str, u64)>, study: &EventStudy) {
             &JointPathOptions {
                 level,
                 null: 0.0 / scale,
-                calibration: Calibration::Gaussian(Bootstrap::new(DRAWS, Seed(JOINT_SEED))),
+                calibration: JointCalibration::Gaussian(Bootstrap::new(DRAWS, Seed(JOINT_SEED))),
                 least_favorable: Some(Bootstrap::new(DRAWS, Seed(0))),
                 ..JointPathOptions::default()
             },
         )
         .expect("joint path");
-        h.f(region.pointwise_level.confidence_value());
-        h.f(region.critical_value);
-        for point in &region.points {
-            h.int(point.period.expect("a period"));
-            let original = point.original;
+        h.f(region.pointwise_level().confidence_value());
+        h.f(region.critical_value());
+        for point in region.points() {
+            h.int(point.period().expect("a period"));
+            let original = point.original();
             for value in [
                 Some(original.estimate),
                 original.se,
                 original.lower(),
                 original.upper(),
-                point.robust.lower,
-                point.robust.upper,
-                point.identified.lower,
-                point.identified.upper,
+                point.robust().lower,
+                point.robust().upper,
+                point.identified().lower,
+                point.identified().upper,
             ] {
                 h.o(value.map(|v| v * scale));
             }
@@ -444,7 +445,7 @@ fn honest(out: &mut Vec<(&'static str, u64)>, study: &EventStudy) {
     let mut h = Hash::new();
     h.f(m);
     let grid = vec![0.0, 0.5 * m / scale, m / scale];
-    let summary = honest::summarize(
+    let summary = calls::summarize(
         &input,
         &Target::Weights(functionals[n_post].clone()),
         &Restriction::Smoothness {
@@ -453,11 +454,11 @@ fn honest(out: &mut Vec<(&'static str, u64)>, study: &EventStudy) {
         &options,
     )
     .expect("smoothness");
-    for row in &summary.rows {
-        h.f(row.value * scale);
-        h.o(row.interval.and_then(|i| i.lower).map(|v| v * scale));
-        h.o(row.interval.and_then(|i| i.upper).map(|v| v * scale));
-        h.text(row.delta.label());
+    for row in summary.rows() {
+        h.f(row.value() * scale);
+        h.o(row.interval().and_then(|i| i.lower).map(|v| v * scale));
+        h.o(row.interval().and_then(|i| i.upper).map(|v| v * scale));
+        h.text(row.delta().label());
     }
     out.push(("honest/smoothness", h.finish()));
 }
@@ -465,7 +466,7 @@ fn honest(out: &mut Vec<(&'static str, u64)>, study: &EventStudy) {
 fn cases() -> Vec<(&'static str, u64)> {
     let rows = panel();
     let data = columns(&rows);
-    let clustered = study_att_gt(&data, ComparisonGroup::MatchedNeverTreated, 0, true);
+    let clustered = study_att_gt(&data, Comparison::MatchedNeverTreated, 0, true);
     let (dynamic, clusters) = dynamic(&clustered);
     let mut out = Vec::new();
     honest(&mut out, &event_study(&dynamic, &clusters));

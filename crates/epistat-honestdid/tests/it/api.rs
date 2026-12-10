@@ -19,13 +19,17 @@
 //!   `e_ref`: the difference of two independent unbiased estimates has
 //!   standard error at most `e + e_ref`, and five of those bound it.
 
+use crate::calls;
+use crate::calls::{HonestOptions, JointPathOptions, Method};
+use epistat_core::Concept;
 use epistat_core::{Bootstrap, Classify, Covariance, ErrorKind, EventStudy, Level, Seed};
 use epistat_honestdid::Error;
+use epistat_honestdid::honest::JointCalibration;
+use epistat_honestdid::honest::SensitivityMethod;
 use epistat_honestdid::honest::{
-    self, Calibration, Directions, Grid, HonestOptions, JointMethod, JointPathOptions, Method,
-    Restriction, RmBound, Target,
+    self, Directions, Grid, JointMethod, Restriction, RmBound, Target,
 };
-use epistat_honestdid::pretrends::{self, Critical, PretrendOptions, Violation};
+use epistat_honestdid::pretrends::{Critical, Pretrends, Violation};
 use epistat_testkit::{
     BadInput, Tolerance, absent, assert_rejects_bad_input_with_codes, load_json,
 };
@@ -117,7 +121,7 @@ fn relative_magnitude_matches_the_package_on_the_average_effect() {
         mbar: Grid::Values(r.relative_magnitude.iter().map(|row| row.mbar).collect()),
         bound: RmBound::ParallelTrends,
     };
-    let summary = honest::summarize(
+    let summary = calls::summarize(
         &study,
         &target,
         &restriction,
@@ -127,7 +131,7 @@ fn relative_magnitude_matches_the_package_on_the_average_effect() {
         },
     )
     .expect("summary");
-    let identified = honest::summarize(
+    let identified = calls::summarize(
         &study,
         &target,
         &restriction,
@@ -138,32 +142,35 @@ fn relative_magnitude_matches_the_package_on_the_average_effect() {
         },
     )
     .expect("identified sets");
-    assert_eq!(summary.rows.len(), r.relative_magnitude.len());
+    assert_eq!(summary.rows().len(), r.relative_magnitude.len());
     for ((row, set), reference) in summary
-        .rows
+        .rows()
         .iter()
-        .zip(&identified.rows)
+        .zip(identified.rows())
         .zip(&r.relative_magnitude)
     {
-        assert_eq!(row.delta.label(), reference.delta);
-        assert_eq!(row.method, Method::ConditionalLeastFavorable);
-        assert_eq!(row.method.label(), "C-LF");
+        assert_eq!(row.delta().label(), reference.delta);
+        assert_eq!(
+            row.method(),
+            SensitivityMethod::ConditionalLeastFavourable(Bootstrap::new(1_000, Seed(0)))
+        );
+        assert_eq!(row.method().label(), "C-LF");
         assert!(
             Tolerance::exact()
                 .abs(5e-3)
-                .accepts(absent(row.interval.and_then(|i| i.lower)), reference.lb),
+                .accepts(absent(row.interval().and_then(|i| i.lower)), reference.lb),
             "Mbar {}",
             reference.mbar
         );
         assert!(
             Tolerance::exact()
                 .abs(5e-3)
-                .accepts(absent(row.interval.and_then(|i| i.upper)), reference.ub),
+                .accepts(absent(row.interval().and_then(|i| i.upper)), reference.ub),
             "Mbar {}",
             reference.mbar
         );
         let lp = 1e-6 * (1.0 + reference.id_lb.abs().max(reference.id_ub.abs()));
-        let id = row.identified.expect("identified set");
+        let id = row.identified().expect("identified set");
         assert!(
             Tolerance::exact()
                 .abs(lp)
@@ -174,17 +181,21 @@ fn relative_magnitude_matches_the_package_on_the_average_effect() {
                 .abs(lp)
                 .accepts(absent(id.upper), reference.id_ub)
         );
-        assert_eq!(set.identified, row.identified);
-        assert_eq!(set.interval, None);
+        assert_eq!(set.identified(), row.identified());
+        assert_eq!(set.interval(), None);
     }
     // The intervals widen with Mbar, so the breakdown value is the last Mbar
     // whose interval excludes zero.
     let excluding = summary
-        .rows
+        .rows()
         .iter()
-        .take_while(|row| row.interval.and_then(|i| i.lower).is_some_and(|l| l > 0.0))
+        .take_while(|row| {
+            row.interval()
+                .and_then(|i| i.lower)
+                .is_some_and(|l| l > 0.0)
+        })
         .last()
-        .map(|row| row.value);
+        .map(epistat_honestdid::honest::SensitivityRow::value);
     assert_eq!(summary.breakdown().map(|b| b.value), excluding);
 }
 
@@ -223,7 +234,7 @@ fn smoothness_identified_sets_match_the_package() {
     for dataset in &r.datasets {
         let study = study(dataset.betahat.clone(), &dataset.sigma, dataset.num_pre);
         for case in &dataset.cases {
-            let summary = honest::summarize(
+            let summary = calls::summarize(
                 &study,
                 &Target::Weights(case.l_vec.clone()),
                 &Restriction::Smoothness {
@@ -236,7 +247,7 @@ fn smoothness_identified_sets_match_the_package() {
                 },
             )
             .expect("identified set");
-            let set = summary.rows[0].identified.expect("identified set");
+            let set = summary.rows()[0].identified().expect("identified set");
             if case.identified.feasible {
                 let lp = 1e-6 * (1.0 + case.identified.lb.abs().max(case.identified.ub.abs()));
                 assert!(
@@ -308,48 +319,36 @@ fn pretrend_power_matches_the_tight_reference() {
         reference,
     )
     .expect("event study");
-    let options = PretrendOptions {
-        critical: Critical::Level(Level::alpha(r.alpha).expect("level")),
-        tolerance: 1e-6,
-        ..PretrendOptions::new(
-            Violation::Delta(case.delta.clone()),
-            Bootstrap::new(12, Seed(20_260_125)),
-        )
-    };
-    let analysis = pretrends::power(&study, &options).expect("power");
-    let tol = 5.0 * (analysis.pass_probability.error + case.tight.pass_error);
-    assert!((analysis.pass_probability.value - case.tight.pass).abs() <= tol);
-    for (i, m) in analysis.mean_post_after_pretest.iter().enumerate() {
+    let options = Pretrends::new(
+        Violation::Delta(case.delta.clone()),
+        Bootstrap::new(12, Seed(20_260_125)),
+    )
+    .critical(Critical::Level(Level::alpha(r.alpha).expect("level")))
+    .tolerance(1e-6);
+    let analysis = options.fit(&study).expect("power");
+    let tol = 5.0 * (analysis.pass_probability().error + case.tight.pass_error);
+    assert!((analysis.pass_probability().value - case.tight.pass).abs() <= tol);
+    for (i, m) in analysis.mean_post_after_pretest().iter().enumerate() {
         let tol = 5.0 * (m.error + case.tight.mean_post_error[i]);
         assert!(
             (m.value - case.tight.mean_post[i]).abs() <= tol,
             "post mean {i}"
         );
     }
-    assert_eq!(analysis.delta, case.delta);
+    assert_eq!(analysis.delta(), case.delta);
 
     // The slope with half the power, then the power at that slope.
-    let at_half = pretrends::power(
-        &study,
-        &PretrendOptions {
-            violation: Violation::Power(0.5),
-            ..options.clone()
-        },
-    )
-    .expect("slope for power");
-    let slope = at_half.slope.expect("a slope").value;
+    let at_half = (options.clone().violation(Violation::Power(0.5)))
+        .fit(&study)
+        .expect("slope for power");
+    let slope = at_half.slope().expect("a slope").value;
     assert!(slope > 0.0);
-    assert!((at_half.power.value - 0.5).abs() <= 5.0 * at_half.power.error + 1e-9);
-    let linear = pretrends::power(
-        &study,
-        &PretrendOptions {
-            violation: Violation::LinearTrend { slope },
-            ..options
-        },
-    )
-    .expect("linear trend");
-    assert_eq!(linear.delta, at_half.delta);
-    assert_eq!(linear.power, at_half.power);
+    assert!((at_half.power().value - 0.5).abs() <= 5.0 * at_half.power().error + 1e-9);
+    let linear = (options.violation(Violation::LinearTrend { slope }))
+        .fit(&study)
+        .expect("linear trend");
+    assert_eq!(linear.delta(), at_half.delta());
+    assert_eq!(linear.power(), at_half.power());
 }
 
 fn small_study() -> EventStudy {
@@ -372,7 +371,7 @@ fn joint_regions_cover_every_period_and_calibrate_below_bonferroni() {
         mbar: Grid::Values(vec![0.5]),
         bound: RmBound::ParallelTrends,
     };
-    let bonferroni = honest::joint_path(
+    let bonferroni = calls::joint_path(
         &study,
         &restriction,
         &JointPathOptions {
@@ -381,35 +380,35 @@ fn joint_regions_cover_every_period_and_calibrate_below_bonferroni() {
         },
     )
     .expect("path");
-    let gaussian = honest::joint_path(
+    let gaussian = calls::joint_path(
         &study,
         &restriction,
         &JointPathOptions {
-            calibration: Calibration::Gaussian(Bootstrap::new(5_000, Seed(7))),
+            calibration: JointCalibration::Gaussian(Bootstrap::new(5_000, Seed(7))),
             least_favorable: Some(Bootstrap::new(1_000, Seed(0))),
             ..JointPathOptions::default()
         },
     )
     .expect("calibrated path");
-    assert_eq!(bonferroni.points.len(), 2);
-    assert_eq!(bonferroni.points[1].period, Some(1));
+    assert_eq!(bonferroni.points().len(), 2);
+    assert_eq!(bonferroni.points()[1].period(), Some(1));
     // Bonferroni's critical value is the normal quantile of its pointwise
     // level; the simulated one is smaller.
     assert_eq!(
-        bonferroni.critical_value.to_bits(),
+        bonferroni.critical_value().to_bits(),
         epistat_stats::dist::normal::quantile(f64::midpoint(
             1.0,
-            bonferroni.pointwise_level.confidence_value()
+            bonferroni.pointwise_level().confidence_value()
         ))
         .to_bits()
     );
-    assert!(gaussian.critical_value < bonferroni.critical_value);
+    assert!(gaussian.critical_value() < bonferroni.critical_value());
     // Two intervals at 1 - 0.05 / 2 each; the simulated level is lower.
-    let pointwise = |region: &honest::JointPathRegion| region.pointwise_level.confidence_value();
+    let pointwise = |region: &honest::JointPathRegion| region.pointwise_level().confidence_value();
     assert!((pointwise(&bonferroni) - 0.975).abs() < 1e-12);
     assert!(pointwise(&gaussian) <= pointwise(&bonferroni));
 
-    let flci = honest::joint_path(
+    let flci = calls::joint_path(
         &study,
         &Restriction::Smoothness {
             m: Grid::Values(vec![0.05]),
@@ -422,15 +421,15 @@ fn joint_regions_cover_every_period_and_calibrate_below_bonferroni() {
         },
     )
     .expect("joint FLCI");
-    assert_eq!(flci.points.len(), 2);
-    assert_eq!(flci.points[0].period, None);
-    for point in &flci.points {
+    assert_eq!(flci.points().len(), 2);
+    assert_eq!(flci.points()[0].period(), None);
+    for point in flci.points() {
         let (lower, upper) = (
-            point.robust.lower.expect("lower"),
-            point.robust.upper.expect("upper"),
+            point.robust().lower.expect("lower"),
+            point.robust().upper.expect("upper"),
         );
         assert!(lower < upper);
-        assert!(point.original.se.is_some());
+        assert!(point.original().se.is_some());
     }
 }
 
@@ -445,41 +444,41 @@ fn unusable_input_is_refused_with_a_code() {
         least_favorable: Some(Bootstrap::new(1_000, Seed(0))),
         ..HonestOptions::default()
     };
-    let cases: Vec<(Error, &str, ErrorKind)> = vec![
+    let cases: Vec<(Error, Concept, ErrorKind)> = vec![
         (
-            honest::summarize(
+            calls::summarize(
                 &study,
                 &Target::Weights(vec![1.0]),
                 &rm(vec![1.0]),
                 &options,
             )
             .unwrap_err(),
-            "input.length",
+            Concept::Length,
             ErrorKind::Input,
         ),
         (
-            honest::summarize(
+            calls::summarize(
                 &study,
                 &Target::Weights(vec![0.0, 0.0]),
                 &rm(vec![1.0]),
                 &options,
             )
             .unwrap_err(),
-            "input.domain",
+            Concept::Domain,
             ErrorKind::Input,
         ),
         (
-            honest::summarize(&study, &Target::Period(5), &rm(vec![1.0]), &options).unwrap_err(),
-            "input.domain",
+            calls::summarize(&study, &Target::Period(5), &rm(vec![1.0]), &options).unwrap_err(),
+            Concept::Domain,
             ErrorKind::Input,
         ),
         (
-            honest::summarize(&study, &Target::Period(0), &rm(vec![-1.0]), &options).unwrap_err(),
-            "input.domain",
+            calls::summarize(&study, &Target::Period(0), &rm(vec![-1.0]), &options).unwrap_err(),
+            Concept::Domain,
             ErrorKind::Input,
         ),
         (
-            honest::summarize(
+            calls::summarize(
                 &study,
                 &Target::Period(0),
                 &rm(vec![1.0]),
@@ -489,28 +488,11 @@ fn unusable_input_is_refused_with_a_code() {
                 },
             )
             .unwrap_err(),
-            "honestdid.unsupported",
+            Concept::UnsupportedCombination,
             ErrorKind::Unsupported,
         ),
         (
-            honest::summarize(
-                &study,
-                &Target::Period(0),
-                &Restriction::Smoothness {
-                    m: Grid::Values(vec![0.1]),
-                },
-                &HonestOptions {
-                    bias: Some(honest::BiasDirection::Positive),
-                    monotonicity: Some(honest::Monotonicity::Increasing),
-                    ..options
-                },
-            )
-            .unwrap_err(),
-            "honestdid.unsupported",
-            ErrorKind::Unsupported,
-        ),
-        (
-            honest::joint_path(
+            calls::joint_path(
                 &study,
                 &rm(vec![0.5, 1.0]),
                 &JointPathOptions {
@@ -519,11 +501,11 @@ fn unusable_input_is_refused_with_a_code() {
                 },
             )
             .unwrap_err(),
-            "input.length",
+            Concept::Length,
             ErrorKind::Input,
         ),
         (
-            honest::joint_path(
+            calls::joint_path(
                 &study,
                 &Restriction::RelativeMagnitude {
                     mbar: Grid::Values(vec![1.0]),
@@ -535,25 +517,21 @@ fn unusable_input_is_refused_with_a_code() {
                 },
             )
             .unwrap_err(),
-            "honestdid.unsupported",
+            Concept::UnsupportedCombination,
             ErrorKind::Unsupported,
         ),
         (
-            pretrends::power(
-                &study,
-                &PretrendOptions::new(Violation::Power(1.5), Bootstrap::new(12, Seed(1))),
-            )
-            .unwrap_err(),
-            "input.domain",
+            (Pretrends::new(Violation::Power(1.5), Bootstrap::new(12, Seed(1))))
+                .fit(&study)
+                .unwrap_err(),
+            Concept::Domain,
             ErrorKind::Input,
         ),
         (
-            pretrends::power(
-                &study,
-                &PretrendOptions::new(Violation::Delta(vec![0.0; 5]), Bootstrap::new(1, Seed(1))),
-            )
-            .unwrap_err(),
-            "input.domain",
+            (Pretrends::new(Violation::Delta(vec![0.0; 5]), Bootstrap::new(1, Seed(1))))
+                .fit(&study)
+                .unwrap_err(),
+            Concept::Domain,
             ErrorKind::Input,
         ),
     ];
@@ -573,7 +551,7 @@ fn unusable_input_is_refused_with_a_code() {
         honest::OneSided(Level::alpha(0.05).expect("level")),
     )
     .unwrap_err();
-    assert_eq!(error.code(), "input.length");
+    assert_eq!(error.code(), Concept::Length);
 }
 
 /// The columns the entry points take besides the event study, which
@@ -594,34 +572,32 @@ fn bad_columns_are_input_errors() {
         bound: RmBound::ParallelTrends,
     };
     let length_if_empty = |bad: BadInput| match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length.as_str(),
         other => other.code(),
     };
-    let rows = |summary: honest::SensitivitySummary| summary.rows.len();
+    let rows = |summary: honest::SensitivitySummary| summary.rows().len();
     assert_rejects_bad_input_with_codes("summarize target weights", length_if_empty, |bad| {
         (bad != BadInput::Unsorted).then(|| {
             let weights = Target::Weights(bad.column(&[0.5, 0.5]));
-            honest::summarize(&study, &weights, &rm(vec![1.0]), &options).map(rows)
+            calls::summarize(&study, &weights, &rm(vec![1.0]), &options).map(rows)
         })
     });
     assert_rejects_bad_input_with_codes(
         "summarize Mbar",
-        |_| "input.domain",
+        |_| Concept::Domain.as_str(),
         |bad| {
             matches!(bad, BadInput::Nan | BadInput::Infinite).then(|| {
                 let values = rm(bad.column(&[0.0, 0.5, 1.0]));
-                honest::summarize(&study, &Target::Period(0), &values, &options).map(rows)
+                calls::summarize(&study, &Target::Period(0), &values, &options).map(rows)
             })
         },
     );
     assert_rejects_bad_input_with_codes("pretrends violation", length_if_empty, |bad| {
         (bad != BadInput::Unsorted).then(|| {
             let violation = Violation::Delta(bad.column(&[0.0, 0.0, 0.0, 0.1, 0.2]));
-            pretrends::power(
-                &study,
-                &PretrendOptions::new(violation, Bootstrap::new(12, Seed(3))),
-            )
-            .map(|analysis| analysis.power.value)
+            (Pretrends::new(violation, Bootstrap::new(12, Seed(3))))
+                .fit(&study)
+                .map(|analysis| analysis.power().value)
         })
     });
 }
@@ -644,20 +620,20 @@ fn relative_periods_with_a_gap_are_refused() {
     let restriction = Restriction::Smoothness {
         m: Grid::Values(vec![0.0]),
     };
-    let error = honest::summarize(
+    let error = calls::summarize(
         &gapped,
         &Target::Period(0),
         &restriction,
         &HonestOptions::default(),
     )
     .unwrap_err();
-    assert_eq!(error.code(), "input.domain");
+    assert_eq!(error.code(), Concept::Domain);
     assert!(error.to_string().contains("consecutive"), "{error}");
     let error = honest::original(&gapped, &Target::Period(0), Level::default()).unwrap_err();
-    assert_eq!(error.code(), "input.domain");
+    assert_eq!(error.code(), Concept::Domain);
     let error =
         honest::smoothness_bound_from_pretrends(&gapped, honest::OneSided::default()).unwrap_err();
-    assert_eq!(error.code(), "input.domain");
+    assert_eq!(error.code(), Concept::Domain);
 }
 
 /// The breakdown value reads the rows in increasing order, so a grid that
@@ -674,13 +650,13 @@ fn a_grid_must_not_decrease() {
         bound: RmBound::ParallelTrends,
     };
     let error =
-        honest::summarize(&study, &Target::Period(0), &rm(vec![1.0, 0.5]), &options).unwrap_err();
-    assert_eq!(error.code(), "input.unsorted");
-    let error = honest::summarize(&study, &Target::Period(0), &rm(vec![]), &options).unwrap_err();
-    assert_eq!(error.code(), "input.empty");
-    let summary = honest::summarize(&study, &Target::Period(0), &rm(vec![0.0, 0.0]), &options)
+        calls::summarize(&study, &Target::Period(0), &rm(vec![1.0, 0.5]), &options).unwrap_err();
+    assert_eq!(error.code(), Concept::Unsorted);
+    let error = calls::summarize(&study, &Target::Period(0), &rm(vec![]), &options).unwrap_err();
+    assert_eq!(error.code(), Concept::Empty);
+    let summary = calls::summarize(&study, &Target::Period(0), &rm(vec![0.0, 0.0]), &options)
         .expect("repeated values");
-    assert_eq!(summary.rows.len(), 2);
+    assert_eq!(summary.rows().len(), 2);
 }
 
 /// Only the C-LF hybrid draws, so the other methods need no seed, and the
@@ -693,11 +669,14 @@ fn methods_that_never_draw_need_no_seed() {
         bound: RmBound::ParallelTrends,
     };
     let error =
-        honest::summarize(&study, &Target::Period(0), &rm, &HonestOptions::default()).unwrap_err();
-    assert_eq!(error.code(), "honestdid.unsupported");
-    assert!(error.to_string().contains("least_favorable"), "{error}");
+        calls::summarize(&study, &Target::Period(0), &rm, &HonestOptions::default()).unwrap_err();
+    assert_eq!(error.code(), Concept::UnsupportedCombination);
+    assert!(
+        error.to_string().contains("ConditionalLeastFavourable"),
+        "{error}"
+    );
 
-    let identified = honest::summarize(
+    let identified = calls::summarize(
         &study,
         &Target::Period(0),
         &rm,
@@ -707,27 +686,36 @@ fn methods_that_never_draw_need_no_seed() {
         },
     )
     .expect("identified sets without draws");
-    assert!(identified.rows.iter().all(|row| row.interval.is_none()));
-    assert!(identified.rows.iter().all(|row| row.identified.is_some()));
+    assert!(identified.rows().iter().all(|row| row.interval().is_none()));
+    assert!(
+        identified
+            .rows()
+            .iter()
+            .all(|row| row.identified().is_some())
+    );
     let breakdown = identified
         .breakdown()
         .expect("the set at Mbar 0 excludes zero");
     let last_excluding = identified
-        .rows
+        .rows()
         .iter()
         .take_while(|row| {
-            let set = row.identified.expect("set");
+            let set = row.identified().expect("set");
             set.lower.is_some_and(|l| l > 0.0) || set.upper.is_some_and(|u| u < 0.0)
         })
         .last()
         .expect("a row");
-    assert_eq!(breakdown.value, last_excluding.value);
+    assert_eq!(breakdown.value, last_excluding.value());
     assert_eq!(
         breakdown.exact,
-        identified.rows.last().map(|row| row.value) != Some(breakdown.value)
+        identified
+            .rows()
+            .last()
+            .map(epistat_honestdid::honest::SensitivityRow::value)
+            != Some(breakdown.value)
     );
 
-    let smoothness = honest::summarize(
+    let smoothness = calls::summarize(
         &study,
         &Target::Period(0),
         &Restriction::Smoothness {
@@ -736,7 +724,7 @@ fn methods_that_never_draw_need_no_seed() {
         &HonestOptions::default(),
     )
     .expect("the FLCI does not draw");
-    assert!(smoothness.rows.iter().all(|row| row.interval.is_some()));
+    assert!(smoothness.rows().iter().all(|row| row.interval().is_some()));
 }
 
 /// A critical value given as a number is the threshold `pretrends` uses.
@@ -744,33 +732,25 @@ fn methods_that_never_draw_need_no_seed() {
 fn a_critical_value_replaces_the_level() {
     let study = small_study();
     let run = |critical| {
-        pretrends::power(
-            &study,
-            &PretrendOptions {
-                critical,
-                ..PretrendOptions::new(
-                    Violation::LinearTrend { slope: 0.05 },
-                    Bootstrap::new(12, Seed(5)),
-                )
-            },
+        (Pretrends::new(
+            Violation::LinearTrend { slope: 0.05 },
+            Bootstrap::new(12, Seed(5)),
         )
+        .critical(critical))
+        .fit(&study)
         .expect("power")
     };
     let wide = run(Critical::Value(3.0));
     let narrow = run(Critical::Level(Level::confidence(0.5).expect("level")));
-    assert!(wide.pass_probability.value > narrow.pass_probability.value);
-    let error = pretrends::power(
-        &study,
-        &PretrendOptions {
-            critical: Critical::Value(-1.0),
-            ..PretrendOptions::new(
-                Violation::LinearTrend { slope: 0.0 },
-                Bootstrap::new(12, Seed(5)),
-            )
-        },
+    assert!(wide.pass_probability().value > narrow.pass_probability().value);
+    let error = (Pretrends::new(
+        Violation::LinearTrend { slope: 0.0 },
+        Bootstrap::new(12, Seed(5)),
     )
+    .critical(Critical::Value(-1.0)))
+    .fit(&study)
     .unwrap_err();
-    assert_eq!(error.code(), "input.domain");
+    assert_eq!(error.code(), Concept::Domain);
 }
 
 /// Bad options that only the engine behind the entry points checks reach the
@@ -815,35 +795,35 @@ fn bad_options_checked_inside_the_engine_are_errors_with_a_code() {
         -1,
     )
     .expect("event study");
-    let cases: Vec<(&str, Error, &str)> = vec![
+    let cases: Vec<(&str, Error, Concept)> = vec![
         (
             "no directions",
-            honest::joint_path(&study, &rm(0.5), &joint(Directions::Weights(vec![]))).unwrap_err(),
-            "input.empty",
+            calls::joint_path(&study, &rm(0.5), &joint(Directions::Weights(vec![]))).unwrap_err(),
+            Concept::Empty,
         ),
         (
             "a direction of the wrong length",
-            honest::joint_path(
+            calls::joint_path(
                 &study,
                 &rm(0.5),
                 &joint(Directions::Weights(vec![vec![1.0]])),
             )
             .unwrap_err(),
-            "input.length",
+            Concept::Length,
         ),
         (
             "a direction of zeros",
-            honest::joint_path(
+            calls::joint_path(
                 &study,
                 &smoothness(0.1),
                 &joint(Directions::Weights(vec![vec![0.0, 0.0]])),
             )
             .unwrap_err(),
-            "input.domain",
+            Concept::Domain,
         ),
         (
             "an adaptive batch of zero",
-            honest::joint_path(
+            calls::joint_path(
                 &study,
                 &rm(0.5),
                 &joint(Directions::AdaptiveSurface(
@@ -852,11 +832,11 @@ fn bad_options_checked_inside_the_engine_are_errors_with_a_code() {
                 )),
             )
             .unwrap_err(),
-            "input.domain",
+            Concept::Domain,
         ),
         (
             "no adaptive iterations",
-            honest::joint_path(
+            calls::joint_path(
                 &study,
                 &rm(0.5),
                 &joint(Directions::AdaptiveSurface(
@@ -865,11 +845,11 @@ fn bad_options_checked_inside_the_engine_are_errors_with_a_code() {
                 )),
             )
             .unwrap_err(),
-            "input.domain",
+            Concept::Domain,
         ),
         (
             "a negative adaptive tolerance",
-            honest::joint_path(
+            calls::joint_path(
                 &study,
                 &rm(0.5),
                 &joint(Directions::AdaptiveSurface(
@@ -878,30 +858,30 @@ fn bad_options_checked_inside_the_engine_are_errors_with_a_code() {
                 )),
             )
             .unwrap_err(),
-            "input.domain",
+            Concept::Domain,
         ),
         (
             "a surface without directions",
-            honest::joint_path(&study, &rm(0.5), &joint(Directions::Surface(empty_surface)))
+            calls::joint_path(&study, &rm(0.5), &joint(Directions::Surface(empty_surface)))
                 .unwrap_err(),
-            "input.empty",
+            Concept::Empty,
         ),
         (
             "no calibration draws",
-            honest::joint_path(
+            calls::joint_path(
                 &study,
                 &rm(0.5),
                 &JointPathOptions {
-                    calibration: Calibration::Gaussian(Bootstrap::new(0, Seed(1))),
+                    calibration: JointCalibration::Gaussian(Bootstrap::new(0, Seed(1))),
                     ..joint(Directions::Periods)
                 },
             )
             .unwrap_err(),
-            "input.domain",
+            Concept::Domain,
         ),
         (
             "no least-favourable draws",
-            honest::summarize(
+            calls::summarize(
                 &study,
                 &Target::Period(0),
                 &rm(0.5),
@@ -911,23 +891,23 @@ fn bad_options_checked_inside_the_engine_are_errors_with_a_code() {
                 },
             )
             .unwrap_err(),
-            "input.domain",
+            Concept::Domain,
         ),
         (
             "an indefinite covariance",
-            honest::summarize(
+            calls::summarize(
                 &indefinite,
                 &Target::Period(0),
                 &smoothness(0.1),
                 &HonestOptions::default(),
             )
             .unwrap_err(),
-            "honestdid.not_positive_definite",
+            Concept::Domain,
         ),
         (
             "no targets",
-            honest::summarize_many(&study, &[], &rm(0.5), &HonestOptions::default()).unwrap_err(),
-            "input.empty",
+            calls::summarize_many(&study, &[], &rm(0.5), &HonestOptions::default()).unwrap_err(),
+            Concept::Empty,
         ),
     ];
     for (what, error, code) in &cases {
@@ -960,11 +940,69 @@ fn summarize_many_gives_each_target_its_own_rows() {
         },
     ] {
         let many =
-            honest::summarize_many(&study, &targets, &restriction, &options).expect("summaries");
+            calls::summarize_many(&study, &targets, &restriction, &options).expect("summaries");
         assert_eq!(many.len(), targets.len());
         for (target, summary) in targets.iter().zip(&many) {
-            let alone = honest::summarize(&study, target, &restriction, &options).expect("one");
-            assert_eq!(summary.rows, alone.rows, "{target:?} under {restriction:?}");
+            let alone = calls::summarize(&study, target, &restriction, &options).expect("one");
+            assert_eq!(
+                summary.rows(),
+                alone.rows(),
+                "{target:?} under {restriction:?}"
+            );
         }
     }
+}
+
+/// A summary or region whose programs were all solved is returned by the
+/// default specification, which refuses programs that end almost solved,
+/// as it is by one that accepts them.
+#[test]
+fn the_default_solver_returns_fully_solved_analyses() {
+    let study = small_study();
+    let rm = Restriction::RelativeMagnitude {
+        mbar: Grid::Values(vec![0.0, 0.5, 1.0]),
+        bound: RmBound::ParallelTrends,
+    };
+    let draws = Bootstrap::new(1_000, Seed(0));
+    let spec = honest::Sensitivity::new(rm.clone())
+        .method(SensitivityMethod::ConditionalLeastFavourable(draws));
+    assert_eq!(spec.get_solver(), &epistat_core::Solver::Error);
+    let summary = spec.fit(&study, &Target::Period(0)).expect("solved");
+    assert_eq!(summary.solver().almost_solved, 0);
+    assert_eq!(
+        summary.rows(),
+        calls::summarize(
+            &study,
+            &Target::Period(0),
+            &rm,
+            &HonestOptions {
+                least_favorable: Some(draws),
+                ..HonestOptions::default()
+            },
+        )
+        .expect("accepting")
+        .rows()
+    );
+
+    let rm = Restriction::RelativeMagnitude {
+        mbar: Grid::Values(vec![0.5]),
+        bound: RmBound::ParallelTrends,
+    };
+    let joint =
+        honest::JointPath::new(rm.clone()).first_stage(honest::FirstStage::LeastFavourable(draws));
+    assert_eq!(joint.get_solver(), &epistat_core::Solver::Error);
+    let region = joint.fit(&study).expect("solved");
+    assert_eq!(
+        region.points(),
+        calls::joint_path(
+            &study,
+            &rm,
+            &JointPathOptions {
+                least_favorable: Some(draws),
+                ..JointPathOptions::default()
+            },
+        )
+        .expect("accepting")
+        .points()
+    );
 }

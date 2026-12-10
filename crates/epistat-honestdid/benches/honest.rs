@@ -8,11 +8,24 @@ use std::time::Duration;
 use criterion::{
     BenchmarkGroup, Criterion, SamplingMode, criterion_group, criterion_main, measurement::WallTime,
 };
-use epistat_core::{Bootstrap, Covariance, EventStudy, Seed};
+use epistat_core::{Bootstrap, Covariance, EventStudy, Seed, Solver};
 use epistat_honestdid::honest::{
-    self, Calibration, Directions, Grid, HonestOptions, JointMethod, JointPathOptions, Restriction,
-    RmBound, Target,
+    Directions, FirstStage, Grid, JointCalibration, JointMethod, JointPath, Restriction, RmBound,
+    Sensitivity, SensitivityMethod, Target,
 };
+
+/// The summaries of `restriction`, with HonestDiD's least-favourable draws
+/// under the relative-magnitude restriction, accepting programs that end
+/// almost solved.
+fn sensitivity(restriction: &Restriction, draws: Bootstrap) -> Sensitivity {
+    let spec = Sensitivity::new(restriction.clone()).solver(Solver::AcceptAlmostSolved);
+    match restriction {
+        Restriction::RelativeMagnitude { .. } => {
+            spec.method(SensitivityMethod::ConditionalLeastFavourable(draws))
+        }
+        _ => spec,
+    }
+}
 
 fn usize_to_f64(value: usize) -> f64 {
     f64::from(u32::try_from(value).expect("benchmark size fits u32"))
@@ -94,16 +107,9 @@ fn bench_summaries(criterion: &mut Criterion) {
             group.bench_function(format!("{name}_{n_pre}pre_{n_post}post"), |bencher| {
                 bencher.iter(|| {
                     for target in targets(n_post) {
-                        honest::summarize(
-                            &study,
-                            &target,
-                            &restriction,
-                            &HonestOptions {
-                                least_favorable: Some(Bootstrap::new(1_000, Seed(0))),
-                                ..HonestOptions::default()
-                            },
-                        )
-                        .expect("summary");
+                        sensitivity(&restriction, Bootstrap::new(1_000, Seed(0)))
+                            .fit(&study, &target)
+                            .expect("summary");
                     }
                 });
             });
@@ -124,37 +130,20 @@ fn bench_joint_regions(criterion: &mut Criterion) {
     let basis: Vec<Vec<f64>> = (0..n_post)
         .map(|i| (0..n_post).map(|j| f64::from(u8::from(i == j))).collect())
         .collect();
-    let gaussian = Calibration::Gaussian(Bootstrap::new(20_000, Seed(42)));
-    for (name, options) in [
-        (
-            "joint_path",
-            JointPathOptions {
-                calibration: gaussian,
-                least_favorable: Some(Bootstrap::new(1_000, Seed(0))),
-                ..JointPathOptions::default()
-            },
-        ),
+    let joint = JointPath::new(restriction)
+        .calibration(JointCalibration::Gaussian(Bootstrap::new(20_000, Seed(42))))
+        .first_stage(FirstStage::LeastFavourable(Bootstrap::new(1_000, Seed(0))))
+        .solver(Solver::AcceptAlmostSolved);
+    for (name, spec) in [
+        ("joint_path", joint.clone()),
         (
             "directional_basis",
-            JointPathOptions {
-                directions: Directions::Weights(basis),
-                calibration: gaussian,
-                least_favorable: Some(Bootstrap::new(1_000, Seed(0))),
-                ..JointPathOptions::default()
-            },
+            joint.clone().directions(Directions::Weights(basis)),
         ),
-        (
-            "joint_flci",
-            JointPathOptions {
-                method: JointMethod::Flci,
-                calibration: gaussian,
-                least_favorable: Some(Bootstrap::new(1_000, Seed(0))),
-                ..JointPathOptions::default()
-            },
-        ),
+        ("joint_flci", joint.method(JointMethod::Flci)),
     ] {
         group.bench_function(name, |bencher| {
-            bencher.iter(|| honest::joint_path(&study, &restriction, &options).expect("region"));
+            bencher.iter(|| spec.fit(&study).expect("region"));
         });
     }
     group.finish();
@@ -190,21 +179,15 @@ fn bench_surface(criterion: &mut Criterion) {
         let study = event_study(n_pre, n_post);
         let targets = surface_targets(n_post);
         for draws in [1_000, 5_000] {
-            let options = HonestOptions {
-                least_favorable: Some(Bootstrap::new(draws, Seed(0))),
-                ..HonestOptions::default()
-            };
+            let spec = sensitivity(&restriction, Bootstrap::new(draws, Seed(0)));
             let name = format!("{n_pre}pre_{n_post}post_{draws}draws");
             group.bench_function(format!("together_{name}"), |bencher| {
-                bencher.iter(|| {
-                    honest::summarize_many(&study, &targets, &restriction, &options)
-                        .expect("summaries")
-                });
+                bencher.iter(|| spec.fit_many(&study, &targets).expect("summaries"));
             });
             group.bench_function(format!("one_by_one_{name}"), |bencher| {
                 bencher.iter(|| {
                     for target in &targets {
-                        honest::summarize(&study, target, &restriction, &options).expect("summary");
+                        spec.fit(&study, target).expect("summary");
                     }
                 });
             });

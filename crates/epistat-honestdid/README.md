@@ -1,8 +1,8 @@
 # epistat-honestdid
 
 ```rust
-use epistat_did::StaggeredPanel;
-use epistat_did::att_gt::{self, AttGtOptions, BasePeriod, EventStudyOptions};
+use epistat_did::att_gt::{Aggregation, AttGt, BasePeriod, Comparison};
+use epistat_did::engine::StaggeredPanel;
 use epistat_honestdid::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -20,22 +20,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y).build()?;
-    let options = AttGtOptions {
-        base_period: BasePeriod::Universal,
-        ..AttGtOptions::default()
-    };
-    let study = att_gt::estimate(&panel, &options)?.event_study(&EventStudyOptions::default())?;
+    let study = AttGt::new(Comparison::NeverTreated)
+        .base_period(BasePeriod::Universal)
+        .fit_data(&panel)?
+        .event_study(&Aggregation::dynamic())?;
 
     // The average effect over the three post-treatment periods, if the trend
     // may bend by up to M per period per period.
-    let summary = honest::summarize(
-        &study,
-        &Target::Average { first: 0, last: 2 },
-        &Restriction::Smoothness {
-            m: Grid::Values(vec![0.0, 0.05, 0.1]),
-        },
-        &HonestOptions::default(),
-    )?;
+    let summary = Sensitivity::new(Restriction::Smoothness {
+        m: Grid::Values(vec![0.0, 0.05, 0.1]),
+    })
+    .fit(&study, &Target::Average { first: 0, last: 2 })?;
     for row in summary.rows() {
         println!("{:?}", row.interval());
     }
@@ -63,15 +58,15 @@ probability comes with the standard error of its evaluation, and the results
 are deterministic.
 
 The entry points are `honest::original` (the interval under exact parallel
-trends), `honest::summarize` (identified sets and robust intervals over a grid
-of the restriction's parameter, with the breakdown value),
-`honest::joint_path` (joint regions over the post-treatment periods, given
-directions or the optimisation surface), `honest::smoothness_bound_from_pretrends`
-and `pretrends::power`.
+trends), `Sensitivity` (identified sets and robust intervals over a grid of
+the restriction's parameter, with the breakdown value), `JointPath` (joint
+regions over the post-treatment periods, given directions or the
+optimisation surface), `honest::smoothness_bound_from_pretrends` and
+`Pretrends`.
 
 They take an `epistat_core::EventStudy`: the coefficients by period relative
 to treatment, their covariance and the reference period, from any estimator.
-epistat-did's `AttGt::event_study` and its fixed-effects estimators return
+epistat-did's `AttGtFit::event_study` and its fixed-effects estimators return
 one.
 
 The second-order cone programs are solved by
