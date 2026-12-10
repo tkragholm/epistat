@@ -117,34 +117,69 @@ impl Classify for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_core::ErrorKind;
 
     #[test]
-    fn errors_have_kinds_and_codes() {
+    fn errors_name_their_documented_concepts() {
         let input = Error::from(InputError::Empty { what: "points" });
         assert_eq!(input.kind(), ErrorKind::Input);
-        assert_eq!(input.code(), "input.empty");
+        assert_eq!(input.code(), Concept::Empty);
         assert_eq!(input.to_string(), "points is empty");
-        let empty = Error::EmptyCluster { cluster: 2 };
-        assert_eq!(empty.kind(), ErrorKind::Numerical);
-        assert_eq!(empty.code(), "stats.empty_cluster");
-        let rounding = Error::FixedPointRounding {
-            places: 15,
-            bound: 1.5e-15,
-            magnitude: 6e-16,
-        };
-        assert_eq!(rounding.kind(), ErrorKind::Numerical);
-        assert_eq!(rounding.code(), "stats.fixed_point_rounding");
-        let overflow = Error::FixedPointOverflow { places: 15 };
-        assert_eq!(overflow.code(), "stats.fixed_point_overflow");
-        let divisor = Error::NonPositiveDivisor {
-            what: "the divisor",
-        };
-        assert_eq!(divisor.code(), "stats.non_positive_divisor");
-        assert_eq!(divisor.to_string(), "the divisor is not positive");
-        let constant = Error::Constant { what: "x" };
-        assert_eq!(constant.code(), "stats.constant");
-        let all = [empty, rounding, overflow, divisor, constant];
-        epistat_testkit::assert_codes_unique("stats", &all);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &all);
+        let cases = [
+            (Error::EmptyCluster { cluster: 2 }, Concept::Numerical),
+            (
+                Error::FixedPointRounding {
+                    places: 15,
+                    bound: 1.5e-15,
+                    magnitude: 6e-16,
+                },
+                Concept::Domain,
+            ),
+            (Error::FixedPointOverflow { places: 15 }, Concept::Domain),
+            (
+                Error::FixedPointNotFinite { places: 15 },
+                Concept::NotFinite,
+            ),
+            (
+                Error::NonPositiveDivisor {
+                    what: "the divisor",
+                },
+                Concept::Undefined,
+            ),
+            (Error::Constant { what: "x" }, Concept::Undefined),
+            (
+                Error::NotConverged {
+                    what: "the continued fraction",
+                },
+                Concept::NotConverged,
+            ),
+            (
+                Error::Conflicting {
+                    first: "a",
+                    second: "b",
+                },
+                Concept::UnsupportedCombination,
+            ),
+            (
+                Error::UnsupportedWeights {
+                    what: "the variance",
+                    kind: WeightKind::Sampling,
+                },
+                Concept::UnsupportedOption,
+            ),
+        ];
+        epistat_testkit::assert_concepts(&cases);
+        let errors: Vec<Error> = cases.iter().map(|(error, _)| error.clone()).collect();
+        epistat_testkit::assert_concepts_documented(include_str!("error.rs"), &errors);
+        epistat_testkit::assert_origin("epistat-stats", &errors);
+        assert_eq!(errors[0].kind(), ErrorKind::Numerical);
+        assert_eq!(errors[4].to_string(), "the divisor is not positive");
+    }
+
+    /// Crates that wrap this error stay under clippy's 128-byte
+    /// `result_large_err` threshold.
+    #[test]
+    fn the_error_stays_small() {
+        assert!(size_of::<Error>() <= 80, "{}", size_of::<Error>());
     }
 }

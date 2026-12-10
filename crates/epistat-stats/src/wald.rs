@@ -31,8 +31,8 @@
 //! error is positive.
 
 use epistat_core::{
-    Coefficients, Covariance, EffectScale, Estimate, Interval, Level, NullDistribution, Scale, Term,
-    VarianceKind, check,
+    Coefficients, Covariance, EffectScale, Estimate, Interval, Level, NullDistribution, Scale,
+    Term, VarianceKind, check,
 };
 
 use crate::Error;
@@ -215,11 +215,11 @@ mod tests {
     fn identity_and_log_scales() {
         let level = Level::default();
         let z = normal::quantile(0.975);
-        let e = wald(2.0, Some(0.5), level, Scale::Identity);
+        let e = wald(2.0, Some(0.5), level);
         assert_eq!(e.lower(), Some(2.0 - z * 0.5));
         assert_eq!(e.upper(), Some(2.0 + z * 0.5));
         assert_eq!(e.p_value, Some(2.0 * normal::cdf(-4.0)));
-        let r = wald(2.0, Some(0.5), level, Scale::Log);
+        let r = wald_from_log(2.0_f64.ln(), Some(0.5), level);
         assert_eq!(r.lower(), Some((2.0_f64.ln() - z * 0.5).exp()));
         assert_eq!(r.p_value, Some(2.0 * normal::cdf(-(2.0_f64.ln() / 0.5))));
         assert_eq!(r.scale, Scale::Log);
@@ -229,20 +229,18 @@ mod tests {
     #[test]
     fn undefined_parts_are_none() {
         let level = Level::default();
-        let none = wald(1.0, None, level, Scale::Identity);
+        let none = wald(1.0, None, level);
         assert_eq!((none.interval, none.p_value), (None, None));
-        let zero = wald(1.0, Some(0.0), level, Scale::Identity);
+        let zero = wald(1.0, Some(0.0), level);
         assert_eq!(zero.lower(), Some(1.0));
         assert_eq!(zero.p_value, None);
-        assert_eq!(wald(-1.0, Some(0.2), level, Scale::Log).interval, None);
+        // A ratio of -1 has no logarithm, so no interval.
         assert_eq!(
-            wald(1.0, Some(f64::NAN), level, Scale::Identity).interval,
+            wald_from_log((-1.0_f64).ln(), Some(0.2), level).interval,
             None
         );
-        assert_eq!(
-            wald(f64::NAN, Some(1.0), level, Scale::Identity).interval,
-            None
-        );
+        assert_eq!(wald(1.0, Some(f64::NAN), level).interval, None);
+        assert_eq!(wald(f64::NAN, Some(1.0), level).interval, None);
     }
 
     #[test]
@@ -276,10 +274,7 @@ mod tests {
         )
         .unwrap();
         let a = table.get("a").unwrap();
-        assert_eq!(
-            a.estimate,
-            Some(wald(1.0, Some(0.5), level, Scale::Identity))
-        );
+        assert_eq!(a.estimate, Some(wald(1.0, Some(0.5), level)));
         assert_eq!(a.statistic, Some(2.0));
         assert_eq!(table.get("b").unwrap().estimate, None);
         let c = table.get("c").unwrap();

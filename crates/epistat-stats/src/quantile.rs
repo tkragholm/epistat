@@ -488,7 +488,6 @@ fn interpolated(values: &[f64], ends: Option<&[f64]>, p: f64) -> f64 {
     at(lower) * (1.0 - fraction) + at(upper) * fraction
 }
 
-
 fn has_nan(sample: &[f64]) -> bool {
     sample.iter().any(|v| v.is_nan())
 }

@@ -497,13 +497,15 @@ mod tests {
         let x: Vec<f64> = (0..37).map(|i| f64::from(i).sin() * 3.0 + 10.0).collect();
         let y: Vec<f64> = (0..37).map(|i| f64::from(i).cos() + 9.5).collect();
         let differences: Vec<f64> = x.iter().zip(&y).map(|(a, b)| a - b).collect();
-        let options = TTestOptions::default();
+        let options = TTest::new();
         assert_eq!(
-            paired(&x, &y, options).unwrap(),
-            one_sample(&differences, options).unwrap()
+            options.paired_data(&x, &y).unwrap(),
+            options.one_sample_data(&differences).unwrap()
         );
         // A difference that overflows is refused as the difference column.
-        let error = paired(&[1.0, f64::MAX], &[0.0, -f64::MAX], options).unwrap_err();
+        let error = options
+            .paired_data(&[1.0, f64::MAX], &[0.0, -f64::MAX])
+            .unwrap_err();
         assert_eq!(
             error,
             Error::from(InputError::NotFinite {
@@ -512,6 +514,61 @@ mod tests {
                 column: None,
             })
         );
-        assert!(paired(&[1.0, f64::NAN], &[0.0, 1.0], options).is_err());
+        assert!(options.paired_data(&[1.0, f64::NAN], &[0.0, 1.0]).is_err());
+    }
+
+    #[test]
+    fn the_table_door_is_the_slice_test_of_its_columns() {
+        let x = [5.1, 4.9, 5.6, 5.8, 6.0, 5.3, 4.2, 4.8];
+        let y = [4.0, 5.2, 5.1, 5.0, 6.3, 4.9, 4.4, 4.1];
+        let arm = [true, true, true, false, false, true, false, false];
+        let data = Table::builder()
+            .col("x", x)
+            .col("y", y)
+            .col("arm", arm)
+            .build()
+            .unwrap();
+        let spec = TTest::new().outcome("x").mu(5.0);
+        assert_eq!(spec.test(&data), spec.one_sample_data(&x));
+        let pooled = TTest::new().variance(TTestVariance::Pooled);
+        assert_eq!(
+            pooled.clone().outcome("x").paired("y").test(&data),
+            pooled.paired_data(&x, &y)
+        );
+        // The treated rows are the first sample.
+        let treated = [5.1, 4.9, 5.6, 5.3];
+        let untreated = [5.8, 6.0, 4.2, 4.8];
+        let door = pooled.clone().outcome("x").treatment("arm").test(&data);
+        assert_eq!(door, pooled.two_sample_data(&treated, &untreated));
+        assert_eq!(door.unwrap().means().unwrap().0, 5.225);
+        assert_eq!(
+            TTest::new()
+                .outcome("x")
+                .paired("y")
+                .treatment("arm")
+                .test(&data),
+            Err(Error::Conflicting {
+                first: "paired",
+                second: "treatment"
+            })
+        );
+        assert_eq!(
+            TTest::new().test(&data),
+            Err(Error::from(InputError::RoleNotSet { role: "outcome" }))
+        );
+    }
+
+    #[test]
+    fn a_null_is_refused_unless_its_rows_are_dropped() {
+        let data = Table::builder()
+            .col("x", [Some(5.1), None, Some(5.6), Some(5.8), Some(6.0)])
+            .build()
+            .unwrap();
+        let spec = TTest::new().outcome("x");
+        assert!(matches!(spec.test(&data), Err(Error::Input(_))));
+        assert_eq!(
+            spec.missing(Missing::DropRows).test(&data),
+            TTest::new().one_sample_data(&[5.1, 5.6, 5.8, 6.0])
+        );
     }
 }

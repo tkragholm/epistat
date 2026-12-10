@@ -17,8 +17,9 @@
 //! a limit `d ± q se` to `1e-11` of `|d| + q se`, the scale of its two
 //! terms.
 
-use epistat_core::{Level, Reference};
-use epistat_stats::ttest::{Alternative, TTestOptions, Variance, one_sample, paired, two_sample};
+use epistat_core::{Level, NullDistribution};
+use epistat_stats::engine::ttest::{one_sample, paired, two_sample};
+use epistat_stats::ttest::{Alternative, TTest, TTestVariance as Variance};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -68,37 +69,40 @@ fn t_tests_match_t_test() {
             "{} {} {} {}",
             case.kind, case.variance, case.alternative, case.level
         );
-        let options = TTestOptions {
-            null: case.mu,
-            alternative: match case.alternative.as_str() {
+        let options = TTest::new()
+            .mu(case.mu)
+            .alternative(match case.alternative.as_str() {
                 "less" => Alternative::Less,
                 "greater" => Alternative::Greater,
                 _ => Alternative::TwoSided,
-            },
-            level: Level::confidence(case.level).unwrap(),
-            ..TTestOptions::default()
-        };
+            })
+            .level(Level::confidence(case.level).unwrap());
         let y = case.y.as_deref().unwrap_or(&[]);
         let result = match (case.kind.as_str(), case.variance.as_str()) {
-            ("one", _) => one_sample(&case.x, options),
-            ("paired", _) => paired(&case.x, y, options),
-            (_, "pooled") => two_sample(&case.x, y, Variance::Pooled, options),
-            _ => two_sample(&case.x, y, Variance::Welch, options),
+            ("one", _) => one_sample(&options, &case.x),
+            ("paired", _) => paired(&options, &case.x, y),
+            (_, "pooled") => two_sample(&options.clone().variance(Variance::Pooled), &case.x, y),
+            _ => two_sample(&options.clone().variance(Variance::Welch), &case.x, y),
         }
         .unwrap();
-        assert_eq!(result.test.distribution, Reference::StudentT);
-        let e = &result.estimate;
+        assert_eq!(result.test().distribution(), NullDistribution::StudentT);
+        let e = result.estimate();
         for (got, want, tolerance, what) in [
             (e.estimate, case.estimate, 1e-12, "estimate"),
             (e.se.unwrap(), case.se, 1e-12, "se"),
-            (result.test.statistic.unwrap(), case.statistic, 1e-12, "t"),
-            (result.test.df.unwrap(), case.df, 1e-12, "df"),
-            (result.test.p_value.unwrap(), case.p, 1e-11, "p"),
+            (
+                result.test().statistic().unwrap(),
+                case.statistic,
+                1e-12,
+                "t",
+            ),
+            (result.test().df().unwrap(), case.df, 1e-12, "df"),
+            (result.test().p_value().unwrap(), case.p, 1e-11, "p"),
         ] {
             largest = largest.max(relative(got, want, tolerance, &format!("{label} {what}")));
         }
-        assert_eq!(e.p_value, result.test.p_value);
-        match (&result.means, &case.means) {
+        assert_eq!(e.p_value, result.test().p_value());
+        match (&result.means(), &case.means) {
             (Some((mx, my)), Some(want)) => {
                 relative(*mx, want[0], 1e-13, &label);
                 relative(*my, want[1], 1e-13, &label);

@@ -98,7 +98,9 @@ pub use wald::{coefficients, wald, wald_from_log};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, Concept, Covariance, EffectScale, ErrorKind, InputError, VarianceKind};
+pub use epistat_core::{
+    Classify, Concept, Covariance, EffectScale, ErrorKind, InputError, VarianceKind,
+};
 
 /// The names a first program uses, for `use epistat_stats::prelude::*;`.
 ///
@@ -112,10 +114,10 @@ pub use epistat_core::{Classify, Concept, Covariance, EffectScale, ErrorKind, In
 /// # Ok::<(), epistat_stats::Error>(())
 /// ```
 pub mod prelude {
-    pub use crate::ttest::{TTest, TTestResult, TTestVariance};
     pub use crate::dist::{
         self, Beta, Binomial, ChiSquared, FisherF, Gamma, Normal, Poisson, StudentT,
     };
+    pub use crate::ttest::{TTest, TTestResult, TTestVariance};
     pub use crate::{
         cluster, coefficients, likelihood, logistic, mcmc, moments, quantile, sum, wald,
         wald_from_log, weighted,

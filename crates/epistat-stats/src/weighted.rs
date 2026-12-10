@@ -643,12 +643,24 @@ pub fn quantile_limits(weights: &[f64], bounds: ProbabilityBounds) -> Option<[Qu
 }
 
 #[cfg(test)]
-#[expect(
-    deprecated,
-    reason = "the slice forms keep their results until they are removed"
-)]
 mod tests {
     use super::*;
+
+    /// The mean of `values` under prior weights given as a slice, `None`
+    /// where it is refused.
+    fn mean(values: &[f64], weights: Option<&[f64]>) -> Option<f64> {
+        mean_of(values, weights).ok()
+    }
+
+    /// The variance under prior weights given as a slice, `None` where it is
+    /// refused.
+    fn variance(values: &[f64], weights: Option<&[f64]>) -> Option<f64> {
+        variance_of(values, weights, WeightKind::Prior).ok()
+    }
+
+    fn p(value: f64) -> Probability {
+        Probability::new(value).unwrap()
+    }
 
     #[test]
     fn fixed_point_rounds_each_term_and_adds_exactly() {
@@ -933,14 +945,14 @@ mod tests {
         // quantile(1:10, c(0.1, 0.99), type = 1) in R is 1 and 10.
         let x: Vec<f64> = (1..=10).map(f64::from).collect();
         let cut = WeightLimits::Quantiles {
-            lower: 0.15,
-            upper: 0.85,
+            lower: p(0.15),
+            upper: p(0.85),
         }
         .apply(&x)
         .unwrap();
         assert_eq!(cut[0], 2.0);
         assert_eq!(cut[9], 9.0);
-        assert_eq!(WeightLimits::P99.apply(&x).unwrap(), x);
+        assert_eq!(WeightLimits::p99().apply(&x).unwrap(), x);
         assert!(
             WeightLimits::Values {
                 lower: 2.0,
@@ -949,12 +961,15 @@ mod tests {
             .apply(&[1.0])
             .is_err()
         );
-        assert!(WeightLimits::P99.apply(&[]).is_err());
-        assert!(WeightLimits::P99.apply(&[-1.0]).is_err());
+        assert!(WeightLimits::p99().apply(&[]).is_err());
+        assert!(WeightLimits::p99().apply(&[-1.0]).is_err());
+        // A probability below 0 is refused where it is made, and quantile
+        // limits out of order where they are applied.
+        assert!(Probability::new(-0.1).is_err());
         assert!(
             WeightLimits::Quantiles {
-                lower: -0.1,
-                upper: 0.5
+                lower: p(0.6),
+                upper: p(0.5)
             }
             .apply(&[1.0])
             .is_err()
@@ -963,14 +978,14 @@ mod tests {
 
     #[test]
     fn probability_bounds_clamp() {
-        let b = ProbabilityBounds::new(0.01, 0.99).unwrap();
+        let b = ProbabilityBounds::new(p(0.01), p(0.99)).unwrap();
         assert_eq!(b.apply(0.0), 0.01);
         assert_eq!(b.apply(0.5), 0.5);
         assert_eq!(b.apply(1.0), 0.99);
         assert_eq!((b.lower(), b.upper()), (0.01, 0.99));
-        assert!(ProbabilityBounds::new(0.6, 0.4).is_err());
-        assert!(ProbabilityBounds::new(-0.1, 0.4).is_err());
-        assert!(ProbabilityBounds::new(0.1, f64::NAN).is_err());
+        assert!(ProbabilityBounds::new(p(0.6), p(0.4)).is_err());
+        assert!(Probability::new(-0.1).is_err());
+        assert!(Probability::new(f64::NAN).is_err());
     }
 
     #[test]
@@ -979,7 +994,8 @@ mod tests {
         // 10% position 1.4 lies between rows 1 and 4, and the 75% position 4
         // is row 3.
         let w = [3.0, 1.0, 5.0, 4.0, 2.0];
-        let [lo, hi] = quantile_limits(&w, ProbabilityBounds::new(0.1, 0.75).unwrap()).unwrap();
+        let [lo, hi] =
+            quantile_limits(&w, ProbabilityBounds::new(p(0.1), p(0.75)).unwrap()).unwrap();
         assert_eq!(lo.rows, (1, 4));
         assert!((lo.h - 0.4).abs() < 1e-15);
         assert_eq!(
@@ -987,6 +1003,6 @@ mod tests {
             crate::quantile::type7(&[1.0, 2.0, 3.0, 4.0, 5.0], 0.1).unwrap()
         );
         assert_eq!((hi.rows, hi.h, hi.value), ((3, 3), 0.0, 4.0));
-        assert!(quantile_limits(&[], ProbabilityBounds::new(0.1, 0.9).unwrap()).is_none());
+        assert!(quantile_limits(&[], ProbabilityBounds::new(p(0.1), p(0.9)).unwrap()).is_none());
     }
 }

@@ -10,9 +10,8 @@
 //! that file. The tests use no threads.
 
 use epistat_core::Level;
-use epistat_stats::ttest::{
-    Alternative, TTest, TTestOptions, Variance, one_sample, paired, two_sample,
-};
+use epistat_stats::engine::ttest::{one_sample, paired, two_sample};
+use epistat_stats::ttest::{Alternative, TTest, TTestResult, TTestVariance as Variance};
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 /// `(name, length, digest)` of each recorded output.
@@ -31,19 +30,19 @@ const EXPECTED: &[(&str, usize, u64)] = &[
     ("ttest/pooled/greater", 9, 0xfd40_f319_47f1_166c),
 ];
 
-fn values(t: &TTest) -> Vec<f64> {
-    let e = &t.estimate;
+fn values(t: &TTestResult) -> Vec<f64> {
+    let e = t.estimate();
     let interval = e.interval.unwrap();
     let mut v = vec![
         e.estimate,
         e.se.unwrap_or(f64::NAN),
         interval.lower.unwrap_or(f64::NEG_INFINITY),
         interval.upper.unwrap_or(f64::INFINITY),
-        t.test.statistic.unwrap_or(f64::NAN),
-        t.test.df.unwrap_or(f64::NAN),
-        t.test.p_value.unwrap_or(f64::NAN),
+        t.test().statistic().unwrap_or(f64::NAN),
+        t.test().df().unwrap_or(f64::NAN),
+        t.test().p_value().unwrap_or(f64::NAN),
     ];
-    if let Some((mx, my)) = t.means {
+    if let Some((mx, my)) = t.means() {
         v.extend([mx, my]);
     }
     v
@@ -65,24 +64,22 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         ("less", Alternative::Less),
         ("greater", Alternative::Greater),
     ] {
-        let options = TTestOptions {
-            null: 0.1,
-            alternative,
-            level: Level::P90,
-            ..TTestOptions::default()
-        };
+        let options = TTest::new()
+            .mu(0.1)
+            .alternative(alternative)
+            .level(Level::P90);
         out.push((
             format!("ttest/one_sample/{label}"),
-            values(&one_sample(&x, options).unwrap()),
+            values(&one_sample(&options, &x).unwrap()),
         ));
         out.push((
             format!("ttest/paired/{label}"),
-            values(&paired(&x, &after, options).unwrap()),
+            values(&paired(&options, &x, &after).unwrap()),
         ));
         for (name, variance) in [("welch", Variance::Welch), ("pooled", Variance::Pooled)] {
             out.push((
                 format!("ttest/{name}/{label}"),
-                values(&two_sample(&x, &y, variance, options).unwrap()),
+                values(&two_sample(&options.clone().variance(variance), &x, &y).unwrap()),
             ));
         }
     }

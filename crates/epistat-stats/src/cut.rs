@@ -149,7 +149,11 @@ impl Cut {
             }
             // The first group holds its lower cut point; the others are open
             // below and closed above.
-            Some(self.points.partition_point(|&b| b < value).saturating_sub(1))
+            Some(
+                self.points
+                    .partition_point(|&b| b < value)
+                    .saturating_sub(1),
+            )
         }
     }
 

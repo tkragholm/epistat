@@ -998,11 +998,14 @@ mod tests {
             let error = refusal.expect_err("a parameter outside the domain");
             assert_eq!(error.kind(), epistat_core::ErrorKind::Input, "case {i}");
         }
-        assert_eq!(Normal::new(0.0, -1.0).unwrap_err().code(), "input.domain");
         assert_eq!(
-            Binomial::new(u64::MAX, 0.5).unwrap_err().code(),
-            "input.too_large"
+            Normal::new(0.0, -1.0).unwrap_err().code(),
+            epistat_core::Concept::Domain
         );
+        assert!(matches!(
+            Binomial::new(u64::MAX, 0.5).unwrap_err(),
+            crate::Error::Input(epistat_core::InputError::TooLarge { .. })
+        ));
         assert!(Poisson::new(0.0).is_ok());
         assert!(Binomial::new(0, 1.0).is_ok());
     }

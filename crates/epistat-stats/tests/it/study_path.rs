@@ -14,11 +14,7 @@
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test --test it study_path:: -- --nocapture`.
-#![expect(
-    deprecated,
-    reason = "the studies call the slice forms of the weighted moments"
-)]
-
+use epistat_core::CaseWeights;
 use epistat_stats::dist::{chi_square, normal};
 use epistat_stats::{compat, sum, weighted};
 use epistat_testkit::{Fingerprint, SplitMix64};
@@ -133,14 +129,14 @@ fn cases() -> Vec<(&'static str, u64)> {
 
     // The weighted mean and variance.
     let mut h = Hash::new();
-    for weights in [None, Some(data.weight.as_slice())] {
-        h.o(weighted::mean(&data.cost, weights));
-        h.o(weighted::variance(&data.cost, weights));
-        h.o(weighted::mean(&data.cost[..1], weights.map(|w| &w[..1])));
-        h.o(weighted::variance(
-            &data.cost[..1],
-            weights.map(|w| &w[..1]),
-        ));
+    // Prior weights, the studies' kind; a refusal hashes as no value.
+    let all = CaseWeights::new(&data.weight).expect("positive weights");
+    let first = CaseWeights::new(&data.weight[..1]).expect("a positive weight");
+    for (weights, one) in [(None, None), (Some(all), Some(first))] {
+        h.o(weighted::try_mean(&data.cost, weights).ok());
+        h.o(weighted::try_variance(&data.cost, weights).ok());
+        h.o(weighted::try_mean(&data.cost[..1], one).ok());
+        h.o(weighted::try_variance(&data.cost[..1], one).ok());
     }
     h.f(f64::from(weighted::WEIGHTED_DECIMAL_PLACES));
     out.push(("weighted_moments", h.finish()));

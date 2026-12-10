@@ -17,7 +17,8 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_stats::ttest::{TTestOptions, Variance, one_sample, paired, two_sample};
+use epistat_stats::engine::ttest::{one_sample, paired, two_sample};
+use epistat_stats::ttest::{TTest, TTestVariance};
 
 const SEED: u64 = 20_261_209;
 
@@ -51,21 +52,20 @@ fn main() {
         .filter(|(_, g)| **g != 0.0)
         .map(|(x, _)| *x)
         .collect();
-    let options = TTestOptions::default();
+    let options = TTest::new();
+    let pooled = TTest::new().variance(TTestVariance::Pooled);
     let mut lines = Lines::default();
     let reps = common::reps();
     let (times, result) = match method.as_str() {
-        "one_sample" => common::timed(reps, || one_sample(x, options).expect("test")),
-        "paired" => common::timed(reps, || paired(x, y, options).expect("test")),
+        "one_sample" => common::timed(reps, || one_sample(&options, x).expect("test")),
+        "paired" => common::timed(reps, || paired(&options, x, y).expect("test")),
         "welch" => common::timed(reps, || {
-            two_sample(&first, &second, Variance::Welch, options).expect("test")
+            two_sample(&options, &first, &second).expect("test")
         }),
-        "pooled" => common::timed(reps, || {
-            two_sample(&first, &second, Variance::Pooled, options).expect("test")
-        }),
+        "pooled" => common::timed(reps, || two_sample(&pooled, &first, &second).expect("test")),
         other => panic!("unknown method {other}"),
     };
-    lines.push_opt("statistic", result.test.statistic);
-    lines.push_opt("p", result.test.p_value);
+    lines.push_opt("statistic", result.test().statistic());
+    lines.push_opt("p", result.test().p_value());
     common::finish(&method, n, &times, &lines);
 }
