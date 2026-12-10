@@ -6,6 +6,7 @@ Distributions and small tests.
 
 - `TTest` has a table door and returns a result with accessors; its slice forms are under `engine`.
 - Distributions have `try_` forms that tell a bad argument from non-convergence. `wald` is split into `wald` and `wald_from_log`. Failures carry core's `Concept` codes.
+- Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.3.0] - unreleased
 

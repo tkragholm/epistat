@@ -17,3 +17,4 @@ The first release, with the other crates at 0.5.0: numerical kernels with the sa
 - `math::sin_cos_turns` and `sin_cos_turns_into`: the sine and cosine of `2π t`, within 1 ulp and with the same bits at every level, for the Box-Muller normal draws.
 - `level`, the CPU's level, and `run`, a closure compiled for a level.
 - With the `test-levels` feature, `levels` and `same_at_every_level`, for tests that run a kernel at every level the CPU has.
+- The workspace routes every maths call that is not exact in IEEE arithmetic through `math`, and clippy bans the std functions it replaces.

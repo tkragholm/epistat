@@ -8,6 +8,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 
 - `Sensitivity`, `JointPath` and `Pretrends` are specifications with a status per row.
 - `Calibration` is `JointCalibration`, so it does not share a name with survival's calibration.
+- Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.1.0] - unreleased
 

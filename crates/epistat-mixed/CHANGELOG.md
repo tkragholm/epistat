@@ -7,6 +7,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), set the columns and options with the specification's setters, and call `fit(&data)`; code that passes slices calls the same names under `engine`. Where a fit came back with a convergence flag, match `FitError::Refused` to read it, or accept it ahead with `policy(FitPolicy::strict().accept_non_convergence())`. Compare error codes with `Concept` values rather than strings, and read results through their accessors.
 
 - `Lmm` and `Glmm` are specifications fitted from a table under a fit policy; Glmm's `nAGQ` is `quadrature`.
+- Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.1.0] - unreleased
 

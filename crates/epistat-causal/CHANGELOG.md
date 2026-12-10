@@ -16,6 +16,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - `CrossFit::new(folds, family)`, cross-fitted predictions from a table with the learners given to `fit`; its `CrossFitFit::input()` and `fold()` feed `Aipw::fit_predictions`, `Tmle::fit_predictions` and `Tmle::fit_cross_validated`. `cross_fit` stays in `engine` for designs built by hand.
 - `Gcomputation::by(column)` standardises within each level of a column as well, from the one outcome model, with the influence-function standard errors of the overall means (`stdGlm` with `subsetnew` per level); `GcomputationFit::subgroups()`.
 - `TmleSurvival::new(horizon_index)`: the interval form is the setter `interval`, read by the table door, which refuses a specification without it.
+- Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.1.0] - unreleased
 

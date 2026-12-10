@@ -16,6 +16,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - `FirthFit::likelihood_ratio_test`, `profile_interval`, `profile_intervals`, `flic` and `flac` take the fit's table and coefficient names; the forms on a `GlmData` end in `_data`, and `FirthFit::on_table` binds a table as the fit did.
 - `GlmFit::robust_covariance` is the sandwich formed at the fit. The coefficients as numbers are `estimates()`, the workspace's name; `coefficients()` is the table, from `Tidy`.
 - `Hurdle` and `ZeroInfl` take `exposure`, the log of a column as offset of the count part.
+- Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.3.0] - unreleased
 

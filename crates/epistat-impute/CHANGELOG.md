@@ -9,6 +9,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - `Impute` is a specification on a table; imputed bool columns come back as bool columns.
 - An imputation regression's refusal is carried in impute's error.
 - `Imputed::shifted` moves the imputed values of a continuous column by a delta, for a sensitivity analysis to data missing not at random.
+- Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.1.0] - unreleased
 
