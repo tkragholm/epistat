@@ -8,7 +8,10 @@ use epistat_did::engine::TwoPeriodData;
 use epistat_did::two_period::TwoPeriodEstimator;
 use epistat_linalg::Mat;
 
-fn columns() -> (Vec<f64>, Vec<bool>, Vec<bool>, Vec<f64>, Vec<f64>) {
+/// The outcome, treatment, period and two covariates of the reference data.
+type Columns = (Vec<f64>, Vec<bool>, Vec<bool>, Vec<f64>, Vec<f64>);
+
+fn columns() -> Columns {
     let text = include_str!("../data/drdid_rc_sign.csv");
     let (mut y, mut d, mut post, mut x1, mut x2) = (vec![], vec![], vec![], vec![], vec![]);
     for line in text.lines().skip(1).filter(|l| !l.is_empty()) {
