@@ -33,7 +33,7 @@ mod golden_tmle_variants;
 mod golden_weighting;
 mod iv_checks;
 mod mediation_checks;
-//TODO mod mediation_efficient_checks;
+mod mediation_efficient_checks;
 mod mediation_marginal_checks;
 mod msm_checks;
 mod point_checks;

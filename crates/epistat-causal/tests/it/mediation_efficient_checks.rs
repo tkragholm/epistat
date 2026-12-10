@@ -4,14 +4,17 @@
 
 use crate::mediation_sim::{Confounded, simulate_confounded};
 
-use epistat_causal::mediation::{
+use epistat_causal::engine::{
     EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, InterventionalInput,
-    InterventionalOptions, MarginalMediation, Regression, mediate_efficient,
-    mediate_interventional,
+    mediate_efficient,
 };
-use epistat_causal::superlearner::{Folds, GlmLearner, Learner, LearnerData, Predictor};
-use epistat_causal::{CaseWeights, Error, Model, Result, Seed};
+use epistat_causal::mediation::{ExposureLevels, MarginalMediation, MediateInterventional, Regression};
+use epistat_causal::superlearner::{
+    FoldAssignment, GlmLearner, Learner, LearnerData, Predictor,
+};
+use epistat_causal::{CaseWeights, Concept, Error, Model, Result, Seed};
 use epistat_core::Classify;
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -39,15 +42,32 @@ fn input<'a>(d: &'a Confounded, c: &'a Columns) -> EfficientInput<'a> {
     }
 }
 
-fn one_step(folds: Option<Folds>) -> EfficientOptions {
-    EfficientOptions {
-        estimator: EfficientEstimator::OneStep,
-        ..EfficientOptions::new(folds)
+/// Binomial for an outcome of 0 and 1, Gaussian otherwise.
+fn family_of(outcome: &[f64]) -> Family {
+    if outcome.iter().all(|&y| y == 0.0 || y == 1.0) {
+        Family::Binomial
+    } else {
+        Family::Gaussian
     }
+}
+
+fn options(family: Family, estimator: EfficientEstimator, folds: Option<FoldAssignment>) -> EfficientOptions {
+    EfficientOptions {
+        estimator,
+        ..EfficientOptions::new(family, folds)
+    }
+}
+
+fn one_step(family: Family, folds: Option<FoldAssignment>) -> EfficientOptions {
+    options(family, EfficientEstimator::OneStep, folds)
 }
 
 fn run(i: &EfficientInput<'_>, options: &EfficientOptions) -> Result<MarginalMediation> {
     mediate_efficient(i, &EfficientLearners::all(&GlmLearner::default()), options)
+}
+
+fn family(d: &Confounded) -> Family {
+    family_of(&d.yl)
 }
 
 #[test]
@@ -56,10 +76,10 @@ fn bad_columns_are_refused() {
     let c = columns(&d);
     let base = input(&d, &c);
     let ones = vec![1.0; d.y.len()];
-    let options = one_step(None);
+    let options = one_step(family(&d), None);
     for (name, good) in [("outcome", &d.yl), ("confounder", &d.l), ("weight", &ones)] {
         let code = |bad: BadInput| match bad {
-            BadInput::Empty => "input.length",
+            BadInput::Empty => Concept::Length,
             other => other.code(),
         };
         assert_rejects_bad_input_with_codes(&format!("efficient {name}"), code, |bad| {
@@ -102,7 +122,7 @@ impl Learner for Failing {
     }
 
     fn fit(&self, data: &LearnerData<'_>) -> Result<Box<dyn Predictor>> {
-        Err(Error::NotConverged {
+        Err(Error::SearchFailed {
             model: data.model,
             iterations: None,
         })
@@ -114,7 +134,8 @@ fn rules_of_the_method_are_refused() {
     let d = simulate_confounded();
     let c = columns(&d);
     let base = input(&d, &c);
-    let options = one_step(None);
+    let fam = family(&d);
+    let options = one_step(fam, None);
     let n = d.y.len();
     let code = |r: Result<MarginalMediation>| r.expect_err("refused").code();
     let half: Vec<f64> = d.l.iter().map(|l| l / 2.0).collect();
@@ -126,7 +147,7 @@ fn rules_of_the_method_are_refused() {
             },
             &options
         )),
-        "causal.invalid"
+        Concept::Domain
     );
     let constant = vec![2.0; n];
     assert_eq!(
@@ -135,9 +156,9 @@ fn rules_of_the_method_are_refused() {
                 outcome: &constant,
                 ..base
             },
-            &options
+            &one_step(Family::Gaussian, None)
         )),
-        "causal.invalid"
+        Concept::Domain
     );
     let treated = vec![true; n];
     assert_eq!(
@@ -148,7 +169,7 @@ fn rules_of_the_method_are_refused() {
             },
             &options
         )),
-        "causal.invalid"
+        Concept::Domain
     );
     let none = Mat::<f64>::zeros(n, 0);
     assert!(
@@ -164,21 +185,21 @@ fn rules_of_the_method_are_refused() {
     for bad in [
         EfficientOptions {
             outcome_bound: 0.0,
-            ..one_step(None)
+            ..one_step(fam, None)
         },
         EfficientOptions {
             max_iterations: 0,
-            ..one_step(None)
+            ..one_step(fam, None)
         },
     ] {
-        assert_eq!(code(run(&base, &bad)), "input.domain");
+        assert_eq!(code(run(&base, &bad)), Concept::Domain);
     }
     // Folds of another length, and a fold without a person.
-    assert!(run(&base, &one_step(Some(Folds::Given(vec![0; n - 1])))).is_err());
+    assert!(run(&base, &one_step(fam, Some(FoldAssignment::Given(vec![0; n - 1])))).is_err());
     let gap: Vec<usize> = (0..n).map(|i| 2 * (i % 2)).collect();
     assert_eq!(
-        code(run(&base, &one_step(Some(Folds::Given(gap))))),
-        "causal.invalid"
+        code(run(&base, &one_step(fam, Some(FoldAssignment::Given(gap))))),
+        Concept::Domain
     );
     // A learner that fails names its fold and its model.
     let glm = GlmLearner::default();
@@ -186,14 +207,18 @@ fn rules_of_the_method_are_refused() {
         confounder_given_mediator: &Failing,
         ..EfficientLearners::all(&glm)
     };
-    let error = mediate_efficient(&base, &learners, &one_step(Some(Folds::drawn(3, Seed(1)))))
-        .expect_err("refused");
+    let error = mediate_efficient(
+        &base,
+        &learners,
+        &one_step(fam, Some(FoldAssignment::seeded(3, Seed(1)))),
+    )
+    .expect_err("refused");
     match error {
         Error::Learner { fold, source, .. } => {
             assert!(fold.is_some());
             assert!(matches!(
                 *source,
-                Error::NotConverged {
+                Error::SearchFailed {
                     model: Model::ConfounderGivenMediator,
                     ..
                 }
@@ -212,37 +237,33 @@ fn rules_of_the_method_are_refused() {
 fn agrees_with_g_computation_where_both_are_consistent() {
     let d = simulate_confounded();
     let c = columns(&d);
-    let g = mediate_interventional(
-        &InterventionalInput {
-            outcome: &d.yl,
-            exposure: &d.a,
-            mediator: &d.m,
-            confounder: &d.l,
-            covariates: d.c.as_ref(),
-            weight: None,
-            cluster: None,
-        },
-        &InterventionalOptions {
-            confounder_model: Regression::Logistic,
-            interaction: false,
-            ..InterventionalOptions::default()
-        },
-    )
+    let g = MediateInterventional::new(ExposureLevels {
+        exposed: 1.0,
+        reference: 0.0,
+    })
+    .confounder_model(Regression::Logistic)
+    .interaction(false)
+    .fit_data(&InterventionalInput {
+        outcome: &d.yl,
+        exposure: &d.a,
+        mediator: &d.m,
+        confounder: &d.l,
+        covariates: d.c.as_ref(),
+        weight: None,
+        cluster: None,
+    })
     .expect("mediate_interventional");
     for estimator in [EfficientEstimator::OneStep, EfficientEstimator::Tmle] {
         let fit = run(
             &input(&d, &c),
-            &EfficientOptions {
-                estimator,
-                ..EfficientOptions::new(None)
-            },
+            &options(family(&d), estimator, None),
         )
         .expect("mediate_efficient");
         let pairs = [
-            (fit.pure_direct, g.pure_direct),
-            (fit.total_indirect, g.total_indirect),
-            (fit.total, g.total),
-            (fit.nested[1][0], g.nested[1][0]),
+            (*fit.pure_direct(), *g.pure_direct()),
+            (*fit.total_indirect(), *g.total_indirect()),
+            (*fit.total(), *g.total()),
+            (fit.nested()[1][0], g.nested()[1][0]),
         ];
         for (e, p) in pairs {
             let (se, sp) = (e.se.expect("se"), p.se.expect("se"));
@@ -285,10 +306,11 @@ fn integer_weights_are_repeated_persons() {
                 cluster: Some(&cluster),
                 ..input(&d, &c)
             },
-            &EfficientOptions {
+            &options(
+                family(&d),
                 estimator,
-                ..EfficientOptions::new(Some(Folds::Given(fold.clone())))
-            },
+                Some(FoldAssignment::Given(fold.clone())),
+            ),
         )
         .expect("weighted");
         let repeated = run(
@@ -301,10 +323,11 @@ fn integer_weights_are_repeated_persons() {
                 weight: None,
                 cluster: Some(&repeated_cluster),
             },
-            &EfficientOptions {
+            &options(
+                family(&d),
                 estimator,
-                ..EfficientOptions::new(Some(Folds::Given(repeated_fold.clone())))
-            },
+                Some(FoldAssignment::Given(repeated_fold.clone())),
+            ),
         )
         .expect("repeated");
         // A logistic glm starts IRLS from R's `mustart = (w y + 0.5) / (w +
@@ -317,9 +340,9 @@ fn integer_weights_are_repeated_persons() {
         // coefficients with derivatives of order 1 relative.
         let tolerance = 1e-7;
         for (a, b) in [
-            (weighted.pure_direct, repeated.pure_direct),
-            (weighted.total_indirect, repeated.total_indirect),
-            (weighted.nested[0][1], repeated.nested[0][1]),
+            (*weighted.pure_direct(), *repeated.pure_direct()),
+            (*weighted.total_indirect(), *repeated.total_indirect()),
+            (weighted.nested()[0][1], repeated.nested()[0][1]),
         ] {
             assert!(
                 (a.estimate - b.estimate).abs() <= tolerance * b.estimate.abs().max(1.0),
