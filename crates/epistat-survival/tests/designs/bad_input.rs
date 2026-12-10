@@ -6,7 +6,7 @@
 //! of the rows does not matter, is not tried.
 
 use crate::iptw::{self, IptwOptions};
-use epistat_core::Classify;
+use epistat_core::{Classify, Concept};
 use epistat_core::Level;
 use epistat_core::Panel;
 use epistat_core::{Bootstrap, Seed};
@@ -159,14 +159,14 @@ const EMPTY_AS_LENGTH: &[&str] = &[
 /// The code the entry point `label` refuses `bad` with: the shared check's,
 /// except where the spoiled column is refused by what it means rather than by
 /// its shape.
-fn expected_code(label: &str, bad: BadInput) -> &'static str {
+fn expected_code(label: &str, bad: BadInput) -> Concept {
     match (label, bad) {
-        (label, BadInput::Empty) if EMPTY_AS_LENGTH.contains(&label) => "input.length",
+        (label, BadInput::Empty) if EMPTY_AS_LENGTH.contains(&label) => Concept::Length,
         // The base table is keyed by id, so a shorter one lacks an id the
         // spans name. A test without landmarks is refused as an option, as
         // one without qualifying states is.
         ("tmerge::Tmerge::new base", BadInput::Empty | BadInput::Mismatched)
-        | ("markov::test grid", BadInput::Empty) => "input.domain",
+        | ("markov::test grid", BadInput::Empty) => Concept::Domain,
         _ => bad.code(),
     }
 }
