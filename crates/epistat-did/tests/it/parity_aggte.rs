@@ -16,10 +16,10 @@
 
 use crate::rows;
 
-use epistat_core::{Bootstrap as Draws, Classify, Seed};
+use epistat_core::{Bootstrap as Draws, CellFailure, Classify, Concept, Seed};
 use epistat_did::Error;
 use epistat_did::att_gt::{
-    AggteOptions, AggteType, AttGt, AttGtOptions, BasePeriod, Estimator, Inference,
+    Aggregation, AggteBand, AggteType, AttGt, AttGtFit, BasePeriod, CellEstimator, Comparison,
 };
 use epistat_inference::Clusters;
 use epistat_rng::Stream;
@@ -171,29 +171,25 @@ fn mpdta(clustered: bool, keep: impl Fn(&DataRow) -> bool) -> Vec<Obs> {
         .collect()
 }
 
-fn fit(rows: &[Obs], base_period: BasePeriod) -> AttGt {
-    rows::fit(
-        rows,
-        &AttGtOptions {
-            base_period,
-            ..AttGtOptions::default()
-        },
-    )
-    .expect("ATT(g,t)")
+/// `att_gt`'s options: a cell that cannot be estimated is skipped, where
+/// the estimator refuses it by default.
+fn spec() -> AttGt {
+    AttGt::new(Comparison::NeverTreated).cells(CellFailure::Skip)
 }
 
-fn universal(clustered: bool) -> AttGt {
+fn fit(rows: &[Obs], base_period: BasePeriod) -> AttGtFit {
+    rows::fit(rows, &spec().base_period(base_period)).expect("ATT(g,t)")
+}
+
+fn universal(clustered: bool) -> AttGtFit {
     fit(&mpdta(clustered, |_| true), BasePeriod::Universal)
 }
 
-fn config(aggregation: AggteType) -> AggteOptions {
-    AggteOptions {
-        aggregation,
-        ..AggteOptions::default()
-    }
+fn config(aggregation: AggteType) -> Aggregation {
+    Aggregation::new(aggregation)
 }
 
-fn aggregate(fit: &AttGt, options: AggteOptions) -> Summary {
+fn aggregate(fit: &AttGtFit, options: Aggregation) -> Summary {
     rows::summary(&fit.aggregate(&options).expect("aggregate"))
 }
 
@@ -295,17 +291,15 @@ fn max_e_applies_to_simple_and_group_as_in_did() {
     let r = reference();
     let fit = universal(false);
     for case in &r.max_e {
-        let with = |aggregation, balance_e, min_e| {
-            aggregate(
-                &fit,
-                AggteOptions {
-                    aggregation,
-                    balance_e,
-                    min_e,
-                    max_e: Some(i64::from(case.bound)),
-                    ..AggteOptions::default()
-                },
-            )
+        let with = |aggregation, balance_e: Option<i64>, min_e: Option<i64>| {
+            let mut options = config(aggregation).max_e(i64::from(case.bound));
+            if let Some(e) = balance_e {
+                options = options.balance_e(e);
+            }
+            if let Some(e) = min_e {
+                options = options.min_e(e);
+            }
+            aggregate(&fit, options)
         };
         let label = |name: &str| format!("{name} max_e={}", case.bound);
         check(
@@ -359,14 +353,7 @@ fn max_e_counts_periods_in_the_list_of_periods_as_in_did() {
             (AggteType::Simple, &case.simple),
             (AggteType::Group, &case.group),
         ] {
-            let got = aggregate(
-                &fit,
-                AggteOptions {
-                    aggregation,
-                    max_e: Some(i64::from(case.max_e)),
-                    ..AggteOptions::default()
-                },
-            );
+            let got = aggregate(&fit, config(aggregation).max_e(i64::from(case.max_e)));
             check(
                 &format!("gap {aggregation:?} max_e={}", case.max_e),
                 &got,
@@ -378,11 +365,7 @@ fn max_e_counts_periods_in_the_list_of_periods_as_in_did() {
 
 #[test]
 fn a_max_e_below_zero_leaves_no_post_treatment_cell() {
-    let got = universal(false).aggregate(&AggteOptions {
-        aggregation: AggteType::Simple,
-        max_e: Some(-1),
-        ..AggteOptions::default()
-    });
+    let got = universal(false).aggregate(&config(AggteType::Simple).max_e(-1));
     assert_eq!(got.unwrap_err(), Error::NoPostTreatmentCells);
 }
 
@@ -421,12 +404,12 @@ fn the_pre_test_matches_did() {
     ] {
         let fitted = fit(&mpdta(false, |_| true), base);
         let got = fitted.pretest().expect("test");
-        close(got.statistic, scenario.w, 1e-6, &format!("{name} W"));
+        close(got.statistic(), scenario.w, 1e-6, &format!("{name} W"));
         // did rounds the p-value to five decimals.
         assert!(
-            (got.p_value - scenario.p_value).abs() <= 5e-6,
+            (got.p_value() - scenario.p_value).abs() <= 5e-6,
             "{name} p {} vs R {}",
-            got.p_value,
+            got.p_value(),
             scenario.p_value
         );
         let pre = fitted
@@ -434,22 +417,22 @@ fn the_pre_test_matches_did() {
             .iter()
             .filter(|c| c.estimate.is_some() && c.time < c.group)
             .count();
-        assert_eq!(got.df, pre, "{name} degrees of freedom");
+        assert_eq!(got.df(), pre, "{name} degrees of freedom");
 
         let clustered = fit(&mpdta(true, |_| true), base)
             .pretest()
             .expect("clustered test");
         close(
-            clustered.statistic,
+            clustered.statistic(),
             scenario.clustered_pretest.w,
             1e-6,
             &format!("{name} clustered W"),
         );
         assert!(
-            (clustered.p_value - scenario.clustered_pretest.p_value).abs() <= 5e-6,
+            (clustered.p_value() - scenario.clustered_pretest.p_value).abs() <= 5e-6,
             "{name} clustered p"
         );
-        assert!((clustered.statistic - got.statistic).abs() > 1e-3);
+        assert!((clustered.statistic() - got.statistic()).abs() > 1e-3);
     }
 }
 
@@ -463,14 +446,8 @@ fn the_pre_test_refuses_what_has_nothing_to_test() {
             ..row
         })
         .collect();
-    let efficient = rows::fit(
-        &plain,
-        &AttGtOptions {
-            estimator: Estimator::Efficient,
-            ..AttGtOptions::default()
-        },
-    )
-    .expect("efficient");
+    let efficient =
+        rows::fit(&plain, &spec().estimator(CellEstimator::Efficient)).expect("efficient");
     assert_eq!(efficient.pretest().unwrap_err(), Error::NoPreTreatmentCells);
 }
 
@@ -532,12 +509,10 @@ fn check_bootstrap(label: &str, got: &Summary, want: &BootAgg, biters: usize) {
     );
 }
 
-fn boot_config(aggregation: AggteType, replicates: usize, seed: u64) -> AggteOptions {
-    AggteOptions {
-        aggregation,
-        inference: Inference::UniformBand(Draws::new(replicates, Seed(seed))),
-        ..AggteOptions::default()
-    }
+fn boot_config(aggregation: AggteType, replicates: usize, seed: u64) -> Aggregation {
+    config(aggregation)
+        .bootstrap(Draws::new(replicates, Seed(seed)))
+        .cband(AggteBand::Uniform)
 }
 
 #[test]
@@ -627,7 +602,7 @@ fn the_uniform_critical_value_has_the_stated_coverage_on_fresh_draws() {
         let mut signs = vec![0.0; g];
         let mut below = 0_usize;
         for draw in 0..m {
-            let mut stream = Stream::seeded(1_000_003 + draw as u64);
+            let mut stream = Stream::seeded(Seed(1_000_003 + draw as u64));
             stream.fill_signs(&mut signs);
             let worst = sums
                 .iter()
@@ -663,10 +638,7 @@ fn the_options_choose_what_the_bootstrap_replaces() {
     // critical value.
     let se_only = aggregate(
         &fitted,
-        AggteOptions {
-            inference: Inference::Bootstrap(Draws::new(2000, Seed(5))),
-            ..config(AggteType::Dynamic)
-        },
+        config(AggteType::Dynamic).bootstrap(Draws::new(2000, Seed(5))),
     );
     assert!(!se_only.uniform_band);
     assert_eq!(
@@ -678,5 +650,5 @@ fn the_options_choose_what_the_bootstrap_replaces() {
 
     // The bootstrap needs a replicate.
     let none = fitted.aggregate(&boot_config(AggteType::Dynamic, 0, 1));
-    assert_eq!(none.unwrap_err().code(), "input.domain");
+    assert_eq!(none.unwrap_err().code(), Concept::Domain);
 }
