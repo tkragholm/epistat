@@ -100,7 +100,7 @@ fn chi_square_pdf(x: f64, df: usize) -> f64 {
         a += 1.0;
     }
     let h = df as f64 / 2.0;
-    x.powf(h - 1.0) * math::exp(-x / 2.0) / (2.0_f64.powf(h) * g)
+    math::pow(x, h - 1.0) * math::exp(-x / 2.0) / (math::pow(2.0_f64, h) * g)
 }
 
 /// Deviation as a multiple of its tolerance, with the worst per output kept.

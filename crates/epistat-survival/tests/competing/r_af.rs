@@ -27,6 +27,7 @@
 use crate::common::fit;
 use epistat_core::StandardErrors;
 use epistat_glm::attributable::IntervalScale;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
 use epistat_survival::engine::SurvData;
@@ -133,7 +134,7 @@ fn the_attributable_fraction_function_matches_afcoxph() {
             worst[0] = worst[0].max(((1.0 - f0) - c.s0[k]).abs() / c.s0[k]);
             let af = curve.af()[k].unwrap();
             worst[0] = worst[0].max((af - c.af[k]).abs() / c.af[k].abs());
-            let var = curve.se()[k].unwrap().powi(2);
+            let var = math::powi(curve.se()[k].unwrap(), 2);
             worst[1] = worst[1].max((var - c.jk_af_var[k]).abs() / c.jk_af_var[k]);
             let v1 = cov[k].get(1, 1).unwrap();
             let v0 = cov[k].get(0, 0).unwrap();

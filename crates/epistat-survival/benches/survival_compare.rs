@@ -82,7 +82,7 @@ impl Rng {
 
     fn normal(&mut self) -> f64 {
         let (u, v) = (self.uniform(), self.uniform());
-        (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
+        (-2.0 * math::ln(u)).sqrt() * math::sin_cos_turns(v).1
     }
 
     /// A whole number of days, at least 1, exponential with the given mean.
@@ -344,7 +344,7 @@ fn run_aj_boot(c: &Cohort, reps: usize) -> Timed {
         for (a, at) in ages.iter().enumerate() {
             let v = &arm[a * boot..(a + 1) * boot];
             let mean = v.iter().sum::<f64>() / boot as f64;
-            let var = v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (boot as f64 - 1.0);
+            let var = v.iter().map(|x| math::powi(x - mean, 2)).sum::<f64>() / (boot as f64 - 1.0);
             let _ = writeln!(
                 lines,
                 "mean_{name}_t{at},{mean}\nsd_{name}_t{at},{}",

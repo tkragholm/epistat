@@ -683,8 +683,8 @@ fn one_sample_values(
         if rho == 0.0 {
             variance -= math::ln(s);
         } else {
-            num += 1.0 / rho - (1.0 / rho + d) * s.powf(rho);
-            variance += (1.0 - s.powf(2.0 * rho)) / (2.0 * rho);
+            num += 1.0 / rho - (1.0 / rho + d) * math::pow(s, rho);
+            variance += (1.0 - math::pow(s, 2.0 * rho)) / (2.0 * rho);
         }
     }
     if rho == 0.0 {
@@ -783,7 +783,7 @@ fn one_stratum(
         }
         if deaths > 0.0 {
             event_times += 1;
-            let w = if rho == 0.0 { 1.0 } else { km.powf(rho) };
+            let w = if rho == 0.0 { 1.0 } else { math::pow(km, rho) };
             for idx in i..j {
                 if status[rows[idx] as usize] != 0 {
                     observed[grp[idx] as usize] += w;

@@ -41,6 +41,7 @@
 
 #![expect(clippy::cast_precision_loss, reason = "counts are small")]
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::standardise::{YatesOptions, yates};
 use epistat_survival::standardise::Counterfactual;
@@ -237,7 +238,7 @@ fn population_means_match_r() {
                                 let h = case.fd_step * case.coefficients[k].abs().max(1.0);
                                 let eps_m =
                                     4.0 * (rows + p as f64 + 4.0 + xb) * eps * m_max.max(0.25);
-                                eps_m / h + h * h * big_x.powi(3) * m_max.max(1.0) / 6.0
+                                eps_m / h + h * h * math::powi(big_x, 3) * m_max.max(1.0) / 6.0
                             };
                             fd += v * (delta(i) * gb_j + ga_i * delta(j));
                         }

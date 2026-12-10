@@ -284,7 +284,7 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
     }
     let check = |name: &str, d: &[f64]| {
         let mean = d.iter().sum::<f64>() / d.len() as f64;
-        let var = d.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (d.len() - 1) as f64;
+        let var = d.iter().map(|v| math::powi(v - mean, 2)).sum::<f64>() / (d.len() - 1) as f64;
         let se = (var / d.len() as f64).sqrt();
         eprintln!(
             "{name}: mean difference {mean:.5}, Monte Carlo SE {se:.5}, ratio {:.2}",

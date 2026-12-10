@@ -105,7 +105,7 @@ fn recalibration_against_r() {
         };
         let mut opts = SmoothOptions {
             cause: Some(1),
-            ..SmoothOptions::new(if (case.bandwidth - nf.powf(-0.25)).abs() < 1e-15 {
+            ..SmoothOptions::new(if (case.bandwidth - math::pow(nf, -0.25)).abs() < 1e-15 {
                 Bandwidth::Smooth
             } else {
                 Bandwidth::Fixed(case.bandwidth)

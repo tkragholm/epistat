@@ -120,9 +120,9 @@ pub(crate) fn limits(
         }
         ConfType::Arcsin => {
             let half = 0.5 * z * se * (positive / (1.0 - positive)).sqrt();
-            let centre = positive.sqrt().asin();
-            let lower = max(0.0, centre - half * stretch).sin();
-            let upper = min(std::f64::consts::FRAC_PI_2, centre + half).sin();
+            let centre = math::asin(positive.sqrt());
+            let lower = math::sin(max(0.0, centre - half * stretch));
+            let upper = math::sin(min(std::f64::consts::FRAC_PI_2, centre + half));
             (lower * lower, upper * upper)
         }
         ConfType::None => (f64::NAN, f64::NAN),

@@ -30,11 +30,13 @@ fn simulate(n: usize, seed: u64) -> Sim {
     for i in 0..n {
         let a = rng.normal();
         let b = f64::from(u8::from(rng.below(5) < 2));
-        let t =
-            ((rng.exp1().powf(1.0 / 1.4)) * math::exp(-(0.5 * a - 0.4 * b) / 1.4) * 2.0 * 100.0)
-                .round()
-                / 100.0
-                + 0.01;
+        let t = ((math::pow(rng.exp1(), 1.0 / 1.4))
+            * math::exp(-(0.5 * a - 0.4 * b) / 1.4)
+            * 2.0
+            * 100.0)
+            .round()
+            / 100.0
+            + 0.01;
         let c = (rng.exp1() * 5.0 * 100.0).round() / 100.0 + 0.01;
         let entry = if rng.below(3) == 0 {
             (0.4 * t * 100.0).round() / 100.0

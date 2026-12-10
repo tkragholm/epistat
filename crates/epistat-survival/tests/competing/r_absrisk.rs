@@ -154,13 +154,16 @@ fn limit(kind: RiskLimits, f: f64, se: f64, z: f64) -> (f64, f64) {
         RiskLimits::Log => (f * math::exp(-z * q(f)), (f * math::exp(z * q(f))).min(1.0)),
         RiskLimits::LogLog => {
             let t = q(-f * math::ln(f));
-            (f.powf(math::exp(z * t)), f.powf(math::exp(-z * t)))
+            (
+                math::pow(f, math::exp(z * t)),
+                math::pow(f, math::exp(-z * t)),
+            )
         }
         RiskLimits::Cloglog => {
             let t = q(-(1.0 - f) * math::ln(1.0 - f));
             (
-                1.0 - (1.0 - f).powf(math::exp(-z * t)),
-                1.0 - (1.0 - f).powf(math::exp(z * t)),
+                1.0 - math::pow(1.0 - f, math::exp(-z * t)),
+                1.0 - math::pow(1.0 - f, math::exp(z * t)),
             )
         }
         _ => unreachable!("a kind this test does not cover"),

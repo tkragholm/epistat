@@ -209,7 +209,7 @@ fn product_limit_root(w: &[f64], r: &[f64], s0: f64) -> f64 {
         let f: f64 = w
             .iter()
             .zip(r)
-            .map(|(w, r)| w * r / (1.0 - mid.powf(*r)))
+            .map(|(w, r)| w * r / (1.0 - math::pow(mid, *r)))
             .sum();
         if f < s0 {
             lo = mid;
@@ -345,7 +345,7 @@ fn compare(
         for k in 0..len {
             let key = (got.stratum_code[k], got.time[k].to_bits());
             match table.kind[&key] {
-                Time::Tied(a) => tied += theta[k] * 2f64.powi(-36) / a,
+                Time::Tied(a) => tied += theta[k] * math::powi(2f64, -36) / a,
                 Time::Exhausted if cut == len => cut = k,
                 _ => {}
             }
@@ -368,9 +368,9 @@ fn compare(
         worst_surv = worst_surv.max((g - w).abs() / allowed);
     }
     note(&what("surv"), worst_surv);
-    let noise = (16.0 * eps).max(2f64.powi(-35));
+    let noise = (16.0 * eps).max(math::powi(2f64, -35));
     for ((g, w), t) in got.surv.iter().zip(&want.surv).zip(theta).skip(cut) {
-        let limit = noise.powf(*t);
+        let limit = math::pow(noise, *t);
         assert!(
             *g <= limit && *w <= limit,
             "{tag}: survival at an exhausted risk set is {g} and {w}"

@@ -2068,7 +2068,7 @@ mod tests {
         let want: f64 = events
             .iter()
             .zip(&lambda)
-            .map(|(&d, &l)| 0.5 * ((f64::from(d) - l).powi(2) - f64::from(d)))
+            .map(|(&d, &l)| 0.5 * (math::powi(f64::from(d) - l, 2) - f64::from(d)))
             .sum();
         assert_eq!(profile_score(&events, &lambda, 0.0), want);
     }

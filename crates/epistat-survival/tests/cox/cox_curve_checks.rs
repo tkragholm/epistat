@@ -47,7 +47,7 @@ fn zero_coefficients_give_kaplan_meier() {
     let stop = [2.0, 2.0, 2.0, 3.0, 3.0, 4.0, 5.0, 5.0, 6.0, 7.0];
     let status = [1, 1, 1, 1, 0, 0, 1, 1, 0, 0];
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let x = Mat::from_fn(10, 1, |i, _| (i as f64 * 0.37).sin());
+    let x = Mat::from_fn(10, 1, |i, _| math::sin(i as f64 * 0.37));
     let opts = crate::common::cox();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[0.0], &[0.0]);
     let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
@@ -122,7 +122,7 @@ fn tied_increment_solves_the_estimating_equation() {
     .unwrap();
     let a = c.curves()[0].survival()[0];
     // The risk set at time 1 is 0.5 + 2 + 1 = 3.5.
-    let f = 0.5 / (1.0 - a.powf(0.5)) + 2.0 / (1.0 - a.powf(2.0));
+    let f = 0.5 / (1.0 - math::pow(a, 0.5)) + 2.0 / (1.0 - math::pow(a, 2.0));
     assert!((f - 3.5).abs() < 1e-12 * 3.5, "{f}");
 }
 

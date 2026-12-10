@@ -222,7 +222,7 @@ epistat_core::spec! {
             /// A column is aliased when its pivot at $\beta = 0$ is below this
             /// times the largest diagonal element of the information, as
             /// `toler.chol` of `coxph.control`.
-            alias_tolerance / get_alias_tolerance: f64 = f64::EPSILON.powf(0.75), r _;
+            alias_tolerance / get_alias_tolerance: f64 = math::pow(f64::EPSILON, 0.75), r _;
             /// What the fit accepts of a result it flags.
             policy / get_policy: FitPolicy = FitPolicy::strict(), r _;
             /// The level of every interval the fit reports.
@@ -1732,6 +1732,7 @@ fn empty(spec: &PieceSpec<'_>) -> Pieces {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     #[test]
     fn two_pieces_one_event_each_is_a_logit_of_the_rate_ratio() {
@@ -1749,7 +1750,7 @@ mod tests {
         let opts = Settings {
             max_iterations: 200,
             tolerance: 1e-10,
-            alias_tolerance: f64::EPSILON.powf(0.75),
+            alias_tolerance: math::pow(f64::EPSILON, 0.75),
             robust: false,
         };
         let f = fit(&data, x.as_ref(), &opts).unwrap();

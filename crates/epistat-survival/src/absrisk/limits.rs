@@ -58,13 +58,16 @@ fn one(f: f64, se: f64, kind: RiskLimits, z: f64) -> Option<(f64, f64)> {
         }
         RiskLimits::LogLog => {
             let q = scaled(-f * math::ln(f));
-            (f.powf(math::exp(z * q)), f.powf(math::exp(-z * q)))
+            (
+                math::pow(f, math::exp(z * q)),
+                math::pow(f, math::exp(-z * q)),
+            )
         }
         RiskLimits::Cloglog => {
             let q = scaled(-(1.0 - f) * math::ln(1.0 - f));
             (
-                1.0 - (1.0 - f).powf(math::exp(-z * q)),
-                1.0 - (1.0 - f).powf(math::exp(z * q)),
+                1.0 - math::pow(1.0 - f, math::exp(-z * q)),
+                1.0 - math::pow(1.0 - f, math::exp(z * q)),
             )
         }
     };

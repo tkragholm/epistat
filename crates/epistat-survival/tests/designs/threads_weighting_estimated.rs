@@ -97,7 +97,9 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
     let rows = s.stop.len();
     // The interval is constant in every risk set of the outcome, and the arm in
     // the strata of the data, so the models have the covariate and its square.
-    let x = Mat::from_fn(rows, 2, |i, j| s.z[(i, 2)].powi(if j == 0 { 1 } else { 2 }));
+    let x = Mat::from_fn(rows, 2, |i, j| {
+        math::powi(s.z[(i, 2)], if j == 0 { 1 } else { 2 })
+    });
     let x_out = Mat::from_fn(rows, 2, |i, j| s.z[(i, 3 - j)]);
     let numerator = Mat::from_fn(rows, 2, |i, j| s.z[(i, 3 * j)]);
     let plain = SurvData::builder(&s.stop, &s.status)

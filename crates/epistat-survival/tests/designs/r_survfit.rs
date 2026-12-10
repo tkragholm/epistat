@@ -527,9 +527,9 @@ fn limits_ref(
         }
         "arcsin" => {
             let half = 0.5 * z * se * (positive / (1.0 - positive)).sqrt();
-            let centre = positive.sqrt().asin();
-            let lo = (centre - half * stretch).max(0.0).sin();
-            let hi = (centre + half).min(std::f64::consts::FRAC_PI_2).sin();
+            let centre = math::asin(positive.sqrt());
+            let lo = math::sin((centre - half * stretch).max(0.0));
+            let hi = math::sin((centre + half).min(std::f64::consts::FRAC_PI_2));
             (lo * lo, hi * hi)
         }
         other => panic!("conf type {other}"),

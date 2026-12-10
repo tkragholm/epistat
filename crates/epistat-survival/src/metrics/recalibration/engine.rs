@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// What [`smoothed_curve`] takes besides the data, the predictions and the
 /// time.
@@ -61,7 +62,7 @@ pub fn smoothed_curve(
     let nf = n as f64;
     let bandwidth = match opts.bandwidth {
         Bandwidth::Fixed(b) => b,
-        Bandwidth::Smooth => nf.powf(-0.25),
+        Bandwidth::Smooth => math::pow(nf, -0.25),
     };
     if !(bandwidth.is_finite() && bandwidth > 0.0) {
         return Err(Error::options("the bandwidth must be positive and finite"));

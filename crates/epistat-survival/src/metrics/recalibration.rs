@@ -114,6 +114,7 @@ use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// The size of the neighbourhoods of the smoothed curve, as a fraction of the
 /// number of rows.
@@ -262,7 +263,7 @@ fn round_like_r(x: f64, digits: i32) -> f64 {
     }
     let negative = x < 0.0;
     let x = x.abs();
-    let p10 = 10f64.powi(digits);
+    let p10 = math::powi(10f64, digits);
     let scaled = x * p10;
     let lower = scaled.floor();
     let (xd, xu) = (lower / p10, scaled.ceil() / p10);

@@ -51,7 +51,7 @@ fn flexpar_fit_predict_contrast() {
     for i in 0..n {
         let a = rng.normal();
         let b = f64::from(u8::from(rng.below(5) < 2));
-        let t = rng.exp1().powf(0.7) * math::exp(-(0.4 * a - 0.5 * b)) * 3.0 + 0.001;
+        let t = math::pow(rng.exp1(), 0.7) * math::exp(-(0.4 * a - 0.5 * b)) * 3.0 + 0.001;
         let c = rng.exp1() * 6.0 + 0.001;
         let entry = if rng.below(3) == 0 && 0.3 * t < t.min(c) {
             0.3 * t

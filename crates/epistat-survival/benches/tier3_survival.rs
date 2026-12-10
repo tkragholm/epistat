@@ -48,7 +48,7 @@ fn generate_flex(n: usize) {
     for _ in 0..n {
         let x1 = rng.normal();
         let x2 = f64::from(u8::from(rng.bernoulli(0.4)));
-        let t = (-math::ln(rng.uniform())).powf(1.0 / 1.3)
+        let t = math::pow(-math::ln(rng.uniform()), 1.0 / 1.3)
             * math::exp(-(0.5 * x1 - 0.4 * x2) / 1.3)
             * 2.0;
         let c = -math::ln(rng.uniform()) / 0.2;

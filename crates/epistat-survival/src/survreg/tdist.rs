@@ -45,7 +45,7 @@ mod tests {
     fn closed_forms_at_one_and_two_degrees_of_freedom() {
         for z in [-30.0, -3.0, -0.4, 0.0, 0.7, 2.0, 25.0] {
             let (cdf, sf) = cdf_sf(z, 1.0);
-            let (want_cdf, want_sf) = (0.5 + z.atan() / PI, 0.5 - z.atan() / PI);
+            let (want_cdf, want_sf) = (0.5 + math::atan(z) / PI, 0.5 - math::atan(z) / PI);
             let want_small = if z > 0.0 { want_sf } else { want_cdf };
             let small = if z > 0.0 { sf } else { cdf };
             assert!(

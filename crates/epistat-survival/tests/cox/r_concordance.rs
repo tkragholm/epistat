@@ -27,6 +27,7 @@
 //! event time, divided by the risk-set weight `T`, and doubled for R.
 
 use epistat_core::StandardErrors;
+use epistat_kernels::math;
 use epistat_survival::concordance::{RowInfluence, ScoreDirection, TimeWeight};
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::concordance::{ConcordanceOptions, estimate};
@@ -298,7 +299,7 @@ fn every_case_matches_survival_concordance() {
             case.ymax,
         );
         let total_w: f64 = w.iter().sum();
-        let k = n as f64 * (f64::from((n as f64).log2().ceil() as u32) + 1.0) * f64::EPSILON;
+        let k = n as f64 * (f64::from(math::log2(n as f64).ceil() as u32) + 1.0) * f64::EPSILON;
         let exact = !case.weights && kind == TimeWeight::N;
         let count_tol = if exact {
             0.0
@@ -368,7 +369,7 @@ fn every_case_matches_survival_concordance() {
             .sum::<f64>()
             + 8.0 * f64::EPSILON * case.var;
         worst.check("variance", name, got.variance().unwrap(), case.var, var_tol);
-        let cvar_tol = 2.0 * 2.0 * n as f64 * f64::EPSILON * total_w.powi(3) * sc.cvar
+        let cvar_tol = 2.0 * 2.0 * n as f64 * f64::EPSILON * math::powi(total_w, 3) * sc.cvar
             / (4.0 * pairs * pairs)
             + 8.0 * n as f64 * f64::EPSILON * case.cvar;
         worst.check(
