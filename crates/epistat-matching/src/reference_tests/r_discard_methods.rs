@@ -312,7 +312,7 @@ fn largest_distance(data: &Data, run: &Run, kept: &[usize]) -> f64 {
 /// The ends of the interval around the optimum in which both totals must lie.
 ///
 /// The crate solves with costs of about 40 bits, so its total is at most
-/// `3 n d_max / 2^40` above the optimum, as in `r_optimal.rs`. optmatch rounds
+/// $3 n d_{\max} / 2^{40}$ above the optimum, as in `r_optimal.rs`. optmatch rounds
 /// the distances to integers with resolution `d_max / (i32::MAX / 64 - 2)`, so
 /// its total is at most `1.5` resolutions per pair above the optimum. The
 /// totals are taken with R's distances, while the crate optimised its own, which

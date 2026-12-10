@@ -562,7 +562,7 @@ fn refuses_what_cannot_be_matched() {
     );
 }
 
-/// Time on a line and in the plane at 10^5 and 10^6 units, with the default
+/// Time on a line and in the plane at $10^5$ and $10^6$ units, with the default
 /// constraints, with minimums of 2 anchors and 3 candidates and a size of 7,
 /// and with the two seed methods that sweep in order. Run with
 /// `cargo test --release -p epistat-matching --test methods r_quick:: -- --ignored --nocapture`

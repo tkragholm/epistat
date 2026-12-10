@@ -21,7 +21,7 @@ fn rec(id: &str, x: f64) -> BalanceRecord {
     r
 }
 
-/// Equal weights of any size give ESS = n, from 1e-300 to 1e300 where the
+/// Equal weights of any size give an ESS of $n$, from 1e-300 to 1e300 where the
 /// squares underflow or overflow.
 #[test]
 fn ess_of_equal_weights_is_n_at_any_scale() {
