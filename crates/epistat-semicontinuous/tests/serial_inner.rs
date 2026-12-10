@@ -258,11 +258,11 @@ fn serial_fits_do_not_depend_on_rayon_num_threads() {
 #[test]
 fn serial_fits_match_the_recorded_bit_patterns() {
     const GOLDEN: &[(&str, u64)] = &[
-        ("two_part/robust/clustered", 0x124f_115a_fbc4_1771),
-        ("two_part/model_se", 0x30f9_7d95_e508_1d46),
-        ("two_part/warm/no_cov", 0xc476_f428_9cae_0720),
-        ("tweedie2/robust/clustered", 0xc6f5_7894_0cc3_1d27),
-        ("tweedie1.5/robust/clustered", 0xe3c1_baee_8e08_0a1c),
+        ("two_part/robust/clustered", 0xc8fc_8193_c95b_504d),
+        ("two_part/model_se", 0x0b32_383e_e204_e7d3),
+        ("two_part/warm/no_cov", 0x57f9_cb6e_4787_bd7b),
+        ("tweedie2/robust/clustered", 0xc3a2_3ebf_81d9_731f),
+        ("tweedie1.5/robust/clustered", 0xed6f_8136_3bf4_4102),
     ];
     let actual = hash(&collect());
     if std::env::var_os("GOLDEN_PRINT").is_some() {

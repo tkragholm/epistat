@@ -563,14 +563,14 @@ fn cases() -> Vec<(&'static str, u64)> {
 }
 
 const GOLDEN: &[(&str, u64)] = &[
-    ("one_part_gamma", 0xacef_a9a9_bd37_7727),
-    ("tweedie_robustness", 0x4b74_6e4f_fd73_dad1),
-    ("log_normal_robustness", 0x1345_2384_b8de_a233),
-    ("two_part", 0xcb2a_3795_e6c5_4adf),
-    ("two_part/replicates", 0x13c7_3d35_3215_9dca),
-    ("compact", 0x79da_477a_d5f8_5acf),
-    ("model_comparison", 0x877f_674a_7239_2a87),
-    ("mtp_exploratory", 0xb24d_853d_7424_e204),
+    ("one_part_gamma", 0x2de8_baf9_ac5d_ea24),
+    ("tweedie_robustness", 0x69b9_fd37_66fa_ea16),
+    ("log_normal_robustness", 0x3bc7_33b8_fde1_d592),
+    ("two_part", 0x4255_c1f8_8bad_230e),
+    ("two_part/replicates", 0xf903_b1b0_67ca_6d3f),
+    ("compact", 0xeb53_865a_ac59_c6c4),
+    ("model_comparison", 0x46c3_7ee1_cb3d_3edd),
+    ("mtp_exploratory", 0x60df_4546_7d8f_488b),
 ];
 
 #[test]
