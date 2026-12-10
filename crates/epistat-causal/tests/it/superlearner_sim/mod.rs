@@ -1,13 +1,13 @@
 //! The cases of the thread and golden tests of the super learner, cross-fitting
 //! and CV-TMLE, on the simulated data of `sim`.
 
-use epistat_causal::crossfit::{CrossFitInput, CrossFitOptions, cross_fit};
+use epistat_causal::engine::{CrossFitInput, CrossFitOptions, cross_fit};
 use epistat_causal::superlearner::{
-    ElasticNetLearner, Folds, GlmLearner, Learner, LearnerData, MeanLearner, Predictor,
+    ElasticNetLearner, FoldAssignment, GlmLearner, Learner, LearnerData, MeanLearner, Predictor,
     SplineLearner, SuperLearner,
 };
-use epistat_causal::tmle::{TmleOptions, cv_tmle};
-use epistat_causal::{CaseWeights, Model, Seed};
+use epistat_causal::tmle::Tmle;
+use epistat_causal::{CaseWeights, Estimand, Model, Seed};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 
@@ -25,7 +25,7 @@ pub fn library() -> Vec<Box<dyn Learner>> {
         Box::new(GlmLearner::default()),
         Box::new(SplineLearner::default()),
         Box::new(ElasticNetLearner {
-            alpha: 0.5,
+            mixing: 0.5,
             ..ElasticNetLearner::default()
         }),
     ]
@@ -53,10 +53,10 @@ pub fn super_learner(s: &Simulated) -> Vec<f64> {
         model: Model::Outcome,
     };
     let fit = SuperLearner::new(library(), Seed(5)).train(&data).unwrap();
-    let mut out = fit.coefficients.clone();
-    out.extend(&fit.risk);
-    out.extend(fit.fold.iter().map(|&f| f as f64));
-    out.extend(fit.out_of_fold.as_slice());
+    let mut out = fit.estimates().to_vec();
+    out.extend(fit.risk());
+    out.extend(fit.fold().iter().map(|&f| f as f64));
+    out.extend(fit.out_of_fold().as_slice());
     out.extend(fit.predict(xa.as_ref()).unwrap());
     out
 }
@@ -73,21 +73,23 @@ pub fn cross_fitted(s: &Simulated) -> Vec<f64> {
         cluster: Some(&s.cluster),
     };
     let learner = SuperLearner {
-        folds: Folds::drawn(5, Seed(8)),
+        folds: FoldAssignment::seeded(5, Seed(8)),
         ..SuperLearner::new(library(), Seed(8))
     };
     let fitted = cross_fit(
         &data,
         &learner,
         &learner,
-        &CrossFitOptions::new(Folds::drawn(5, Seed(9))),
+        &CrossFitOptions::new(FoldAssignment::seeded(5, Seed(9)), Family::Binomial),
     )
     .unwrap();
-    let r = cv_tmle(&fitted.input(&data), &fitted.fold, &TmleOptions::default()).unwrap();
-    let mut out = fitted.mu1.clone();
-    out.extend(&fitted.mu0);
-    out.extend(&fitted.propensity);
-    out.extend(fitted.fold.iter().map(|&f| f as f64));
+    let r = Tmle::new(Estimand::Ate, Family::Binomial)
+        .fit_cross_validated(&fitted.input(&data), fitted.fold())
+        .unwrap();
+    let mut out = fitted.mu1().to_vec();
+    out.extend(fitted.mu0());
+    out.extend(fitted.propensity());
+    out.extend(fitted.fold().iter().map(|&f| f as f64));
     out.extend(tmle_sim::flatten(&r));
     out
 }

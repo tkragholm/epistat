@@ -3,12 +3,13 @@
 
 use epistat_causal::Estimand;
 use epistat_causal::Influence;
-use epistat_causal::aipw::{AipwInput, Variance};
+use epistat_causal::aipw::Variance;
+use epistat_causal::aipw::ArmPredictions;
+use epistat_causal::engine::AipwInput;
 use epistat_causal::tmle::{
-    Fluctuation, OutcomeModel, PropensityBound, Targeting, Tmle, TmleGlmOptions, TmleOptions, tmle,
-    tmle_glm,
+    Fluctuation, OutcomeModel, Targeting, Tmle, TmleFit, default_propensity_bound,
 };
-use epistat_causal::{CaseWeights, ProbabilityBounds};
+use epistat_causal::{CaseWeights, PropensityRule};
 use epistat_glm::Family;
 
 use crate::sim::{Simulated, push_estimate};
@@ -49,78 +50,58 @@ pub const VARIANTS: [Variant; 3] = [
     ),
 ];
 
+/// `tmle`'s default bound of the propensity for the persons of `s`.
+fn tmle_bound(s: &Simulated) -> PropensityRule {
+    PropensityRule::truncate_symmetric(default_propensity_bound(s.y.len()).unwrap())
+}
+
 pub fn run_variant(s: &Simulated, variant: Variant) -> Vec<f64> {
     let (_, fluctuation, model, variance) = variant;
-    let r = tmle_glm(
-        &s.input(),
-        Family::Binomial,
-        &TmleGlmOptions {
-            tmle: TmleOptions {
-                propensity_bound: PropensityBound::Tmle,
-                fluctuation,
-                ..TmleOptions::default()
-            },
-            outcome_model: model,
-            variance,
-            ..Default::default()
-        },
-    )
-    .unwrap();
+    let r = Tmle::new(Estimand::Ate, Family::Binomial)
+        .propensity_rule(tmle_bound(s))
+        .fluctuation(fluctuation)
+        .outcome_model(model)
+        .variance(variance)
+        .fit_data(&s.input())
+        .unwrap();
     flatten(&r)
 }
 
 pub fn run(s: &Simulated, case: Case) -> Vec<f64> {
     let (_, target, fitted, model) = case;
-    let opts = TmleOptions {
-        propensity_bound: PropensityBound::Tmle,
-        ..TmleOptions::default()
-    };
+    let spec = Tmle::new(target, Family::Binomial)
+        .propensity_rule(tmle_bound(s))
+        .outcome_model(model);
     let r = if fitted {
-        tmle_glm(
-            &s.input(),
-            Family::Binomial,
-            &TmleGlmOptions {
-                tmle: TmleOptions {
-                    estimand: target,
-                    ..opts
-                },
-                outcome_model: model,
-                ..Default::default()
-            },
-        )
-        .unwrap()
+        spec.fit_data(&s.input()).unwrap()
     } else {
         let m = s.models();
-        tmle(
-            &AipwInput {
-                outcome: &s.y,
-                treatment: &s.a,
-                mu1: &m.0,
-                mu0: &m.1,
-                propensity: &m.2,
-                weight: Some(CaseWeights::new(&s.weight).expect("weights")),
-                cluster: Some(&s.cluster),
+        spec.fit_predictions(&AipwInput {
+            outcome: &s.y,
+            treatment: &s.a,
+            predictions: ArmPredictions {
+                treated: &m.0,
+                control: &m.1,
             },
-            &TmleOptions {
-                estimand: target,
-                ..opts
-            },
-        )
+            propensity: &m.2,
+            weight: Some(CaseWeights::new(&s.weight).expect("weights")),
+            cluster: Some(&s.cluster),
+        })
         .unwrap()
     };
     flatten(&r)
 }
 
-pub fn flatten(r: &Tmle) -> Vec<f64> {
+pub fn flatten(r: &TmleFit) -> Vec<f64> {
     let mut out = vec![
-        r.n_trimmed as f64,
-        r.n_used as f64,
-        r.propensity_bound.map_or(0.0, ProbabilityBounds::lower),
-        r.range.0,
-        r.range.1,
-        r.score,
+        r.n_truncated() as f64,
+        r.n_used() as f64,
+        r.propensity_bound().map_or(0.0, |b| b.lower()),
+        r.range().0,
+        r.range().1,
+        r.score(),
     ];
-    match r.targeting {
+    match *r.targeting() {
         Targeting::Fluctuation {
             epsilon,
             iterations,
@@ -132,17 +113,17 @@ pub fn flatten(r: &Tmle) -> Vec<f64> {
         Targeting::Weighted { epsilon } => out.extend(epsilon),
         _ => unreachable!("the targetings of this version"),
     }
-    let c = &r.contrast;
+    let c = r.contrast();
     for e in [c.mean1, c.mean0, c.difference].into_iter().chain(c.ratio) {
         push_estimate(&mut out, &e);
     }
-    out.extend(by_person(&r.influence, r.targeted1.len()));
-    for t in r.targeted1.iter().chain(&r.targeted0) {
+    out.extend(by_person(r.influence(), r.targeted1().len()));
+    for t in r.targeted1().iter().chain(r.targeted0()) {
         out.push(t.unwrap_or(f64::NAN));
     }
-    out.extend([r.initial.mean1, r.initial.mean0, r.initial.difference]);
-    out.extend(r.influence.column(0));
-    out.extend(r.influence.column(1));
+    out.extend([r.initial().mean1(), r.initial().mean0(), r.initial().difference()]);
+    out.extend(r.influence().column(0));
+    out.extend(r.influence().column(1));
     out
 }
 
@@ -160,7 +141,9 @@ pub fn by_person(influence: &Influence, n: usize) -> Vec<f64> {
 /// The survival estimator on simulated follow-up of `s`'s persons in five
 /// intervals, with hazards and propensity from simple formulas.
 pub fn run_survival(s: &Simulated, horizon: usize) -> Vec<f64> {
-    use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
+    use epistat_causal::engine::SurvivalInput;
+    use epistat_causal::tmle::survival::TmleSurvival;
+    use epistat_core::OpenProbability;
     use epistat_linalg::Mat;
     use epistat_rng::Stream;
     let n = s.y.len();
@@ -177,7 +160,7 @@ pub fn run_survival(s: &Simulated, horizon: usize) -> Vec<f64> {
     let g: Vec<f64> = (0..n)
         .map(|i| expit(0.4 * s.x[(i, 1)] - 0.5 * s.x[(i, 2)] - 0.1))
         .collect();
-    let mut rng = Stream::seeded(25);
+    let mut rng = Stream::seeded(epistat_causal::Seed(25));
     let (mut time, mut event) = (vec![k; n], vec![false; n]);
     for i in 0..n {
         let (h, c) = if s.a[i] { (&h1, &c1) } else { (&h0, &c0) };
@@ -192,8 +175,11 @@ pub fn run_survival(s: &Simulated, horizon: usize) -> Vec<f64> {
             }
         }
     }
-    let r = tmle_survival(
-        &SurvivalInput {
+    let r = TmleSurvival::new(horizon)
+        .propensity_rule(PropensityRule::truncate_symmetric(
+            OpenProbability::new(0.05).unwrap(),
+        ))
+        .fit_predictions(&SurvivalInput {
             time: &time,
             event: &event,
             treatment: &s.a,
@@ -204,31 +190,24 @@ pub fn run_survival(s: &Simulated, horizon: usize) -> Vec<f64> {
             propensity: &g,
             weight: Some(CaseWeights::new(&s.weight).expect("weights")),
             cluster: Some(&s.cluster),
-        },
-        &SurvivalOptions {
-            propensity_bound: PropensityBound::At(
-                ProbabilityBounds::new(0.05, 1.0 - 0.05).unwrap(),
-            ),
-            ..SurvivalOptions::new(horizon)
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let mut out = vec![
-        r.iterations[0] as f64,
-        r.iterations[1] as f64,
-        r.score[0],
-        r.score[1],
-        r.propensity_bound.unwrap_or(0.0),
-        r.n_trimmed as f64,
+        r.iterations()[0] as f64,
+        r.iterations()[1] as f64,
+        r.score()[0],
+        r.score()[1],
+        r.propensity_bound().unwrap_or(0.0),
+        r.n_trimmed() as f64,
     ];
-    out.extend(r.epsilon.iter().flatten());
-    let c = &r.contrast;
+    out.extend(r.epsilon().iter().flatten());
+    let c = r.contrast();
     for e in [c.mean1, c.mean0, c.difference].into_iter().chain(c.ratio) {
         push_estimate(&mut out, &e);
     }
-    out.extend(by_person(&r.influence, n));
-    out.extend([r.initial.mean1, r.initial.mean0, r.initial.difference]);
-    out.extend(r.influence.column(0));
-    out.extend(r.influence.column(1));
+    out.extend(by_person(r.influence(), n));
+    out.extend([r.initial().mean1(), r.initial().mean0(), r.initial().difference()]);
+    out.extend(r.influence().column(0));
+    out.extend(r.influence().column(1));
     out
 }
