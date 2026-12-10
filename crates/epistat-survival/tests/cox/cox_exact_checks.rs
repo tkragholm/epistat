@@ -184,3 +184,52 @@ fn clogit_rules() {
     .unwrap();
     assert!(none.estimates()[0].is_none());
 }
+
+/// Eighty children in one matched set: no event among the 44 unexposed, so
+/// the likelihood rises without limit in `exposed`, and `young` has a finite
+/// estimate. `clogit(event ~ exposed + young + strata(set))` of R survival
+/// 3.8.13 warns that the coefficient of `exposed` may be infinite and gives
+/// `young` 0.552881022883913 with standard error 0.906010249359345.
+#[test]
+fn clogit_keeps_the_column_that_does_not_diverge() {
+    use epistat_core::{FitError, FitPolicy, Fitted, Table, VarianceKind};
+    use epistat_linalg::design::Terms;
+    use epistat_survival::clogit::Clogit;
+
+    let (n, y) = ([26, 18, 14, 22], [0, 0, 2, 5]);
+    let (mut exposed, mut young, mut event) = (vec![], vec![], vec![]);
+    for cell in 0..4 {
+        for i in 0..n[cell] {
+            exposed.push(f64::from(u8::from(cell >= 2)));
+            young.push(f64::from(u8::from(cell % 2 == 1)));
+            event.push(i32::from(i < y[cell]));
+        }
+    }
+    let set = vec![1; event.len()];
+    let data = Table::builder()
+        .col("event", &event)
+        .col("set", &set)
+        .col("exposed", &exposed)
+        .col("young", &young)
+        .build()
+        .unwrap();
+    let spec = Clogit::new()
+        .outcome("event")
+        .strata("set")
+        .terms(Terms::new().numeric("exposed").numeric("young"));
+    assert!(matches!(spec.fit(&data), Err(FitError::Refused(_))));
+
+    let fit = spec
+        .policy(FitPolicy::strict().accept_separation())
+        .fit(&data)
+        .unwrap();
+    assert_eq!(fit.monotone_columns(), [0]);
+    assert!(!fit.converged());
+    let convergence = fit.diagnostics().convergence().unwrap();
+    assert!(convergence.converged);
+    assert_eq!(fit.estimates()[0], None);
+    let young = fit.estimates()[1].unwrap();
+    let se = fit.se(VarianceKind::ModelBased).unwrap()[1].unwrap();
+    assert!((young - 0.552_881_022_883_913).abs() < 1e-6, "{young}");
+    assert!((se - 0.906_010_249_359_345).abs() < 1e-6, "{se}");
+}
