@@ -205,8 +205,14 @@ mod tests {
             (Error::Invalid { what: "priors" }, Concept::Domain),
             (Error::NoPositiveOutcome, Concept::Empty),
             (Error::MissingFamilies, Concept::Role),
-            (Error::Unsupported { what: "weights" }, Concept::UnsupportedOption),
-            (Error::NotConverged { iterations: 50 }, Concept::NotConverged),
+            (
+                Error::Unsupported { what: "weights" },
+                Concept::UnsupportedOption,
+            ),
+            (
+                Error::NotConverged { iterations: 50 },
+                Concept::NotConverged,
+            ),
             (Error::Saturated, Concept::Numerical),
             (Error::Singular, Concept::Singular),
             (Error::IllConditioned, Concept::Singular),

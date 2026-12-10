@@ -210,9 +210,7 @@ pub mod prelude {
     pub use crate::lognormal::{self, LogNormalFit};
     pub use crate::mtp::{self, Mtp, MtpFit};
     pub use crate::tweedie::{self, TweedieFit};
-    pub use crate::two_part::{
-        self, PartFit, Regularisation, TwoPartFit, TwoPartWarmStart,
-    };
+    pub use crate::two_part::{self, PartFit, Regularisation, TwoPartFit, TwoPartWarmStart};
     pub use crate::{CostModel, CostVariance, LogNormal, Retry, Tweedie, TwoPart};
     pub use epistat_core::prelude::*;
     pub use epistat_linalg::design::{Intercept, Terms};

@@ -67,14 +67,12 @@ use epistat_linalg::design::Coding;
 use epistat_stats::sum::lanes;
 
 use crate::data::CostData;
-use crate::fit::{
-    AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries,
-};
+use crate::fit::{AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries};
 use crate::glm_part::{self, Control, GLM_MAX_ITERATIONS, GLM_TOLERANCE, Rows};
 use crate::matrix_ops::select_rows_ref;
 use crate::tidy::{TableParts, table};
 use crate::utils::{column_mat, linear_predictor};
-use crate::variance::{Inference, CostVariance, standard_errors};
+use crate::variance::{CostVariance, Inference, standard_errors};
 use crate::{Error, check_columns};
 use epistat_glm::diagnostics::residual_df;
 use epistat_simd::math;

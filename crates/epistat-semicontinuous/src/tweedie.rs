@@ -140,14 +140,12 @@ use epistat_linalg::{Mat, MatRef};
 
 use crate::covariance::score_meat;
 use crate::data::CostData;
-use crate::fit::{
-    AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries,
-};
+use crate::fit::{AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries};
 use crate::glm_part::{self, Control, Rows};
 use crate::tidy::{TableParts, table};
 use crate::utils::{add_ridge_to_diagonal, col_slice, linear_predictor, weighted_xtx_ref};
 use crate::utils::{column_mat, column_values, exp_clamped_in_place, solve_linear_system};
-use crate::variance::{Inference, CostVariance, standard_errors, to_covariance};
+use crate::variance::{CostVariance, Inference, standard_errors, to_covariance};
 use crate::{Error, check_columns};
 use epistat_core::{
     Acceptances, Coefficients, Covariance, Diagnostics, EffectScale, Fitted, Glance, Level, Table,

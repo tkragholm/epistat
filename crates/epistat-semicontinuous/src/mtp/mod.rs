@@ -205,8 +205,7 @@ impl Mtp {
             return Err(crate::error::domain("chains", 0.0, "at least 1"));
         }
         let config = self.sampler_config();
-        if config.family_random_effects != FamilyRandomEffects::None && data.family().is_none()
-        {
+        if config.family_random_effects != FamilyRandomEffects::None && data.family().is_none() {
             return Err(Error::MissingFamilies);
         }
         let input = data.to_owned_input();
@@ -307,7 +306,9 @@ impl Fitted for MtpFit {
         Table::builder()
             .col(
                 "parameter",
-                rows.iter().map(|(name, _)| name.clone()).collect::<Vec<String>>(),
+                rows.iter()
+                    .map(|(name, _)| name.clone())
+                    .collect::<Vec<String>>(),
             )
             .col("mean", column(|s| s.mean))
             .col("std_dev", column(|s| s.std_dev))
@@ -327,8 +328,13 @@ impl fmt::Display for MtpFit {
             write!(f, ", largest split R-hat {max:.3}")?;
         }
         writeln!(f)?;
-        let number = |value: Option<f64>| value.map_or_else(|| "NA".to_owned(), |v| format!("{v:.4}"));
-        write!(f, "{:<12} {:>10} {:>10} {:>10} {:>10}", "parameter", "mean", "sd", "2.5%", "97.5%")?;
+        let number =
+            |value: Option<f64>| value.map_or_else(|| "NA".to_owned(), |v| format!("{v:.4}"));
+        write!(
+            f,
+            "{:<12} {:>10} {:>10} {:>10} {:>10}",
+            "parameter", "mean", "sd", "2.5%", "97.5%"
+        )?;
         for (name, summary) in self.parameters() {
             write!(
                 f,

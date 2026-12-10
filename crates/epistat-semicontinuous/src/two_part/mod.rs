@@ -103,16 +103,14 @@ pub use bootstrap::{BootstrapDraws, BootstrapSummary, bootstrap, percentile_inte
 use irls::{GAMMA_LOG_LINK_ETA_CLAMP, PartEstimate, fit_gamma, fit_logit};
 
 use crate::data::CostData;
-use crate::fit::{
-    AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries,
-};
+use crate::fit::{AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries};
 use crate::glm_part;
 use crate::matrix_ops::select_rows_ref;
 use crate::tidy::{TableParts, table};
 #[cfg(feature = "bench-internals")]
 use crate::utils::weighted_xtz;
 use crate::utils::{column_mat, exp_clamped_in_place, inverse_logit_in_place, linear_predictor};
-use crate::variance::{Inference, CostVariance, standard_errors};
+use crate::variance::{CostVariance, Inference, standard_errors};
 use crate::{Error, check_columns};
 use epistat_core::{
     Acceptances, CaseWeights, Coefficients, Concern, Covariance, Diagnostics, EffectScale,
@@ -121,8 +119,8 @@ use epistat_core::{
 use epistat_glm::diagnostics::{pearson_statistic, residual_df};
 #[cfg(any(test, feature = "bench-internals"))]
 use epistat_linalg::Mat;
-use epistat_linalg::design::Coding;
 use epistat_linalg::MatRef;
+use epistat_linalg::design::Coding;
 use epistat_simd::math;
 use epistat_stats::dist::gamma::ln_gamma;
 use std::collections::BTreeSet;
@@ -748,9 +746,8 @@ pub(crate) fn fit_two_part_weighted(
         PartEstimate::InterceptOnly { reason, .. } => Some(*reason),
         _ => None,
     };
-    match logit_intercept_only {
-        Some(InterceptOnly::AllZero) => return Err(Error::NoPositiveOutcome),
-        _ => {}
+    if logit_intercept_only == Some(InterceptOnly::AllZero) {
+        return Err(Error::NoPositiveOutcome);
     }
 
     // A positive row with weight 0 leaves the gamma part.
@@ -948,7 +945,9 @@ pub(crate) fn log_likelihood(
             let mu = mean_pos[i].max(1e-12);
             let scale = mu * phi;
             loglik += wi
-                * ((shape - 1.0) * ln_y[i] + (-(yi / scale)) - ln_gamma(shape) - shape * ln_scale[i]);
+                * ((shape - 1.0) * ln_y[i] + (-(yi / scale))
+                    - ln_gamma(shape)
+                    - shape * ln_scale[i]);
         }
     }
     loglik
@@ -1134,7 +1133,11 @@ mod tests {
             Some(Concern::Separation)
         );
         assert_eq!(
-            error.fit().expect("the refused fit").report.logit_intercept_only,
+            error
+                .fit()
+                .expect("the refused fit")
+                .report
+                .logit_intercept_only,
             Some(InterceptOnly::AllPositive)
         );
     }
@@ -1177,7 +1180,11 @@ mod tests {
             Some(Concern::Separation)
         );
         assert_eq!(
-            error.fit().expect("the refused fit").report.logit_intercept_only,
+            error
+                .fit()
+                .expect("the refused fit")
+                .report
+                .logit_intercept_only,
             Some(InterceptOnly::Separable {
                 minority: 2,
                 columns: 3

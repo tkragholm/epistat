@@ -7,7 +7,7 @@
 //! by `fit_data` from a design matrix has no coding and predicts only from
 //! a design, through [`CostModel::predict_design`] and `predict_mean`.
 
-use epistat_core::{Col, Prediction, Predict, Table};
+use epistat_core::{Col, Predict, Prediction, Table};
 use epistat_linalg::Mat;
 use epistat_linalg::design::Coding;
 
@@ -128,7 +128,11 @@ impl Predict for TweedieFit {
         let estimate = match what {
             Prediction::Response => self.predict_design(x.as_ref())?.mean,
             Prediction::Link => linear(&x, &self.coefficients),
-            _ => return Err(unsupported("a risk or survival prediction from a cost model")),
+            _ => {
+                return Err(unsupported(
+                    "a risk or survival prediction from a cost model",
+                ));
+            }
         };
         Ok(table(&[("estimate", &estimate)], &complete))
     }
@@ -149,7 +153,11 @@ impl Predict for LogNormalFit {
         let estimate = match what {
             Prediction::Response => self.predict_design(x.as_ref())?.mean_positive,
             Prediction::Link => linear(&x, &self.coefficients),
-            _ => return Err(unsupported("a risk or survival prediction from a cost model")),
+            _ => {
+                return Err(unsupported(
+                    "a risk or survival prediction from a cost model",
+                ));
+            }
         };
         Ok(table(&[("estimate", &estimate)], &complete))
     }

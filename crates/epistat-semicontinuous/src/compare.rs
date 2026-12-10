@@ -693,8 +693,7 @@ fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Er
     let tweedie_model = options
         .includes(CandidateModel::Tweedie)
         .then(|| {
-            tweedie::fit(data, tweedie_power, &options.tweedie.controls(), None)
-                .and_then(converged)
+            tweedie::fit(data, tweedie_power, &options.tweedie.controls(), None).and_then(converged)
         })
         .transpose()?;
     let lognormal_model = options
@@ -713,8 +712,14 @@ fn compare(data: &CostData<'_>, options: &Compare) -> Result<ModelComparison, Er
             .as_ref()
             .map(|m| m.predict_design(x))
             .transpose()?,
-        tweedie: tweedie_model.as_ref().map(|m| m.predict_design(x)).transpose()?,
-        lognormal: lognormal_model.as_ref().map(|m| m.predict_design(x)).transpose()?,
+        tweedie: tweedie_model
+            .as_ref()
+            .map(|m| m.predict_design(x))
+            .transpose()?,
+        lognormal: lognormal_model
+            .as_ref()
+            .map(|m| m.predict_design(x))
+            .transpose()?,
     };
     let in_sample = build_in_sample(y, &predictions, tweedie_model.as_ref())?;
     let information_criteria = build_information_criteria(
@@ -909,7 +914,7 @@ fn cross_validate(
 ///
 /// ```
 /// use epistat_linalg::Mat;
-/// use epistat_semicontinuous::{CostData, compare};
+/// use epistat_semicontinuous::{compare, engine::CostData};
 ///
 /// let n = 50;
 /// let x = Mat::from_fn(n, 2, |i, j| if j == 0 { 1.0 } else { i as f64 / 15.0 });
@@ -931,21 +936,22 @@ pub fn select(data: &CostData<'_>, powers: &[f64]) -> Result<Selection, Error> {
 
     let tweedie_candidates = tweedie_candidates(data, powers)?;
 
-    let lognormal_candidate = match lognormal::fit(data, &LogNormalOptions::default()).and_then(converged) {
-        Ok(model) => {
-            let pred = model.predict_design(x)?;
-            let metrics = positive_metrics(data.y(), &pred.mean_positive)?;
-            let ll = lognormal_log_likelihood(x, y, data.weights_column(), &model);
-            // The likelihood is that of the positive rows, so they are its n.
-            let ic = compute_information_criteria(ll, x.ncols(), model.n_used)?;
-            Some(LogNormalCandidate {
-                model,
-                metrics,
-                information_criteria: ic,
-            })
-        }
-        Err(_) => None,
-    };
+    let lognormal_candidate =
+        match lognormal::fit(data, &LogNormalOptions::default()).and_then(converged) {
+            Ok(model) => {
+                let pred = model.predict_design(x)?;
+                let metrics = positive_metrics(data.y(), &pred.mean_positive)?;
+                let ll = lognormal_log_likelihood(x, y, data.weights_column(), &model);
+                // The likelihood is that of the positive rows, so they are its n.
+                let ic = compute_information_criteria(ll, x.ncols(), model.n_used)?;
+                Some(LogNormalCandidate {
+                    model,
+                    metrics,
+                    information_criteria: ic,
+                })
+            }
+            Err(_) => None,
+        };
 
     let recommended = recommend_by_ic(&tweedie_candidates);
 
@@ -1649,7 +1655,8 @@ mod tests {
     #[test]
     fn compare_excludes_lognormal_when_disabled() {
         let s = sample_input(70);
-        let options = Compare::new(SEED).candidates([CandidateModel::TwoPart, CandidateModel::Tweedie]);
+        let options =
+            Compare::new(SEED).candidates([CandidateModel::TwoPart, CandidateModel::Tweedie]);
         let report = compare(&s.data(), &options).expect("comparison");
         let lognormal = |c: &Candidate| *c == Candidate::LogNormal;
         assert!(report.lognormal.is_none());
@@ -1665,7 +1672,8 @@ mod tests {
     #[test]
     fn compare_excludes_two_part_when_disabled() {
         let s = sample_input(70);
-        let options = Compare::new(SEED).candidates([CandidateModel::Tweedie, CandidateModel::LogNormal]);
+        let options =
+            Compare::new(SEED).candidates([CandidateModel::Tweedie, CandidateModel::LogNormal]);
         let report = compare(&s.data(), &options).expect("comparison");
         let two_part = |c: &Candidate| *c == Candidate::TwoPart;
         assert!(!report.in_sample.iter().any(|row| two_part(&row.candidate)));
@@ -1759,8 +1767,7 @@ mod tests {
     #[test]
     fn cross_validate_runs() {
         let s = sample(50, 10.0, 7, 1.0, 0.2);
-        let result =
-            cross_validate(&s.data(), &[1.2, 1.5], &CrossValidate::new(SEED)).expect("cv");
+        let result = cross_validate(&s.data(), &[1.2, 1.5], &CrossValidate::new(SEED)).expect("cv");
         assert_eq!(result.tweedie_candidates.len(), 2);
         assert!(result.folds_used > 0);
         assert!(result.best().is_some());
@@ -1943,7 +1950,9 @@ mod tests {
         let x = Mat::from_fn(n, 1, |_, _| 1.0);
         let y = vec![2.0; n];
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
-        let options = CrossValidate::new(SEED).folds(3).candidates([CandidateModel::Tweedie]);
+        let options = CrossValidate::new(SEED)
+            .folds(3)
+            .candidates([CandidateModel::Tweedie]);
         let cv = cross_validate(&data, &[1.5], &options).expect("cv");
         assert_eq!(cv.constant_folds, 3);
         let metrics = cv.tweedie_candidates[0].metrics;
@@ -2033,7 +2042,10 @@ mod tests {
             Err(Error::Input(_))
         ));
         assert!(cross_validate(&clustered.without_clusters(), &[1.5], &too_many).is_ok());
-        let as_many = options.clone().folds(10).candidates([CandidateModel::TwoPart, CandidateModel::Tweedie]);
+        let as_many = options
+            .clone()
+            .folds(10)
+            .candidates([CandidateModel::TwoPart, CandidateModel::Tweedie]);
         assert_eq!(
             cross_validate(&clustered, &[1.5], &as_many)
                 .expect("cv")

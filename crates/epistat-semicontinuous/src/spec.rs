@@ -196,7 +196,7 @@ impl Default for LogNormal {
 /// The retries of [`TwoPart::stable`] and [`LogNormal::stable`]: from a
 /// ridge of `1e-3`, up to three retries.
 const STABLE_RETRY: Retry = Retry::Ridge {
-                lambda: 1e-3,
+    lambda: 1e-3,
     max_retries: 3,
 };
 
