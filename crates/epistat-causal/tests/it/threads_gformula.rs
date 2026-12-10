@@ -5,7 +5,7 @@
 
 use crate::gformula_sim;
 
-use epistat_causal::gformula::{GFormulaOptions, gformula};
+use epistat_causal::engine::{GFormulaOptions, gformula};
 use epistat_causal::{Bootstrap, Seed};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 use gformula_sim::{complete, covariates, flatten, interventions, simulate};

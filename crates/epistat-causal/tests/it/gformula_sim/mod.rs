@@ -5,10 +5,12 @@
 //! `Y` and a competing event `D`; rows end at an event or at censoring. `Yend`
 //! is an outcome at the last period, NaN elsewhere.
 
-use epistat_causal::gformula::{
-    Action, Competing, Covariate, CovariateKind, GFormula, History, Intervention, Outcome,
-    PersonPeriods, Rule, SimulatedEstimate, Term,
+use epistat_causal::Seed;
+use epistat_causal::engine::{
+    Action, Competing, Covariate, History, Intervention, Outcome, PersonPeriods, Restriction, Rule,
+    Term,
 };
+use epistat_causal::gformula::{CovariateKind, GFormulaFit, SimulatedEstimate};
 use epistat_core::Panel;
 use epistat_rng::Stream;
 
@@ -34,7 +36,7 @@ fn bernoulli(s: &mut Stream, p: f64) -> f64 {
 
 /// `n` persons over `periods` periods.
 pub fn simulate(n: usize, periods: usize, seed: u64) -> Sim {
-    let mut s = Stream::seeded(seed);
+    let mut s = Stream::seeded(Seed(seed));
     let mut sim = Sim {
         id: Vec::new(),
         period: Vec::new(),
@@ -120,7 +122,7 @@ pub fn covariates() -> Vec<Covariate> {
         Covariate {
             kind: CovariateKind::Binary,
             terms: vec![Intercept, Lag(Z, 1), Lag(A, 1), Baseline(0)],
-            restriction: Some(epistat_causal::gformula::Restriction::Absorbing),
+            restriction: Some(Restriction::Absorbing),
         },
         Covariate {
             kind: CovariateKind::Normal,
@@ -232,35 +234,35 @@ impl Sim {
 
 fn push(out: &mut Vec<f64>, e: &SimulatedEstimate) {
     for x in [
-        e.estimate,
-        e.monte_carlo_se,
-        e.se,
-        e.interval.and_then(|i| i.lower),
-        e.interval.and_then(|i| i.upper),
+        e.estimate(),
+        e.monte_carlo_se(),
+        e.se(),
+        e.interval().and_then(|i| i.lower),
+        e.interval().and_then(|i| i.upper),
     ] {
         out.push(x.unwrap_or(f64::NAN));
     }
 }
 
 /// Every number of a result, in a fixed order.
-pub fn flatten(g: &GFormula) -> Vec<f64> {
+pub fn flatten(g: &GFormulaFit) -> Vec<f64> {
     let mut out = Vec::new();
-    for s in &g.strategies {
-        for e in s.value.iter().chain(&s.ratio).chain(&s.difference) {
+    for s in g.strategies() {
+        for e in s.value().iter().chain(s.ratio()).chain(s.difference()) {
             push(&mut out, e);
         }
-        out.push(s.intervened_persons);
-        out.push(s.intervened_person_periods);
+        out.push(s.intervened_persons());
+        out.push(s.intervened_person_periods());
     }
-    for m in g.models.covariates.iter().flatten() {
-        out.extend(&m.coefficients);
-        out.push(m.rmse.unwrap_or(f64::NAN));
+    for m in g.models().covariates().iter().flatten() {
+        out.extend(m.estimates());
+        out.push(m.rmse().unwrap_or(f64::NAN));
     }
-    out.extend(&g.models.outcome.coefficients);
-    if let Some(m) = &g.models.competing {
-        out.extend(&m.coefficients);
+    out.extend(g.models().outcome().estimates());
+    if let Some(m) = g.models().competing() {
+        out.extend(m.estimates());
     }
-    out.extend(g.observed.iter().map(|o| o.unwrap_or(f64::NAN)));
-    out.push(g.failed_replicates as f64);
+    out.extend(g.observed().iter().map(|o| o.unwrap_or(f64::NAN)));
+    out.push(g.failed_replicates() as f64);
     out
 }

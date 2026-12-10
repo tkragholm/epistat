@@ -13,8 +13,8 @@
 use crate::gformula_sim;
 
 use epistat_causal::Level;
-use epistat_causal::gformula::Reference;
-use epistat_causal::gformula::{GFormulaOptions, IntervalMethod, gformula};
+use epistat_causal::engine::{GFormulaOptions, gformula};
+use epistat_causal::gformula::{Comparison, IntervalMethod};
 use epistat_causal::{Bootstrap, Seed};
 use epistat_testkit::Fingerprint;
 use gformula_sim::{complete, covariates, flatten, interventions, simulate};
@@ -70,7 +70,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
                 simulated: Some(2_500),
                 bootstrap: Some(Bootstrap::new(5, Seed(SEED))),
                 interval: IntervalMethod::Normal,
-                reference: Reference::Intervention(1),
+                comparison: Comparison::Intervention(1),
                 ..recorded
             },
         ),

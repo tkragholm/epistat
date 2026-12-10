@@ -2,7 +2,7 @@
 //! one binary.
 
 mod balance_sim;
-//TODO mod gformula_sim;
+mod gformula_sim;
 mod iv_sim;
 //TODO mod mediation_sim;
 mod msm_sim;
@@ -21,7 +21,7 @@ mod balance_checks;
 //TODO mod gformula_checks;
 mod golden_aipw;
 mod golden_balance;
-//TODO mod golden_gformula;
+mod golden_gformula;
 mod golden_iv;
 //TODO mod golden_mediation;
 //TODO mod golden_mediation_marginal;
@@ -70,7 +70,7 @@ mod r_weak_iv;
 mod superlearner_checks;
 mod threads_aipw;
 mod threads_balance;
-//TODO mod threads_gformula;
+mod threads_gformula;
 mod threads_iv;
 //TODO mod threads_mediation;
 //TODO mod threads_mediation_marginal;
