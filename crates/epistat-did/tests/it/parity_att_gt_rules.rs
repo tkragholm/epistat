@@ -22,11 +22,12 @@
 
 use crate::rows;
 
-use epistat_core::InputError;
+use epistat_core::{CellFailure, FitPolicy, InputError};
 use epistat_did::Error;
 use epistat_did::att_gt::{
-    AggteOptions, AggteType, AttGt, AttGtOptions, BasePeriod, ComparisonGroup, Design, Estimator,
-    NuisanceOptions, SkipReason, UnbalancedPanel,
+    Aggregation, AggteType, AttGt, AttGtFit, BasePeriod, CellEstimator as Estimator, Comparison,
+    Design, FitFailure, NuisanceOptions, PoorOverlap, SkipReason, SmallNeverTreated,
+    UnbalancedPanel,
 };
 use epistat_testkit::load_json;
 use rows::Obs;
@@ -155,52 +156,48 @@ const fn design(run: &Run) -> Design {
     }
 }
 
-fn options(run: &Run, ridge: f64) -> AttGtOptions {
-    AttGtOptions {
-        estimator: match run.est_method.as_str() {
-            "dr" => Estimator::DoublyRobust,
-            "ipw" => Estimator::InverseProbabilityWeighting,
-            "reg" => Estimator::OutcomeRegression,
-            other => panic!("no estimator {other}"),
-        },
-        comparison_group: match run.control_group.as_str() {
-            "nevertreated" => ComparisonGroup::NeverTreated,
-            _ => ComparisonGroup::NotYetTreated,
-        },
-        base_period: match run.base_period.as_str() {
-            "varying" => BasePeriod::Varying,
-            _ => BasePeriod::Universal,
-        },
-        anticipation: i64::from(run.anticipation),
-        unbalanced: if run.allow_unbalanced_panel {
-            UnbalancedPanel::RepeatedCrossSection
-        } else {
-            UnbalancedPanel::Balance
-        },
-        nuisance: NuisanceOptions {
-            ridge,
-            ..NuisanceOptions::default()
-        },
-        ..AttGtOptions::default()
-    }
+/// The run's options, with failed cells skipped as `att_gt` sets them to NA.
+fn options(run: &Run, ridge: f64) -> AttGt {
+    AttGt::new(match run.control_group.as_str() {
+        "nevertreated" => Comparison::NeverTreated,
+        _ => Comparison::NotYetTreated,
+    })
+    .cells(CellFailure::Skip)
+    .estimator(match run.est_method.as_str() {
+        "dr" => Estimator::DoublyRobust,
+        "ipw" => Estimator::InverseProbabilityWeighting,
+        "reg" => Estimator::OutcomeRegression,
+        other => panic!("no estimator {other}"),
+    })
+    .base_period(match run.base_period.as_str() {
+        "varying" => BasePeriod::Varying,
+        _ => BasePeriod::Universal,
+    })
+    .anticipation(i64::from(run.anticipation))
+    .unbalanced(if run.allow_unbalanced_panel {
+        UnbalancedPanel::RepeatedCrossSection
+    } else {
+        UnbalancedPanel::Balance
+    })
+    .nuisance(NuisanceOptions::new().ridge(ridge))
 }
 
 /// The doubly robust panel cells keep the crate's default ridge; the other
 /// routes have none, as R has none.
 fn ridge(run: &Run) -> f64 {
     if run.est_method == "dr" && run.panel {
-        NuisanceOptions::default().ridge
+        *NuisanceOptions::new().get_ridge()
     } else {
         0.0
     }
 }
 
-fn estimate(rows: &[Row], run: &Run) -> AttGt {
+fn estimate(rows: &[Row], run: &Run) -> AttGtFit {
     rows::fit_design(&observations(rows), design(run), &options(run, ridge(run)))
         .unwrap_or_else(|error| panic!("{} {}: {error}", run.est_method, run.base_period))
 }
 
-fn check(label: &str, out: &AttGt, run: &Run) {
+fn check(label: &str, out: &AttGtFit, run: &Run) {
     let expected: Vec<usize> = (0..run.group.len())
         .filter(|&i| run.se[i].is_some())
         .collect();
@@ -321,13 +318,9 @@ fn aggregates_with_max_e_on_gapped_periods_match_aggte() {
             (AggteType::Dynamic, &aggregates.dynamic),
         ] {
             let got = out
-                .aggregate(&AggteOptions {
-                    aggregation,
-                    max_e: Some(1),
-                    ..AggteOptions::default()
-                })
+                .aggregate(&Aggregation::new(aggregation).max_e(1))
                 .expect("aggte");
-            let overall = got.overall.expect("overall").estimate;
+            let overall = *got.overall().expect("overall");
             let label = format!("gaps {index} {aggregation:?}");
             let overall_se = overall.se.expect("se");
             assert!(
@@ -344,7 +337,7 @@ fn aggregates_with_max_e_on_gapped_periods_match_aggte() {
             let points: Vec<usize> = (0..want.egt.len())
                 .filter(|&i| want.se_egt[i].is_some())
                 .collect();
-            let keys: Vec<i64> = got.points.iter().map(|point| point.key).collect();
+            let keys: Vec<i64> = got.points().iter().map(|point| point.key).collect();
             if aggregation != AggteType::Simple {
                 assert_eq!(
                     keys,
@@ -355,7 +348,7 @@ fn aggregates_with_max_e_on_gapped_periods_match_aggte() {
                     "{label}: keys"
                 );
             }
-            for (point, &i) in got.points.iter().zip(&points) {
+            for (point, &i) in got.points().iter().zip(&points) {
                 assert!(
                     (point.estimate.estimate - want.att_egt[i]).abs() < ESTIMATE_TOLERANCE,
                     "{label}"
@@ -468,7 +461,7 @@ fn cells_without_overlap_are_left_out_as_att_gt_does() {
             .map(|i| (run.group[i], run.t[i]))
             .collect();
         assert_eq!(refused, na, "overlap {index}: refused cells");
-        let overlaps = |fit: &AttGt| -> Vec<(i64, i64, Option<f64>)> {
+        let overlaps = |fit: &AttGtFit| -> Vec<(i64, i64, Option<f64>)> {
             fit.cells()
                 .iter()
                 .filter_map(|cell| Some((cell.group, cell.time, cell.overlap?.max_propensity)))
@@ -478,13 +471,16 @@ fn cells_without_overlap_are_left_out_as_att_gt_does() {
             let tripped = score.is_none_or(|score| score >= 0.999);
             assert_eq!(tripped, group == 3, "overlap {index}: {score:?}");
         }
+        // Without the check, cohort 3's covariate separates it from the
+        // comparators; `glm` fits on through that, and so does this fit when
+        // the nuisance policy accepts separation.
+        let unchecked = options(run, ridge(run)).poor_overlap(PoorOverlap::Accept);
         let all = rows::fit_design(
             &observations(&reference.overlap),
             design(run),
-            &AttGtOptions {
-                refuse_poor_overlap: false,
-                ..options(run, ridge(run))
-            },
+            &unchecked
+                .clone()
+                .nuisance_policy(FitPolicy::strict().accept_separation()),
         )
         .expect("fit");
         assert_eq!(
@@ -492,6 +488,20 @@ fn cells_without_overlap_are_left_out_as_att_gt_does() {
             rows::cells(&out).len() + refused.len()
         );
         assert_eq!(overlaps(&all), overlaps(&out));
+        // The default policy leaves those cells out as separated.
+        let strict =
+            rows::fit_design(&observations(&reference.overlap), design(run), &unchecked)
+                .expect("fit");
+        let separated: Vec<(i32, i32)> = strict
+            .cells()
+            .iter()
+            .filter(|cell| cell.skipped == Some(SkipReason::FitFailed(FitFailure::Separation)))
+            .map(|cell| {
+                let small = |v: i64| i32::try_from(v).expect("a period");
+                (small(cell.group), small(cell.time))
+            })
+            .collect();
+        assert_eq!(separated, refused, "overlap {index}: separated cells");
     }
 }
 
@@ -518,14 +528,12 @@ fn a_small_never_treated_group_is_refused_as_att_gt_refuses_it() {
             .copied()
             .collect();
         let observations = observations(&rows);
-        let options = AttGtOptions {
-            estimator: Estimator::DoublyRobust,
-            comparison_group: match case.control_group.as_str() {
-                "nevertreated" => ComparisonGroup::NeverTreated,
-                _ => ComparisonGroup::NotYetTreated,
-            },
-            ..options(template, 1e-8)
-        };
+        let options = options(template, 1e-8)
+            .estimator(Estimator::DoublyRobust)
+            .comparison(match case.control_group.as_str() {
+                "nevertreated" => Comparison::NeverTreated,
+                _ => Comparison::NotYetTreated,
+            });
         let result = rows::fit_design(&observations, design(template), &options);
         if case.error.is_empty() {
             assert!(result.is_ok(), "{} kept: {result:?}", case.keep);
@@ -545,10 +553,7 @@ fn a_small_never_treated_group_is_refused_as_att_gt_refuses_it() {
                     .to_string()
                     .contains("never-treated group is too small")
             );
-            let relaxed = AttGtOptions {
-                refuse_small_never_treated: false,
-                ..options
-            };
+            let relaxed = options.small_never_treated(SmallNeverTreated::Accept);
             assert!(rows::fit_design(&observations, design(template), &relaxed).is_ok());
         }
     }
@@ -561,18 +566,16 @@ fn a_balanced_panel_gives_the_same_bits_under_every_unbalanced_rule() {
     let reference = reference();
     let run = &reference.methods_panel[0];
     let observations = observations(&reference.balanced);
-    let fits: Vec<AttGt> = [
+    let fits: Vec<AttGtFit> = [
         UnbalancedPanel::Balance,
         UnbalancedPanel::RepeatedCrossSection,
         UnbalancedPanel::PerCell,
     ]
     .into_iter()
     .map(|unbalanced| {
-        let options = AttGtOptions {
-            estimator: Estimator::InverseProbabilityWeighting,
-            unbalanced,
-            ..options(run, 0.0)
-        };
+        let options = options(run, 0.0)
+            .estimator(Estimator::InverseProbabilityWeighting)
+            .unbalanced(unbalanced);
         rows::fit(&observations, &options).expect("fit")
     })
     .collect();
@@ -614,20 +617,14 @@ fn mpdta() -> Vec<Obs> {
         .collect()
 }
 
-fn mpdta_options(
-    comparison_group: ComparisonGroup,
-    base_period: BasePeriod,
-    anticipation: i64,
-) -> AttGtOptions {
-    AttGtOptions {
-        comparison_group,
-        base_period,
-        anticipation,
-        ..AttGtOptions::default()
-    }
+fn mpdta_options(comparison: Comparison, base_period: BasePeriod, anticipation: i64) -> AttGt {
+    AttGt::new(comparison)
+        .cells(CellFailure::Skip)
+        .base_period(base_period)
+        .anticipation(anticipation)
 }
 
-fn check_mpdta(label: &str, out: &AttGt, run: &MpdtaRun) {
+fn check_mpdta(label: &str, out: &AttGtFit, run: &MpdtaRun) {
     let expected: Vec<usize> = (0..run.group.len())
         .filter(|&i| run.se[i].is_some())
         .collect();
@@ -653,8 +650,8 @@ fn anticipation_matches_att_gt_on_mpdta() {
     let reference = reference();
     let rows = mpdta();
     let runs = [
-        (ComparisonGroup::NeverTreated, BasePeriod::Varying),
-        (ComparisonGroup::NotYetTreated, BasePeriod::Universal),
+        (Comparison::NeverTreated, BasePeriod::Varying),
+        (Comparison::NotYetTreated, BasePeriod::Universal),
     ];
     for ((comparison, base), run) in runs.into_iter().zip(&reference.mpdta_anticipation) {
         let out = rows::fit(&rows, &mpdta_options(comparison, base, 1)).expect("fit");
@@ -691,7 +688,7 @@ fn the_varying_base_matches_att_gt_on_mpdta() {
     let rows = mpdta();
     let out = rows::fit(
         &rows,
-        &mpdta_options(ComparisonGroup::NeverTreated, BasePeriod::Varying, 0),
+        &mpdta_options(Comparison::NeverTreated, BasePeriod::Varying, 0),
     )
     .expect("fit");
     let estimates = rows::cells(&out);
