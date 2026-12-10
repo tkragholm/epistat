@@ -212,6 +212,7 @@ use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use crate::error::{Error, ORIGIN};
 use crate::methods::staggered::StaggeredPanel;
 
+use epistat_kernels::math;
 use epistat_stats::sum::lanes;
 use fit::{Data, Opts, Start};
 use panel::Grid;
@@ -696,7 +697,7 @@ pub(crate) fn resolve(
     };
     let eta_omega = match options.eta_omega {
         Some(v) => positive(v, "eta_omega")?,
-        None => ((treated * post) as f64).powf(0.25),
+        None => math::pow((treated * post) as f64, 0.25),
     };
     let eta_lambda = positive(options.eta_lambda, "eta_lambda")?;
     let zeta_omega = match options.zeta_omega {

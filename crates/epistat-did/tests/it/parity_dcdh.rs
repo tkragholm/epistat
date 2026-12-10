@@ -31,6 +31,7 @@
 use crate::switching;
 
 use epistat_did::{Dcdh, DcdhEffectsEqual, DcdhSwitchers, DcdhTerm};
+use epistat_kernels::math;
 use epistat_linalg::{Attempt, Mat, Method, solve};
 use epistat_testkit::{Tolerance, load_json};
 use serde::Deserialize;
@@ -343,7 +344,7 @@ fn p_tolerance(b: &[f64], v: &[Vec<f64>], tol: f64) -> f64 {
         .iter()
         .fold((0.0_f64, f64::INFINITY), |(a, z), &v| (a.max(v), z.min(v)));
     let norm_m = (0..k)
-        .map(|i| b[i].abs().max(v[i][i].sqrt()).powi(2))
+        .map(|i| math::powi(b[i].abs().max(v[i][i].sqrt()), 2))
         .sum::<f64>()
         .sqrt();
     let q = norm_m / small.sqrt();

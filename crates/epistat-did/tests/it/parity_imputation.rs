@@ -69,6 +69,7 @@ use epistat_did::{
     Imputation, ImputationFit, ImputationTerm, PretrendPeriods, TwoStage, TwoStageForm,
 };
 use epistat_glm::Absorb;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{Tolerance, assert_close_to, load_json};
 use serde::Deserialize;
@@ -273,7 +274,7 @@ fn rms_centred(values: &[f64], weight: &[f64], fit: &[bool]) -> f64 {
     let mut ss = 0.0;
     for i in 0..values.len() {
         if fit[i] {
-            ss += weight[i] * (values[i] - mean).powi(2);
+            ss += weight[i] * math::powi(values[i] - mean, 2);
         }
     }
     (ss / sw).sqrt()
@@ -471,7 +472,7 @@ fn imputation_matches_the_exact_values_and_did_imputation() {
                 for i in 0..v.len() {
                     if b.fit[i] && b.used[i] {
                         v0 += v[i].abs();
-                        adjusted_ss += b.weight[i] * out.residualised()[i].unwrap().powi(2);
+                        adjusted_ss += b.weight[i] * math::powi(out.residualised()[i].unwrap(), 2);
                     }
                 }
                 let bound = r / b.lambda.full_plus.sqrt() * adjusted_ss.sqrt()
@@ -653,7 +654,7 @@ fn did2s_matches_the_exact_values_and_the_package() {
                         w_k += b.weight[i];
                     }
                     if b.fit[i] && b.used[i] {
-                        uu += b.weight[i] * out.residualised()[i].unwrap().powi(2);
+                        uu += b.weight[i] * math::powi(out.residualised()[i].unwrap(), 2);
                         wh += b.weight[i] * h[i].abs();
                     }
                 }

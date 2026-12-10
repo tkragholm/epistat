@@ -43,6 +43,7 @@ use epistat_did::engine::{
     SwitchingPanel, dcdh_by, dcdh_by_path, dcdh_design, dcdh_heterogeneity, first_switch_dates,
 };
 use epistat_did::{Dcdh, DcdhFit, DcdhSwitchers, DcdhTerm};
+use epistat_kernels::math;
 use epistat_linalg::{Attempt, Mat, Method, solve};
 use epistat_testkit::{Tolerance, load_json};
 use serde::Deserialize;
@@ -491,7 +492,7 @@ fn p_tolerance(b: &[f64], v: &[Vec<f64>], tol: f64) -> f64 {
         .iter()
         .fold((0.0_f64, f64::INFINITY), |(a, z), &v| (a.max(v), z.min(v)));
     let norm_m = (0..k)
-        .map(|i| b[i].abs().max(v[i][i].sqrt()).powi(2))
+        .map(|i| math::powi(b[i].abs().max(v[i][i].sqrt()), 2))
         .sum::<f64>()
         .sqrt();
     let q = norm_m / small.sqrt();
@@ -1049,8 +1050,8 @@ fn bootstrap_matches_did_multiplegt_dyn() {
         for (i, col) in columns.iter().enumerate() {
             let s = sd(col);
             let mean = col.iter().sum::<f64>() / col.len() as f64;
-            let m4 = col.iter().map(|v| (v - mean).powi(4)).sum::<f64>() / col.len() as f64;
-            let kurtosis = m4 / s.powi(4);
+            let m4 = col.iter().map(|v| math::powi(v - mean, 4)).sum::<f64>() / col.len() as f64;
+            let kurtosis = m4 / math::powi(s, 4);
             let bound = 4.0 * s * ((kurtosis - 1.0) / (2.0 * case.reps as f64)).sqrt();
             let got = own.effects[i].estimate.and_then(|e| e.se).expect("se");
             eprintln!(

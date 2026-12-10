@@ -1081,7 +1081,7 @@ mod tests {
             let rows: Vec<f64> = (lo..hi).map(|r| delta[r]).collect();
             let n = usize_to_f64(rows.len());
             let mean = rows.iter().sum::<f64>() / n;
-            let ss = rows.iter().map(|v| (v - mean).powi(2)).sum::<f64>();
+            let ss = rows.iter().map(|v| math::powi(v - mean, 2)).sum::<f64>();
             (mean, ss / (n * n))
         };
         let (mean0, hc0) = comparators(2, 10);
@@ -1209,7 +1209,7 @@ mod tests {
             let rare = uniform() < if case { 0.05 } else { 0.0005 };
             design.extend_from_slice(&[
                 age,
-                (age - 2.0).max(0.0).powi(3) / 9.0,
+                math::powi((age - 2.0).max(0.0), 3) / 9.0,
                 f64::from(u8::from(rare)),
             ]);
             treated.push(case);

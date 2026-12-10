@@ -1,6 +1,7 @@
 use epistat_linalg::Mat;
 
 use super::*;
+use epistat_kernels::math;
 
 /// Two treated units and two controls, by hand. Treated 0 has $Y_0$, treated
 /// 1 does not; control 2 has $Y_0$, control 3 does not. The values are
@@ -76,7 +77,7 @@ fn saturated_logistic_fits_are_the_group_shares() {
     let pre: Vec<Option<f64>> = (0..n)
         .map(|i| ((i % 7) < 3 + 2 * usize::from(group[i])).then_some(i as f64 * 0.1))
         .collect();
-    let post: Vec<f64> = (0..n).map(|i| (i as f64 * 0.37).sin()).collect();
+    let post: Vec<f64> = (0..n).map(|i| math::sin(i as f64 * 0.37)).collect();
     let x = Mat::from_fn(n, 1, |i, _| f64::from(u8::from(group[i])));
     let data = MissingData::builder(&treated, &pre, &post)
         .covariates(x.as_ref())

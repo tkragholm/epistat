@@ -7,6 +7,7 @@ use epistat_did::{Twfe, TwfeForm};
 use epistat_glm::engine::FeolsData;
 use epistat_glm::{Absorb, Feols, FeolsVcov, FixedEffects, Singletons, Ssc};
 use epistat_inference::{ClusterRule, Clusters};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{assert_same_on_threads, load_json};
 use serde::Deserialize;
@@ -349,7 +350,7 @@ fn covariance_bound(case: &Case, x: Option<&Mat<f64>>) -> (Vec<f64>, f64, f64) {
     let rms = |v: &dyn Fn(usize) -> f64| {
         let mean: f64 = (0..m).map(|k| w[k] * v(rows[k])).sum::<f64>() / tw;
         ((0..m)
-            .map(|k| w[k] * (v(rows[k]) - mean).powi(2))
+            .map(|k| w[k] * math::powi(v(rows[k]) - mean, 2))
             .sum::<f64>()
             / tw)
             .sqrt()

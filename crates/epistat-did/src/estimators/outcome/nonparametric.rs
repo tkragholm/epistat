@@ -104,8 +104,10 @@ impl LocalLinearOutcome {
     fn refill_bandwidths(self, train_design: MatRef<'_, f64>, out: &mut Vec<f64>) {
         let row_count = train_design.nrows();
         let feature_count = train_design.ncols().saturating_sub(1);
-        let sample_scale = crate::util::usize_to_f64(row_count)
-            .powf(-1.0 / (crate::util::usize_to_f64(feature_count) + 4.0));
+        let sample_scale = math::pow(
+            crate::util::usize_to_f64(row_count),
+            -1.0 / (crate::util::usize_to_f64(feature_count) + 4.0),
+        );
         out.clear();
         out.reserve(feature_count.saturating_sub(out.capacity()));
 

@@ -7,6 +7,7 @@ use epistat_did::att_gt::{AttGt, Comparison, SmallNeverTreated};
 use epistat_did::engine::{StaggeredPanel, TwoPeriodData};
 use epistat_did::two_period::{TwoPeriod, TwoPeriodEstimator};
 use epistat_did::{Error, cohort_from_r};
+use epistat_kernels::math;
 use epistat_linalg::MatRef;
 
 /// Eight units: whether treated, the outcome at the earlier and later
@@ -81,7 +82,8 @@ fn a_panel_given_by_its_changes_is_the_long_panel() {
     let m = comparators.len() as f64;
     let mean = |f: &dyn Fn(usize) -> f64| comparators.iter().map(|&i| f(i)).sum::<f64>() / m;
     let (x_bar, y_bar) = (mean(&|i| X[i]), mean(&|i| change[i]));
-    let slope = mean(&|i| (X[i] - x_bar) * (change[i] - y_bar)) / mean(&|i| (X[i] - x_bar).powi(2));
+    let slope =
+        mean(&|i| (X[i] - x_bar) * (change[i] - y_bar)) / mean(&|i| math::powi(X[i] - x_bar, 2));
     let treated: Vec<usize> = (0..n).filter(|&i| TREATED[i]).collect();
     let att = treated
         .iter()

@@ -71,7 +71,7 @@ impl MultinomialProblem {
         for feature_index in 1..design.ncols() {
             for class_index in 0..self.class_count {
                 let index = param_index(feature_index, class_index, self.class_count);
-                loss += (0.5 * self.ridge) * params[index].powi(2);
+                loss += (0.5 * self.ridge) * (params[index] * params[index]);
                 gradient[index] += self.ridge * params[index];
             }
         }

@@ -435,6 +435,7 @@ pub(super) fn normalize_weights(weights: &[f64]) -> Result<Vec<f64>, DrDidError>
 mod tests {
     use super::*;
     use crate::types::{DidCell, TimePeriod, TreatmentGroup};
+    use epistat_kernels::math;
     use epistat_rng::Stream;
 
     fn rc_row(treated: bool, post_period: bool, outcome: f64, x1: f64) -> DrDidRepeatedObservation {
@@ -627,7 +628,7 @@ mod tests {
             estimates.iter().map(|e| e.att).sum::<f64>() / crate::util::usize_to_f64(draws);
         let rmse = (estimates
             .iter()
-            .map(|e| (e.att - true_att).powi(2))
+            .map(|e| math::powi(e.att - true_att, 2))
             .sum::<f64>()
             / crate::util::usize_to_f64(draws))
         .sqrt();

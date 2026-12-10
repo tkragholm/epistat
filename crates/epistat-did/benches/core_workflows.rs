@@ -5,6 +5,7 @@ use epistat_did::did_cc::Assumption;
 use epistat_did::engine::{StaggeredPanel, TwoPeriodData};
 use epistat_did::two_period::{NuisanceOptions, TwoPeriodEstimator};
 use epistat_did::{CrossFitting, DidCc, TwoPeriod};
+use epistat_kernels::math;
 use epistat_linalg::MatRef;
 
 fn usize_to_f64(value: usize) -> f64 {
@@ -66,7 +67,7 @@ fn build_drdid_panel_rows(num_units: usize, num_covariates: usize) -> TwoPeriodC
             let covariates = (0..num_covariates)
                 .map(|covariate_index| {
                     let covariate_index_f64 = usize_to_f64(covariate_index);
-                    (unit_index_f64 * (covariate_index_f64 + 1.0)).sin()
+                    math::sin(unit_index_f64 * (covariate_index_f64 + 1.0))
                 })
                 .collect::<Vec<_>>();
             let baseline = unit_index_f64.rem_euclid(23.0) * 0.1;
@@ -180,13 +181,13 @@ fn build_improved_repeated_rows(num_units_per_period: usize) -> TwoPeriodColumns
     for post_period in [false, true] {
         for unit_index in 0..num_units_per_period {
             let unit_f = usize_to_f64(unit_index + 1);
-            let x1 = (0.013 * unit_f).sin();
-            let x2 = (0.021 * unit_f).cos();
+            let x1 = math::sin(0.013 * unit_f);
+            let x2 = math::cos(0.021 * unit_f);
             let score = 0.4f64 * x1 - 0.25 * x2 + if post_period { 0.12 } else { -0.08 };
             let treated = score > 0.0;
             let base = (1.2f64 * x1 + 1.8) - 0.7 * x2 + if post_period { 0.9 } else { 0.0 };
             let treatment_effect = if treated && post_period { 1.5 } else { 0.0 };
-            let noise = (0.033 * unit_f).sin() * 0.1;
+            let noise = math::sin(0.033 * unit_f) * 0.1;
             rows.push((
                 treated,
                 post_period,

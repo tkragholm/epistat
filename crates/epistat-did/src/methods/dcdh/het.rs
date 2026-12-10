@@ -12,6 +12,7 @@ use crate::error::Error;
 
 use super::panel::{index_of, ordered, prepare};
 use super::{Dcdh, SwitchingPanel, counts, domain, validate};
+use epistat_kernels::math;
 
 /// One coefficient of [`dcdh_heterogeneity`](crate::engine::dcdh_heterogeneity).
 #[non_exhaustive]
@@ -331,7 +332,7 @@ fn within_hc2(
             }
         }
         let h = w / w_cell[cell[r]] + w * quad;
-        let omega = (w * e).powi(2) / (1.0 - h);
+        let omega = math::powi(w * e, 2) / (1.0 - h);
         for p in 0..k {
             for q in 0..k {
                 meat[p * k + q] += omega * xt[r][p] * xt[r][q];

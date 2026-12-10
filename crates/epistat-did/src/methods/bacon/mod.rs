@@ -102,6 +102,7 @@ use epistat_linalg::{Mat, MatRef};
 
 use crate::error::Error;
 use crate::methods::staggered::StaggeredPanel;
+use epistat_kernels::math;
 use epistat_stats::sum::{compensated, lanes};
 
 /// The rows of the decomposition, with the treatment of each row.
@@ -418,7 +419,7 @@ fn decompose_rows(panel: &Rows<'_>) -> Result<BaconDecomposition, Error> {
                             let s = n_k_rows / (n_k_rows + n_l_rows);
                             let v = s * (1.0 - s) * d_k * (1.0 - d_k);
                             (
-                                (n_k_rows + n_l_rows).powi(2) * v,
+                                math::powi(n_k_rows + n_l_rows, 2) * v,
                                 BaconKind::TreatedVsUntreated,
                             )
                         }
@@ -427,7 +428,7 @@ fn decompose_rows(panel: &Rows<'_>) -> Result<BaconDecomposition, Error> {
                             let v = s * (1.0 - s) * (d_k - d_l) / (1.0 - d_l) * (1.0 - d_k)
                                 / (1.0 - d_l);
                             (
-                                ((n_k_rows + n_l_rows) * (1.0 - d_l)).powi(2) * v,
+                                math::powi((n_k_rows + n_l_rows) * (1.0 - d_l), 2) * v,
                                 BaconKind::EarlierVsLaterTreated,
                             )
                         }
@@ -441,7 +442,7 @@ fn decompose_rows(panel: &Rows<'_>) -> Result<BaconDecomposition, Error> {
                             } else {
                                 BaconKind::LaterVsEarlierTreated
                             };
-                            (((n_e + n_a) * d_e).powi(2) * v, kind)
+                            (math::powi((n_e + n_a) * d_e, 2) * v, kind)
                         }
                     };
                     let w = window(&rows);
@@ -571,7 +572,7 @@ fn controlled(
             // weight; R's lm keeps the column by dropping a dummy instead and
             // multiplies its coefficient by the zero variance.
             let a_part = if bd.is_some() { (1.0 - rsq) * vd } else { 0.0 };
-            let weight = (m as f64).powi(2) * (a_part + vdp);
+            let weight = math::powi(m as f64, 2) * (a_part + vdp);
             // As in R, an aliased B_b leaves the estimate undefined.
             let estimate = match (bd, bb) {
                 (Some(bd), Some(bb)) => Some((a_part * bd + vdp * bb) / (a_part + vdp)),

@@ -18,6 +18,7 @@
 use epistat_glm::engine::FeolsData;
 use epistat_glm::{Absorb, Feols, FeolsVcov, FixedEffects, Singletons, Ssc};
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 pub const EPS: f64 = f64::EPSILON;
@@ -76,7 +77,7 @@ pub fn feols_bound(
     let rms = |v: &dyn Fn(usize) -> f64| {
         let mean = mean_of(v);
         ((0..m)
-            .map(|k| w[k] * (v(rows[k]) - mean).powi(2))
+            .map(|k| w[k] * math::powi(v(rows[k]) - mean, 2))
             .sum::<f64>()
             / tw)
             .sqrt()
