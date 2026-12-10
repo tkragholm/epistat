@@ -10,9 +10,10 @@
 use epistat_linalg::basis::{
     BSpline, NaturalSpline, RestrictedCubic, harrell_knots, natural_spline_knots,
 };
-use epistat_linalg::design::{from_columns, independent_columns};
+use epistat_core::{Concept, Table};
+use epistat_linalg::design::{Design, Intercept, Terms, independent_columns};
 use epistat_linalg::{
-    Attempt, Mat, congruence, inverse, small, solve, weighted_gram, weighted_xtz,
+    Attempt, Error, Mat, congruence, inverse, small, solve, weighted_gram, weighted_xtz,
 };
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -21,9 +22,9 @@ const WEIGHTS: [f64; 6] = [1.0, 0.5, 2.0, 1.0, 0.25, 1.0];
 
 /// The code of a bad column among several: an empty column differs in length
 /// from the others, so it is a length error.
-fn several(bad: BadInput) -> &'static str {
+fn several(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
@@ -35,13 +36,26 @@ fn columns(bad: BadInput) -> bool {
 
 /// A design with an intercept and the column `X`.
 fn design() -> Mat<f64> {
-    from_columns(&[&X], true).unwrap()
+    let table = Table::builder().col("x", &X).build().unwrap();
+    let terms = Terms::new().numeric("x");
+    Design::build(&terms, &table, Intercept::Included)
+        .unwrap()
+        .x()
+        .to_owned()
+}
+
+/// The design of the numeric columns `a` and `b`, without an intercept.
+fn design_of(a: &[f64], b: &[f64]) -> Result<Design, epistat_linalg::Error> {
+    let table = Table::builder().col("a", a).col("b", b).build()?;
+    Design::build(&Terms::new().numeric("a").numeric("b"), &table, Intercept::Excluded)
 }
 
 #[test]
 fn designs_and_products_refuse_bad_columns() {
-    assert_rejects_bad_input_with_codes("from_columns", BadInput::code, |bad| {
-        columns(bad).then(|| from_columns(&[&bad.column(&X), &X], false))
+    // An empty column differs in length from the other, so the table
+    // refuses it as a length error, as the other spoiled lengths.
+    assert_rejects_bad_input_with_codes("Design::build", several, |bad| {
+        columns(bad).then(|| design_of(&bad.column(&X), &X))
     });
     let x = design();
     assert_rejects_bad_input_with_codes("weighted_gram", several, |bad| {
@@ -52,7 +66,7 @@ fn designs_and_products_refuse_bad_columns() {
     });
     assert_rejects_bad_input_with_codes(
         "weighted_xtz z",
-        |_| "input.length",
+        |_| Concept::Length,
         |bad| {
             matches!(bad, BadInput::Empty | BadInput::Mismatched)
                 .then(|| weighted_xtz(x.as_ref(), &WEIGHTS, &bad.column(&X)))
@@ -72,11 +86,11 @@ fn solves_refuse_a_right_hand_side_of_another_length() {
         Mat::from_fn(column.len(), 1, |i, _| column[i])
     };
     let shape = |bad: BadInput| matches!(bad, BadInput::Empty | BadInput::Mismatched);
-    let length = |_: BadInput| "input.length";
+    let length = |_: BadInput| Concept::Length;
     let solvable = |bad: BadInput| bad != BadInput::Unsorted;
     let checked = |bad: BadInput| match bad {
-        BadInput::Nan | BadInput::Infinite => "input.not_finite",
-        _ => "input.length",
+        BadInput::Nan | BadInput::Infinite => Concept::NotFinite,
+        _ => Concept::Length,
     };
     assert_rejects_bad_input_with_codes("solve", checked, |bad| {
         solvable(bad).then(|| solve(a.as_ref(), rhs(bad).as_ref(), &Attempt::SYMMETRIC))
@@ -89,7 +103,7 @@ fn solves_refuse_a_right_hand_side_of_another_length() {
     });
     assert_rejects_bad_input_with_codes(
         "solve matrix",
-        |_| "input.not_finite",
+        |_| Concept::NotFinite,
         |bad| {
             matches!(bad, BadInput::Nan | BadInput::Infinite).then(|| {
                 let mut spoiled = a.clone();
@@ -104,11 +118,15 @@ fn solves_refuse_a_right_hand_side_of_another_length() {
     );
     assert_rejects_bad_input_with_codes(
         "solve attempts",
-        |_| "linalg.no_attempts",
+        |_| Concept::Empty,
         |bad| {
             (bad == BadInput::Empty)
                 .then(|| solve(a.as_ref(), Mat::<f64>::ones(3, 1).as_ref(), &[]))
         },
+    );
+    assert_eq!(
+        solve(a.as_ref(), Mat::<f64>::ones(3, 1).as_ref(), &[]).unwrap_err(),
+        Error::NoAttempts
     );
     assert_rejects_bad_input_with_codes("lu_partial", length, |bad| {
         shape(bad).then(|| epistat_linalg::solve::lu_partial(a.as_ref(), rhs(bad).as_ref()))
@@ -143,7 +161,7 @@ fn bases_refuse_bad_knots() {
     let internal = [0.3, 0.5, 0.7];
     // A knot that is NaN or infinite is not strictly inside the boundary.
     let inside = |bad: BadInput| match bad {
-        BadInput::Nan | BadInput::Infinite => "linalg.outside_boundary",
+        BadInput::Nan | BadInput::Infinite => Concept::Domain,
         other => other.code(),
     };
     let spoils =
@@ -157,7 +175,7 @@ fn bases_refuse_bad_knots() {
     let knots = [0.0, 1.0, 2.0, 3.0, 4.0];
     // Fewer than three knots, none included, is the crate's own refusal.
     let rcs = |bad: BadInput| match bad {
-        BadInput::Empty => "linalg.too_few_knots",
+        BadInput::Empty => Concept::Domain,
         other => other.code(),
     };
     assert_rejects_bad_input_with_codes("RestrictedCubic::new", rcs, |bad| {
@@ -166,7 +184,7 @@ fn bases_refuse_bad_knots() {
     let sample: Vec<f64> = (0..40).map(|i| f64::from(i) / 4.0).collect();
     // No observations are too few to place knots on.
     let observations = |bad: BadInput| match bad {
-        BadInput::Empty => "linalg.too_few_observations",
+        BadInput::Empty => Concept::Empty,
         other => other.code(),
     };
     let values =
@@ -176,10 +194,34 @@ fn bases_refuse_bad_knots() {
     });
     // No observations have no range to place the boundary knots at.
     let boundary = |bad: BadInput| match bad {
-        BadInput::Empty => "linalg.boundary",
+        BadInput::Empty => Concept::Domain,
         other => other.code(),
     };
     assert_rejects_bad_input_with_codes("natural_spline_knots", boundary, |bad| {
         values(bad).then(|| natural_spline_knots(&bad.column(&sample), 4, false, None))
     });
+    // The variants behind the shared concepts above.
+    for bad in [BadInput::Nan, BadInput::Infinite] {
+        let knots = bad.column(&internal);
+        assert_eq!(
+            BSpline::new(3, &knots, 0.0, 1.0).unwrap_err(),
+            Error::OutsideBoundary
+        );
+        assert_eq!(
+            NaturalSpline::new(&knots, (0.0, 1.0), false).unwrap_err(),
+            Error::OutsideBoundary
+        );
+    }
+    assert_eq!(
+        RestrictedCubic::new(&[], false).unwrap_err(),
+        Error::TooFewKnots
+    );
+    assert_eq!(
+        harrell_knots(&[], 4, 0.05).unwrap_err(),
+        Error::TooFewObservations
+    );
+    assert_eq!(
+        natural_spline_knots(&[], 4, false, None).unwrap_err(),
+        Error::Boundary
+    );
 }

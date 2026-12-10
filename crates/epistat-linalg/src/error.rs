@@ -232,39 +232,62 @@ pub(crate) const fn check_length(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_core::{Concept, ErrorKind};
 
     #[test]
-    fn codes_are_distinct_and_kinds_follow_the_cause() {
-        let all = [
-            Error::Singular,
-            Error::NoAttempts,
-            Error::IllConditioned {
-                rcond: 1e-17,
-                limit: 2.2e-16,
-            },
-            Error::Boundary,
-            Error::OutsideBoundary,
-            Error::TooFewKnots,
-            Error::TooFewObservations,
-            Error::TooFewDistinct,
+    fn errors_name_their_documented_concepts() {
+        let s = String::from;
+        let cases = [
+            (Error::Singular, Concept::Singular),
+            (Error::NoAttempts, Concept::Empty),
+            (
+                Error::IllConditioned {
+                    rcond: 1e-17,
+                    limit: 2.2e-16,
+                },
+                Concept::Singular,
+            ),
+            (Error::Boundary, Concept::Domain),
+            (Error::OutsideBoundary, Concept::Domain),
+            (Error::TooFewKnots, Concept::Domain),
+            (Error::TooFewObservations, Concept::Empty),
+            (Error::TooFewDistinct, Concept::Domain),
+            (Error::Ambiguous { variable: s("x") }, Concept::ColumnKind),
+            (Error::Conflicting { variable: s("x") }, Concept::Duplicate),
+            (Error::Duplicate { name: s("x") }, Concept::Duplicate),
+            (Error::Interaction { label: s("x:x") }, Concept::Domain),
+            (
+                Error::NoSuchLevel {
+                    level: s("c"),
+                    levels: s("a, b"),
+                },
+                Concept::Domain,
+            ),
+            (Error::OneLevel { level: s("a") }, Concept::Domain),
+            (Error::UnseenLevel { level: s("c") }, Concept::Domain),
+            (
+                Error::KnotRule {
+                    spline: "natural spline",
+                    rule: "Harrell's rule",
+                },
+                Concept::UnsupportedCombination,
+            ),
+            (Error::Constant { name: s("x") }, Concept::Singular),
+            (
+                Error::Singular.in_variable("age"),
+                Concept::Singular,
+            ),
         ];
-        epistat_testkit::assert_codes_unique("linalg", &all);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &all);
+        epistat_testkit::assert_concepts(&cases);
+        let errors: Vec<Error> = cases.iter().map(|(error, _)| error.clone()).collect();
+        epistat_testkit::assert_concepts_documented(include_str!("error.rs"), &errors);
+        epistat_testkit::assert_origin("epistat-linalg", &errors);
         assert_eq!(Error::Singular.kind(), ErrorKind::Numerical);
         assert_eq!(Error::NoAttempts.kind(), ErrorKind::Input);
-        assert_eq!(
-            Error::IllConditioned {
-                rcond: 0.0,
-                limit: 1e-16
-            }
-            .code(),
-            "linalg.ill_conditioned"
-        );
-        assert_eq!(Error::TooFewKnots.kind(), ErrorKind::Input);
         let weight = weight_error(&[1.0, -2.0]).unwrap();
         assert_eq!(
             (weight.kind(), weight.code()),
-            (ErrorKind::Input, "input.domain")
+            (ErrorKind::Input, Concept::Domain)
         );
         assert_eq!(
             weight_error(&[1.0, f64::NAN]),
@@ -275,5 +298,12 @@ mod tests {
             }))
         );
         assert_eq!(weight_error(&[0.0, 1.0]), None);
+    }
+
+    /// Crates that wrap this error stay under clippy's 128-byte
+    /// `result_large_err` threshold.
+    #[test]
+    fn the_error_stays_small() {
+        assert!(size_of::<Error>() <= 80, "{}", size_of::<Error>());
     }
 }

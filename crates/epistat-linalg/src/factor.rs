@@ -1118,10 +1118,7 @@ mod tests {
     fn an_ill_conditioned_matrix_is_refused_when_asked() {
         let near = mat![[1.0, 1.0], [1.0, 1.0 + 2.0 * f64::EPSILON]];
         let b = column(&[1.0, 2.0]);
-        let r = SolveOptions {
-            max_condition: Some(1.0 / f64::EPSILON),
-            ..Default::default()
-        };
+        let r = SolveOptions::new().tolerance(f64::EPSILON);
         assert!(solve(near.as_ref(), b.as_ref(), &Attempt::SYMMETRIC).is_ok());
         assert!(matches!(
             solve_with(near.as_ref(), b.as_ref(), &Attempt::SYMMETRIC, &r),
@@ -1131,10 +1128,7 @@ mod tests {
         let plain = solve(fine.as_ref(), b.as_ref(), &Attempt::SYMMETRIC).unwrap();
         let checked = solve_with(fine.as_ref(), b.as_ref(), &Attempt::SYMMETRIC, &r).unwrap();
         assert_eq!(values(&plain.x), values(&checked.x));
-        let bad = SolveOptions {
-            max_condition: Some(0.5),
-            ..Default::default()
-        };
+        let bad = SolveOptions::new().tolerance(2.0);
         assert!(matches!(
             solve_with(fine.as_ref(), b.as_ref(), &Attempt::SYMMETRIC, &bad),
             Err(Error::Input(InputError::Domain { .. }))

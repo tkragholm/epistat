@@ -371,29 +371,6 @@ mod tests {
     }
 
     #[test]
-    fn a_design_from_columns_has_the_intercept_first() {
-        let age = [30.0, 41.0, 52.0];
-        let treated = [0.0, 1.0, 1.0];
-        let x = from_columns(&[&age, &treated], true).unwrap();
-        assert_eq!((x.nrows(), x.ncols()), (3, 3));
-        assert_eq!([x[(1, 0)], x[(1, 1)], x[(1, 2)]], [1.0, 41.0, 1.0]);
-        let without = from_columns(&[&age], false).unwrap();
-        assert_eq!((without.ncols(), without[(2, 0)]), (1, 52.0));
-        assert!(matches!(
-            from_columns(&[], true),
-            Err(Error::Input(InputError::Empty { .. }))
-        ));
-        assert!(matches!(
-            from_columns(&[&age, &treated[..2]], true),
-            Err(Error::Input(InputError::Length { .. }))
-        ));
-        assert!(matches!(
-            from_columns(&[&[1.0, f64::NAN]], false),
-            Err(Error::Input(InputError::NotFinite { row: 1, .. }))
-        ));
-    }
-
-    #[test]
     fn invalid_input_is_an_error() {
         let x = design(&[&[1.0, 1.0], &[1.0, 0.0], &[1.0, 2.0]]);
         let check = |w: &[f64], groups: Option<&[usize]>, tol: f64| {
