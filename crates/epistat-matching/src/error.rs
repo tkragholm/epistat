@@ -580,8 +580,8 @@ pub enum Error {
     /// not positive semi-definite.
     #[error("the inverse covariance matrix is not positive semi-definite, so it gives no distance")]
     NotPositiveSemiDefinite,
-    /// `fit.numerical`: a distance matrix has no number for a
-    /// pair.
+    /// `input.not_finite`: a distance matrix given as input has no number
+    /// for a pair.
     #[error(
         "the distance matrix has no number at row {case}, column {control}; \
          use an infinite value to forbid a pair"
@@ -1081,6 +1081,7 @@ impl Classify for Error {
             | Self::Shape(_) => Concept::Length,
             Self::MissingColumn { .. } | Self::UnknownColumn { .. } => Concept::NoColumn,
             Self::NonFiniteValue { .. }
+            | Self::DistanceNotANumber { .. }
             | Self::NonFiniteCovariate { .. }
             | Self::NonFiniteCoordinate { .. }
             | Self::NotFinite(_) => Concept::NotFinite,
@@ -1100,7 +1101,6 @@ impl Classify for Error {
             | Self::DatesNotIncreasing { .. } => Concept::Unsorted,
             Self::Unaccounted { .. }
             | Self::DistanceBuild
-            | Self::DistanceNotANumber { .. }
             | Self::Solver(_)
             | Self::Replicate { .. }
             | Self::Separated => Concept::Numerical,
