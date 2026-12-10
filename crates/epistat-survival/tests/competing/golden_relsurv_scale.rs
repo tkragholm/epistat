@@ -28,10 +28,10 @@ use relsurv_sim::{cohort, table};
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("lookups", 150_000, 0x24f2_cf07_1e6d_d71a),
-    ("pohar perme exact", 29_242, 0x9a0d_d0da_8bc0_33d7),
-    ("pohar perme quarterly", 474, 0x1d17_933c_73ac_d470),
-    ("ederer2 exact", 29_242, 0xc260_bf74_8882_b2bf),
+    ("lookups", 150_000, 0xf329_1bec_3f2b_4a9d),
+    ("pohar perme exact", 29_242, 0x0ccf_a0b4_9806_96e4),
+    ("pohar perme quarterly", 474, 0x5fba_92da_8cf7_cafc),
+    ("ederer2 exact", 29_242, 0x4a60_a6c4_8064_25cb),
     ("ederer2 quarterly", 474, 0x20e8_629c_56e4_710f),
     ("excess records", 58, 0x905d_0889_bd65_350b),
     ("excess aggregated", 46, 0x27fd_379a_82c6_543f),

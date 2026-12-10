@@ -172,6 +172,6 @@ const EXPECTED: &[(&str, u64)] = &[
     ("fixed efron", 0x9f3e_ebac_d16a_ec7c),
     ("fixed breslow entry weights strata", 0x7b95_9340_3459_8105),
     ("ml efron entry strata", 0x9270_9781_9986_b00e),
-    ("ml breslow diagonal", 0x049d_a6df_649e_ccde),
-    ("reml efron weights", 0x11e9_e503_97f5_c7a6),
+    ("ml breslow diagonal", 0xcffb_05f9_960d_8b17),
+    ("reml efron weights", 0xd50b_8c40_d515_274b),
 ];

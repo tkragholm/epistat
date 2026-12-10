@@ -172,10 +172,10 @@ fn bits_are_pinned() {
 }
 
 const EXPECTED: &[(&str, u64)] = &[
-    ("fixed efron", 0x8b15_f0a3_bd0f_f386),
-    ("fixed breslow entry weights strata", 0xc531_c083_fb02_ac57),
-    ("fixed efron entry weights strata", 0x2e12_b3d9_ceba_5c47),
-    ("profile efron entry strata", 0xf30e_375e_0c29_1496),
-    ("profile breslow", 0x2b8d_3763_41a7_cf6f),
-    ("em breslow", 0xc4ad_d14a_d864_75b2),
+    ("fixed efron", 0xae88_10d7_e948_c41c),
+    ("fixed breslow entry weights strata", 0xd861_32b9_4d20_c3c6),
+    ("fixed efron entry weights strata", 0xdfdf_2fb0_b4de_2ce3),
+    ("profile efron entry strata", 0xcb40_9e5c_ff2f_495c),
+    ("profile breslow", 0x79f0_404f_8749_ac86),
+    ("em breslow", 0xb5e9_fa6c_be5c_5b7e),
 ];

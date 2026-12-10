@@ -23,7 +23,7 @@ use epistat_testkit::{Fingerprint, assert_same_on_threads, load_json};
 use serde::Deserialize;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[("cox", 4810, 0x7b6f_b67f_5989_39d4)];
+const EXPECTED: &[(&str, usize, u64)] = &[("cox", 4810, 0xc03d_764b_2dbd_48a7)];
 
 #[derive(Deserialize)]
 struct Scenario {

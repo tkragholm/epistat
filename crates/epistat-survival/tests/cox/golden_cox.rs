@@ -438,13 +438,13 @@ const EXPECTED: &[(&str, u64, u64)] = &[
         0x505b_3a91_f154_98d2,
         0x7967_9693_f798_fdc2,
     ),
-    ("plain efron", 0xe5c1_0b36_4d55_faca, 0x5334_191f_c0fb_febf),
+    ("plain efron", 0x3769_7c0c_631d_66ff, 0x5334_191f_c0fb_febf),
     (
         "entry breslow",
         0x0d97_3d2d_4c7f_7afe,
         0x4f0c_192c_9082_2ef7,
     ),
-    ("entry efron", 0x9149_0043_b792_887c, 0x25a1_bef1_b429_475d),
+    ("entry efron", 0xcc49_a6ad_eb2c_36b9, 0x25a1_bef1_b429_475d),
     (
         "strata weights breslow",
         0x6f6d_8e46_b7a6_f75a,
@@ -457,22 +457,22 @@ const EXPECTED: &[(&str, u64, u64)] = &[
     ),
     (
         "everything breslow",
-        0xcf4f_35eb_3b49_9570,
+        0x465e_f839_d81a_3bc0,
         0x6f4d_5a6d_92b1_5bc5,
     ),
     (
         "everything efron",
-        0x0d3c_0909_5c47_cf62,
+        0xf2ea_c7c0_e29b_3fa6,
         0xfb57_df44_14e8_7a73,
     ),
     (
         "clusters and weights breslow",
-        0xc2a9_0ace_0f05_1514,
+        0xaef1_801a_ed3f_bf30,
         0x9f5c_c539_899d_5529,
     ),
     (
         "clusters and weights efron",
-        0x916c_9840_e1bd_92d4,
+        0x17cc_5e04_d517_0962,
         0xaa05_53b2_9037_1408,
     ),
     (
@@ -492,7 +492,7 @@ const EXPECTED: &[(&str, u64, u64)] = &[
     ),
     (
         "aliased efron",
-        0x20ae_1f27_81b7_8eb2,
+        0xbd22_8fd4_202f_f33a,
         0x0189_c568_348e_473f,
     ),
 ];

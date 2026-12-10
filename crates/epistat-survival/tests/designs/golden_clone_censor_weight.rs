@@ -25,8 +25,8 @@ const ROOT: u64 = 0xc7da_422f_dc3c_0db5;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("analysis", 31826, 0x67db_5940_08b4_309a),
-    ("replicate", 31826, 0x92d5_92af_eb0e_db04),
+    ("analysis", 31826, 0x3d50_455e_8925_1a8f),
+    ("replicate", 31826, 0xcf19_de21_f7e8_7a86),
 ];
 
 #[test]

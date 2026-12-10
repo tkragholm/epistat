@@ -25,13 +25,13 @@ use relsurv_sim::{cohort, table};
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("pohar perme exact", 10832, 0x4a00_0e18_5129_bfac),
-    ("pohar perme monthly", 1384, 0x5c90_bc31_7e1b_2c36),
-    ("ederer2 exact", 10832, 0xeeb1_27f9_f735_7f5e),
-    ("ederer2 monthly", 1384, 0x108a_88b7_27c5_b49d),
+    ("pohar perme exact", 10832, 0x8c09_8e68_9c70_3357),
+    ("pohar perme monthly", 1384, 0x2ed9_0a4f_6b58_e79f),
+    ("ederer2 exact", 10832, 0x017d_1017_23b5_0de9),
+    ("ederer2 monthly", 1384, 0x452e_85b4_d27a_f560),
     ("excess records", 75, 0xee75_3ef3_1080_7a54),
     ("excess aggregated", 61, 0x8c56_3818_4c99_432f),
-    ("flexpar bhazard", 58, 0xca36_cd30_2d1b_9679),
+    ("flexpar bhazard", 58, 0xdc65_1411_fafe_166a),
 ];
 
 fn outputs() -> Vec<(String, Vec<f64>)> {

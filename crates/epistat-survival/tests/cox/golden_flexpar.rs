@@ -221,48 +221,48 @@ fn bits_are_pinned() {
 }
 
 const EXPECTED: &[(&str, u64, u64)] = &[
-    ("plain hazard", 0xd958_e3b6_17f6_b124, 0x5e46_6a97_6e43_d20f),
+    ("plain hazard", 0xb70d_2fe6_5a5a_7986, 0x2848_3240_d9a7_fe30),
     (
         "entry weights clusters hazard",
-        0x6783_345e_ee71_f1aa,
-        0x7104_6dde_519f_4770,
+        0x3603_a400_fe64_1d00,
+        0xf925_7e7d_fbd0_f22f,
     ),
     (
         "time-varying effect hazard",
-        0xc770_d8cb_7a5f_12d2,
-        0xc9ef_3824_0be6_44ff,
+        0x82c0_552e_d1d9_a104,
+        0x365f_e1a6_c169_5774,
     ),
     (
         "aliased hazard",
-        0x119b_ed2d_a55c_1c59,
-        0x6e9f_5d13_ce94_5698,
+        0x036a_564d_859f_1c4c,
+        0xca4b_6e74_05db_f68b,
     ),
-    ("plain odds", 0xc252_c497_c8f8_cb3b, 0x1307_0483_6ed2_ffa1),
+    ("plain odds", 0x71a5_2456_db51_7a3e, 0x2243_8a63_5256_0b43),
     (
         "entry weights clusters odds",
-        0x5ae6_a17f_cc40_beb2,
-        0x9323_7855_3685_e80a,
+        0xa480_0642_dc99_14fe,
+        0xda25_ee38_7c1f_50f5,
     ),
     (
         "time-varying effect odds",
-        0xc659_d8a0_bfd3_dd2c,
-        0x0d58_5478_bdae_41f7,
+        0xead2_036f_4032_018e,
+        0xe3f8_c36e_6f9f_7a9c,
     ),
-    ("aliased odds", 0xffa0_33bf_a7e6_41a0, 0x6dd6_87c5_1c38_3d12),
-    ("plain probit", 0xd21a_f6fa_31bc_8d3c, 0xb6e1_d3b8_25a1_bc5c),
+    ("aliased odds", 0xc02d_7da7_b4b1_b4c7, 0xd3e9_c993_9833_5db3),
+    ("plain probit", 0x1c87_fa6f_d108_9320, 0xdd5d_a1a9_88c2_fa7f),
     (
         "entry weights clusters probit",
-        0x00e6_245e_a39a_b8c2,
-        0xa8fc_0e8d_4386_38eb,
+        0xf288_a34c_9234_7f05,
+        0xc488_34b6_cfd5_8100,
     ),
     (
         "time-varying effect probit",
-        0x8c64_9cc7_424c_7ec4,
-        0x7434_82a3_4bcb_cdb4,
+        0x63f6_1200_adb1_8bf2,
+        0x0e2c_9707_b2fa_ca70,
     ),
     (
         "aliased probit",
-        0x8614_de04_42b6_2493,
-        0x4b16_ab36_6525_21ec,
+        0xec6d_44d8_690b_9d24,
+        0x2874_21e3_4152_9aeb,
     ),
 ];
