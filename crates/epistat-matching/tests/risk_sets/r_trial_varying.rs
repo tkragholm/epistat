@@ -19,7 +19,9 @@ use epistat_core::Seed;
 use epistat_matching::Error;
 use epistat_matching::engine::match_trials;
 use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchRatio};
-use epistat_matching::engine::{PeriodDates, PeriodStrata, TrialMatching, TrialOptions, trial_seed};
+use epistat_matching::engine::{
+    PeriodDates, PeriodStrata, TrialMatching, TrialOptions, trial_seed,
+};
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
 use std::collections::BTreeMap;

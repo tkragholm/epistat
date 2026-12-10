@@ -16,13 +16,17 @@ use common::{
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
-use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
 use epistat_matching::engine::PassOutcome;
-use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair};
-use epistat_matching::{Constraint, MatchRole as Role, Matched};
 use epistat_matching::engine::UnitRole;
+use epistat_matching::engine::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair,
+};
 use epistat_matching::engine::{DeterministicSelection, NearestBirthDateSelection};
-use epistat_matching::engine::{MatchWeightMethod, match_weights_from_pairs, pair_weights_from_pairs};
+use epistat_matching::engine::{
+    MatchWeightMethod, match_weights_from_pairs, pair_weights_from_pairs,
+};
+use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
+use epistat_matching::{Constraint, MatchRole as Role, Matched};
 use std::collections::HashMap;
 
 fn fnv(text: &str) -> u64 {
@@ -189,7 +193,11 @@ fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64
         ess(None),
         "{name}"
     );
-    let total: f64 = unit.rows().iter().map(epistat_matching::engine::UnitWeightRow::match_weight).sum();
+    let total: f64 = unit
+        .rows()
+        .iter()
+        .map(epistat_matching::engine::UnitWeightRow::match_weight)
+        .sum();
     let door_total: f64 = matched.unit_table().weight().iter().sum();
     assert_eq!(door_total.to_bits(), total.to_bits(), "{name}");
 }

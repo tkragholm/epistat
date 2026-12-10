@@ -25,9 +25,9 @@
 //! The pooled estimate is also compared with the coefficient that
 //! `MatchThem`'s own `with()` and `pool()` return. Its model-based standard
 //! error is not compared: the crate pools the cluster-robust one.
-use epistat_core::Estimand;
 use crate::codes;
 use crate::r_reference;
+use epistat_core::Estimand;
 
 use epistat_matching::effects::{Clustering, EffectEstimates, EffectSpec, OutcomeModel, UnitData};
 use epistat_matching::engine::TreatmentData;
@@ -252,7 +252,11 @@ fn matches_and_pooled_effects_agree_with_matchthem() {
         assert!(p.between() > 0.0, "the sets differ in their outcomes");
         let rows_rule =
             pool_effects(effects.per_set(), CompleteDataDf::RowsLessCoefficients).unwrap();
-        assert_eq!(&rows_rule, effects.pooled(), "the rules agree for many rows");
+        assert_eq!(
+            &rows_rule,
+            effects.pooled(),
+            "the rules agree for many rows"
+        );
         if reference.name == "within" {
             check_given_degrees_of_freedom(effects.per_set());
         }

@@ -10,8 +10,8 @@
 //! the third the tolerance in standard deviations, 0.1 by default as in the R
 //! script.
 
-use epistat_matching::engine::{CardinalityLimits, CardinalityRequest, match_cardinality};
 use epistat_core::Solver;
+use epistat_matching::engine::{CardinalityLimits, CardinalityRequest, match_cardinality};
 use std::time::{Duration, Instant};
 
 fn main() {

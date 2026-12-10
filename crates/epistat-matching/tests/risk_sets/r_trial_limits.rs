@@ -17,7 +17,10 @@ use epistat_core::Day;
 use epistat_core::{FitPolicy, Panel};
 use epistat_linalg::Mat;
 use epistat_matching::engine::{BaseRecord, TrialColumns, TrialOptions, expand_trial_columns};
-use epistat_survival::engine::weighting::trials::{MsmInput, PersonPeriod, Population, ProtocolPanel, TrialRows, WeightModel, WeightRows, censoring_weights, cumulative_incidence, fit_msm, protocol_rows, switch_weights, trial_weights};
+use epistat_survival::engine::weighting::trials::{
+    MsmInput, PersonPeriod, Population, ProtocolPanel, TrialRows, WeightModel, WeightRows,
+    censoring_weights, cumulative_incidence, fit_msm, protocol_rows, switch_weights, trial_weights,
+};
 use epistat_survival::weighting::trials::{Msm, TrialWeightFit, WeightLimits};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -79,8 +82,8 @@ struct Limits {
 }
 
 fn day(period: i64) -> Day {
-    let days = i64::try_from(30 * u64::try_from(period).expect("a period from 0"))
-        .expect("a day count");
+    let days =
+        i64::try_from(30 * u64::try_from(period).expect("a period from 0")).expect("a day count");
     Day::civil(2020, 1, 1)
         .ok()
         .and_then(|d| d.checked_add_days(days))
@@ -289,10 +292,10 @@ fn truncated_weights_agree_with_trial_emulation() {
         });
         let msm = fit_msm(
             MsmInput {
-            design: design.as_ref(),
-            outcome: &t.outcome,
-            weight: &limited,
-            unit: &t.unit,
+                design: design.as_ref(),
+                outcome: &t.outcome,
+                weight: &limited,
+                unit: &t.unit,
             },
             FitPolicy::strict(),
         )

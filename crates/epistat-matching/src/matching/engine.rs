@@ -1486,8 +1486,7 @@ mod strata_group_order_tests {
     use epistat_core::Day;
 
     fn anchor(id: &str, site: &str) -> BaseRecord {
-        let mut record =
-            BaseRecord::new(code(id), Day::civil(2005, 1, 1).expect("valid date"));
+        let mut record = BaseRecord::new(code(id), Day::civil(2005, 1, 1).expect("valid date"));
         record.strata.insert("site".to_string(), site.to_string());
         record
     }

@@ -1981,12 +1981,12 @@ pub(crate) fn match_nearest<R: MatchingRecord, G: ConstraintGroup<R> + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spec::SpecOutput;
     use crate::spec::{
         CovarianceSpec, CovariatesSpec, DistanceSpec, MatchMethod, MissingSpec, NearestSpec,
         OrderSpec, TransformSpec,
     };
     use crate::test_utils::code;
-    use crate::spec::SpecOutput;
     use crate::{BalanceRecord, CovariateValue};
 
     #[test]
@@ -2149,9 +2149,7 @@ mod tests {
                             .num_threads(threads)
                             .build()
                             .expect("thread pool");
-                        let out = pool.install(|| {
-                            run_spec(&spec, anchors, candidates)
-                        });
+                        let out = pool.install(|| run_spec(&spec, anchors, candidates));
                         SEARCH_FOR_TESTS.store(0, Ordering::Relaxed);
                         match out.expect("match") {
                             SpecOutput::Pairs { outcome, .. } => {

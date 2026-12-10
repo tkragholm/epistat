@@ -49,7 +49,9 @@ use crate::r_reference;
 
 use epistat_core::{Classify, Concept, Estimand, Solver};
 use epistat_matching::Error;
-use epistat_matching::engine::{CardinalityLimits, CardinalityRequest, match_cardinality, pair_units};
+use epistat_matching::engine::{
+    CardinalityLimits, CardinalityRequest, match_cardinality, pair_units,
+};
 use epistat_testkit::{assert_same_on_pools, load_json};
 use r_reference::Versions;
 use serde::{Deserialize, Deserializer};
@@ -440,9 +442,20 @@ fn selection_sizes_and_balance_agree_with_matchit() {
             case.name,
             ours.iter().filter(|&&b| b).count(),
             case.n_selected,
-            outcome.strata().iter().map(epistat_matching::engine::StratumReport::bound).sum::<f64>(),
-            outcome.strata().iter().all(epistat_matching::engine::StratumReport::proven_optimal),
-            outcome.strata().iter().map(epistat_matching::engine::StratumReport::nodes).sum::<u64>(),
+            outcome
+                .strata()
+                .iter()
+                .map(epistat_matching::engine::StratumReport::bound)
+                .sum::<f64>(),
+            outcome
+                .strata()
+                .iter()
+                .all(epistat_matching::engine::StratumReport::proven_optimal),
+            outcome
+                .strata()
+                .iter()
+                .map(epistat_matching::engine::StratumReport::nodes)
+                .sum::<u64>(),
             t0.elapsed()
         );
         let violation = worst_violation(case, data, &treated, outcome.selected());
@@ -464,7 +477,10 @@ fn selection_sizes_and_balance_agree_with_matchit() {
             );
         }
         let n_ours = ours.iter().filter(|&&b| b).count();
-        let proven = outcome.strata().iter().all(epistat_matching::engine::StratumReport::proven_optimal);
+        let proven = outcome
+            .strata()
+            .iter()
+            .all(epistat_matching::engine::StratumReport::proven_optimal);
         if case.optimal {
             // A search that closes proves its subset the largest, so it equals
             // HiGHS's. One that stops at its node limit can only be smaller.

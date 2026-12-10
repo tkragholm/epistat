@@ -30,7 +30,6 @@
 //! The options that say how people are reused between trials have no
 //! counterpart in R and are checked here against the data.
 
-
 use crate::codes;
 use crate::r_reference;
 use codes::code;
@@ -38,12 +37,17 @@ use codes::code;
 use crate::trial_panel;
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::Error;
-use epistat_matching::engine::TrialMatching;
-use epistat_matching::engine::PassOutcome;
-use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair, RoleTransitionRecord};
 use epistat_matching::ControlReuse;
-use epistat_matching::engine::{BalanceRecord, TrialOptions, TrialOutcome, TrialView, match_trials, trial_seed};
+use epistat_matching::Error;
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::TrialMatching;
+use epistat_matching::engine::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair,
+    RoleTransitionRecord,
+};
+use epistat_matching::engine::{
+    BalanceRecord, TrialOptions, TrialOutcome, TrialView, match_trials, trial_seed,
+};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use trial_panel::{ExpandedRow, PanelPeriod, PanelPerson, PanelRows, expand_trials};
 

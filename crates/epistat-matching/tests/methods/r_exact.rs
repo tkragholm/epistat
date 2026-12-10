@@ -25,8 +25,8 @@ use crate::r_reference;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
-use epistat_matching::engine::BaseRecord;
 use epistat_matching::Error;
+use epistat_matching::engine::BaseRecord;
 use epistat_matching::engine::{SubclassedUnits, exact_match_subclasses};
 
 use epistat_testkit::Tolerance;
@@ -173,11 +173,12 @@ fn subclasses_and_weights_match_matchit() {
 
             let weights: HashMap<u32, f64> = {
                 // The weights of the kept units by id.
-(0..got.len())
-.filter_map(|position| {
-got.weight(estimand_of(&run.estimand), position).map(|weight| (got.id(position), weight))
-})
-.collect()
+                (0..got.len())
+                    .filter_map(|position| {
+                        got.weight(estimand_of(&run.estimand), position)
+                            .map(|weight| (got.id(position), weight))
+                    })
+                    .collect()
             };
             let assigned: HashMap<u32, usize> = got.assignments().collect();
             let dropped: Vec<u32> = got.dropped_ids();

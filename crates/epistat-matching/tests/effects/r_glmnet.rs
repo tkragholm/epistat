@@ -14,7 +14,10 @@ use crate::codes;
 use crate::r_reference;
 use codes::code;
 
-use epistat_matching::engine::{BalanceRecord, CovariateValue, ElasticNetLogisticConfig, PropensityEstimator, PropensityScoreConfig, prepare_propensity_distance_config};
+use epistat_matching::engine::{
+    BalanceRecord, CovariateValue, ElasticNetLogisticConfig, PropensityEstimator,
+    PropensityScoreConfig, prepare_propensity_distance_config,
+};
 use r_reference::{covariate_unit, reference as load_reference, split_by_group};
 use serde::Deserialize;
 

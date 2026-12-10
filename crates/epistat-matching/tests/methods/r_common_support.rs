@@ -24,8 +24,8 @@ use crate::r_reference;
 use codes::code;
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::engine::DeterministicSelection;
 use epistat_matching::Error;
+use epistat_matching::engine::DeterministicSelection;
 use epistat_matching::engine::PassOutcome;
 use epistat_matching::engine::{BaseRecord, MatchJob, MatchRatio};
 use epistat_matching::engine::{CommonSupport, CommonSupportFailureReason, DistanceConfig};
@@ -95,7 +95,11 @@ fn job(case: &Case, policy: Option<CommonSupport>) -> Result<PassOutcome, Error>
 fn run(case: &Case, policy: Option<CommonSupport>) -> Run {
     let outcome = job(case, policy).expect("a valid job");
     let index_of = |id: u32| codes::label(id)[1..].parse::<usize>().expect("unit id");
-    let kept_anchors = outcome.pairs().iter().map(|p| index_of(p.case_id)).collect();
+    let kept_anchors = outcome
+        .pairs()
+        .iter()
+        .map(|p| index_of(p.case_id))
+        .collect();
     let kept_candidates = outcome
         .pairs()
         .iter()

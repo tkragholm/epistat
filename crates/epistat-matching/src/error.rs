@@ -1183,34 +1183,99 @@ mod tests {
     /// it is listed here.
     fn every_own_variant() -> Vec<Error> {
         let errors = vec![
-            Error::Option { option: "x", message: String::new() },
+            Error::Option {
+                option: "x",
+                message: String::new(),
+            },
             Error::NegativeBirthDateWindow,
             Error::ZeroMatchRatio,
             Error::InvalidCriteria(InvalidCriteriaReason::StudyOptions),
             Error::CommonSupport(CommonSupportFailureReason::NoOverlap),
             Error::DuplicateId { id: 0 },
             Error::EventBeforeBirth { id: 0 },
-            Error::ColumnLength { column: String::new(), found: 0, expected: 0 },
-            Error::DuplicateColumn { column: String::new() },
-            Error::TooManyValues { column: String::new() },
-            Error::MissingColumn { column: String::new(), present: Vec::new() },
-            Error::DuplicateIdRows { id: String::new(), first: 0, row: 0 },
-            Error::AmbiguousLabel { column: String::new(), text: String::new() },
-            Error::NonFiniteValue { column: String::new(), row: 0, id: String::new() },
-            Error::UnknownColumn { name: String::new(), known: Vec::new() },
-            Error::DataMismatch { reason: String::new() },
-            Error::WrongColumnKind { name: String::new(), expected: crate::ColumnKind::Numeric, found: crate::ColumnKind::Numeric },
-            Error::NullKey { column: String::new(), row: 0, id: String::new() },
-            Error::IndexBeforeBirth { id: String::new(), row: 0 },
-            Error::UnknownSpellPerson { person: String::new(), row: 0 },
-            Error::SpellOrder { person: String::new(), row: 0 },
-            Error::MissingStratum { key: String::new(), group: "x" },
-            Error::Unaccounted { cases: 0, accounted: 0 },
+            Error::ColumnLength {
+                column: String::new(),
+                found: 0,
+                expected: 0,
+            },
+            Error::DuplicateColumn {
+                column: String::new(),
+            },
+            Error::TooManyValues {
+                column: String::new(),
+            },
+            Error::MissingColumn {
+                column: String::new(),
+                present: Vec::new(),
+            },
+            Error::DuplicateIdRows {
+                id: String::new(),
+                first: 0,
+                row: 0,
+            },
+            Error::AmbiguousLabel {
+                column: String::new(),
+                text: String::new(),
+            },
+            Error::NonFiniteValue {
+                column: String::new(),
+                row: 0,
+                id: String::new(),
+            },
+            Error::UnknownColumn {
+                name: String::new(),
+                known: Vec::new(),
+            },
+            Error::DataMismatch {
+                reason: String::new(),
+            },
+            Error::WrongColumnKind {
+                name: String::new(),
+                expected: crate::ColumnKind::Numeric,
+                found: crate::ColumnKind::Numeric,
+            },
+            Error::NullKey {
+                column: String::new(),
+                row: 0,
+                id: String::new(),
+            },
+            Error::IndexBeforeBirth {
+                id: String::new(),
+                row: 0,
+            },
+            Error::UnknownSpellPerson {
+                person: String::new(),
+                row: 0,
+            },
+            Error::SpellOrder {
+                person: String::new(),
+                row: 0,
+            },
+            Error::MissingStratum {
+                key: String::new(),
+                group: "x",
+            },
+            Error::Unaccounted {
+                cases: 0,
+                accounted: 0,
+            },
             Error::TooFewLabels { row: 0, labels: 0 },
-            Error::Write { message: String::new() },
-            Error::WrongType { column: String::new(), found: String::new(), expected: "x" },
-            Error::NullValue { column: String::new(), row: 0 },
-            Error::DateOutOfRange { column: String::new(), row: 0 },
+            Error::Write {
+                message: String::new(),
+            },
+            Error::WrongType {
+                column: String::new(),
+                found: String::new(),
+                expected: "x",
+            },
+            Error::NullValue {
+                column: String::new(),
+                row: 0,
+            },
+            Error::DateOutOfRange {
+                column: String::new(),
+                row: 0,
+            },
             Error::Value { what: "x", row: 0 },
             Error::InvalidWeight { id: 0, weight: 1.0 },
             Error::UnknownUnit { id: 0 },
@@ -1218,25 +1283,48 @@ mod tests {
             Error::UnknownControl { id: 0 },
             Error::NoFixedRoles { output: "x" },
             Error::NotPaired,
-            Error::InconsistentPair { case_id: 0, control_id: 0 },
+            Error::InconsistentPair {
+                case_id: 0,
+                control_id: 0,
+            },
             Error::PeriodsNotIncreasing { id: 0, period: 0 },
             Error::InconsistentDate { period: 0 },
             Error::DatesNotIncreasing { period: 0 },
-            Error::StrataRows { expected: 0, found: 0 },
+            Error::StrataRows {
+                expected: 0,
+                found: 0,
+            },
             Error::UnknownMember { id: 0, period: 0 },
             Error::NoVariables,
-            Error::MissingValue { id: 0, variable: String::new() },
+            Error::MissingValue {
+                id: 0,
+                variable: String::new(),
+            },
             Error::NoSharedStratum,
-            Error::Binning { variable: String::new(), message: String::new() },
+            Error::Binning {
+                variable: String::new(),
+                message: String::new(),
+            },
             Error::CemOrder,
             Error::EmptyGroup,
-            Error::MissingValues { covariate: String::new() },
-            Error::NonFiniteCovariate { id: 0, covariate: String::new() },
-            Error::MixedCovariateType { covariate: String::new() },
-            Error::NoObservedValues { covariate: String::new() },
+            Error::MissingValues {
+                covariate: String::new(),
+            },
+            Error::NonFiniteCovariate {
+                id: 0,
+                covariate: String::new(),
+            },
+            Error::MixedCovariateType {
+                covariate: String::new(),
+            },
+            Error::NoObservedValues {
+                covariate: String::new(),
+            },
             Error::NoCovariates,
             Error::ConstantCovariate(0),
-            Error::ZeroWithinGroupVariance { column: String::new() },
+            Error::ZeroWithinGroupVariance {
+                column: String::new(),
+            },
             Error::InvalidElasticNet,
             Error::InvalidModelControl,
             Error::InvalidCrossValidation,
@@ -1252,8 +1340,14 @@ mod tests {
             Error::InverseCovarianceLength,
             Error::VectorLength,
             Error::NotPositiveSemiDefinite,
-            Error::DistanceNotANumber { case: 0, control: 0 },
-            Error::NegativeDistance { case: 0, control: 0 },
+            Error::DistanceNotANumber {
+                case: 0,
+                control: 0,
+            },
+            Error::NegativeDistance {
+                case: 0,
+                control: 0,
+            },
             Error::Coordinates,
             Error::NonFiniteCoordinate { unit: 0 },
             Error::MissingCoordinates { id: 0 },
@@ -1277,7 +1371,10 @@ mod tests {
             Error::InvalidRatio(String::new()),
             Error::InvalidTolerance,
             Error::OneGroup,
-            Error::TooManyMatches { asked: 0, available: 0 },
+            Error::TooManyMatches {
+                asked: 0,
+                available: 0,
+            },
             Error::TooManyVarianceMatches { asked: 0, group: 0 },
             Error::ZeroMatches,
             Error::MissingPair { row: 0 },
@@ -1292,16 +1389,25 @@ mod tests {
             Error::EmptySupport { group: 0 },
             Error::NotOneTreated { set: 0, treated: 0 },
             Error::NoControl { set: 0 },
-            Error::NotAPair { set: 0, controls: 0 },
+            Error::NotAPair {
+                set: 0,
+                controls: 0,
+            },
             Error::ReusedUnit { id: String::new() },
             Error::NoSets,
             Error::NotBinary(0.5),
-            Error::UnsupportedEstimand { estimand: epistat_core::Estimand::Atm, method: "x" },
+            Error::UnsupportedEstimand {
+                estimand: epistat_core::Estimand::Atm,
+                method: "x",
+            },
             Error::SamplingWeightsNeedProfile,
             Error::PairingNeedsWholeRatio,
             Error::ReestimateAcross,
             Error::NoMatches,
-            Error::Infeasible { stratum: 0, message: String::new() },
+            Error::Infeasible {
+                stratum: 0,
+                message: String::new(),
+            },
             Error::TooLarge { stratum: 0 },
             Error::InfeasibleBalance { stratum: 0 },
             Error::NoSolutionInTime { stratum: 0 },
@@ -1313,7 +1419,10 @@ mod tests {
             Error::Separated,
             Error::Aliased,
             Error::RematchedWithReplacement,
-            Error::Replicate { index: 0, reason: String::new() },
+            Error::Replicate {
+                index: 0,
+                reason: String::new(),
+            },
         ];
         for error in &errors {
             match error {

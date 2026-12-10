@@ -9,9 +9,9 @@ pub use door::{
     Stats, TermKind, ThresholdCheck, Thresholds, TidyBalance,
 };
 pub(crate) use input::BalanceWeights;
-pub(crate) use report::balance_summary;
 #[cfg(test)]
 pub(crate) use report::balance_report;
+pub(crate) use report::balance_summary;
 
 #[cfg(feature = "bench-internals")]
 #[must_use]

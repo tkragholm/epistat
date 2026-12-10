@@ -26,11 +26,11 @@ use crate::r_reference;
 
 use epistat_core::Day;
 use epistat_matching::engine::MatchedPair;
+use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, CovariateValue};
 use epistat_matching::multigroup::{
     GpsConfig, VectorMatchSpec, balance_by_group, generalised_propensity_score,
     match_within_clusters, vector_match,
 };
-use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, CovariateValue};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
@@ -198,7 +198,11 @@ fn the_final_cohort_has_a_match_in_every_comparison() {
             assert_eq!(group_of[&pair.case_id], 0);
             assert_eq!(group_of[&pair.control_id], comparison.group());
             let (a, c) = (position[&pair.case_id], position[&pair.control_id]);
-            assert_eq!(comparison.cluster()[a], comparison.cluster()[c], "same cluster");
+            assert_eq!(
+                comparison.cluster()[a],
+                comparison.cluster()[c],
+                "same cluster"
+            );
             let values = &scores[&comparison.cluster()[a]];
             let mean = values.iter().sum::<f64>() / values.len() as f64;
             let sd = (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / values.len() as f64)
@@ -210,7 +214,10 @@ fn the_final_cohort_has_a_match_in_every_comparison() {
     // With replacement, one unit serves several pairs somewhere.
     let reused = out.comparisons().iter().any(|c| {
         let mut seen = HashSet::new();
-        c.outcome().pairs().iter().any(|p| !seen.insert(p.control_id))
+        c.outcome()
+            .pairs()
+            .iter()
+            .any(|p| !seen.insert(p.control_id))
     });
     assert!(reused);
 }

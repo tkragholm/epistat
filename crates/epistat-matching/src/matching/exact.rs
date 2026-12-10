@@ -587,10 +587,8 @@ mod tests {
     use std::collections::HashMap;
 
     fn record(id: &str, sex: &str, area: &str) -> BaseRecord {
-        let mut record = BaseRecord::new(
-            code(id),
-            Day::civil(2010, 1, 1).expect("valid test date"),
-        );
+        let mut record =
+            BaseRecord::new(code(id), Day::civil(2010, 1, 1).expect("valid test date"));
         record.strata.insert("sex".into(), sex.into());
         record.strata.insert("area".into(), area.into());
         record

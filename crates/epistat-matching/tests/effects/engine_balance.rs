@@ -3,9 +3,9 @@
 //! same pairs, and refuses a view whose treatments do not fit the pairs.
 
 use epistat_core::Estimand;
+use epistat_matching::engine::TreatmentData;
 use epistat_matching::treatment::{self, Distance, Mahalanobis, Method, Nearest, Options};
 use epistat_matching::{BalanceOptions, Error, Matched};
-use epistat_matching::engine::TreatmentData;
 
 struct Data {
     ids: Vec<String>,
@@ -42,8 +42,20 @@ fn same_balance(options: &Options) {
     // The door's score is not part of an engine outcome.
     let (a, b) = (door.unit_table(), engine.unit_table());
     assert_eq!(
-        (a.row(), a.role(), a.set(), a.weight(), a.weight_normalized()),
-        (b.row(), b.role(), b.set(), b.weight(), b.weight_normalized())
+        (
+            a.row(),
+            a.role(),
+            a.set(),
+            a.weight(),
+            a.weight_normalized()
+        ),
+        (
+            b.row(),
+            b.role(),
+            b.set(),
+            b.weight(),
+            b.weight_normalized()
+        )
     );
     let balance = BalanceOptions {
         distance: false,

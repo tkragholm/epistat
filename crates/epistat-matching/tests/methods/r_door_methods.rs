@@ -46,13 +46,13 @@ use crate::r_reference;
 use std::collections::{BTreeMap, BTreeSet};
 
 use epistat_core::{CaseWeights, Estimand};
+use epistat_matching::engine::TreatmentData;
 use epistat_matching::treatment::{
     self, Caliper, Cardinality, Cem, Covariates, Discard, DiscardGroup, Distance, Full, Genetic,
     K2k, Mahalanobis, Method, Nearest, Optimal, Options, PairDistances, Propensity, PsModel,
     SolverLimits, Subclass, Tolerance, VariableRatio,
 };
 use epistat_matching::{MatchKind, Matched, MethodReport};
-use epistat_matching::engine::TreatmentData;
 use r_reference::{Versions, assert_r_version, reference};
 use serde::Deserialize;
 
@@ -479,7 +479,8 @@ fn the_door_s_further_methods_and_options_give_matchit_s_matches_on_lalonde() {
                     assert_eq!(got, want, "{label}: matches of row {}", m.focal);
                 } else {
                     assert_eq!(
-                        got.matched()[at], m.matched,
+                        got.matched()[at],
+                        m.matched,
                         "{label}: matches of row {}",
                         m.focal
                     );
@@ -559,7 +560,10 @@ fn cardinality_and_profile_matching_select_matchit_s_numbers_of_units() {
         };
         let sizes = matched.sample_sizes();
         let (treated, control) = (sizes.focal().matched(), sizes.other().matched());
-        if strata.iter().all(epistat_matching::engine::StratumReport::proven_optimal) {
+        if strata
+            .iter()
+            .all(epistat_matching::engine::StratumReport::proven_optimal)
+        {
             assert_eq!(
                 (treated, control),
                 (run.selected_treated, run.selected_control),

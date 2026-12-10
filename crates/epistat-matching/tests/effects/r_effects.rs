@@ -174,11 +174,14 @@ fn effects_agree_with_marginaleffects() {
         let case = r.cases.iter().find(|c| c.name == res.case).unwrap();
         let binary = res.outcome == "binary";
         let sample = sample(case, &r, binary, &res.covariates);
-        let mut spec = EffectSpec::new(if binary {
-            OutcomeModel::Logistic
-        } else {
-            OutcomeModel::Linear
-        }, Estimand::Att);
+        let mut spec = EffectSpec::new(
+            if binary {
+                OutcomeModel::Logistic
+            } else {
+                OutcomeModel::Linear
+            },
+            Estimand::Att,
+        );
         spec.target = target(&case.estimand);
         spec.interactions = res.interactions;
         spec.clustering = clustering(&res.clustering);

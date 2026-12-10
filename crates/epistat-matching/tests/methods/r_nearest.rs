@@ -54,8 +54,8 @@ use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::constraints::caliper_on_field;
-use epistat_matching::engine::{Assignment, DeterministicSelection, MatchOrder};
 use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{Assignment, DeterministicSelection, MatchOrder};
 use epistat_matching::engine::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio};
 use epistat_matching::engine::{DistanceCaliper, DistanceConfig};
 use epistat_testkit::load_json;
@@ -421,7 +421,11 @@ fn random_order_keeps_the_rules_and_is_reproducible() {
             let again = run_ours(scenario, &spec, Some(MatchOrder::Random), 7);
             assert_eq!(first.1.pairs(), again.1.pairs(), "same seed, same pairs");
             let other = run_ours(scenario, &spec, Some(MatchOrder::Random), 8);
-            assert_ne!(first.1.pairs(), other.1.pairs(), "another seed, another order");
+            assert_ne!(
+                first.1.pairs(),
+                other.1.pairs(),
+                "another seed, another order"
+            );
 
             let (focal_rows, outcome) = first;
             let (_, anchors, candidates) = split(scenario, 1);

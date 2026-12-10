@@ -151,7 +151,8 @@ impl MatchGroups {
         let mut diagnostics =
             Diagnostics::new(Acceptances::none().with_policy(self.nuisance_policy));
         if let Some(propensity) = matched.propensity() {
-            diagnostics = diagnostics.with_convergence(propensity.converged(), propensity.iterations());
+            diagnostics =
+                diagnostics.with_convergence(propensity.converged(), propensity.iterations());
             if !propensity.separated().is_empty() {
                 diagnostics = diagnostics.with_separation(propensity.separated().to_vec());
             }
@@ -921,7 +922,9 @@ impl EffectFit<'_> {
             .sample(self.matched, table)
             .map_err(FitError::Failed)?;
         let note = |estimates| self.outcome.record_dropped(estimates, dropped);
-        let spec = self.outcome.effect_spec(self.matched.estimand().requested());
+        let spec = self
+            .outcome
+            .effect_spec(self.matched.estimand().requested());
         let members = sample.set_members().map_err(FitError::Failed)?;
         let n_sets =
             u32::try_from(members.len()).map_err(|_| FitError::Failed(Error::TooManyUnits))?;

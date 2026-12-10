@@ -264,7 +264,11 @@ fn the_table_door_gives_the_engine_estimate() {
             engine.estimate().to_bits(),
             "{label}"
         );
-        assert_eq!(fit.effect().se.map(f64::to_bits), Some(engine.se().to_bits()), "{label}");
+        assert_eq!(
+            fit.effect().se.map(f64::to_bits),
+            Some(engine.se().to_bits()),
+            "{label}"
+        );
         if bias {
             assert_ne!(engine.estimate(), engine.estimate_unadjusted(), "{label}");
         } else {
@@ -291,7 +295,13 @@ fn the_table_door_gives_the_engine_estimate() {
         .expect_err("no outcome role")
         .into_error();
     assert!(
-        matches!(no_outcome, epistat_matching::Error::Option { option: "outcome", .. }),
+        matches!(
+            no_outcome,
+            epistat_matching::Error::Option {
+                option: "outcome",
+                ..
+            }
+        ),
         "{no_outcome:?}"
     );
 }

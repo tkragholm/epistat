@@ -8,14 +8,14 @@ use crate::codes;
 use codes::code;
 
 use epistat_core::Day;
-use epistat_core::Seed;
 use epistat_core::Estimand;
+use epistat_core::Seed;
+use epistat_matching::engine::PassOutcome;
 use epistat_matching::engine::{BaseRecord, MatchJob, MatchedPair};
 use epistat_matching::sensitivity::{
     WilcoxonDistribution, hodges_lehmann_bounds, matched_sets_from, pair_differences,
     wilcoxon_bounds,
 };
-use epistat_matching::engine::PassOutcome;
 use epistat_matching::{Error, Matched};
 
 /// The pairs of codes as a `Matched` on the rows, the code of row `i` being

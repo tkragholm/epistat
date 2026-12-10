@@ -18,7 +18,11 @@
 use crate::r_reference;
 
 use epistat_core::Seed;
-use epistat_matching::engine::{BalanceRecord, CovariateValue, ElasticNetCvConfig, LambdaRule, PropensityDistancePreparation, PropensityEstimator, PropensityScoreConfig, cross_validation_folds, prepare_propensity_distance_config};
+use epistat_matching::engine::{
+    BalanceRecord, CovariateValue, ElasticNetCvConfig, LambdaRule, PropensityDistancePreparation,
+    PropensityEstimator, PropensityScoreConfig, cross_validation_folds,
+    prepare_propensity_distance_config,
+};
 use epistat_testkit::load_json;
 use r_reference::{Versions, covariate_unit, split_by_group, unit_id as id};
 use serde::{Deserialize, Serialize};
@@ -227,9 +231,15 @@ fn cross_validation_matches_cv_glmnet() {
         assert!(cvm_dev < 1e-9, "{} cvm", case.name);
         assert!(cvsd_dev < 1e-9, "{} cvsd", case.name);
         assert_eq!(cv.index_min(), case.index_min, "{} lambda.min", case.name);
-        assert_eq!(cv.index_one_se(), case.index_1se, "{} lambda.1se", case.name);
         assert_eq!(
-            cv.index_chosen(), case.index_1se,
+            cv.index_one_se(),
+            case.index_1se,
+            "{} lambda.1se",
+            case.name
+        );
+        assert_eq!(
+            cv.index_chosen(),
+            case.index_1se,
             "{} default rule",
             case.name
         );

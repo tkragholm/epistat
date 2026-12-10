@@ -27,11 +27,17 @@ use crate::r_reference;
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
-use epistat_matching::constraints::caliper_on_field;
-use epistat_matching::engine::{BalanceRecord, CovariateValue, DistanceCaliper, DistanceConfig, InvalidCriteriaReason};
 use epistat_matching::Error;
+use epistat_matching::constraints::caliper_on_field;
+use epistat_matching::engine::{
+    BalanceRecord, CovariateValue, DistanceCaliper, DistanceConfig, InvalidCriteriaReason,
+};
+use epistat_matching::engine::{
+    EuclideanPreparationConfig, EuclideanScale, MahalanobisCovarianceStrategy,
+    MahalanobisPreparationConfig, MahalanobisTransform, MatchOrder,
+    prepare_euclidean_distance_config, prepare_mahalanobis_distance_config,
+};
 use epistat_matching::engine::{MatchJob, MatchRatio};
-use epistat_matching::engine::{EuclideanPreparationConfig, EuclideanScale, MahalanobisCovarianceStrategy, MahalanobisPreparationConfig, MahalanobisTransform, MatchOrder, prepare_euclidean_distance_config, prepare_mahalanobis_distance_config};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;

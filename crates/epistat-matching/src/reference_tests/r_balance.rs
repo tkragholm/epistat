@@ -41,13 +41,16 @@ use super::codes;
 use super::r_reference;
 use codes::code;
 
+use crate::balance::balance_report;
 use epistat_core::Day;
 use epistat_core::Estimand;
-use epistat_matching::engine::MatchWeightMethod;
-use crate::balance::balance_report;
-use epistat_matching::engine::{BalanceRecord, BalanceReport, BalanceReportOptions, CovariateValue, NumericBalance, NumericBalanceTransform, SupplementalBalanceCovariates};
 use epistat_matching::PassOutcome;
+use epistat_matching::engine::MatchWeightMethod;
 use epistat_matching::engine::MatchedPair;
+use epistat_matching::engine::{
+    BalanceRecord, BalanceReport, BalanceReportOptions, CovariateValue, NumericBalance,
+    NumericBalanceTransform, SupplementalBalanceCovariates,
+};
 use epistat_testkit::{Tolerance, load_json, na_f64, na_f64_vec};
 use r_reference::{Versions, assert_r_version};
 use serde::Deserialize;

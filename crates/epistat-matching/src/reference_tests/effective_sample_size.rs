@@ -3,10 +3,10 @@
 
 use super::codes;
 
+use crate::balance::{BalanceWeights, balance_summary};
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::{Classify, ErrorKind};
-use crate::balance::{BalanceWeights, balance_summary};
 use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, CovariateValue};
 use epistat_stats::weighted::effective_sample_size;
 use std::collections::HashMap;

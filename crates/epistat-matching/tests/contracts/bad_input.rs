@@ -5,16 +5,18 @@
 //! `epistat_testkit::BadInput` that apply to it; a column that keeps NaN as a
 //! value, as a numeric field does, is spoiled only in its length.
 
-use epistat_core::Concept;
 use crate::codes;
 use codes::code;
+use epistat_core::Concept;
 
 use epistat_core::Day;
 use epistat_core::{Panel, Seed};
-use epistat_matching::constraints::{DateWindow, caliper_on_field};
 use epistat_matching::Error;
+use epistat_matching::constraints::{DateWindow, caliper_on_field};
 use epistat_matching::engine::PassOutcome;
-use epistat_matching::engine::{BaseRecord, Cohort, CohortBuilder, MatchJob, MatchRatio, RoleTransitionRecord, TrialPanel};
+use epistat_matching::engine::{
+    BaseRecord, Cohort, CohortBuilder, MatchJob, MatchRatio, RoleTransitionRecord, TrialPanel,
+};
 use epistat_testkit::{BadInput, assert_input_error_code, assert_rejects_bad_input_with_codes};
 
 fn date(y: i64, m: i64, d: i64) -> Day {

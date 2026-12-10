@@ -44,9 +44,11 @@ use crate::r_reference;
 use std::collections::BTreeMap;
 
 use epistat_core::{CaseWeights, Estimand};
-use epistat_matching::treatment::{self, Full, Method, Options, Subclass};
-use epistat_matching::{Balance, BalanceOptions, BinaryDifference, Matched, Stats, TermKind, Thresholds};
 use epistat_matching::engine::TreatmentData;
+use epistat_matching::treatment::{self, Full, Method, Options, Subclass};
+use epistat_matching::{
+    Balance, BalanceOptions, BinaryDifference, Matched, Stats, TermKind, Thresholds,
+};
 use r_reference::{Versions, assert_r_version, reference};
 use serde::Deserialize;
 use serde_json::Value;
@@ -215,7 +217,11 @@ fn check_stats(
     raw: &Table,
     pairs: bool,
 ) {
-    let terms: Vec<&str> = balance.rows().iter().map(epistat_matching::BalanceRow::term).collect();
+    let terms: Vec<&str> = balance
+        .rows()
+        .iter()
+        .map(epistat_matching::BalanceRow::term)
+        .collect();
     assert_eq!(terms, table.term, "{label}: the terms");
     let pick = |row: &epistat_matching::BalanceRow| -> Stats {
         if after { *row.after() } else { *row.before() }
@@ -237,7 +243,8 @@ fn check_stats(
             );
         }
     }
-    let raw_columns: [StatColumn; 2] = [("eQQ Mean", |s| s.eqq_mean()), ("eQQ Max", |s| s.eqq_max())];
+    let raw_columns: [StatColumn; 2] =
+        [("eQQ Mean", |s| s.eqq_mean()), ("eQQ Max", |s| s.eqq_max())];
     for (column, get) in raw_columns {
         for (row, want) in balance.rows().iter().zip(raw.numbers(column)) {
             assert_close(
@@ -351,7 +358,11 @@ fn label_of(check: Option<bool>, limit: &str) -> String {
 fn check_cobalt(label: &str, balance: &Balance, run: &Run) {
     let cobalt = &run.cobalt;
     let terms: Vec<String> = cobalt.term.iter().map(|t| t.replace('_', "")).collect();
-    let ours: Vec<&str> = balance.rows().iter().map(epistat_matching::BalanceRow::term).collect();
+    let ours: Vec<&str> = balance
+        .rows()
+        .iter()
+        .map(epistat_matching::BalanceRow::term)
+        .collect();
     assert_eq!(ours, terms, "{label}: cobalt's terms");
     let kinds = cobalt.labels("type");
     for (row, kind) in balance.rows().iter().zip(&kinds) {
@@ -397,14 +408,23 @@ fn check_cobalt(label: &str, balance: &Balance, run: &Run) {
             &run.tally_v,
             &run.max_v,
         ),
-        ("KS.Threshold", "0.05", |c| c.ks(), &run.tally_ks, &run.max_ks),
+        (
+            "KS.Threshold",
+            "0.05",
+            |c| c.ks(),
+            &run.tally_ks,
+            &run.max_ks,
+        ),
     ];
     let max = balance.max_imbalance();
     for (column, limit, pick, tally, worst) in measures {
         let want = cobalt.labels(column);
         let mut counted = [0_usize; 2];
         for check in &checks {
-            let k = terms.iter().position(|t| *t == check.term()).expect("a term");
+            let k = terms
+                .iter()
+                .position(|t| *t == check.term())
+                .expect("a term");
             let got = label_of(pick(check), limit);
             assert_eq!(got, want[k], "{label} {} {column}", check.term());
             match pick(check) {

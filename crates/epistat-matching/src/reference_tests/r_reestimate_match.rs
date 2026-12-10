@@ -17,10 +17,12 @@
 use super::codes;
 use super::r_reference;
 
+use crate::matching::estimate_propensity_and_match;
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::engine::{BalanceRecord, CovariateValue, DistanceCaliper, MatchingCriteria, PropensityScoreConfig};
-use crate::matching::estimate_propensity_and_match;
+use epistat_matching::engine::{
+    BalanceRecord, CovariateValue, DistanceCaliper, MatchingCriteria, PropensityScoreConfig,
+};
 use epistat_matching::engine::{CommonSupport, NearestSelection};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};

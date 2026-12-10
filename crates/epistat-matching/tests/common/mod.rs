@@ -10,11 +10,14 @@
 use epistat_core::Seed;
 use epistat_core::{Codes, Day};
 use epistat_matching::constraints::caliper_on_field;
-use epistat_matching::risk_set::{AgeLimit, Options, Pass, PassSeeds, Ratio};
-use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, PassOutcome, MatchRatio, MatchedPair, MatchingRecord, RoleTransitionRecord};
-use epistat_matching::{Constraint, Matched};
+use epistat_matching::engine::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair,
+    MatchingRecord, PassOutcome, RoleTransitionRecord,
+};
 use epistat_matching::engine::{DateCol, Residence, RiskSetCohort};
 use epistat_matching::engine::{DefaultRiskSetPolicy, RiskSetPolicy};
+use epistat_matching::risk_set::{AgeLimit, Options, Pass, PassSeeds, Ratio};
+use epistat_matching::{Constraint, Matched};
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 

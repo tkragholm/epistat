@@ -45,11 +45,11 @@ use crate::r_reference;
 use std::collections::{BTreeMap, BTreeSet};
 
 use epistat_core::Estimand;
+use epistat_matching::engine::TreatmentData;
 use epistat_matching::treatment::{
     self, Caliper, Distance, Full, Method, Nearest, Optimal, Options, Subclass,
 };
 use epistat_matching::{MatchKind, Matched};
-use epistat_matching::engine::TreatmentData;
 use r_reference::{Versions, assert_r_version, reference};
 use serde::Deserialize;
 
@@ -230,7 +230,11 @@ fn the_door_gives_matchit_s_matched_sets_and_weights_on_lalonde() {
                 .filter(|entry| entry.matched.is_empty())
                 .map(|entry| entry.focal)
                 .collect();
-            let listed: Vec<u32> = matched.unmatched().iter().map(epistat_matching::UnmatchedUnit::row).collect();
+            let listed: Vec<u32> = matched
+                .unmatched()
+                .iter()
+                .map(epistat_matching::UnmatchedUnit::row)
+                .collect();
             if optimal {
                 assert_eq!(
                     listed.len(),
@@ -241,7 +245,8 @@ fn the_door_gives_matchit_s_matched_sets_and_weights_on_lalonde() {
                 for (at, entry) in want.iter().enumerate() {
                     assert_eq!(got.focal()[at], entry.focal, "{label}: focal row");
                     assert_eq!(
-                        got.matched()[at], entry.matched,
+                        got.matched()[at],
+                        entry.matched,
                         "{label}: matches of row {}",
                         entry.focal
                     );

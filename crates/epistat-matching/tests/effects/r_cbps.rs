@@ -38,9 +38,13 @@ use crate::r_reference;
 
 use epistat_core::Day;
 use epistat_core::{Classify, Concept, Estimand};
-use epistat_matching::engine::{BalanceRecord, CovariateEncodingConfig, CovariateValue, PropensityDistancePreparation, PropensityEstimator, PropensityScoreConfig, PropensityScoreOutputScale, prepare_propensity_distance_config};
-use epistat_matching::{CausalError, Error};
+use epistat_matching::engine::{
+    BalanceRecord, CovariateEncodingConfig, CovariateValue, PropensityDistancePreparation,
+    PropensityEstimator, PropensityScoreConfig, PropensityScoreOutputScale,
+    prepare_propensity_distance_config,
+};
 use epistat_matching::engine::{CbpsConfig, CbpsMethod};
+use epistat_matching::{CausalError, Error};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference, unit_id as id};
 use serde::Deserialize;

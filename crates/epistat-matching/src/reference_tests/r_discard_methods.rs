@@ -36,16 +36,19 @@
 use super::codes;
 use super::r_reference;
 
-use epistat_core::Day;
-use epistat_core::Estimand;
+use crate::spec::SpecOutput;
 use crate::spec::{
     CovariatesSpec, DiscardSpec, DistanceSpec, GeneticSpec, LinkSpec, MatchMethod, ScaleSpec,
     SubclassSpec,
 };
-use crate::spec::SpecOutput;
-use epistat_matching::engine::{BalanceRecord, CovariateValue, PropensityScoreEstimate, SubclassedUnits, SubclassificationOutcome, TrimmedUnits};
 use crate::spec::{MatchSpec, run_spec};
+use epistat_core::Day;
+use epistat_core::Estimand;
 use epistat_matching::PassOutcome;
+use epistat_matching::engine::{
+    BalanceRecord, CovariateValue, PropensityScoreEstimate, SubclassedUnits,
+    SubclassificationOutcome, TrimmedUnits,
+};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
@@ -569,7 +572,7 @@ fn trimmed_units_and_results_equal_matchit_for_each_method() {
             run.method, run.policy, run.reestimate, run.estimand
         );
         let output = run_spec(&spec_of(run), &anchors, &candidates)
-        .unwrap_or_else(|error| panic!("{label}: {error}"));
+            .unwrap_or_else(|error| panic!("{label}: {error}"));
         let discarded: BTreeSet<usize> = run.discarded.iter().copied().collect();
         let kept: Vec<usize> = (1..=reference.data.treat.len())
             .filter(|row| !discarded.contains(row))
@@ -686,8 +689,9 @@ fn trimming_counts_match_the_listed_units() {
     let reference = reference();
     let (anchors, candidates) = units(&reference.data);
     for run in reference.runs.iter().filter(|run| run.method == "optimal") {
-        let SpecOutput::Pairs { outcome, .. } = run_spec(&spec_of(run), &anchors, &candidates)
-        .expect("valid spec") else {
+        let SpecOutput::Pairs { outcome, .. } =
+            run_spec(&spec_of(run), &anchors, &candidates).expect("valid spec")
+        else {
             panic!("expected pairs");
         };
         let diagnostics = &outcome.diagnostics;

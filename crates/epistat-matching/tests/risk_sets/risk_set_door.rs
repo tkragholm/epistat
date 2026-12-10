@@ -6,9 +6,9 @@ use crate::common;
 
 use common::{cohort, door_cohort, two_pass_options};
 use epistat_core::{Classify, Concept, Day, Seed};
+use epistat_matching::engine::{ColumnKind, DateCol, RiskSetCohort};
 use epistat_matching::risk_set::{self, AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio};
 use epistat_matching::{CaliperMissing, Constraint, Error, Matched, Unmatched, UnmatchedUnit};
-use epistat_matching::engine::{ColumnKind, DateCol, RiskSetCohort};
 
 /// Ten people born in 2010: two cases indexed in 2012 and eight others, all
 /// in municipality 101, with a parent year that p08 and p09 lack.
@@ -276,7 +276,10 @@ fn the_defaults_ignore_dates_and_ages() {
         .build()
         .expect("a valid cohort");
     let matched = run(&cohort, &base()).expect("a valid match");
-    assert_eq!(matched.sets().next().map(|set| set.controls().len()), Some(2));
+    assert_eq!(
+        matched.sets().next().map(|set| set.controls().len()),
+        Some(2)
+    );
     let window = Options {
         constraints: vec![Constraint::birth_window(30)],
         ..base()

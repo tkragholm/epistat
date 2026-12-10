@@ -3,8 +3,8 @@
 //! have is refused at every level, and the hidden `_extensible` field is
 //! neither written nor read.
 
-use std::time::Duration;
 use epistat_core::{Estimand, Seed};
+use epistat_matching::engine::{CommonSupport, FineBalance, NumericBalanceTransform};
 use epistat_matching::risk_set::{self, AgeLimit, ControlReuse, Pass, PassSeeds, Ratio};
 use epistat_matching::treatment::{
     self, Assignment, Bins, Cardinality, Cem, Covariance, Covariates, Discard, DiscardGroup,
@@ -12,10 +12,12 @@ use epistat_matching::treatment::{
     PValues, PairDistances, PenaltyRule, Propensity, PsModel, Quick, RandomEligible, Reference,
     Scale, SolverLimits, Subclass, Tolerance, VariableRatio,
 };
-use epistat_matching::{BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint, Thresholds};
-use epistat_matching::engine::{CommonSupport, FineBalance, NumericBalanceTransform};
+use epistat_matching::{
+    BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint, Thresholds,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use std::time::Duration;
 
 #[track_caller]
 fn round_trip<T>(value: &T)
@@ -248,9 +250,10 @@ fn a_seed_is_read_and_written_as_the_bare_integer() {
     let text = serde_json::to_value(&risk_set).expect("writes");
     assert_eq!(text["seed"], serde_json::json!(20_261_128));
 
-    let treatment: treatment::Options =
-        serde_json::from_str(r#"{"estimand": "att", "method": {"kind": "random_eligible"}, "seed": 42}"#)
-            .expect("reads");
+    let treatment: treatment::Options = serde_json::from_str(
+        r#"{"estimand": "att", "method": {"kind": "random_eligible"}, "seed": 42}"#,
+    )
+    .expect("reads");
     assert_eq!(treatment.seed, Some(Seed(42)));
     let text = serde_json::to_value(&treatment).expect("writes");
     assert_eq!(text["seed"], serde_json::json!(42));

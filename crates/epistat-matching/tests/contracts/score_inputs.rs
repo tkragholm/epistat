@@ -10,9 +10,17 @@ use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::Error;
-use epistat_matching::engine::{BalanceRecord, ElasticNetLogisticConfig, MahalanobisPreparationConfig, PropensityEstimator, PropensityScoreConfig, SubclassificationConfig, cross_validation_folds, prepare_mahalanobis_distance_config, prepare_propensity_distance_config, subclassify_by_propensity_score_map};
+use epistat_matching::engine::{
+    BalanceRecord, ElasticNetLogisticConfig, MahalanobisPreparationConfig, PropensityEstimator,
+    PropensityScoreConfig, SubclassificationConfig, cross_validation_folds,
+    prepare_mahalanobis_distance_config, prepare_propensity_distance_config,
+    subclassify_by_propensity_score_map,
+};
 use epistat_matching::engine::{BaseRecord, MatchingRecord};
-use epistat_matching::engine::{GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, QuickMatchOptions, quick_match_subclasses};
+use epistat_matching::engine::{
+    GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, QuickMatchOptions,
+    quick_match_subclasses,
+};
 use std::collections::HashMap;
 
 fn birth() -> Day {

@@ -50,7 +50,12 @@ fn main() -> Result<(), Error> {
 
     // matchit(..., ratio = 2, replace = TRUE, caliper = 0.2, exact = ~sex)
     let options = treatment::Options {
-        method: Method::Nearest(Nearest::new().ratio(2).replace(true).caliper(Caliper::Sd(0.2))),
+        method: Method::Nearest(
+            Nearest::new()
+                .ratio(2)
+                .replace(true)
+                .caliper(Caliper::Sd(0.2)),
+        ),
         constraints: vec![Constraint::exact("sex")],
         ..treatment::Options::new(Estimand::Att)
     };

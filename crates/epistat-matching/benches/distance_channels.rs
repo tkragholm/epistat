@@ -1,6 +1,9 @@
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use epistat_matching::date;
-use epistat_matching::engine::{BaseRecord, DateDistance, DistanceMetric, IdMapMahalanobisDistance, IdMapPropensityScoreDistance, ScoreTable, VectorTable};
+use epistat_matching::engine::{
+    BaseRecord, DateDistance, DistanceMetric, IdMapMahalanobisDistance,
+    IdMapPropensityScoreDistance, ScoreTable, VectorTable,
+};
 use rapidhash::RapidHashMap;
 use std::hint::black_box;
 

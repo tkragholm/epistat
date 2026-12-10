@@ -36,11 +36,13 @@
 use super::codes;
 use super::r_reference;
 
-use epistat_core::Estimand;
-use crate::spec::{DistanceSpec, MatchMethod};
 use crate::balance::balance_report;
+use crate::spec::{DistanceSpec, MatchMethod};
 use crate::spec::{MatchSpec, SpecOutput, run_spec};
-use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, CovariateValue, MatchWeightMethod};
+use epistat_core::Estimand;
+use epistat_matching::engine::{
+    BalanceRecord, BalanceReportOptions, CovariateValue, MatchWeightMethod,
+};
 use epistat_testkit::Tolerance;
 use r_reference::{Versions, assert_r_version, covariate_unit, reference};
 use serde::Deserialize;
@@ -231,12 +233,10 @@ fn atc_pairs_weights_and_balance_agree_with_matchit_and_cobalt() {
                 treated.push(record);
             }
         }
-        let SpecOutput::Pairs { outcome, .. } = run_spec(
-            &spec(run, &units, &reference.matrix),
-            &controls,
-            &treated,
-        )
-        .unwrap_or_else(|error| panic!("{label}: {error}")) else {
+        let SpecOutput::Pairs { outcome, .. } =
+            run_spec(&spec(run, &units, &reference.matrix), &controls, &treated)
+                .unwrap_or_else(|error| panic!("{label}: {error}"))
+        else {
             panic!("{label}: expected pairs");
         };
         assert_eq!(outcome.diagnostics.realized_estimand, Estimand::Atc);

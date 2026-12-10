@@ -31,13 +31,12 @@
 //!   Austin and Small reports the estimate plus and minus the normal quantile
 //!   times the standard error, which is what the Rust code does.
 
-use epistat_core::Estimand;
 use crate::r_reference;
+use epistat_core::Estimand;
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_matching::effects::{
-    BootstrapOptions, BootstrapStatistic, EffectSpec, MatchedSample, OutcomeModel,
-    bootstrap,
+    BootstrapOptions, BootstrapStatistic, EffectSpec, MatchedSample, OutcomeModel, bootstrap,
 };
 use epistat_rng::{Stream, replicate_seed, resample_counts};
 use epistat_testkit::{Tolerance, assert_close_to, load_json};
@@ -244,11 +243,14 @@ fn bootstrap_agrees_with_boot() {
         let case = matches.cases.iter().find(|c| c.name == run.case).unwrap();
         let binary = run.outcome == "binary";
         let sample = sample(&matches, case, binary);
-        let mut spec = EffectSpec::new(if binary {
-            OutcomeModel::Logistic
-        } else {
-            OutcomeModel::Linear
-        }, Estimand::Att);
+        let mut spec = EffectSpec::new(
+            if binary {
+                OutcomeModel::Logistic
+            } else {
+                OutcomeModel::Linear
+            },
+            Estimand::Att,
+        );
         spec.interactions = true;
         let out = bootstrap(
             &sample,

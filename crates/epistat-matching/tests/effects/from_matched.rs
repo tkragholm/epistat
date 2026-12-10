@@ -7,11 +7,11 @@ use epistat_core::Estimand;
 use epistat_matching::effects::{
     EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
 };
+use epistat_matching::engine::TreatmentData;
 use epistat_matching::imputation::{CompleteDataDf, pool_effects, pooled_from_matched};
 use epistat_matching::sensitivity::{self, matched_sets_from};
 use epistat_matching::treatment::{self, Method, Nearest, Options};
 use epistat_matching::{Error, MatchRole, Matched};
-use epistat_matching::engine::TreatmentData;
 
 struct Data {
     /// The ids, zero-padded so that their text order is their row order.
@@ -74,11 +74,19 @@ fn sample_of_unit_table(m: &Matched, d: &Data) -> MatchedSample {
     let table = m.unit_table();
     let rows: Vec<usize> = table.row().iter().map(|&row| row as usize).collect();
     MatchedSample::new(
-        table.role().iter().map(|role| *role == MatchRole::Treated).collect(),
+        table
+            .role()
+            .iter()
+            .map(|role| *role == MatchRole::Treated)
+            .collect(),
         table.weight_normalized().to_vec(),
         rows.iter().map(|&row| d.y[row]).collect(),
         vec![rows.iter().map(|&row| d.x[row]).collect()],
-        table.set().iter().map(|set| set.map(|set| set as usize)).collect(),
+        table
+            .set()
+            .iter()
+            .map(|set| set.map(|set| set as usize))
+            .collect(),
         rows,
     )
     .expect("a valid sample")
@@ -90,7 +98,11 @@ fn sample_of_long_table(m: &Matched, d: &Data) -> MatchedSample {
     let table = m.long_table();
     let rows: Vec<usize> = table.row().iter().map(|&row| row as usize).collect();
     MatchedSample::new(
-        table.role().iter().map(|role| *role == MatchRole::Treated).collect(),
+        table
+            .role()
+            .iter()
+            .map(|role| *role == MatchRole::Treated)
+            .collect(),
         table.weight().to_vec(),
         rows.iter().map(|&row| d.y[row]).collect(),
         vec![rows.iter().map(|&row| d.x[row]).collect()],

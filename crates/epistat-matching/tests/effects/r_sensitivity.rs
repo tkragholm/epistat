@@ -229,7 +229,12 @@ fn check_set_bound(
         expectation,
         Tolerance::exact().abs(1e-10 * (expectation).abs() + 1e-13),
     );
-    assert_close_to(label, got.variance(), variance, Tolerance::exact().rel(1e-10));
+    assert_close_to(
+        label,
+        got.variance(),
+        variance,
+        Tolerance::exact().rel(1e-10),
+    );
     assert_close_to(
         label,
         got.deviate(),

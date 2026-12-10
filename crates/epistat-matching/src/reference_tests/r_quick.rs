@@ -29,12 +29,15 @@ use super::codes;
 use super::r_reference;
 use codes::code;
 
+use crate::spec::{DistanceSpec, MatchMethod};
+use crate::spec::{MatchSpec, SpecOutput, run_spec};
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::Error;
-use crate::spec::{DistanceSpec, MatchMethod};
-use crate::spec::{MatchSpec, SpecOutput, run_spec};
-use epistat_matching::engine::{BalanceRecord, CovariateValue, QuickMatchOptions, SeedMethod, SubclassedUnits, quick_clusters, quick_match_subclasses};
+use epistat_matching::engine::{
+    BalanceRecord, CovariateValue, QuickMatchOptions, SeedMethod, SubclassedUnits, quick_clusters,
+    quick_match_subclasses,
+};
 use epistat_matching::engine::{BaseRecord, MatchingRecord};
 
 use epistat_testkit::Tolerance;
@@ -421,11 +424,12 @@ fn check_against_matchit(
     assert!(same_partition(&ours, &run.subclass), "{label}: partition");
     let weights: HashMap<u32, f64> = {
         // The weights of the kept units by id.
-(0..got.len())
-.filter_map(|position| {
-got.weight(estimand_of(&run.estimand), position).map(|weight| (got.id(position), weight))
-})
-.collect()
+        (0..got.len())
+            .filter_map(|position| {
+                got.weight(estimand_of(&run.estimand), position)
+                    .map(|weight| (got.id(position), weight))
+            })
+            .collect()
     };
     let unscaled: Vec<Option<f64>> = (0..n)
         .map(|row| weights.get(&code(&format!("u{row}"))).copied())
@@ -530,9 +534,7 @@ fn mahalanobis_spec_equals_matchit() {
         };
         spec.quick.seed_method = seed_method(&run.seed_method);
         check_against_matchit(data, run, |_, _| {
-            match run_spec(&spec, &anchors, &candidates)
-            .expect("runs")
-            {
+            match run_spec(&spec, &anchors, &candidates).expect("runs") {
                 SpecOutput::Quick(outcome) => *outcome,
                 _ => panic!("a quick outcome"),
             }

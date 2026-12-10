@@ -31,8 +31,8 @@ use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::engine::PassOutcome;
 use epistat_matching::engine::BalanceRecord;
+use epistat_matching::engine::PassOutcome;
 use epistat_matching::engine::{
     AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, RoleTransitionRecord,
 };

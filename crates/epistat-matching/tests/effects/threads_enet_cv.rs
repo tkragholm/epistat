@@ -12,7 +12,10 @@ use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::engine::{BalanceRecord, CovariateValue, ElasticNetCvConfig, PropensityEstimator, PropensityScoreConfig, prepare_propensity_distance_config};
+use epistat_matching::engine::{
+    BalanceRecord, CovariateValue, ElasticNetCvConfig, PropensityEstimator, PropensityScoreConfig,
+    prepare_propensity_distance_config,
+};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 /// A small deterministic generator.

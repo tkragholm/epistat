@@ -1010,7 +1010,11 @@ fn assemble(
                     level: Some(level.level().to_owned()),
                     kind: TermKind::Binary,
                     before: level_stats(level.p_case_pre(), level.p_control_pre(), level.smd_pre()),
-                    after: level_stats(level.p_case_post(), level.p_control_post(), level.smd_post()),
+                    after: level_stats(
+                        level.p_case_post(),
+                        level.p_control_post(),
+                        level.smd_post(),
+                    ),
                     pair_distance: pair(level_start[at] + k).0,
                     raw_pair_distance: pair(level_start[at] + k).1,
                 });
@@ -1611,7 +1615,9 @@ impl Balance {
         }
         lines.push(row("All", &|group, _| group.all().to_string()));
         if self.sampled || !uniform {
-            lines.push(row("Matched (ESS)", &|group, d| ess(group.matched_ess(), d)));
+            lines.push(row("Matched (ESS)", &|group, d| {
+                ess(group.matched_ess(), d)
+            }));
         }
         lines.push(row("Matched", &|group, _| group.matched().to_string()));
         lines.push(row("Unmatched", &|group, _| group.unmatched().to_string()));

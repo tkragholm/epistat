@@ -49,13 +49,15 @@ use crate::r_reference;
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
+use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::engine::DeterministicSelection;
 use epistat_matching::engine::MatchWeightMethod;
-use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::engine::PassOutcome;
-use epistat_matching::{MatchRole, Matched};
-use epistat_matching::engine::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair};
 use epistat_matching::engine::UnitWeightSet;
+use epistat_matching::engine::{
+    BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair,
+};
+use epistat_matching::{MatchRole, Matched};
 use epistat_testkit::Tolerance;
 use r_reference::{Versions, reference as load_reference};
 use serde::Deserialize;

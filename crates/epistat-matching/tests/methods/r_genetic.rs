@@ -59,7 +59,9 @@
 use crate::r_reference;
 
 use epistat_core::Seed;
-use epistat_matching::engine::{BalanceMeasure, GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, LossRule};
+use epistat_matching::engine::{
+    BalanceMeasure, GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, LossRule,
+};
 use epistat_testkit::{POOLS, assert_same_on_pools, assert_within_standard_errors};
 use r_reference::{Versions, reference as load_reference};
 use serde::{Deserialize, Deserializer};

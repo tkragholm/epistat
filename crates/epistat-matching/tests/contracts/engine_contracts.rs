@@ -6,9 +6,11 @@ use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::engine::MatchOrder;
-use epistat_matching::engine::{Assignment, DistanceConfig, ExclusionReason, InvalidCriteriaReason};
 use epistat_matching::Error;
+use epistat_matching::engine::MatchOrder;
+use epistat_matching::engine::{
+    Assignment, DistanceConfig, ExclusionReason, InvalidCriteriaReason,
+};
 use epistat_matching::engine::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio};
 use rapidhash::RapidHashMap;
 use std::collections::HashSet;
@@ -237,7 +239,12 @@ fn used_controls_with_replacement() {
         .run()
         .expect("a valid job");
     assert_eq!(out.pairs().len(), 2);
-    assert_eq!(out.used_controls(), 1, "used_controls {}", out.used_controls());
+    assert_eq!(
+        out.used_controls(),
+        1,
+        "used_controls {}",
+        out.used_controls()
+    );
 }
 
 #[test]
@@ -250,7 +257,12 @@ fn used_controls_with_replacement_nearest() {
         .with_replacement(true)
         .run()
         .expect("a valid job");
-    assert_eq!(out.used_controls(), 1, "used_controls {}", out.used_controls());
+    assert_eq!(
+        out.used_controls(),
+        1,
+        "used_controls {}",
+        out.used_controls()
+    );
 }
 
 /// A fallback ratio above the primary ratio is an invalid job.
@@ -285,12 +297,14 @@ fn fallback_tier_below_primary_is_counted_apart_from_shortfall() {
         .expect("a valid job");
     assert_eq!(out.pairs().len(), 2);
     assert_eq!(
-        out.diagnostics().cases_below_required_ratio(), 0,
+        out.diagnostics().cases_below_required_ratio(),
+        0,
         "{:?}",
         out.diagnostics()
     );
     assert_eq!(
-        out.diagnostics().cases_on_lower_tier(), 1,
+        out.diagnostics().cases_on_lower_tier(),
+        1,
         "{:?}",
         out.diagnostics()
     );

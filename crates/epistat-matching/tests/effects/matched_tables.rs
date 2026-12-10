@@ -2,15 +2,17 @@
 //! on a risk set small enough to check by hand, and the bridges to and from
 //! the engine's outcome.
 
-use epistat_core::Concept;
 use crate::common;
+use epistat_core::Concept;
 
 use common::{cohort, door_cohort, two_pass_options};
 use epistat_core::{Classify, Seed};
-use epistat_matching::risk_set::{self, ControlReuse, Options, PassSeeds, Ratio};
 use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{
+    DateCol, MatchWeightMethod, RiskSetCohort, match_weights_from_pairs, pair_weights_from_pairs,
+};
+use epistat_matching::risk_set::{self, ControlReuse, Options, PassSeeds, Ratio};
 use epistat_matching::{Error, MatchKind, MatchRole as Role, Matched};
-use epistat_matching::engine::{DateCol, MatchWeightMethod, RiskSetCohort, match_weights_from_pairs, pair_weights_from_pairs};
 
 /// Three cases, "a" indexed on day 800, "b" on day 900 and "p3" on day
 /// 1000, and six others, so that with a ratio of up to 2 each case gets two
@@ -158,7 +160,10 @@ fn the_effective_sample_sizes_are_kish_of_the_unit_weights() {
     assert_eq!(sizes.focal_role(), Role::Case);
     assert_eq!((sizes.focal().all(), sizes.focal().matched()), (3, 3));
     assert_eq!(sizes.other().all(), 9);
-    assert_eq!(sizes.other().matched() + sizes.other().unmatched(), sizes.other().all());
+    assert_eq!(
+        sizes.other().matched() + sizes.other().unmatched(),
+        sizes.other().all()
+    );
 }
 
 #[test]

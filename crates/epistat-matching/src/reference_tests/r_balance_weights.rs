@@ -44,12 +44,15 @@ use super::codes;
 use super::r_reference;
 use codes::code;
 
+use crate::balance::{BalanceWeights, balance_summary};
 use epistat_core::Day;
 use epistat_core::Estimand;
-use crate::balance::{BalanceWeights, balance_summary};
-use epistat_matching::engine::{BalanceRecord, BalanceReport, BalanceReportOptions, BalanceSummary, CategoricalBalance, CovariateValue, NumericBalance, NumericBalanceTransform, SampleSizeTable, UnitWeightSet};
 use epistat_matching::PassOutcome;
 use epistat_matching::engine::MatchedPair;
+use epistat_matching::engine::{
+    BalanceRecord, BalanceReport, BalanceReportOptions, BalanceSummary, CategoricalBalance,
+    CovariateValue, NumericBalance, NumericBalanceTransform, SampleSizeTable, UnitWeightSet,
+};
 use epistat_testkit::{Tolerance, load_json, na_f64, na_f64_vec};
 use r_reference::{Versions, assert_r_version};
 use serde::Deserialize;

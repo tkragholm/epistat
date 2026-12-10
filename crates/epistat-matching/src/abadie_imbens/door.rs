@@ -9,7 +9,9 @@ use epistat_core::{
 use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_stats::dist::normal;
 
-use super::{AbadieImbensData, AbadieImbensEstimate, AbadieImbensSpec, DistanceWeight, abadie_imbens};
+use super::{
+    AbadieImbensData, AbadieImbensEstimate, AbadieImbensSpec, DistanceWeight, abadie_imbens,
+};
 use crate::Error;
 use crate::door::{design_error, kept_rows};
 
@@ -202,7 +204,8 @@ fn covariates(terms: &Terms, table: &Table<'_>) -> Result<Vec<Vec<f64>>, Error> 
 fn normal_estimate(estimate: f64, se: f64, level: Level) -> Estimate {
     let se = se.is_finite().then_some(se);
     let z = normal::two_sided_z(level);
-    let interval = se.map(|se| Interval::new(Some(estimate - z * se), Some(estimate + z * se), level));
+    let interval =
+        se.map(|se| Interval::new(Some(estimate - z * se), Some(estimate + z * se), level));
     let p_value = se
         .filter(|&se| se > 0.0)
         .map(|se| normal::two_sided_p(estimate / se));
@@ -273,7 +276,10 @@ impl Fitted for AbadieImbensFit {
             .col("lower", Col::from_options(&[e.lower()]))
             .col("upper", Col::from_options(&[e.upper()]))
             .col("p_value", Col::from_options(&[e.p_value]))
-            .col("estimate_unadjusted", vec![self.result.estimate_unadjusted()])
+            .col(
+                "estimate_unadjusted",
+                vec![self.result.estimate_unadjusted()],
+            )
             .col("se_sample", vec![self.result.se_sample()])
             .col("units", vec![units])
             .build()

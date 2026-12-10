@@ -8,7 +8,9 @@
 
 use epistat_core::Estimand;
 use epistat_matching::Error;
-use epistat_matching::engine::{CardinalityLimits, CardinalityRequest, match_cardinality, pair_units};
+use epistat_matching::engine::{
+    CardinalityLimits, CardinalityRequest, match_cardinality, pair_units,
+};
 
 struct Rng(u64);
 
@@ -251,7 +253,9 @@ fn cardinality_matching_that_selects_nobody_is_not_a_success() {
     match match_cardinality(&r) {
         Ok(out) => panic!(
             "Ok with weights {:?} and {} + {} selected",
-            out.weights(), out.strata()[0].selected_treated(), out.strata()[0].selected_control()
+            out.weights(),
+            out.strata()[0].selected_treated(),
+            out.strata()[0].selected_control()
         ),
         Err(e) => assert_eq!(e, Error::InfeasibleBalance { stratum: 0 }),
     }

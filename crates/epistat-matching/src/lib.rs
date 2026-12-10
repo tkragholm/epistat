@@ -429,8 +429,8 @@ mod cohort_rows_tests;
 pub mod constraints;
 mod door;
 pub use door::{EffectFit, MatchGroups, MatchOutcome, MatchedEffect};
-pub use risk_set::{ControlReuse, RiskSet};
 pub use effects::EffectEstimates;
+pub use risk_set::{ControlReuse, RiskSet};
 pub use treatment::Nearest;
 pub mod effects;
 mod error;
@@ -443,13 +443,13 @@ pub mod multigroup;
 mod named_constraints;
 mod output;
 mod overlap;
+#[cfg(test)]
+mod reference_tests;
 pub mod risk_set;
 mod role_transition;
 pub mod sensitivity;
 mod sorting;
 mod spec;
-#[cfg(test)]
-mod reference_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -613,12 +613,12 @@ pub fn benchmark_eqq_distance_stats(
 /// and the methods' functions) is in [`engine`], and [`Error`] is imported
 /// from the crate root, as every epistat crate's error is.
 pub mod prelude {
+    pub use crate::abadie_imbens::{AbadieImbens, AbadieImbensFit};
     pub use crate::{
         Balance, BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint,
         ControlReuse, MatchGroups, MatchOutcome, MatchRole, Matched, MatchedEffect, RiskSet,
         Thresholds, Unmatched, risk_set, treatment,
     };
-    pub use crate::abadie_imbens::{AbadieImbens, AbadieImbensFit};
     pub use epistat_core::prelude::*;
 }
 

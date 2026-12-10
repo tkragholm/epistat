@@ -321,7 +321,12 @@ pub struct MatchedSample {
 }
 
 /// The row, role, set and weight of each unit of a matched sample.
-type SampleColumns<'t> = (&'t [u32], &'t [MatchRole], Cow<'t, [Option<u32>]>, &'t [f64]);
+type SampleColumns<'t> = (
+    &'t [u32],
+    &'t [MatchRole],
+    Cow<'t, [Option<u32>]>,
+    &'t [f64],
+);
 
 impl MatchedSample {
     /// A sample from its columns. `unit` numbers the units, so that rows of
@@ -439,20 +444,19 @@ impl MatchedSample {
         }
         let long;
         let unit;
-        let (rows, roles, sets, weights): SampleColumns<'_> =
-            if matched.replacement() {
-                long = matched.long_table();
-                let sets = long.set().iter().copied().map(Some).collect();
-                (long.row(), long.role(), Cow::Owned(sets), long.weight())
-            } else {
-                unit = matched.unit_table();
-                (
-                    unit.row(),
-                    unit.role(),
-                    Cow::Borrowed(unit.set()),
-                    unit.weight_normalized(),
-                )
-            };
+        let (rows, roles, sets, weights): SampleColumns<'_> = if matched.replacement() {
+            long = matched.long_table();
+            let sets = long.set().iter().copied().map(Some).collect();
+            (long.row(), long.role(), Cow::Owned(sets), long.weight())
+        } else {
+            unit = matched.unit_table();
+            (
+                unit.row(),
+                unit.role(),
+                Cow::Borrowed(unit.set()),
+                unit.weight_normalized(),
+            )
+        };
         let risk_set = matched.focal_role() == MatchRole::Case;
         let mut kept = Vec::with_capacity(rows.len());
         let mut treated = Vec::with_capacity(rows.len());
@@ -1387,7 +1391,11 @@ mod tests {
     #[test]
     fn a_model_without_covariates_gives_the_difference_in_means() {
         let sample = pairs_sample();
-        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att)).unwrap();
+        let out = estimate_effects(
+            &sample,
+            &EffectSpec::new(OutcomeModel::Linear, Estimand::Att),
+        )
+        .unwrap();
         // Treated mean 4.625, control mean 2.0.
         assert!((out.difference.estimate - 2.625).abs() < 1e-12);
         assert!((out.mean_treated - 4.625).abs() < 1e-12);
@@ -1399,7 +1407,11 @@ mod tests {
     fn one_cluster_has_no_covariance() {
         let mut sample = pairs_sample();
         sample.pair = vec![Some(0); 16];
-        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att)).unwrap();
+        let out = estimate_effects(
+            &sample,
+            &EffectSpec::new(OutcomeModel::Linear, Estimand::Att),
+        )
+        .unwrap();
         assert!(out.covariance.is_none());
         assert_eq!(out.difference.se, None);
     }
@@ -1408,8 +1420,14 @@ mod tests {
     fn rows_without_a_pair_need_clustering_by_unit() {
         let mut sample = pairs_sample();
         sample.pair = vec![None; 16];
-        let pair = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att));
-        assert_eq!(pair.unwrap_err().into_error(), Error::MissingPair { row: 0 });
+        let pair = estimate_effects(
+            &sample,
+            &EffectSpec::new(OutcomeModel::Linear, Estimand::Att),
+        );
+        assert_eq!(
+            pair.unwrap_err().into_error(),
+            Error::MissingPair { row: 0 }
+        );
         let mut spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
         spec.clustering = Clustering::Unit;
         assert!(
@@ -1435,14 +1453,20 @@ mod tests {
                 *w = 0.0;
             }
         }
-        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att));
+        let out = estimate_effects(
+            &sample,
+            &EffectSpec::new(OutcomeModel::Linear, Estimand::Att),
+        );
         assert_eq!(out.unwrap_err().into_error(), Error::EmptyTarget);
     }
 
     #[test]
     fn a_logistic_outcome_outside_the_unit_interval_is_an_error() {
         let sample = pairs_sample();
-        let out = estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Logistic, Estimand::Att));
+        let out = estimate_effects(
+            &sample,
+            &EffectSpec::new(OutcomeModel::Logistic, Estimand::Att),
+        );
         assert_eq!(out.unwrap_err().into_error(), Error::Outcome { row: 0 });
     }
 

@@ -41,7 +41,9 @@ fn balance_refuses_other_data() {
         .numeric("height", &[1.6, 1.8, 1.7, 1.9, 1.75, 1.65][..])
         .build()
         .expect("a valid view");
-    let balance = matched.balance_data(&again, &options).expect("the same rows");
+    let balance = matched
+        .balance_data(&again, &options)
+        .expect("the same rows");
     assert_eq!(balance.rows().len(), 2);
 
     let other_ids = ["a", "b", "c", "d", "e", "g"];

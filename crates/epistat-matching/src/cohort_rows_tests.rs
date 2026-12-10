@@ -26,10 +26,10 @@ use epistat_matching::effects::{
     Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
 };
 use epistat_matching::engine::{
-    AgeLimitYears, BalanceRecord, BalanceReportOptions, BirthDateWindowDays,
-    CovariateValue, MatchJob, MatchRatio, MatchedPair, MatchingRecord,
-    NearestBirthDateSelection, NumericBalanceTransform, RoleTransitionRecord, TrialMatching,
-    TrialOptions, match_trials, trial_seed,
+    AgeLimitYears, BalanceRecord, BalanceReportOptions, BirthDateWindowDays, CovariateValue,
+    MatchJob, MatchRatio, MatchedPair, MatchingRecord, NearestBirthDateSelection,
+    NumericBalanceTransform, RoleTransitionRecord, TrialMatching, TrialOptions, match_trials,
+    trial_seed,
 };
 use epistat_matching::engine::{Cohort, CohortRow};
 use epistat_matching::{ControlReuse, Matched, PassOutcome};
@@ -772,7 +772,8 @@ fn balance_and_effects_are_the_same_on_rows() {
         let cohort = cohort(&units);
         let g = groups(&units, &cohort);
         let spec = standard_specs().remove(0).1;
-        let Ok(SpecOutput::Pairs { outcome, .. }) = run_spec(&spec, &g.anchors, &g.candidates) else {
+        let Ok(SpecOutput::Pairs { outcome, .. }) = run_spec(&spec, &g.anchors, &g.candidates)
+        else {
             panic!("pairs")
         };
         let options = BalanceReportOptions {

@@ -9,9 +9,11 @@ use crate::codes;
 
 use epistat_core::Day;
 use epistat_core::Seed;
+use epistat_matching::engine::{
+    BaseRecord, DateCol, MatchJob, MatchRatio, Residence, RiskSetCohort, RoleTransitionRecord,
+};
 use epistat_matching::risk_set::{self, Options, Pass, Ratio};
 use epistat_matching::{Constraint, Error};
-use epistat_matching::engine::{BaseRecord, DateCol, MatchJob, MatchRatio, Residence, RiskSetCohort, RoleTransitionRecord};
 use epistat_rng::Stream;
 
 struct People {

@@ -47,8 +47,14 @@ use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::engine::BaseRecord;
-use epistat_matching::engine::{BalanceRecord, CovariateEncodingConfig, CovariateValue, prepare_euclidean_distance_config, prepare_mahalanobis_distance_config};
-use epistat_matching::engine::{CemBinning, CemRule, CemVariable, EuclideanPreparationConfig, EuclideanScale, MahalanobisPreparationConfig, MatchOrder, cem_k2k_pairs, cem_strata, cem_subclasses};
+use epistat_matching::engine::{
+    BalanceRecord, CovariateEncodingConfig, CovariateValue, prepare_euclidean_distance_config,
+    prepare_mahalanobis_distance_config,
+};
+use epistat_matching::engine::{
+    CemBinning, CemRule, CemVariable, EuclideanPreparationConfig, EuclideanScale,
+    MahalanobisPreparationConfig, MatchOrder, cem_k2k_pairs, cem_strata, cem_subclasses,
+};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference, unit_id as id};
 use serde::Deserialize;
@@ -165,10 +171,8 @@ fn records(
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, group) in treat.iter().enumerate() {
-        let mut record = BalanceRecord::new(
-            id(row + 1),
-            Day::civil(2000, 1, 1).expect("valid date"),
-        );
+        let mut record =
+            BalanceRecord::new(id(row + 1), Day::civil(2000, 1, 1).expect("valid date"));
         for (name, column) in columns {
             match column {
                 Column::Numbers(values) => {
@@ -276,11 +280,12 @@ fn strata_and_weights_match_matchit() {
         let by_anchors = renumbered(&treat, r_subclass, group);
         let weights: HashMap<u32, f64> = {
             // The weights of the kept units by id.
-(0..got.len())
-.filter_map(|position| {
-got.weight(estimand_of(&run.estimand), position).map(|weight| (got.id(position), weight))
-})
-.collect()
+            (0..got.len())
+                .filter_map(|position| {
+                    got.weight(estimand_of(&run.estimand), position)
+                        .map(|weight| (got.id(position), weight))
+                })
+                .collect()
         };
         let assigned: HashMap<u32, usize> = got.assignments().collect();
         let ours: Vec<Option<f64>> = (0..treat.len())
@@ -324,17 +329,18 @@ fn strata_do_not_depend_on_which_group_is_the_anchors() {
     let other = cem_strata(&control_anchors, &treated_candidates, &variables).expect("strata");
     assert_eq!(one.count, other.count);
     // Both kept sets are the same units.
-    let kept = |strata: &epistat_matching::engine::CemStrata, a: &[BalanceRecord], c: &[BalanceRecord]| {
-        let mut ids: Vec<u32> = a
-            .iter()
-            .zip(&strata.cases)
-            .chain(c.iter().zip(&strata.controls))
-            .filter(|(_, stratum)| stratum.is_some())
-            .map(|(record, _)| record.core.id)
-            .collect();
-        ids.sort_unstable();
-        ids
-    };
+    let kept =
+        |strata: &epistat_matching::engine::CemStrata, a: &[BalanceRecord], c: &[BalanceRecord]| {
+            let mut ids: Vec<u32> = a
+                .iter()
+                .zip(&strata.cases)
+                .chain(c.iter().zip(&strata.controls))
+                .filter(|(_, stratum)| stratum.is_some())
+                .map(|(record, _)| record.core.id)
+                .collect();
+            ids.sort_unstable();
+            ids
+        };
     assert_eq!(
         kept(&one, &anchors, &candidates),
         kept(&other, &control_anchors, &treated_candidates)
@@ -553,11 +559,8 @@ fn a_value_on_a_cut_point_follows_the_floating_point_cut() {
     let tenth = std::hint::black_box(0.1_f64);
     assert!(3.0 * tenth > 0.3);
     let unit = |id: &str, x: f64| {
-        BaseRecord::new(
-            codes::code(id),
-            Day::civil(2000, 1, 1).expect("valid date"),
-        )
-        .with_numeric("x", x)
+        BaseRecord::new(codes::code(id), Day::civil(2000, 1, 1).expect("valid date"))
+            .with_numeric("x", x)
     };
     let anchors = [
         unit("a0", 0.0),

@@ -7,12 +7,17 @@ use crate::trial_panel;
 use codes::code;
 use epistat_core::Day;
 use epistat_core::Seed;
+use epistat_matching::ControlReuse;
+use epistat_matching::Error;
 use epistat_matching::engine::DeterministicSelection;
 use epistat_matching::engine::TrialMatching;
-use epistat_matching::Error;
-use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, RoleTransitionRecord};
-use epistat_matching::ControlReuse;
-use epistat_matching::engine::{CommonSupport, DefaultRiskSetPolicy, DistanceConfig, RiskSetPolicy, TrialOptions, TrialOutcome, match_trials, trial_seed};
+use epistat_matching::engine::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, RoleTransitionRecord,
+};
+use epistat_matching::engine::{
+    CommonSupport, DefaultRiskSetPolicy, DistanceConfig, RiskSetPolicy, TrialOptions, TrialOutcome,
+    match_trials, trial_seed,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
 
@@ -406,7 +411,8 @@ fn trial_reuse_options() {
     );
     // Trial 0: i1 and i2 initiate later (i1 at 2 as last), so only i0 and c remain.
     assert_eq!(
-        no_future.trials()[0].n_eligible(), 2,
+        no_future.trials()[0].n_eligible(),
+        2,
         "pool {:?}",
         no_future.trials()[0].members()
     );
@@ -425,9 +431,11 @@ fn trial_reuse_options() {
                 .entry(p.control_id.to_string())
                 .or_insert(t.period());
             assert_eq!(
-                at, t.period(),
+                at,
+                t.period(),
                 "{} served in trials {at} and {}",
-                p.control_id, t.period()
+                p.control_id,
+                t.period()
             );
         }
     }

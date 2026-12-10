@@ -32,7 +32,10 @@ use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::engine::DeterministicSelection;
 use epistat_matching::engine::PassOutcome;
-use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchingRecord, RoleTransitionRecord};
+use epistat_matching::engine::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchingRecord,
+    RoleTransitionRecord,
+};
 use epistat_matching::engine::{DefaultRiskSetPolicy, RiskSetPolicy};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
@@ -362,7 +365,8 @@ fn entry_policy_and_entry_date_give_the_same_risk_sets() {
         let native = run_calendar(&reference, &with_entry, k, replacement, seed);
         let policy = run_calendar_policy(&reference, &plain, k, replacement, seed);
         assert_eq!(
-            native.pairs(), policy.pairs(),
+            native.pairs(),
+            policy.pairs(),
             "k={k} replacement={replacement}"
         );
         assert_eq!(native.matched_cases(), policy.matched_cases());
@@ -551,7 +555,9 @@ fn replacement_and_future_cases() {
     let with = run_calendar(&reference, &recs, k, true, Some(7));
     assert!(uses(&with).values().any(|n| *n > 1));
     assert!(
-        with.pairs().iter().any(|p| case_ids.contains(&p.control_id)),
+        with.pairs()
+            .iter()
+            .any(|p| case_ids.contains(&p.control_id)),
         "a future case serves as a control"
     );
     let without = run_calendar(&reference, &recs, k, false, Some(7));
@@ -564,7 +570,10 @@ fn replacement_and_future_cases() {
         "a future case serves as a control without replacement too"
     );
     // The engine's default can leave cases short that replacement would fill.
-    assert!(without.diagnostics().cases_with_no_controls() >= with.diagnostics().cases_with_no_controls());
+    assert!(
+        without.diagnostics().cases_with_no_controls()
+            >= with.diagnostics().cases_with_no_controls()
+    );
 }
 
 /// Cases tied at one time are in neither's risk set. `ccwc` makes one set for

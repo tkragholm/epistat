@@ -24,7 +24,11 @@ use crate::r_reference;
 
 use epistat_core::Day;
 use epistat_matching::Error;
-use epistat_matching::engine::{BalanceRecord, CommonSupport, CovariateValue, LogisticRegressionConfig, PropensityDistancePreparation, PropensityLink, PropensityScoreConfig, PropensityScoreOutputScale, prepare_propensity_distance_config};
+use epistat_matching::engine::{
+    BalanceRecord, CommonSupport, CovariateValue, LogisticRegressionConfig,
+    PropensityDistancePreparation, PropensityLink, PropensityScoreConfig,
+    PropensityScoreOutputScale, prepare_propensity_distance_config,
+};
 
 use r_reference::{Versions, reference as load_reference, unit_id as id};
 use serde::Deserialize;
@@ -303,7 +307,11 @@ fn sampling_weights_match_matchit() {
                     discard: None,
                 },
             );
-            assert_eq!(linear.estimate.iterations(), r.weighted_iterations, "{name}");
+            assert_eq!(
+                linear.estimate.iterations(),
+                r.weighted_iterations,
+                "{name}"
+            );
             let allowed = allowance(r.weighted_condition, max_abs(&r.weighted_linear));
             let worst = compare(&name, &linear, &r.weighted_linear, &none, allowed);
             println!("{name}: linear predictor deviation {worst:e}, allowed {allowed:e}");

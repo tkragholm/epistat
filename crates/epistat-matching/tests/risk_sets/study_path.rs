@@ -21,18 +21,24 @@
 //! `STUDY_PATH_PRINT=1 cargo test --test risk_sets study_path:: -- --nocapture`.
 
 use epistat_core::Seed;
-use epistat_matching::engine::{AtRiskSpan, DefaultRiskSetPolicy, MatchWeightMethod, RiskSetPolicy, match_weights_from_pairs, pair_weights_from_pairs};
+use epistat_matching::engine::{
+    AtRiskSpan, DefaultRiskSetPolicy, MatchWeightMethod, RiskSetPolicy, match_weights_from_pairs,
+    pair_weights_from_pairs,
+};
 use std::collections::{HashMap, HashSet};
 
 use epistat_core::{Codes, Day};
+use epistat_matching::Constraint;
 use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_field};
 use epistat_matching::delegate_matching_record;
-use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
 use epistat_matching::engine::PassOutcome;
-use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair, MatchingRecord, RoleTransitionRecord};
-use epistat_matching::Constraint;
+use epistat_matching::engine::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair,
+    MatchingRecord, RoleTransitionRecord,
+};
 use epistat_matching::engine::{DateCol, Residence, RiskSetCohort, SpellEnd};
 use epistat_matching::engine::{PairWeightTable, UnitRole, UnitWeightTable};
+use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
 use epistat_stats::weighted::effective_sample_size;
 use epistat_testkit::{Fingerprint, SplitMix64};
 use std::num::NonZeroU32;
@@ -298,7 +304,11 @@ fn finish(
         )
         .expect("weights"),
     ];
-    let unit_weight_total = unit_weights.rows().iter().map(epistat_matching::engine::UnitWeightRow::match_weight).sum();
+    let unit_weight_total = unit_weights
+        .rows()
+        .iter()
+        .map(epistat_matching::engine::UnitWeightRow::match_weight)
+        .sum();
     MatchOutput {
         pairs,
         passes,

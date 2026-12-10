@@ -14,9 +14,11 @@ mod common;
 use common::{Lcg, Person, Rec};
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::engine::RiskSetPolicy;
 use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_field};
-use epistat_matching::engine::{AgeLimitYears, BirthDateWindowDays, MatchJob, MatchRatio, MatchingRecord, RoleIndexedRecord};
+use epistat_matching::engine::RiskSetPolicy;
+use epistat_matching::engine::{
+    AgeLimitYears, BirthDateWindowDays, MatchJob, MatchRatio, MatchingRecord, RoleIndexedRecord,
+};
 use epistat_matching::engine::{AtRiskSpan, DefaultRiskSetPolicy};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};

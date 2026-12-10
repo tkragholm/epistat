@@ -24,7 +24,9 @@ use crate::r_reference;
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::engine::BaseRecord;
-use epistat_matching::engine::{SubclassificationConfig, SubclassificationOutcome, subclassify_by_propensity_score_map};
+use epistat_matching::engine::{
+    SubclassificationConfig, SubclassificationOutcome, subclassify_by_propensity_score_map,
+};
 
 use r_reference::{Versions, reference as load_reference, unit_id as id};
 use serde::Deserialize;
@@ -105,9 +107,13 @@ fn rescaled(data: &Dataset, outcome: &SubclassificationOutcome) -> Vec<f64> {
     let group = |idx: usize| usize::from(data.treat[idx] < 0.5);
     let weights: HashMap<u32, f64> = {
         // The weights of the kept units by id.
-(0..outcome.len())
-.filter_map(|position| outcome.weight(position).map(|weight| (outcome.id(position), weight)))
-.collect()
+        (0..outcome.len())
+            .filter_map(|position| {
+                outcome
+                    .weight(position)
+                    .map(|weight| (outcome.id(position), weight))
+            })
+            .collect()
     };
     for idx in 0..data.treat.len() {
         if let Some(w) = weights.get(&id(idx)) {

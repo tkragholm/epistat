@@ -16,14 +16,14 @@
 use super::codes;
 use codes::code;
 
-use epistat_core::Day;
+use crate::spec::SpecOutput;
 use crate::spec::{
     AssignmentSpec, CovariatesSpec, DiscardSpec, DistanceSpec, EstimatorSpec, LinkSpec,
     MatchMethod, MissingSpec, NearestSpec, OrderSpec, ScaleSpec, StdCaliperEach, StdCaliperSpec,
 };
-use crate::spec::SpecOutput;
-use epistat_matching::engine::{BalanceRecord, CovariateValue};
 use crate::spec::{MatchSpec, run_spec};
+use epistat_core::Day;
+use epistat_matching::engine::{BalanceRecord, CovariateValue};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -114,8 +114,7 @@ fn pairs_from_spec(
         seed: Some(0),
         ..Default::default()
     };
-    let output = run_spec(&spec, &anchors, &candidates)
-    .expect("the spec runs");
+    let output = run_spec(&spec, &anchors, &candidates).expect("the spec runs");
     let SpecOutput::Pairs { outcome, .. } = output else {
         panic!("nearest matching returns pairs");
     };

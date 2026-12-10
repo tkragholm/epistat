@@ -20,8 +20,12 @@ use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::engine::DeterministicSelection;
 use epistat_matching::engine::PassOutcome;
-use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, RoleTransitionRecord};
-use epistat_matching::engine::{CommonSupport, DefaultRiskSetPolicy, DistanceConfig, RiskSetPolicy};
+use epistat_matching::engine::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, RoleTransitionRecord,
+};
+use epistat_matching::engine::{
+    CommonSupport, DefaultRiskSetPolicy, DistanceConfig, RiskSetPolicy,
+};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
@@ -195,7 +199,10 @@ fn trimmed_cases_agree_with_ranges_over_the_ccwc_risk_sets() {
     let expected = kept(&reference.outside);
     assert_eq!(matched, expected);
     let trimmed = reference.outside.iter().filter(|&&o| o).count();
-    assert_eq!(outcome.diagnostics().common_support_trimmed_cases(), trimmed);
+    assert_eq!(
+        outcome.diagnostics().common_support_trimmed_cases(),
+        trimmed
+    );
     assert_eq!(outcome.diagnostics().common_support_trimmed_controls(), 0);
     // The ids are the cases that ccwc's ranges leave out, in cohort order.
     let outside_ids: BTreeSet<u32> = reference
@@ -375,7 +382,10 @@ fn candidates_outside_the_range_of_the_cases_are_trimmed_under_control() {
         let (matched, outcome) = run(&cohort, &scores, Some(policy), DefaultRiskSetPolicy);
         assert_eq!(outcome.diagnostics().common_support_trimmed_controls(), 1);
         assert_eq!(
-            outcome.diagnostics().common_support_trimmed_ids().controls(),
+            outcome
+                .diagnostics()
+                .common_support_trimmed_ids()
+                .controls(),
             [code("z")]
         );
         assert!(outcome.pairs().iter().all(|p| p.control_id != code("z")));

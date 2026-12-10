@@ -4,18 +4,18 @@
 //! checks that the crate's output reaches the estimator with the rows and
 //! weights in place.
 
-use epistat_core::Estimand;
 use crate::codes;
 use codes::code;
+use epistat_core::Estimand;
 
 use epistat_core::Day;
 use epistat_core::Seed;
+use epistat_matching::Matched;
 use epistat_matching::effects::{
     EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
 };
-use epistat_matching::engine::{BaseRecord, MatchJob, MatchedPair};
-use epistat_matching::Matched;
 use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{BaseRecord, MatchJob, MatchedPair};
 
 struct Cohort {
     anchors: Vec<BaseRecord>,
@@ -69,9 +69,8 @@ fn result(cohort: &Cohort) -> (PassOutcome, Matched) {
         .collect();
     // Labels of one width sort in row order, so a label's position is its row.
     let labels: Vec<String> = (0..cohort.ids.len()).map(|i| format!("{i:04}")).collect();
-    let matched =
-        Matched::from_outcome(&PassOutcome::from_pairs(pairs, Estimand::Att), &labels)
-            .expect("pairs among the rows");
+    let matched = Matched::from_outcome(&PassOutcome::from_pairs(pairs, Estimand::Att), &labels)
+        .expect("pairs among the rows");
     (outcome, matched)
 }
 
@@ -83,7 +82,11 @@ fn unit_data(cohort: &Cohort, y: Vec<f64>) -> UnitData {
 
 fn matched(cohort: &Cohort) -> MatchedSample {
     let (outcome, matched) = result(cohort);
-    assert_eq!(outcome.matched_cases(), 40, "every anchor finds a candidate");
+    assert_eq!(
+        outcome.matched_cases(),
+        40,
+        "every anchor finds a candidate"
+    );
     let y: Vec<f64> = cohort
         .treated
         .iter()
@@ -101,8 +104,11 @@ fn an_outcome_linear_in_the_covariate_gives_the_effect_exactly() {
     let cohort = cohort();
     let sample = matched(&cohort);
     assert_eq!(sample.len(), 80, "40 pairs");
-    let estimates =
-        estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att)).expect("a linear fit");
+    let estimates = estimate_effects(
+        &sample,
+        &EffectSpec::new(OutcomeModel::Linear, Estimand::Att),
+    )
+    .expect("a linear fit");
     // The outcome is 2 t + 0.5 x + 1 exactly, so the fit has no residual and
     // the effect is 2 to the rounding of a least-squares solve on 80 rows with
     // x up to 10: a few units in the last place of 2.
@@ -127,8 +133,11 @@ fn without_covariates_the_effect_is_the_difference_in_matched_means() {
         .collect();
     let sample = MatchedSample::from_matched(&matched, &unit_data(&cohort, y.clone()))
         .expect("every matched row has data");
-    let estimates =
-        estimate_effects(&sample, &EffectSpec::new(OutcomeModel::Linear, Estimand::Att)).expect("a linear fit");
+    let estimates = estimate_effects(
+        &sample,
+        &EffectSpec::new(OutcomeModel::Linear, Estimand::Att),
+    )
+    .expect("a linear fit");
 
     // The same difference from the pairs: 1:1 without replacement gives every
     // matched unit weight 1.

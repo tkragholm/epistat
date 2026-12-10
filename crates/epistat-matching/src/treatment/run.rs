@@ -248,7 +248,9 @@ pub(super) fn run(data: &TreatmentData, options: &Options) -> Result<Matched, Er
             propensity,
         } => (from_subclassification(&groups, &outcome)?, propensity),
         SpecOutput::Cardinality(selection) => {
-            report = Some(MethodReport::Cardinality(selection.outcome.strata().to_vec()));
+            report = Some(MethodReport::Cardinality(
+                selection.outcome.strata().to_vec(),
+            ));
             (from_cardinality(&groups, &selection, &classifier)?, None)
         }
     };

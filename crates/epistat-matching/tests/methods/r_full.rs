@@ -32,7 +32,9 @@ use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_matching::engine::BaseRecord;
 use epistat_matching::engine::match_full;
-use epistat_matching::engine::{DistanceCaliper, DistanceConfig, FullMatchConfig, MatchingCriteria, OptimalRequest, Retain};
+use epistat_matching::engine::{
+    DistanceCaliper, DistanceConfig, FullMatchConfig, MatchingCriteria, OptimalRequest, Retain,
+};
 use rapidhash::RapidHashMap;
 
 use r_reference::{Versions, reference as load_reference};

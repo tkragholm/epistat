@@ -23,13 +23,30 @@ use common::{Level, cohort, door_cohort, records, two_pass, two_pass_options};
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
-use epistat_matching::risk_set::{self, PassSeeds};
-use epistat_matching::PassOutcome;
-use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchingRecord};
-use epistat_matching::engine::{TrialMatching, match_trials, trial_seed};
 use epistat_matching::ControlReuse;
-use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, CovariateEncodingConfig, CovariateValue, DistanceCaliper, DistanceConfig, ElasticNetCvConfig, ElasticNetLogisticConfig, EuclideanPreparationConfig, EuclideanScale, LogisticRegressionConfig, MahalanobisCovarianceStrategy, MahalanobisPreparationConfig, MahalanobisTransform, MatchOrder, MatchWeightMethod, MatchingCriteria, MissingValuePolicy, NumericBalanceTransform, PairDistanceMatrix, PropensityEstimator, PropensityLink, PropensityScoreConfig, PropensityScoreEstimate, PropensityScoreOutputScale, SupplementalBalanceCovariates, TrialOptions, match_weights_from_pairs, pair_weights_from_pairs};
-use epistat_matching::engine::{CbpsConfig, CbpsMethod, DeterministicSelection, NearestBirthDateSelection, ReconstructedEpisode, ReconstructedMatchingOptions, SubclassificationConfig, prepare_euclidean_distance_config, prepare_mahalanobis_distance_config, prepare_propensity_distance_config, reconstruct_case_control_pairs, subclassify_by_propensity_score_map};
+use epistat_matching::PassOutcome;
+use epistat_matching::engine::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchingRecord,
+};
+use epistat_matching::engine::{
+    BalanceRecord, BalanceReportOptions, CovariateEncodingConfig, CovariateValue, DistanceCaliper,
+    DistanceConfig, ElasticNetCvConfig, ElasticNetLogisticConfig, EuclideanPreparationConfig,
+    EuclideanScale, LogisticRegressionConfig, MahalanobisCovarianceStrategy,
+    MahalanobisPreparationConfig, MahalanobisTransform, MatchOrder, MatchWeightMethod,
+    MatchingCriteria, MissingValuePolicy, NumericBalanceTransform, PairDistanceMatrix,
+    PropensityEstimator, PropensityLink, PropensityScoreConfig, PropensityScoreEstimate,
+    PropensityScoreOutputScale, SupplementalBalanceCovariates, TrialOptions,
+    match_weights_from_pairs, pair_weights_from_pairs,
+};
+use epistat_matching::engine::{
+    CbpsConfig, CbpsMethod, DeterministicSelection, NearestBirthDateSelection,
+    ReconstructedEpisode, ReconstructedMatchingOptions, SubclassificationConfig,
+    prepare_euclidean_distance_config, prepare_mahalanobis_distance_config,
+    prepare_propensity_distance_config, reconstruct_case_control_pairs,
+    subclassify_by_propensity_score_map,
+};
+use epistat_matching::engine::{TrialMatching, match_trials, trial_seed};
+use epistat_matching::risk_set::{self, PassSeeds};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 use std::collections::HashMap;
 use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
@@ -401,26 +418,19 @@ fn sequential_trials() {
             control_reuse: ControlReuse::Once,
             ..TrialOptions::default()
         };
-        let out = match_trials(
-            &rows.panel(),
-            &options,
-            &TrialMatching::default(),
-            |pool| {
-                pool.job(trial_seed(Seed(5), pool.period()))
-                    .with_ratio(MatchRatio::new(2).unwrap())
-                    .with_birth_window(BirthDateWindowDays::new(365).unwrap())
-                    .with_age_limit(AgeLimitYears::new(12).unwrap())
-                    .with_exact_matches(["sex", "municipality"])
-                    .with_alive_check()
-                    .with_resident_check()
-                    .run()
-            },
-        )
+        let out = match_trials(&rows.panel(), &options, &TrialMatching::default(), |pool| {
+            pool.job(trial_seed(Seed(5), pool.period()))
+                .with_ratio(MatchRatio::new(2).unwrap())
+                .with_birth_window(BirthDateWindowDays::new(365).unwrap())
+                .with_age_limit(AgeLimitYears::new(12).unwrap())
+                .with_exact_matches(["sex", "municipality"])
+                .with_alive_check()
+                .with_resident_check()
+                .run()
+        })
         .expect("a valid run");
         assert!(
-            out.trials()
-                .iter()
-                .any(|t| !t.outcome().pairs().is_empty()),
+            out.trials().iter().any(|t| !t.outcome().pairs().is_empty()),
             "no output, test is vacuous"
         );
         for trial in out.trials() {
@@ -1006,7 +1016,11 @@ fn reconstructed_pairs() {
                 .first_date
                 .unwrap_or(p.birth.checked_add_days(900).expect("a day in range"));
             ReconstructedEpisode::new(p.id.clone(), index_date, p.exposed)
-                .with_sex(if i % 50 == 0 { None } else { p.sex.parse().ok() })
+                .with_sex(if i % 50 == 0 {
+                    None
+                } else {
+                    p.sex.parse().ok()
+                })
                 .with_municipality((i % 40 != 0).then(|| p.municipality.clone()))
                 .with_region(Some(p.region.clone()))
                 .with_family_id((i % 7 != 0).then(|| p.family.clone()))
@@ -1024,7 +1038,10 @@ fn reconstructed_pairs() {
                 },
             )
             .unwrap();
-            assert!(!out.matched_pairs().is_empty(), "no output, test is vacuous");
+            assert!(
+                !out.matched_pairs().is_empty(),
+                "no output, test is vacuous"
+            );
             for set in [
                 &out.eligible_case_ids(),
                 &out.matched_case_ids(),
@@ -1206,7 +1223,8 @@ fn coarsened_exact_matching() {
     .distance_config;
     assert_same_on_pools(&POOLS, || {
         let mut d = Digest::default();
-        let out = epistat_matching::engine::cem_subclasses(&anchors, &candidates, &variables).unwrap();
+        let out =
+            epistat_matching::engine::cem_subclasses(&anchors, &candidates, &variables).unwrap();
         assert!(out.retained_units() > 0, "no output, test is vacuous");
         d.debug(&out.ids);
         d.debug(&out.subclass);
@@ -1293,7 +1311,9 @@ fn nearest_matching_on_a_distance_matrix() {
 /// enough for the k-d tree to be built in parallel.
 #[test]
 fn generalised_full_matching() {
-    use epistat_matching::engine::{QuickMatchOptions, SeedMethod, quick_clusters, quick_match_subclasses};
+    use epistat_matching::engine::{
+        QuickMatchOptions, SeedMethod, quick_clusters, quick_match_subclasses,
+    };
     let mut state = 0x9e37_79b9_7f4a_7c15_u64;
     let mut next = move || {
         state ^= state << 13;

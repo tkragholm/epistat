@@ -10,12 +10,16 @@ use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_core::{Classify, Concept, ErrorKind, InputError};
+use epistat_matching::Error;
 use epistat_matching::abadie_imbens::{AbadieImbensData, AbadieImbensSpec, abadie_imbens};
 use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::effects::UnitData;
+use epistat_matching::engine::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, DateCol, MatchJob, MatchRatio,
+    MatchWeightMethod, PairDistanceMatrix, QuickMatchOptions, RiskSetCohort, RoleTransitionRecord,
+    TreatmentData, quick_clusters,
+};
 use epistat_matching::sensitivity::{MatchedSet, WilcoxonDistribution, wilcoxon_bounds};
-use epistat_matching::Error;
-use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, DateCol, MatchJob, MatchRatio, MatchWeightMethod, PairDistanceMatrix, QuickMatchOptions, RiskSetCohort, RoleTransitionRecord, TreatmentData, quick_clusters};
 use epistat_testkit::{BadInput, assert_concepts, assert_input_error, assert_rejects_bad_input};
 
 fn date(y: i64, m: i64, d: i64) -> Day {

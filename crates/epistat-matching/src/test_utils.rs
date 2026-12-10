@@ -1,6 +1,6 @@
 //! Constructors for records, dates and outcomes that tests and examples use.
 
-use crate::types::{BaseRecord, MatchDiagnostics, PassOutcome, MatchedPair};
+use crate::types::{BaseRecord, MatchDiagnostics, MatchedPair, PassOutcome};
 use epistat_core::Day;
 
 /// Helper for creating a `Day` in tests.

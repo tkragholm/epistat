@@ -305,7 +305,12 @@ impl Matched {
                 .as_ref()
                 .map(|days| days[set.set as usize]);
             controls.clear();
-            controls.extend(set.controls.iter().enumerate().map(|(k, &row)| (row, slot + k)));
+            controls.extend(
+                set.controls
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &row)| (row, slot + k)),
+            );
             controls.sort_by_key(|&(row, _)| first_met[&row]);
             slot += set.controls.len();
             let members = std::iter::once((set.focal, None))

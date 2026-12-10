@@ -13,10 +13,13 @@
 //! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
+use crate::balance::{BalanceWeights, balance_summary};
 use epistat_core::Estimand;
 use epistat_core::{Codes, Day};
-use crate::balance::{BalanceWeights, balance_summary};
-use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, BalanceSummary, Cohort, CohortRow, CovariateValue, MatchedPair, NumericBalanceTransform, SupplementalBalanceCovariates, UnitWeightSet};
+use epistat_matching::engine::{
+    BalanceRecord, BalanceReportOptions, BalanceSummary, Cohort, CohortRow, CovariateValue,
+    MatchedPair, NumericBalanceTransform, SupplementalBalanceCovariates, UnitWeightSet,
+};
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 use rapidhash::RapidHashMap;
 use std::collections::HashMap;

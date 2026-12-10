@@ -33,9 +33,11 @@ use codes::code;
 
 use epistat_core::Day;
 use epistat_matching::Error;
-use epistat_matching::engine::{BalanceLevel, BalanceMode, FineBalance, FineBalanceOutcome, match_fine_balance};
-use epistat_matching::engine::PassOutcome;
 use epistat_matching::engine::BaseRecord;
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{
+    BalanceLevel, BalanceMode, FineBalance, FineBalanceOutcome, match_fine_balance,
+};
 use epistat_matching::engine::{DistanceCaliper, DistanceConfig, MatchingCriteria, OptimalRequest};
 use epistat_testkit::load_json;
 use r_reference::Versions;
@@ -258,7 +260,11 @@ fn balance_tables_totals_and_pairs_match_rcbalance() {
 
         // Exact mode reproduces a balanced match and refuses an unbalanced one.
         let exact = run_ours(run, BalanceMode::Exact);
-        let deviation: usize = ours.levels().iter().map(BalanceLevel::total_deviation).sum();
+        let deviation: usize = ours
+            .levels()
+            .iter()
+            .map(BalanceLevel::total_deviation)
+            .sum();
         if deviation == 0 {
             let exact = exact.unwrap_or_else(|error| panic!("{label}: {error}"));
             assert_eq!(pairs_of(exact.outcome()), pairs, "{label}: exact mode");

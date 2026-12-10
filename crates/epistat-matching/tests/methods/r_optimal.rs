@@ -39,9 +39,12 @@ use crate::r_reference;
 
 use epistat_core::Day;
 use epistat_matching::Error;
-use epistat_matching::engine::PassOutcome;
 use epistat_matching::engine::BaseRecord;
-use epistat_matching::engine::{DistanceCaliper, DistanceConfig, FullMatchConfig, MatchWeightMethod, MatchingCriteria, OptimalRequest, PairDistanceMatrix};
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{
+    DistanceCaliper, DistanceConfig, FullMatchConfig, MatchWeightMethod, MatchingCriteria,
+    OptimalRequest, PairDistanceMatrix,
+};
 use epistat_matching::engine::{match_full, match_optimal};
 use rapidhash::RapidHashMap;
 

@@ -5,16 +5,16 @@
 use crate::test_support::codes;
 use codes::code;
 
-use epistat_core::Day;
-use epistat_core::Estimand;
-use epistat_matching::Error;
-use epistat_matching::engine::FineBalance;
 use crate::spec::{
     BinningSpec, CardinalitySpec, CemSpec, CemVariableSpec, CovarianceSpec, CovariatesSpec,
     DistanceSpec, MatchMethod, NearestSpec, TransformSpec, VariableRatioSpec,
 };
 use crate::spec::{MatchSpec, SpecOutput, run_spec};
+use epistat_core::Day;
+use epistat_core::Estimand;
+use epistat_matching::Error;
 use epistat_matching::engine::BalanceRecord;
+use epistat_matching::engine::FineBalance;
 use std::collections::BTreeMap;
 
 fn day(day: i64) -> Day {

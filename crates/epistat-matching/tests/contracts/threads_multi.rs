@@ -6,9 +6,9 @@
 //! `tests/data/matchthem.json` and across them on the averaged score, with
 //! the pooled effect.
 
-use epistat_core::Estimand;
 use crate::codes;
 use codes::code;
+use epistat_core::Estimand;
 
 use epistat_core::Day;
 use epistat_matching::Matched;
@@ -163,7 +163,13 @@ fn imputation_matching_does_not_depend_on_the_number_of_threads() {
             )
             .unwrap();
             let p = effects.pooled().difference().unwrap();
-            let mut values = vec![p.estimate(), p.within(), p.between(), p.total(), p.df().unwrap()];
+            let mut values = vec![
+                p.estimate(),
+                p.within(),
+                p.between(),
+                p.total(),
+                p.df().unwrap(),
+            ];
             for set in &matches {
                 let table = set.pair_table().expect("pairs");
                 for (focal, control) in table.focal().iter().zip(table.control()) {

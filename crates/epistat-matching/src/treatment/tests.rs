@@ -343,11 +343,10 @@ fn options_read_back_from_their_serde_form() {
     let text = serde_json::to_string(&options).expect("serialises");
     let back: Options = serde_json::from_str(&text).expect("reads back");
     assert_eq!(back, options);
-    let full: Options =
-        serde_json::from_str(
-            r#"{"method": {"kind": "full", "max_controls": 3.0}, "estimand": "att"}"#,
-        )
-        .expect("a partial form takes the defaults");
+    let full: Options = serde_json::from_str(
+        r#"{"method": {"kind": "full", "max_controls": 3.0}, "estimand": "att"}"#,
+    )
+    .expect("a partial form takes the defaults");
     assert_eq!(
         full.method,
         Method::Full(Full {
@@ -454,8 +453,7 @@ fn the_door_gives_the_pairs_weights_and_diagnostics_of_run_spec() {
         let SpecOutput::Pairs {
             outcome,
             propensity,
-        } = run_spec(&spec, &cases, &controls)
-        .expect("runs")
+        } = run_spec(&spec, &cases, &controls).expect("runs")
         else {
             panic!("pairs");
         };
@@ -516,8 +514,7 @@ fn a_method_that_draws_nothing_gives_the_same_bits_for_any_seed() {
                 seed: Some(seed),
                 ..options.to_spec(options.spec_distance(map.clone(), None))
             };
-            let output = run_spec(&spec, &cases, &controls)
-            .expect("runs");
+            let output = run_spec(&spec, &cases, &controls).expect("runs");
             format!("{output:?}")
         };
         assert_eq!(run(0), run(20_261_128), "{method:?}");
@@ -1074,8 +1071,8 @@ fn fine_balance_and_k2k_through_the_door_are_those_of_run_spec() {
         .zip(matched.distance().expect("scores").iter().copied())
         .collect();
     let spec = options.to_spec(options.spec_distance(scores, None));
-    let SpecOutput::Pairs { outcome, .. } = run_spec(&spec, &cases, &controls)
-    .expect("runs") else {
+    let SpecOutput::Pairs { outcome, .. } = run_spec(&spec, &cases, &controls).expect("runs")
+    else {
         panic!("pairs");
     };
     let through_door = matched.to_outcome(0, &ids).expect("labels").expect("ran");
@@ -1099,7 +1096,9 @@ fn fine_balance_and_k2k_through_the_door_are_those_of_run_spec() {
     for region in ["north", "south"] {
         let focal = count(&mut matched.sets().map(|set| set.focal()), region);
         let others = count(
-            &mut matched.sets().flat_map(|set| set.controls().iter().copied()),
+            &mut matched
+                .sets()
+                .flat_map(|set| set.controls().iter().copied()),
             region,
         );
         assert_eq!(focal, others, "{region}");
@@ -1257,8 +1256,7 @@ fn the_penalised_and_balancing_models_are_those_of_run_spec() {
         let SpecOutput::Pairs {
             outcome,
             propensity,
-        } = run_spec(&spec, &cases, &controls)
-        .expect("runs")
+        } = run_spec(&spec, &cases, &controls).expect("runs")
         else {
             panic!("pairs");
         };

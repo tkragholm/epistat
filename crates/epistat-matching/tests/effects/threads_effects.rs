@@ -45,7 +45,11 @@ fn sample() -> MatchedSample {
     let case = m.cases.iter().find(|c| c.name == "replace_ratio2").unwrap();
     let l = &m.lalonde;
     let treated: Vec<bool> = l.treat.iter().map(|t| *t > 0.5).collect();
-    let outcome: Vec<f64> = l.re78.iter().map(|y| f64::from(u8::from(*y > 0.0))).collect();
+    let outcome: Vec<f64> = l
+        .re78
+        .iter()
+        .map(|y| f64::from(u8::from(*y > 0.0)))
+        .collect();
     crate::sample_of_rows(
         &case.rows,
         &case.weight,

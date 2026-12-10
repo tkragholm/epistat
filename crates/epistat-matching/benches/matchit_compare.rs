@@ -37,9 +37,9 @@ use epistat_matching::effects::{
 };
 use epistat_matching::engine::{
     AgeLimitYears, BirthDateWindowDays, CbpsConfig, Cohort, CohortRow, CovariateEncodingConfig,
-    DateCol, ElasticNetCvConfig, FineBalance, LogisticRegressionConfig,
-    PropensityEstimator, PropensityLink, PropensityScoreConfig, RiskSetCohort, TreatmentData,
-    TrialMatching, TrialOptions, match_trials, prepare_propensity_distance_config, trial_seed,
+    DateCol, ElasticNetCvConfig, FineBalance, LogisticRegressionConfig, PropensityEstimator,
+    PropensityLink, PropensityScoreConfig, RiskSetCohort, TreatmentData, TrialMatching,
+    TrialOptions, match_trials, prepare_propensity_distance_config, trial_seed,
 };
 use epistat_matching::multigroup::{VectorMatchSpec, vector_match};
 use epistat_matching::risk_set::{self, AgeLimit, Pass, Ratio};
@@ -51,16 +51,13 @@ use epistat_matching::treatment::{
     self, Bins, Cardinality, Cem, Covariates, Distance, Full, Genetic, Mahalanobis, Method,
     Nearest, Optimal, Options, Quick, Subclass, Tolerance,
 };
-use epistat_matching::{
-    BalanceOptions, Caliper, Constraint, ControlReuse, Matched,
-};
+use epistat_matching::{BalanceOptions, Caliper, Constraint, ControlReuse, Matched};
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, Write as _};
 use std::path::PathBuf;
 use std::time::Instant;
 use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
-
 
 const SEED: u64 = 20_261_121;
 const COVARIATES: [&str; 5] = ["x1", "x2", "x3", "x4", "x5"];
@@ -619,7 +616,12 @@ fn run_standard(method: &str, columns: &Columns, reps: usize) -> Timed {
             (count, lines, "anchor,control")
         }
         Method::Cardinality(_) => (
-            matched.unit_table().weight().iter().filter(|&&w| w > 0.0).count(),
+            matched
+                .unit_table()
+                .weight()
+                .iter()
+                .filter(|&&w| w > 0.0)
+                .count(),
             Vec::new(),
             "",
         ),
@@ -792,7 +794,9 @@ fn unit_data(columns: &Columns) -> UnitData {
     let mut data =
         UnitData::new((0..n).collect(), columns.treat.clone(), columns.y.clone()).expect("units");
     for (name, values) in ["x1", "x2"].into_iter().zip(&columns.x) {
-        data = data.with_covariate(name, values.clone()).expect("covariate");
+        data = data
+            .with_covariate(name, values.clone())
+            .expect("covariate");
     }
     data
 }
