@@ -113,7 +113,8 @@ fn crude_rates_and_byar() {
                 time: c.time,
             },
             level,
-            Per::new(c.scale, TimeUnit::Years), TimeUnit::Years,
+            Per::new(c.scale, TimeUnit::Years),
+            TimeUnit::Years,
         )
         .unwrap();
         ratio(&mut worst, r.estimate, c.rate, 1e-13);
@@ -147,7 +148,8 @@ fn standardised_rates() {
             },
             &s.weights,
             level,
-            Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
+            Per::new(1.0, TimeUnit::Years),
+            TimeUnit::Years,
         )
         .unwrap();
         let name = &s.name;
@@ -180,7 +182,8 @@ fn ratios_and_differences() {
                     unexposed_time: p.t0,
                 },
                 level,
-                Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
+                Per::new(1.0, TimeUnit::Years),
+                TimeUnit::Years,
             )
             .unwrap();
             for (got, want) in [Some(d.estimate), d.lower(), d.upper(), d.p_value]
@@ -275,7 +278,8 @@ fn fingerprint_of_a_fixed_table() {
         },
         &s.weights,
         level,
-        Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
+        Per::new(1.0, TimeUnit::Years),
+        TimeUnit::Years,
     )
     .unwrap();
     let c = crude_rate(
@@ -284,7 +288,8 @@ fn fingerprint_of_a_fixed_table() {
             time: 12.5,
         },
         level,
-        Per::new(1000.0, TimeUnit::Years), TimeUnit::Years,
+        Per::new(1000.0, TimeUnit::Years),
+        TimeUnit::Years,
     )
     .unwrap();
     let r = rate_ratio(

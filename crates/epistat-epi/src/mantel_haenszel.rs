@@ -1018,16 +1018,18 @@ mod tests {
     fn undefined_cases_are_refused() {
         let undefined = |error: Error| assert_eq!(error.code(), Concept::Undefined, "{error}");
         undefined(odds_ratio(&[tab(0.0, 5.0, 3.0, 4.0)], Level::default()).unwrap_err());
-        undefined(rate_ratio(
-            &[PersonTime2 {
-                exposed_events: 0.0,
-                exposed_time: 4.0,
-                unexposed_events: 2.0,
-                unexposed_time: 3.0,
-            }],
-            Level::default(),
-        )
-        .unwrap_err());
+        undefined(
+            rate_ratio(
+                &[PersonTime2 {
+                    exposed_events: 0.0,
+                    exposed_time: 4.0,
+                    unexposed_events: 2.0,
+                    unexposed_time: 3.0,
+                }],
+                Level::default(),
+            )
+            .unwrap_err(),
+        );
         undefined(cmh_test(&[tab(1.0, 0.0, 2.0, 0.0)], Continuity::None).unwrap_err());
     }
 

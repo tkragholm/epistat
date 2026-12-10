@@ -104,18 +104,16 @@ fn iv_bounds_match_bpbounds() {
     for case in cases() {
         let tables = case.tables();
         let got = iv_bounds(&tables, Defiers::Allowed).unwrap();
-        let monotone = iv_bounds(
-            &tables,
-            Defiers::Excluded,
-        )
-        .unwrap();
+        let monotone = iv_bounds(&tables, Defiers::Excluded).unwrap();
         assert_eq!(
-            got.instrumental_inequalities(), case.instrumental,
+            got.instrumental_inequalities(),
+            case.instrumental,
             "{}",
             case.name
         );
         assert_eq!(
-            got.monotonicity_inequalities(), case.monotonicity,
+            got.monotonicity_inequalities(),
+            case.monotonicity,
             "{}",
             case.name
         );
@@ -123,7 +121,12 @@ fn iv_bounds_match_bpbounds() {
         for (what, g, want, se) in [
             ("natural", got.natural(), case.natural, case.natural_se),
             ("sharp", got.sharp(), case.sharp, case.sharp_se),
-            ("monotone", monotone.sharp(), case.monotone, case.monotone_se),
+            (
+                "monotone",
+                monotone.sharp(),
+                case.monotone,
+                case.monotone_se,
+            ),
         ] {
             let w = compare(&format!("{} {what}", case.name), g, want, se);
             worst = [worst[0].max(w[0]), worst[1].max(w[1])];

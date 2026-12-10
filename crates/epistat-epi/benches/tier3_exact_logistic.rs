@@ -58,7 +58,10 @@ fn main() {
     let term = &fit.terms()[0];
     let mut lines = Lines::default();
     lines.push("estimate", term.estimate().map_or(f64::NAN, |e| e.estimate));
-    lines.push("p_sufficient", term.sufficient().p_value().unwrap_or(f64::NAN));
+    lines.push(
+        "p_sufficient",
+        term.sufficient().p_value().unwrap_or(f64::NAN),
+    );
     #[expect(
         clippy::cast_precision_loss,
         reason = "a count reported to a few digits"

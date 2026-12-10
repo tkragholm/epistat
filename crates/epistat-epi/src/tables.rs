@@ -74,7 +74,6 @@ pub(crate) fn numbers<'t>(
     Ok(column.values())
 }
 
-
 /// A 2 x 2 table of counts by exposure and outcome. Cells may be fractional,
 /// as in a table corrected for bias or a weighted one.
 #[derive(Debug, Clone, Copy, PartialEq)]

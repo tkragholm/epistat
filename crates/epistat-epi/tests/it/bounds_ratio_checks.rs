@@ -126,7 +126,9 @@ fn ate_risk_ratio_is_that_of_the_fractional_programme() {
                     response,
                     selection,
                 };
-                let options = BoundsOptions::new().assumptions(assumptions).shares(given.map_or(StratumShares::Observed, StratumShares::Given));
+                let options = BoundsOptions::new()
+                    .assumptions(assumptions)
+                    .shares(given.map_or(StratumShares::Observed, StratumShares::Given));
                 let Some(got) = ate_bounds(&strata, &options).unwrap() else {
                     continue;
                 };

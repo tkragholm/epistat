@@ -151,7 +151,9 @@ fn ate_bounds_are_those_of_the_linear_programme() {
                     response,
                     selection,
                 };
-                let options = BoundsOptions::new().assumptions(assumptions).shares(given.map_or(StratumShares::Observed, StratumShares::Given));
+                let options = BoundsOptions::new()
+                    .assumptions(assumptions)
+                    .shares(given.map_or(StratumShares::Observed, StratumShares::Given));
                 let got = ate_bounds(&strata, &options).unwrap();
                 let n: Vec<f64> = strata
                     .iter()
@@ -211,9 +213,9 @@ fn a_tie_between_the_two_risks_has_no_standard_error() {
     // A decreasing response with an increasing selection puts m1 below the
     // smaller of r0 and r1; at r0 = r1 the upper end is a kink.
     let options = BoundsOptions::new().assumptions(Assumptions {
-            response: Some(Monotone::Decreasing),
-            selection: Some(Monotone::Increasing),
-        });
+        response: Some(Monotone::Decreasing),
+        selection: Some(Monotone::Increasing),
+    });
     let got = *ate_bounds(&[TIED], &options).unwrap().unwrap().bounds();
     assert_eq!(got.effect().upper.value, 0.0);
     assert!(got.effect().upper.se.is_none());
@@ -221,11 +223,14 @@ fn a_tie_between_the_two_risks_has_no_standard_error() {
     // Both increasing meet at r0 = r1 without a kink: the interval of m1 is
     // the point r0 and each end is one candidate.
     let options = BoundsOptions::new().assumptions(Assumptions {
-            response: Some(Monotone::Increasing),
-            selection: Some(Monotone::Increasing),
-        });
+        response: Some(Monotone::Increasing),
+        selection: Some(Monotone::Increasing),
+    });
     let got = *ate_bounds(&[TIED], &options).unwrap().unwrap().bounds();
-    assert_eq!([got.effect().lower.value, got.effect().upper.value], [0.0, 0.0]);
+    assert_eq!(
+        [got.effect().lower.value, got.effect().upper.value],
+        [0.0, 0.0]
+    );
     assert_eq!(got.effect().lower.se, Some(0.0));
     assert!(got.effect().upper.se.is_some());
 }
@@ -244,9 +249,9 @@ fn a_stratum_with_one_arm_is_listed_and_selection_restricts_nothing_there() {
         ..untreated
     };
     let selection = BoundsOptions::new().assumptions(Assumptions {
-            response: None,
-            selection: Some(Monotone::Increasing),
-        });
+        response: None,
+        selection: Some(Monotone::Increasing),
+    });
     let got = ate_bounds(&[TABLE, untreated, empty], &selection)
         .unwrap()
         .unwrap();
@@ -289,7 +294,10 @@ fn weights_and_tables_are_checked() {
         Concept::Domain
     );
     let options = BoundsOptions::default();
-    assert_eq!(ate_bounds(&[], &options).unwrap_err().code(), Concept::Empty);
+    assert_eq!(
+        ate_bounds(&[], &options).unwrap_err().code(),
+        Concept::Empty
+    );
     assert_eq!(
         ate_bounds(&[empty], &options).unwrap_err().code(),
         Concept::Domain
@@ -480,8 +488,14 @@ fn sensitivity_runs_from_the_standardised_difference_to_manski() {
         for delta in [1.0, 2.5] {
             let got = sensitivity_bounds(&strata, delta, weights).unwrap();
             for (g, w) in [
-                (got.effect().lower.value, manski.bounds().effect().lower.value),
-                (got.effect().upper.value, manski.bounds().effect().upper.value),
+                (
+                    got.effect().lower.value,
+                    manski.bounds().effect().lower.value,
+                ),
+                (
+                    got.effect().upper.value,
+                    manski.bounds().effect().upper.value,
+                ),
             ] {
                 assert!((g - w).abs() <= 1e-15, "delta {delta}: {g} against {w}");
             }

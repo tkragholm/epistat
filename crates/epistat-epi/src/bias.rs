@@ -446,8 +446,12 @@ fn check_selection(s: &Selection) -> Result<[f64; 4], Error> {
 ///
 /// [`crate::Error`] when a probability is 0.
 pub fn selection_bias_factor(s: &Selection) -> Result<f64, Error> {
-    let [exposed_cases, unexposed_cases, exposed_noncases, unexposed_noncases] =
-        check_selection(s)?;
+    let [
+        exposed_cases,
+        unexposed_cases,
+        exposed_noncases,
+        unexposed_noncases,
+    ] = check_selection(s)?;
     Ok((unexposed_cases * exposed_noncases) / (exposed_cases * unexposed_noncases))
 }
 
@@ -638,10 +642,8 @@ pub fn adjust_confounding(
     c: &Confounder,
 ) -> Result<Confounded, Error> {
     t.check()?;
-    let (prevalence_exposed, prevalence_unexposed) = (
-        c.prevalence_exposed.value(),
-        c.prevalence_unexposed.value(),
-    );
+    let (prevalence_exposed, prevalence_unexposed) =
+        (c.prevalence_exposed.value(), c.prevalence_unexposed.value());
     if measure != ConfoundingMeasure::RiskDifference
         && !(c.association > 0.0 && c.association.is_finite())
     {
@@ -1686,8 +1688,12 @@ fn draw_selection(
     if p.iter().any(|x| !(*x > 0.0 && *x <= 1.0)) {
         return None;
     }
-    let [exposed_cases, unexposed_cases, exposed_noncases, unexposed_noncases] =
-        p.map(|x| Probability::new(x).ok());
+    let [
+        exposed_cases,
+        unexposed_cases,
+        exposed_noncases,
+        unexposed_noncases,
+    ] = p.map(|x| Probability::new(x).ok());
     Some(Cells {
         exposed_cases: exposed_cases?,
         unexposed_cases: unexposed_cases?,
@@ -2140,7 +2146,9 @@ mod tests {
             Some(TRUE)
         );
         assert_eq!(
-            correct_selection(&TRUE, &Cells::every(prob(1.0))).unwrap().cells,
+            correct_selection(&TRUE, &Cells::every(prob(1.0)))
+                .unwrap()
+                .cells,
             Some(TRUE)
         );
     }
@@ -2261,8 +2269,8 @@ mod tests {
         assert_eq!((r.simulated.n_draws_used, r.simulated.n_discarded), (50, 0));
         // Without random error the standard error is not needed.
         let opts = ProbOptions::new(Bootstrap::new(50, Seed(11)));
-        let bare =
-            probabilistic_missed_exposure(&Estimate::point(observed), prob(p), &[se], &opts).unwrap();
+        let bare = probabilistic_missed_exposure(&Estimate::point(observed), prob(p), &[se], &opts)
+            .unwrap();
         assert_eq!(bare.simulated.adjusted, r.simulated.adjusted);
         assert_eq!(bare.simulated.adjusted_total, None);
     }
@@ -2342,13 +2350,13 @@ mod tests {
         // A binomial count of 1000 at one half, within four standard errors.
         assert!(discarded.abs_diff(500) < 64, "{discarded}");
 
-        let all = probabilistic_missed_exposure(&observed, prob(0.1), &sensitivities, &opts).unwrap();
+        let all =
+            probabilistic_missed_exposure(&observed, prob(0.1), &sensitivities, &opts).unwrap();
         assert_eq!(all.simulated.n_discarded, 0);
         for k in 0..drawn.len() {
             assert_eq!(all.simulated.draws.parameters_of(k), drawn.parameters_of(k));
             let se = drawn.parameters_of(k)[0].unwrap();
-            let shifted =
-                |total: f64, p: f64| total / missed(p, se).unwrap().inflation.unwrap();
+            let shifted = |total: f64, p: f64| total / missed(p, se).unwrap().inflation.unwrap();
             if let (Some(a), Some(b)) = (drawn.total[k], all.simulated.draws.total[k]) {
                 assert!(CLOSE.accepts(shifted(a, 0.4), shifted(b, 0.1)), "{k}");
             }
@@ -2371,9 +2379,9 @@ mod tests {
     fn the_probabilistic_correction_refuses_what_it_cannot_read() {
         let observed = Estimate::point(-0.1).with_se(Some(0.02));
         let run = |observed: &Estimate, p: f64, se: &[f64], draws: usize| {
-            Probability::new(p).map_err(Error::from).and_then(|p| {
-                probabilistic_missed_exposure(observed, p, se, &with_error(draws))
-            })
+            Probability::new(p)
+                .map_err(Error::from)
+                .and_then(|p| probabilistic_missed_exposure(observed, p, se, &with_error(draws)))
         };
         assert!(run(&observed, 0.3, &[0.8], 10).is_ok());
         for (observed, p, se, draws) in [

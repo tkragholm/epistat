@@ -424,8 +424,14 @@ mod tests {
                 .unwrap_err()
                 .code()
         };
-        assert_eq!(bad(Design { window: 0, ..D }), epistat_core::Concept::Domain);
-        assert_eq!(bad(Design { last_day: -1, ..D }), epistat_core::Concept::Domain);
+        assert_eq!(
+            bad(Design { window: 0, ..D }),
+            epistat_core::Concept::Domain
+        );
+        assert_eq!(
+            bad(Design { last_day: -1, ..D }),
+            epistat_core::Concept::Domain
+        );
         assert!(sequence_symmetry(&[Some(1)], &[], &D, Level::P95).is_err());
     }
 }

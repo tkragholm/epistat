@@ -78,10 +78,12 @@ fn ate_bounds_match_the_closed_forms_in_r() {
             .map_or(StratumShares::Observed, StratumShares::Given);
         for expected in &case.results {
             let label = format!("{} {} {}", case.name, expected.response, expected.selection);
-            let options = BoundsOptions::new().assumptions(Assumptions {
+            let options = BoundsOptions::new()
+                .assumptions(Assumptions {
                     response: direction(&expected.response),
                     selection: direction(&expected.selection),
-                }).shares(weights);
+                })
+                .shares(weights);
             let got = ate_bounds(&strata, &options).unwrap();
             let (Some(want), Some(got)) = (expected.ends, got.as_ref()) else {
                 assert_eq!(expected.ends.is_none(), got.is_none(), "{label}: refuted");

@@ -240,7 +240,12 @@ fn per_time(estimate: Estimate, per: f64) -> Estimate {
 ///
 /// [`crate::Error`] for a negative or non-finite count or time, and
 /// [`Error::Undefined`] without person-time.
-pub fn crude_rate(group: PersonTime, level: Level, per: Per, unit: TimeUnit) -> Result<Estimate, Error> {
+pub fn crude_rate(
+    group: PersonTime,
+    level: Level,
+    per: Per,
+    unit: TimeUnit,
+) -> Result<Estimate, Error> {
     let PersonTime { events, time } = group;
     check_count("events", events)?;
     check_time("time", time)?;
@@ -489,7 +494,10 @@ pub fn standardised_ratio(
     let (one, zero) = standardise_pair(groups, weights, "the standardised ratio")?;
     let (r1, v1, r0, v0) = (one.rate, one.variance, zero.rate, zero.variance);
     if r0 == 0.0 {
-        return Err(undefined("the standardised ratio", "the reference rate is 0"));
+        return Err(undefined(
+            "the standardised ratio",
+            "the reference rate is 0",
+        ));
     }
     let estimate = r1 / r0;
     let a = level.lower_probability();
@@ -683,7 +691,10 @@ pub fn rate_ratio_exact_test(table: &PersonTime2) -> Result<f64, Error> {
         return Err(no_time("the exact test of the rate ratio"));
     }
     if x1 + x0 == 0.0 {
-        return Err(undefined("the exact test of the rate ratio", "there are no events"));
+        return Err(undefined(
+            "the exact test of the rate ratio",
+            "there are no events",
+        ));
     }
     Ok(binomial_two_sided(x1, x1 + x0, t1 / (t1 + t0)))
 }
@@ -739,7 +750,8 @@ mod tests {
             },
             &[1.0, 3.0],
             level,
-            Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
+            Per::new(1.0, TimeUnit::Years),
+            TimeUnit::Years,
         )
         .unwrap();
         assert!((s.rate.estimate - 0.1).abs() < 1e-15);
@@ -757,7 +769,8 @@ mod tests {
             },
             &[1.0, 1.0],
             level,
-            Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
+            Per::new(1.0, TimeUnit::Years),
+            TimeUnit::Years,
         )
         .unwrap_err();
         assert_eq!(s.code(), epistat_core::Concept::Undefined);
@@ -768,7 +781,8 @@ mod tests {
             },
             &[1.0, 0.0],
             level,
-            Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
+            Per::new(1.0, TimeUnit::Years),
+            TimeUnit::Years,
         )
         .unwrap();
         assert_eq!(s.rate.estimate, 0.1);
@@ -784,7 +798,8 @@ mod tests {
                 },
                 &[1.0],
                 Level::default(),
-                Per::new(1.0, TimeUnit::Years), TimeUnit::Years
+                Per::new(1.0, TimeUnit::Years),
+                TimeUnit::Years
             ),
             Err(epistat_core::InputError::Length {
                 what: "time",
@@ -801,7 +816,8 @@ mod tests {
                 },
                 &[0.0],
                 Level::default(),
-                Per::new(1.0, TimeUnit::Years), TimeUnit::Years
+                Per::new(1.0, TimeUnit::Years),
+                TimeUnit::Years
             ),
             Err(RateError::Weights.into())
         );
@@ -812,7 +828,8 @@ mod tests {
                     time: 1.0
                 },
                 Level::default(),
-                Per::new(1.0, TimeUnit::Years), TimeUnit::Years
+                Per::new(1.0, TimeUnit::Years),
+                TimeUnit::Years
             ),
             Err(epistat_core::InputError::Domain {
                 what: "events",
@@ -842,8 +859,20 @@ mod tests {
             unexposed_events: 12.0,
             unexposed_time: 1_500.0,
         };
-        let one = rate_difference(&table, level, Per::new(1.0, TimeUnit::Years), TimeUnit::Years).unwrap();
-        let thousand = rate_difference(&table, level, Per::new(1_000.0, TimeUnit::Years), TimeUnit::Years).unwrap();
+        let one = rate_difference(
+            &table,
+            level,
+            Per::new(1.0, TimeUnit::Years),
+            TimeUnit::Years,
+        )
+        .unwrap();
+        let thousand = rate_difference(
+            &table,
+            level,
+            Per::new(1_000.0, TimeUnit::Years),
+            TimeUnit::Years,
+        )
+        .unwrap();
         assert_eq!(thousand.estimate, one.estimate * 1_000.0);
         assert_eq!(thousand.se, one.se.map(|se| se * 1_000.0));
         assert_eq!(thousand.upper(), one.upper().map(|u| u * 1_000.0));
@@ -852,10 +881,22 @@ mod tests {
             events: &[10.0, 20.0],
             time: &[100.0, 200.0],
         };
-        let s1 = direct_standardised(strata, &[1.0, 3.0], level, Per::new(1.0, TimeUnit::Years), TimeUnit::Years)
-            .unwrap();
-        let s100 = direct_standardised(strata, &[1.0, 3.0], level, Per::new(100.0, TimeUnit::Years), TimeUnit::Years)
-            .unwrap();
+        let s1 = direct_standardised(
+            strata,
+            &[1.0, 3.0],
+            level,
+            Per::new(1.0, TimeUnit::Years),
+            TimeUnit::Years,
+        )
+        .unwrap();
+        let s100 = direct_standardised(
+            strata,
+            &[1.0, 3.0],
+            level,
+            Per::new(100.0, TimeUnit::Years),
+            TimeUnit::Years,
+        )
+        .unwrap();
         assert_eq!(s100.rate.estimate, s1.rate.estimate * 100.0);
         assert_eq!(s100.rate.lower(), s1.rate.lower().map(|l| l * 100.0));
         assert_eq!(s100.variance, s1.variance * 100.0 * 100.0);
@@ -865,13 +906,31 @@ mod tests {
                 time: 300.0,
             },
             level,
-            Per::new(100.0, TimeUnit::Years), TimeUnit::Years,
+            Per::new(100.0, TimeUnit::Years),
+            TimeUnit::Years,
         )
         .unwrap();
         assert_eq!(crude.estimate, 30.0 / 300.0 * 100.0);
         for per in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            assert!(rate_difference(&table, level, Per::new(per, TimeUnit::Years), TimeUnit::Years).is_err());
-            assert!(direct_standardised(strata, &[1.0, 3.0], level, Per::new(per, TimeUnit::Years), TimeUnit::Years).is_err());
+            assert!(
+                rate_difference(
+                    &table,
+                    level,
+                    Per::new(per, TimeUnit::Years),
+                    TimeUnit::Years
+                )
+                .is_err()
+            );
+            assert!(
+                direct_standardised(
+                    strata,
+                    &[1.0, 3.0],
+                    level,
+                    Per::new(per, TimeUnit::Years),
+                    TimeUnit::Years
+                )
+                .is_err()
+            );
             assert!(
                 crude_rate(
                     PersonTime {
@@ -879,7 +938,8 @@ mod tests {
                         time: 1.0
                     },
                     level,
-                    Per::new(per, TimeUnit::Years), TimeUnit::Years
+                    Per::new(per, TimeUnit::Years),
+                    TimeUnit::Years
                 )
                 .is_err()
             );

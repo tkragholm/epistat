@@ -265,7 +265,11 @@ fn runs(k: usize, reps: usize, f: impl Fn(&ProbOptions) -> ProbResult) -> Runs {
     Runs {
         results: (0..k)
             .map(|i| {
-                f(&ProbOptions::new(Bootstrap::new(reps, Seed(4_000 + i as u64))).random_error(true).level(Level::alpha(0.05).unwrap()))
+                f(
+                    &ProbOptions::new(Bootstrap::new(reps, Seed(4_000 + i as u64)))
+                        .random_error(true)
+                        .level(Level::alpha(0.05).unwrap()),
+                )
             })
             .collect(),
     }
@@ -353,13 +357,21 @@ fn check_misclass(label: &str, reference: &[Replicate], fits: &Runs) -> f64 {
     let pick = |f: fn(&Replicate) -> Option<[f64; 3]>| reference.iter().map(f).collect::<Vec<_>>();
     let mut worst = 0.0_f64;
     for (name, r, rust) in [
-        ("rr", pick(|x| x.syst_rr), fits.summaries(|p| p.risk_ratio().copied())),
+        (
+            "rr",
+            pick(|x| x.syst_rr),
+            fits.summaries(|p| p.risk_ratio().copied()),
+        ),
         (
             "rr total",
             pick(|x| x.tot_rr),
             fits.summaries(|p| p.risk_ratio_total().copied()),
         ),
-        ("or", pick(|x| x.syst_or), fits.summaries(|p| p.odds_ratio().copied())),
+        (
+            "or",
+            pick(|x| x.syst_or),
+            fits.summaries(|p| p.odds_ratio().copied()),
+        ),
         (
             "or total",
             pick(|x| x.tot_or),
@@ -435,10 +447,13 @@ fn probabilistic_confounding_agrees_with_a_direct_simulation() {
                 ConfoundingMeasure::RiskRatio,
                 &prevalence,
                 &association,
-                &ProbOptions::new(Bootstrap::new(r.reps, Seed(9_000 + i as u64))).random_error(false).level(Level::alpha(0.05).unwrap()),
+                &ProbOptions::new(Bootstrap::new(r.reps, Seed(9_000 + i as u64)))
+                    .random_error(false)
+                    .level(Level::alpha(0.05).unwrap()),
             )
             .unwrap()
-            .adjusted().copied()
+            .adjusted()
+            .copied()
             .unwrap()
         })
         .collect();
@@ -457,10 +472,15 @@ fn the_draws_do_not_depend_on_the_thread_pool() {
         let p = probabilistic_misclass(
             &t,
             &Misclassification::Exposure { se, sp },
-            &ProbOptions::new(Bootstrap::new(3_000, Seed(1))).random_error(true).level(Level::alpha(0.05).unwrap()),
+            &ProbOptions::new(Bootstrap::new(3_000, Seed(1)))
+                .random_error(true)
+                .level(Level::alpha(0.05).unwrap()),
         )
         .unwrap();
-        let (rr, or) = (p.risk_ratio_total().copied().unwrap(), p.odds_ratio().copied().unwrap());
+        let (rr, or) = (
+            p.risk_ratio_total().copied().unwrap(),
+            p.odds_ratio().copied().unwrap(),
+        );
         vec![
             rr.estimate,
             rr.lower().unwrap(),

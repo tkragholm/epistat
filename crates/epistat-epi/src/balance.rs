@@ -69,16 +69,16 @@
 use core::fmt;
 
 use epistat_core::{
-    Classify, CodeOrder, Coded, Col, Column, Concept, InputError, Missing, Role, Table, Test, WeightColumn,
-    WeightKind, Weights,
+    Classify, CodeOrder, Coded, Col, Column, Concept, InputError, Missing, Role, Table, Test,
+    WeightColumn, WeightKind, Weights,
 };
 use epistat_linalg::design::{Terms, Variable};
 use epistat_stats::moments::{self, Divisor};
 use epistat_stats::sum::lanes;
 
 use crate::Error;
-use crate::error::defined;
 use crate::engine::balance::{self as engine, Moments};
+use crate::error::defined;
 
 /// A two-sample Kolmogorov-Smirnov test.
 #[non_exhaustive]
@@ -514,7 +514,10 @@ impl Balances {
         Table::builder()
             .col(
                 "term",
-                self.rows.iter().map(|row| row.name.clone()).collect::<Vec<String>>(),
+                self.rows
+                    .iter()
+                    .map(|row| row.name.clone())
+                    .collect::<Vec<String>>(),
             )
             .col(
                 "kind",
@@ -542,7 +545,11 @@ impl fmt::Display for Balances {
     /// standardised difference, the variance ratio, the largest eCDF
     /// distance and Cramér's V, blank where a statistic does not apply.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let weighting = if self.weighted { "weighted" } else { "unweighted" };
+        let weighting = if self.weighted {
+            "weighted"
+        } else {
+            "unweighted"
+        };
         writeln!(
             f,
             "Balance of {} treated and {} other rows, {weighting}",
@@ -750,10 +757,7 @@ impl<'a> Groups<'a> {
                 self.moments(&treated, Some(wt)),
                 self.moments(&untreated, Some(wu)),
             ),
-            None => (
-                self.moments(&treated, None),
-                self.moments(&untreated, None),
-            ),
+            None => (self.moments(&treated, None), self.moments(&untreated, None)),
         };
         let smd = match (first, second) {
             (

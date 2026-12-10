@@ -202,7 +202,11 @@ fn exact_logistic_matches_brute_force() {
                 assert!(term.sufficient().p_value().is_none(), "{tag}");
                 continue;
             }
-            assert_eq!(term.support(), (want.lo.unwrap(), want.hi.unwrap()), "{tag}");
+            assert_eq!(
+                term.support(),
+                (want.lo.unwrap(), want.hi.unwrap()),
+                "{tag}"
+            );
             let values = want.values.as_ref().unwrap().values();
             let null = want.null.as_ref().unwrap().values();
             // The null distribution, point by point.
@@ -222,7 +226,11 @@ fn exact_logistic_matches_brute_force() {
                     want.p_probability,
                     "probability test",
                 ),
-                (term.probability().statistic(), want.probability, "probability"),
+                (
+                    term.probability().statistic(),
+                    want.probability,
+                    "probability",
+                ),
                 (term.score().p_value(), want.p_score, "score test"),
             ] {
                 let (got_p, want_p) = (got_p.unwrap(), want_p.unwrap());

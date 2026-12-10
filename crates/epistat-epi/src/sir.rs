@@ -191,11 +191,7 @@ impl<'a> SirStrata<'a> {
     /// # Errors
     ///
     /// [`Error::Input`] for a column that is missing, not `f64` or null.
-    pub fn from_table(
-        table: &'a Table<'_>,
-        observed: &str,
-        expected: &str,
-    ) -> Result<Self, Error> {
+    pub fn from_table(table: &'a Table<'_>, observed: &str, expected: &str) -> Result<Self, Error> {
         Ok(Self {
             observed: crate::tables::numbers(table, "observed", observed)?,
             expected: crate::tables::numbers(table, "expected", expected)?,
@@ -354,7 +350,10 @@ fn check_strata(strata: SirStrata<'_>) -> Result<(&[f64], &[f64]), Error> {
         }
     }
     if observed.len() < 2 {
-        return Err(undefined("the test over strata", "it needs at least two strata"));
+        return Err(undefined(
+            "the test over strata",
+            "it needs at least two strata",
+        ));
     }
     Ok((observed, expected))
 }
@@ -519,7 +518,10 @@ pub fn excess_absolute_risk(
     check_count(observed, expected, None)?;
     count("time", time, None)?;
     if time == 0.0 {
-        return Err(undefined("the excess absolute risk", "there is no person-time"));
+        return Err(undefined(
+            "the excess absolute risk",
+            "there is no person-time",
+        ));
     }
     Ok((observed - expected) / time * per.multiplier(unit)?)
 }

@@ -7,8 +7,8 @@
 use epistat_core::{Classify, Concept, Level, Matrix, Seed};
 use epistat_epi::Counts2x2;
 use epistat_epi::bounds::intersection::{
-    BoundingFunctions, ClrBounds, ClrOptions, FunctionSelection, IntersectionBounds, IvModel, Normals,
-    ate_intersection, intersection_bounds, iv_intersection,
+    BoundingFunctions, ClrBounds, ClrOptions, FunctionSelection, IntersectionBounds, IvModel,
+    Normals, ate_intersection, intersection_bounds, iv_intersection,
 };
 use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumShares};
 use epistat_rng::Stream;
@@ -22,9 +22,9 @@ const TABLE: Counts2x2 = Counts2x2 {
 
 fn mixed() -> BoundsOptions<'static> {
     BoundsOptions::new().assumptions(Assumptions {
-            response: Some(Monotone::Increasing),
-            selection: Some(Monotone::Decreasing),
-        })
+        response: Some(Monotone::Increasing),
+        selection: Some(Monotone::Decreasing),
+    })
 }
 
 fn identity(k: usize) -> Matrix {
@@ -68,9 +68,9 @@ fn a_seed_gives_its_stream_one_vector_at_a_time() {
     }
     let given = Matrix::new(draws, 4, values).unwrap();
     let seeded = ClrOptions::new(Seed(0)).normals(Normals::Seeded {
-            draws,
-            seed: Seed(41),
-        });
+        draws,
+        seed: Seed(41),
+    });
     let from_matrix = seeded.normals(Normals::Given(&given));
     let a = ate_intersection(&[TABLE], &mixed(), &seeded).unwrap();
     let b = ate_intersection(&[TABLE], &mixed(), &from_matrix).unwrap();
@@ -84,7 +84,9 @@ fn the_critical_value_is_an_order_statistic() {
     let z: Vec<f64> = (1..=10).map(|r| f64::from(r) - 5.5).collect();
     let normals = Matrix::new(10, 1, z).unwrap();
     let covariance = Matrix::new(1, 1, vec![0.25]).unwrap();
-    let options = ClrOptions::new(Seed(0)).level(Level::P90).normals(Normals::Given(&normals));
+    let options = ClrOptions::new(Seed(0))
+        .level(Level::P90)
+        .normals(Normals::Given(&normals));
     let lower = BoundingFunctions {
         lower: &[3.0],
         upper: &[],
@@ -108,8 +110,7 @@ fn the_critical_value_is_an_order_statistic() {
         upper: &[3.0],
         ..lower
     };
-    let got = intersection_bounds(&upper, &options)
-        .unwrap();
+    let got = intersection_bounds(&upper, &options).unwrap();
     let got = got.upper().unwrap();
     assert_eq!(got.estimate, 3.0 + -0.5 * 0.5);
     assert_eq!(got.limit, 3.0 + 3.5 * 0.5);
@@ -127,8 +128,7 @@ fn a_function_known_exactly_has_no_draws() {
         covariance: &covariance,
         sample_size: 500.0,
     };
-    let got = intersection_bounds(&functions, &ClrOptions::new(Seed(5)))
-        .unwrap();
+    let got = intersection_bounds(&functions, &ClrOptions::new(Seed(5))).unwrap();
     let got = got.lower().unwrap();
     assert_eq!(got.limit, 0.30);
     assert!((got.estimate - 0.31).abs() < 0.002);
@@ -138,8 +138,7 @@ fn a_function_known_exactly_has_no_draws() {
         covariance: &zero,
         ..functions
     };
-    let got = intersection_bounds(&known, &ClrOptions::new(Seed(5)))
-        .unwrap();
+    let got = intersection_bounds(&known, &ClrOptions::new(Seed(5))).unwrap();
     let got = got.lower().unwrap();
     assert_eq!([got.analog, got.estimate, got.limit], [0.31; 3]);
 }
@@ -236,12 +235,11 @@ fn the_estimate_removes_the_bias_of_the_maximum() {
             sample_size: 1_000.0,
         };
         let options = ClrOptions::new(Seed(0)).normals(Normals::Seeded {
-                draws: 2_000,
-                seed: Seed(r),
-            });
-        let got = intersection_bounds(&functions, &options)
-            .unwrap();
-    let got = got.lower().unwrap();
+            draws: 2_000,
+            seed: Seed(r),
+        });
+        let got = intersection_bounds(&functions, &options).unwrap();
+        let got = got.lower().unwrap();
         for (count, value) in above.iter_mut().zip([got.analog, got.estimate, got.limit]) {
             *count += u32::from(value > 0.5);
         }
@@ -342,9 +340,9 @@ fn intersection_bounds_refuses_bad_input() {
     let half = options.level(Level::confidence(0.5).unwrap());
     assert_eq!(code(&good, &half), Concept::Domain);
     let no_draws = options.normals(Normals::Seeded {
-            draws: 0,
-            seed: Seed(3),
-        });
+        draws: 0,
+        seed: Seed(3),
+    });
     assert_eq!(code(&good, &no_draws), Concept::Empty);
     let narrow = Matrix::new(4, 1, vec![0.0; 4]).unwrap();
     let given = options.normals(Normals::Given(&narrow));

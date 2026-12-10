@@ -243,10 +243,7 @@ fn bad_input_is_refused() {
     }
     for psi in [-1.0, f64::NAN] {
         let options = Fisher::new().null_odds_ratio(psi);
-        assert!(
-            options.test(&table).is_err(),
-            "null odds ratio {psi}"
-        );
+        assert!(options.test(&table).is_err(), "null odds ratio {psi}");
     }
     table.exposed_cases = 0.0;
     let at_zero = ok.test(&table).unwrap();

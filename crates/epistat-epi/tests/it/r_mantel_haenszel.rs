@@ -21,8 +21,8 @@
 
 use epistat_core::Level;
 use epistat_epi::mantel_haenszel::{
-    BreslowDay, Continuity, breslow_day, cmh_test, odds_ratio, rate_difference, rate_ratio, rate_ratio_test,
-    risk_difference, risk_ratio,
+    BreslowDay, Continuity, breslow_day, cmh_test, odds_ratio, rate_difference, rate_ratio,
+    rate_ratio_test, risk_difference, risk_ratio,
 };
 use epistat_epi::{Counts2x2, PersonTime2};
 use epistat_testkit::load_json;

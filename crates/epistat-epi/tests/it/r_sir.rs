@@ -189,8 +189,15 @@ fn popepi_strata() {
         (SirInterval::Profile, &r.popepi.profile, 2e-3),
     ] {
         for g in 0..r.observed.len() {
-            let s = sir(ObservedExpected { observed: r.observed[g], expected: r.expected[g] }, Level::default(), kind)
-                .unwrap();
+            let s = sir(
+                ObservedExpected {
+                    observed: r.observed[g],
+                    expected: r.expected[g],
+                },
+                Level::default(),
+                kind,
+            )
+            .unwrap();
             for (got, want) in [
                 (s.estimate, interval.sir[g]),
                 (s.lower().unwrap(), interval.lower[g]),
@@ -209,8 +216,11 @@ fn popepi_strata() {
 fn homogeneity_and_trend() {
     let r = reference();
     let mut worst = 0.0;
-    let h = sir_homogeneity(SirStrata { observed: &r.strata.observed, expected: &r.strata.expected })
-        .unwrap();
+    let h = sir_homogeneity(SirStrata {
+        observed: &r.strata.observed,
+        expected: &r.strata.expected,
+    })
+    .unwrap();
     ratio(
         &mut worst,
         "homogeneity",
@@ -226,8 +236,14 @@ fn homogeneity_and_trend() {
         1e-7,
     );
     assert_eq!(h.df(), Some(2.0));
-    let t = sir_trend(SirStrata { observed: &r.strata.observed, expected: &r.strata.expected }, &r.strata.score)
-        .unwrap();
+    let t = sir_trend(
+        SirStrata {
+            observed: &r.strata.observed,
+            expected: &r.strata.expected,
+        },
+        &r.strata.score,
+    )
+    .unwrap();
     ratio(
         &mut worst,
         "trend",
@@ -258,7 +274,11 @@ fn homogeneity_and_trend() {
         1e-9,
     );
     let b = &r.big;
-    let h = sir_homogeneity(SirStrata { observed: &b.observed, expected: &b.expected }).unwrap();
+    let h = sir_homogeneity(SirStrata {
+        observed: &b.observed,
+        expected: &b.expected,
+    })
+    .unwrap();
     ratio(
         &mut worst,
         "big homogeneity",
@@ -273,8 +293,14 @@ fn homogeneity_and_trend() {
         b.homogeneity.p,
         1e-7,
     );
-    let t = sir_trend(SirStrata { observed: &b.observed, expected: &b.expected }, &b.score)
-        .unwrap();
+    let t = sir_trend(
+        SirStrata {
+            observed: &b.observed,
+            expected: &b.expected,
+        },
+        &b.score,
+    )
+    .unwrap();
     ratio(
         &mut worst,
         "big trend",
@@ -343,10 +369,19 @@ fn fingerprint_of_the_strata() {
                 .option_f64(s.p_value);
         }
     }
-    let h = sir_homogeneity(SirStrata { observed: &r.big.observed, expected: &r.big.expected })
-        .unwrap();
-    let t = sir_trend(SirStrata { observed: &r.big.observed, expected: &r.big.expected }, &r.big.score)
-        .unwrap();
+    let h = sir_homogeneity(SirStrata {
+        observed: &r.big.observed,
+        expected: &r.big.expected,
+    })
+    .unwrap();
+    let t = sir_trend(
+        SirStrata {
+            observed: &r.big.observed,
+            expected: &r.big.expected,
+        },
+        &r.big.score,
+    )
+    .unwrap();
     let hash = hash
         .f64(h.statistic().unwrap())
         .f64(t.statistic().unwrap())

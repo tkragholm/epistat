@@ -156,9 +156,10 @@ use core::fmt;
 use std::collections::BTreeMap;
 
 use epistat_core::{
-    Acceptances, CodeOrder, Coefficients, Col, Column, Covariance, Diagnostics, EffectScale, Estimate,
-    Estimator, FitError, Fitted, Glance, InputError, Interval, Level, Missing, NullDistribution,
-    Role, Scale, Table, Term as CoefficientTerm, Test, TextCol, Tidy, VarianceKind, check,
+    Acceptances, CodeOrder, Coefficients, Col, Column, Covariance, Diagnostics, EffectScale,
+    Estimate, Estimator, FitError, Fitted, Glance, InputError, Interval, Level, Missing,
+    NullDistribution, Role, Scale, Table, Term as CoefficientTerm, Test, TextCol, Tidy,
+    VarianceKind, check,
 };
 use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::eigen::pinv;
@@ -558,7 +559,10 @@ impl Fitted for ExactFit {
         Table::builder()
             .col(
                 "term",
-                self.terms.iter().map(|t| t.name.clone()).collect::<Vec<String>>(),
+                self.terms
+                    .iter()
+                    .map(|t| t.name.clone())
+                    .collect::<Vec<String>>(),
             )
             .col("statistic", column(&|t| Some(t.statistic)))
             .col("estimate", column(&|t| t.estimate.map(|e| e.estimate)))
@@ -579,8 +583,14 @@ impl Fitted for ExactFit {
             )
             .col("conditional_mle", column(&|t| t.conditional_mle))
             .col("median_unbiased", column(&|t| t.median_unbiased))
-            .col("lower", column(&|t| interval(t).and_then(|i| i.lower).filter(|v| v.is_finite())))
-            .col("upper", column(&|t| interval(t).and_then(|i| i.upper).filter(|v| v.is_finite())))
+            .col(
+                "lower",
+                column(&|t| interval(t).and_then(|i| i.lower).filter(|v| v.is_finite())),
+            )
+            .col(
+                "upper",
+                column(&|t| interval(t).and_then(|i| i.upper).filter(|v| v.is_finite())),
+            )
             .col("p_sufficient", column(&|t| t.sufficient.p_value()))
             .col("p_probability", column(&|t| t.probability.p_value()))
             .col("score", column(&|t| t.score.statistic()))
@@ -842,7 +852,12 @@ fn exact_tests(
             Some(score.min(1.0)),
             NullDistribution::Exact,
         ),
-        Test::new(Some(p_observed), None, Some(probability), NullDistribution::Exact),
+        Test::new(
+            Some(p_observed),
+            None,
+            Some(probability),
+            NullDistribution::Exact,
+        ),
     ))
 }
 
@@ -952,7 +967,12 @@ fn term(name: &str, joint: &Joint, k: usize, level: Level) -> Result<ExactTerm, 
     result.median_unbiased = median;
     result.p_less = Some(p_less);
     result.p_greater = Some(p_greater);
-    result.sufficient = Test::new(Some(t_observed), None, Some(sufficient), NullDistribution::Exact);
+    result.sufficient = Test::new(
+        Some(t_observed),
+        None,
+        Some(sufficient),
+        NullDistribution::Exact,
+    );
     if let Some((score, probability)) = tests {
         result.score = score;
         result.probability = probability;
@@ -1058,7 +1078,10 @@ impl ExactLogistic {
         };
         let dropped = data.n_rows() - complete.len();
         let kept: Vec<usize> = match counts {
-            Some(counts) => complete.into_iter().filter(|&row| counts[row] > 0).collect(),
+            Some(counts) => complete
+                .into_iter()
+                .filter(|&row| counts[row] > 0)
+                .collect(),
             None => complete,
         };
         let selected;
@@ -1121,7 +1144,8 @@ impl ExactLogistic {
         }
         let mut fit = self.enumerate(&view)?;
         fit.rows = table.n_rows();
-        fit.diagnostics = Diagnostics::new(Acceptances::none().with_missing(self.missing)).with_rows_dropped(dropped);
+        fit.diagnostics = Diagnostics::new(Acceptances::none().with_missing(self.missing))
+            .with_rows_dropped(dropped);
         Ok(fit)
     }
 }

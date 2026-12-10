@@ -63,8 +63,7 @@ fn sensitivity_bounds_match_the_closed_form_in_r() {
             case.tipping
         );
         worst[2] = worst[2].max(d / TIPPING_TOLERANCE);
-        let at = sensitivity_bounds(&strata, tipping, weights)
-            .unwrap();
+        let at = sensitivity_bounds(&strata, tipping, weights).unwrap();
         let at = at.effect();
         let nearest = at.lower.value.abs().min(at.upper.value.abs());
         assert!(

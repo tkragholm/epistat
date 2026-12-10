@@ -149,8 +149,8 @@ use epistat_stats::wald;
 
 use crate::Error;
 use crate::error::undefined;
-use crate::tables::numbers;
 use crate::rates::StrataPair;
+use crate::tables::numbers;
 
 /// A gap split into its two parts.
 #[non_exhaustive]
@@ -668,7 +668,11 @@ impl<'a> LevelTotals<'a> {
             weights: numbers(table, "weights", weights)?,
             weighted_sums: numbers(table, "weighted_sums", weighted_sums)?,
             reference_weights: numbers(table, "reference_weights", reference_weights)?,
-            reference_weighted_sums: numbers(table, "reference_weighted_sums", reference_weighted_sums)?,
+            reference_weighted_sums: numbers(
+                table,
+                "reference_weighted_sums",
+                reference_weighted_sums,
+            )?,
         })
     }
 }
@@ -908,8 +912,14 @@ pub fn kitagawa_variance(columns: RateVariances<'_>, split: Split) -> Result<Par
             .into());
         }
     }
-    part_variances(shares, variances, reference_shares, reference_variances, split)
-        .ok_or(not_finite_term())
+    part_variances(
+        shares,
+        variances,
+        reference_shares,
+        reference_variances,
+        split,
+    )
+    .ok_or(not_finite_term())
 }
 
 /// The arithmetic of [`kitagawa_variance`] on columns already checked.
@@ -1075,7 +1085,10 @@ pub fn kitagawa_poisson(
     }
     let (Some(share_a), Some(share_b)) = (share_values(group.time), share_values(reference.time))
     else {
-        return Err(undefined("the decomposition", "a population has no person-time"));
+        return Err(undefined(
+            "the decomposition",
+            "a population has no person-time",
+        ));
     };
     let rates = |events: &[f64], time: &[f64]| -> (Vec<f64>, Vec<f64>) {
         events
@@ -1092,9 +1105,7 @@ pub fn kitagawa_poisson(
     }
     .ok_or(not_finite_term())?;
     let v = part_variances(&share_a, &var_a, &share_b, &var_b, split).ok_or(not_finite_term())?;
-    let part = |estimate: f64, variance: f64| {
-        wald(estimate, Some(variance.sqrt()), level)
-    };
+    let part = |estimate: f64, variance: f64| wald(estimate, Some(variance.sqrt()), level);
     Ok(PoissonDecomposition {
         gap: part(d.gap, v.gap),
         composition: part(d.composition, v.composition),
@@ -1142,7 +1153,10 @@ mod tests {
         let swapped = kitagawa(pops(&B, &Q, &A, &R)).unwrap();
         assert_eq!(d.gap(), at_b.gap());
         assert_eq!(
-            (d.at_reference_rates().composition, d.at_reference_rates().rate),
+            (
+                d.at_reference_rates().composition,
+                d.at_reference_rates().rate
+            ),
             (at_b.composition(), at_b.rate())
         );
         assert_eq!(
@@ -1182,7 +1196,9 @@ mod tests {
     #[test]
     fn levels_without_weight_or_with_bad_input_are_refused() {
         assert!(kitagawa_levels(levels(&[1.0], &[1.0], &[0.0], &[1.0])).is_err());
-        assert!(kitagawa_levels(levels(&[1.0, -1.0], &[1.0, 1.0], &[1.0, 1.0], &[1.0, 1.0])).is_err());
+        assert!(
+            kitagawa_levels(levels(&[1.0, -1.0], &[1.0, 1.0], &[1.0, 1.0], &[1.0, 1.0])).is_err()
+        );
         assert!(kitagawa_levels(levels(&[1.0], &[f64::NAN], &[1.0], &[1.0])).is_err());
         assert!(kitagawa_levels(levels(&[1.0], &[1.0], &[1.0, 1.0], &[1.0, 1.0])).is_err());
         assert!(kitagawa_levels(levels(&[], &[], &[], &[])).is_err());
@@ -1344,7 +1360,8 @@ mod tests {
             reference_weighted_sums: &rsums,
         })
         .unwrap();
-        let direct = kitagawa_levels(levels(&w, &[0.5, 0.0, 2.4 / 3.0], &rw, &[0.5, 0.25, 0.0])).unwrap();
+        let direct =
+            kitagawa_levels(levels(&w, &[0.5, 0.0, 2.4 / 3.0], &rw, &[0.5, 0.25, 0.0])).unwrap();
         assert_eq!(from_totals, direct);
         assert_eq!((direct.shared(), direct.unmatched()), (1, 2));
     }

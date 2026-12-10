@@ -168,10 +168,7 @@ pub fn variance_ratio(variance_a: f64, variance_b: f64) -> Result<f64, Error> {
     if variance_b > 0.0 {
         Ok(variance_a / variance_b)
     } else {
-        Err(undefined(
-            "the variance ratio",
-            "the second variance is 0",
-        ))
+        Err(undefined("the variance ratio", "the second variance is 0"))
     }
 }
 
@@ -699,7 +696,8 @@ mod tests {
                     mean: 0.0,
                     variance: 0.0
                 }
-            ).ok(),
+            )
+            .ok(),
             None
         );
         assert_eq!(smd_proportion(1.0, 1.0).ok(), None);
@@ -807,7 +805,10 @@ mod tests {
             eqq_distance_weighted(&[1.0, 2.0], &[0.0, 0.0], &[1.0], &[1.0]).ok(),
             None
         );
-        assert_eq!(eqq_distance_weighted(&[1.0], &[-1.0], &[1.0], &[1.0]).ok(), None);
+        assert_eq!(
+            eqq_distance_weighted(&[1.0], &[-1.0], &[1.0], &[1.0]).ok(),
+            None
+        );
         assert_eq!(
             eqq_distance_weighted(&[1.0], &[1.0, 1.0], &[1.0], &[1.0]).ok(),
             None

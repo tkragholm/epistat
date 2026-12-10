@@ -112,10 +112,12 @@ fn ate_risk_ratio_matches_the_vertices_in_r() {
             .map_or(StratumShares::Observed, StratumShares::Given);
         for expected in &case.results {
             let label = format!("{} {} {}", case.name, expected.response, expected.selection);
-            let options = BoundsOptions::new().assumptions(Assumptions {
+            let options = BoundsOptions::new()
+                .assumptions(Assumptions {
                     response: direction(&expected.response),
                     selection: direction(&expected.selection),
-                }).shares(weights);
+                })
+                .shares(weights);
             let got = ate_bounds(strata, &options)
                 .unwrap()
                 .and_then(|b| b.bounds().risk_ratio().copied());
@@ -133,15 +135,17 @@ fn iv_risk_ratio_matches_bpbounds_and_the_vertices_in_r() {
         assert_eq!(case.name, tables.name);
         let tables = tables.tables();
         let got = iv_bounds(&tables, Defiers::Allowed).unwrap();
-        let monotone = iv_bounds(
-            &tables,
-            Defiers::Excluded,
-        )
-        .unwrap();
-        let ratio = |b: Option<&epistat_epi::bounds::Bounds>| b.and_then(|b| b.risk_ratio().copied());
+        let monotone = iv_bounds(&tables, Defiers::Excluded).unwrap();
+        let ratio =
+            |b: Option<&epistat_epi::bounds::Bounds>| b.and_then(|b| b.risk_ratio().copied());
         for (what, g, want, crr) in [
             ("natural", ratio(got.natural()), case.natural, None),
-            ("sharp", ratio(got.sharp()), case.sharp, Some(case.sharp_crr)),
+            (
+                "sharp",
+                ratio(got.sharp()),
+                case.sharp,
+                Some(case.sharp_crr),
+            ),
             (
                 "monotone",
                 ratio(monotone.sharp()),

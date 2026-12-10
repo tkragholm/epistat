@@ -66,12 +66,16 @@ fn bounds_bits_are_recorded() {
     for (strata, weights) in reference_tables() {
         for response in directions {
             for selection in directions {
-                let options = BoundsOptions::new().assumptions(Assumptions {
+                let options = BoundsOptions::new()
+                    .assumptions(Assumptions {
                         response,
                         selection,
-                    }).shares(weights
-                        .as_deref()
-                        .map_or(StratumShares::Observed, StratumShares::Given));
+                    })
+                    .shares(
+                        weights
+                            .as_deref()
+                            .map_or(StratumShares::Observed, StratumShares::Given),
+                    );
                 match ate_bounds(&strata, &options).unwrap() {
                     Some(got) => {
                         push(&mut values, got.bounds());
@@ -150,14 +154,21 @@ fn risk_ratio_bits_are_recorded() {
     for (strata, weights) in reference_tables() {
         for response in directions {
             for selection in directions {
-                let options = BoundsOptions::new().assumptions(Assumptions {
+                let options = BoundsOptions::new()
+                    .assumptions(Assumptions {
                         response,
                         selection,
-                    }).shares(weights
-                        .as_deref()
-                        .map_or(StratumShares::Observed, StratumShares::Given));
+                    })
+                    .shares(
+                        weights
+                            .as_deref()
+                            .map_or(StratumShares::Observed, StratumShares::Given),
+                    );
                 let got = ate_bounds(&strata, &options).unwrap();
-                push_ratio(&mut values, got.as_ref().map(epistat_epi::bounds::AteBounds::bounds));
+                push_ratio(
+                    &mut values,
+                    got.as_ref().map(epistat_epi::bounds::AteBounds::bounds),
+                );
             }
         }
     }
@@ -186,17 +197,21 @@ fn intersection_bits_are_recorded() {
         ClrOptions, IvModel, Normals, ate_intersection, iv_intersection,
     };
     let options = ClrOptions::new(Seed(0)).normals(Normals::Seeded {
-            draws: 2_000,
-            seed: Seed(20_261_205),
-        });
+        draws: 2_000,
+        seed: Seed(20_261_205),
+    });
     let mut values = Vec::new();
     for (strata, weights) in reference_tables() {
-        let bounds = BoundsOptions::new().assumptions(Assumptions {
+        let bounds = BoundsOptions::new()
+            .assumptions(Assumptions {
                 response: None,
                 selection: Some(Monotone::Increasing),
-            }).shares(weights
-                .as_deref()
-                .map_or(StratumShares::Observed, StratumShares::Given));
+            })
+            .shares(
+                weights
+                    .as_deref()
+                    .map_or(StratumShares::Observed, StratumShares::Given),
+            );
         match ate_intersection(&strata, &bounds, &options) {
             Ok(got) => values.extend(crate::bounds_intersection_checks::flatten_all(&got)),
             Err(_) => values.push(f64::INFINITY),

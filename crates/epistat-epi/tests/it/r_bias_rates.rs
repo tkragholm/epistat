@@ -121,10 +121,15 @@ fn probabilistic_rates_agree_with_a_direct_simulation() {
                 &t,
                 &se,
                 &sp,
-                &ProbOptions::new(Bootstrap::new(r.reps, Seed(5_000 + i as u64))).random_error(true).level(Level::alpha(0.05).unwrap()),
+                &ProbOptions::new(Bootstrap::new(r.reps, Seed(5_000 + i as u64)))
+                    .random_error(true)
+                    .level(Level::alpha(0.05).unwrap()),
             )
             .unwrap();
-            (p.adjusted().copied().unwrap(), p.adjusted_total().copied().unwrap())
+            (
+                p.adjusted().copied().unwrap(),
+                p.adjusted_total().copied().unwrap(),
+            )
         })
         .collect();
     let mut worst = 0.0_f64;

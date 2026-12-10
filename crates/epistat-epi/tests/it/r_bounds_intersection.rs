@@ -26,9 +26,8 @@
 use epistat_core::{Level, Matrix};
 use epistat_epi::Counts2x2;
 use epistat_epi::bounds::intersection::{
-    FunctionSelection,
-    BoundingFunctions, ClrBounds, ClrOptions, IntersectionBounds, IvModel, Normals,
-    ate_intersection, intersection_bounds, iv_intersection,
+    BoundingFunctions, ClrBounds, ClrOptions, FunctionSelection, IntersectionBounds, IvModel,
+    Normals, ate_intersection, intersection_bounds, iv_intersection,
 };
 use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumShares};
 use epistat_stats::dist::normal;
@@ -220,7 +219,14 @@ fn intersection_bounds_match_r() {
         let gradients = Matrix::from_rows(&case.gradients).unwrap();
         let covariance = Matrix::from_rows(&case.covariance).unwrap();
         let normals = lattice_normals(case.draws, covariance.n_rows());
-        let options = ClrOptions::new(epistat_core::Seed(0)).level(Level::confidence(case.level).unwrap()).normals(Normals::Given(&normals)).selection(if case.adaptive { FunctionSelection::Adaptive } else { FunctionSelection::All });
+        let options = ClrOptions::new(epistat_core::Seed(0))
+            .level(Level::confidence(case.level).unwrap())
+            .normals(Normals::Given(&normals))
+            .selection(if case.adaptive {
+                FunctionSelection::Adaptive
+            } else {
+                FunctionSelection::All
+            });
         let functions = BoundingFunctions {
             lower: &case.lower,
             upper: &case.upper,
@@ -241,10 +247,11 @@ fn ate_intersection_matches_r() {
         let tables = case.tables();
         let normals = lattice_normals(case.draws, 4 * tables.len());
         let options = ClrOptions::new(epistat_core::Seed(0)).normals(Normals::Given(&normals));
-        let bounds = BoundsOptions::new().assumptions(case.assumptions()).shares(case
-                .weights
+        let bounds = BoundsOptions::new().assumptions(case.assumptions()).shares(
+            case.weights
                 .as_deref()
-                .map_or(StratumShares::Observed, StratumShares::Given));
+                .map_or(StratumShares::Observed, StratumShares::Given),
+        );
         let got = ate_intersection(&tables, &bounds, &options).unwrap();
         let want = [&case.effect, &case.risk1, &case.risk0];
         worst = worst.max(compare_all(&case.name, &got, want, ATE_TOLERANCE));

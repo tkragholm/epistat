@@ -319,8 +319,8 @@ impl From<SensitivityError> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use epistat_core::{Diagnostics, ErrorKind};
     use epistat_core::policy::Concern;
+    use epistat_core::{Diagnostics, ErrorKind};
 
     #[test]
     fn errors_name_their_concepts() {
@@ -361,7 +361,11 @@ mod tests {
         let design = Error::from(epistat_linalg::Error::Singular);
         assert_eq!(design.code(), epistat_linalg::Error::Singular.code());
         assert_eq!(design.origin(), "epistat-linalg");
-        let refusal = Refusal::new(Concern::NonConvergence, "epistat-optim", Diagnostics::default());
+        let refusal = Refusal::new(
+            Concern::NonConvergence,
+            "epistat-optim",
+            Diagnostics::default(),
+        );
         let refused = Error::from(refusal.clone());
         assert_eq!(refused.code(), refusal.code());
         assert_eq!(refused.origin(), "epistat-optim");

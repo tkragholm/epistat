@@ -7,22 +7,23 @@
 //! is the crate's own rule and code.
 
 use epistat_core::{
-    Bootstrap, Classify, Concept, Estimate, Interval, Level, Per, Probability, Scale, Seed, TimeUnit,
+    Bootstrap, Classify, Concept, Estimate, Interval, Level, Per, Probability, Scale, Seed,
+    TimeUnit,
 };
 use epistat_epi::bias::{Dist, Misclassification, Pair, ProbOptions, record_level_misclass};
 use epistat_epi::decomposition::{Split, kitagawa_poisson};
+use epistat_epi::mantel_haenszel::{BreslowDay, Continuity};
 use epistat_epi::rates::{
-    Strata, StrataPair, crude_rate, direct_standardised, rate_difference, rate_ratio, rate_ratio_exact,
-    standardised_difference, standardised_ratio,
+    Strata, StrataPair, crude_rate, direct_standardised, rate_difference, rate_ratio,
+    rate_ratio_exact, standardised_difference, standardised_ratio,
 };
 use epistat_epi::rosenbaum::{
     MScore, Sides, WilcoxonDistribution, hodges_lehmann_bounds, hodges_lehmann_gamma, m_scores,
     m_statistic_interval, matched_sets_bounds, scores_sensitivity_value, set_bounds,
     wilcoxon_bounds, wilcoxon_sensitivity_value,
 };
-use epistat_epi::sir::{sir, sir_homogeneity, sir_trend};
-use epistat_epi::mantel_haenszel::{BreslowDay, Continuity};
 use epistat_epi::sir::{ObservedExpected, SirStrata};
+use epistat_epi::sir::{sir, sir_homogeneity, sir_trend};
 use epistat_epi::{Counts2x2, PersonTime, PersonTime2, bias, evalue, mantel_haenszel, signed_rank};
 use epistat_testkit::{BadInput, assert_input_error_code, assert_rejects_bad_input_with_codes};
 
@@ -103,7 +104,8 @@ fn rates_refuse_bad_columns() {
                 },
                 &WEIGHTS,
                 level,
-                Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
+                Per::new(1.0, TimeUnit::Years),
+                TimeUnit::Years,
             ),
             _ => direct_standardised(
                 Strata {
@@ -112,7 +114,8 @@ fn rates_refuse_bad_columns() {
                 },
                 &WEIGHTS,
                 level,
-                Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
+                Per::new(1.0, TimeUnit::Years),
+                TimeUnit::Years,
             ),
         })
     });
@@ -125,7 +128,8 @@ fn rates_refuse_bad_columns() {
                 },
                 &bad.column(&WEIGHTS),
                 level,
-                Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
+                Per::new(1.0, TimeUnit::Years),
+                TimeUnit::Years,
             )
         })
     });
@@ -159,7 +163,13 @@ fn rates_refuse_bad_columns() {
                 events: &EVENTS,
                 time: &TIME,
             };
-            standardised_difference(StrataPair { group, reference }, &WEIGHTS, level, Per::new(1.0, TimeUnit::Years), TimeUnit::Years)
+            standardised_difference(
+                StrataPair { group, reference },
+                &WEIGHTS,
+                level,
+                Per::new(1.0, TimeUnit::Years),
+                TimeUnit::Years,
+            )
         })
     });
 }
@@ -168,20 +178,32 @@ fn rates_refuse_bad_columns() {
 fn rates_refuse_bad_numbers() {
     let level = Level::default();
     assert_rejects_bad_input_with_codes("crude_rate", single, |bad| {
-        number(bad, 7.0).map(|events| crude_rate(PersonTime { events, time: 12.5 }, level, Per::new(1000.0, TimeUnit::Years), TimeUnit::Years))
-    });
-    assert_rejects_bad_input_with_codes("crude_rate per", |_| Concept::Domain, |bad| {
-        number(bad, 1000.0).map(|scale| {
+        number(bad, 7.0).map(|events| {
             crude_rate(
-                PersonTime {
-                    events: 7.0,
-                    time: 12.5,
-                },
+                PersonTime { events, time: 12.5 },
                 level,
-                Per::new(scale, TimeUnit::Years), TimeUnit::Years,
+                Per::new(1000.0, TimeUnit::Years),
+                TimeUnit::Years,
             )
         })
     });
+    assert_rejects_bad_input_with_codes(
+        "crude_rate per",
+        |_| Concept::Domain,
+        |bad| {
+            number(bad, 1000.0).map(|scale| {
+                crude_rate(
+                    PersonTime {
+                        events: 7.0,
+                        time: 12.5,
+                    },
+                    level,
+                    Per::new(scale, TimeUnit::Years),
+                    TimeUnit::Years,
+                )
+            })
+        },
+    );
     assert_rejects_bad_input_with_codes("rate_ratio", single, |bad| {
         number(bad, 100.0).map(|t1| {
             rate_ratio(
@@ -205,7 +227,8 @@ fn rates_refuse_bad_numbers() {
                     unexposed_time: 120.0,
                 },
                 level,
-                Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
+                Per::new(1.0, TimeUnit::Years),
+                TimeUnit::Years,
             )
         })
     });
@@ -241,7 +264,8 @@ fn mantel_haenszel_refuses_bad_strata() {
         one(bad).then(|| mantel_haenszel::cmh_test(&tables(&bad.column(&cases)), Continuity::Yates))
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::breslow_day", single, |bad| {
-        one(bad).then(|| mantel_haenszel::breslow_day(&tables(&bad.column(&cases)), BreslowDay::Tarone))
+        one(bad)
+            .then(|| mantel_haenszel::breslow_day(&tables(&bad.column(&cases)), BreslowDay::Tarone))
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::rate_ratio", single, |bad| {
         one(bad).then(|| mantel_haenszel::rate_ratio(&strata(&bad.column(&EVENTS)), level))
@@ -250,11 +274,17 @@ fn mantel_haenszel_refuses_bad_strata() {
         one(bad).then(|| mantel_haenszel::rate_difference(&strata(&bad.column(&EVENTS)), level))
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::rate_ratio_test", single, |bad| {
-        one(bad).then(|| mantel_haenszel::rate_ratio_test(&strata(&bad.column(&EVENTS)), Continuity::None))
+        one(bad).then(|| {
+            mantel_haenszel::rate_ratio_test(&strata(&bad.column(&EVENTS)), Continuity::None)
+        })
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::rate_ratio_breslow_day", single, |bad| {
-        one(bad)
-            .then(|| mantel_haenszel::rate_ratio_breslow_day(&strata(&bad.column(&EVENTS)), BreslowDay::Tarone))
+        one(bad).then(|| {
+            mantel_haenszel::rate_ratio_breslow_day(
+                &strata(&bad.column(&EVENTS)),
+                BreslowDay::Tarone,
+            )
+        })
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::rate_ratio_homogeneity", single, |bad| {
         one(bad).then(|| mantel_haenszel::rate_ratio_homogeneity(&strata(&bad.column(&EVENTS))))
@@ -266,14 +296,16 @@ fn sir_refuses_bad_input() {
     let level = Level::default();
     let exact = epistat_epi::sir::SirInterval::Exact;
     assert_rejects_bad_input_with_codes("sir", single, |bad| {
-        number(bad, 12.0).map(|observed| sir(
+        number(bad, 12.0).map(|observed| {
+            sir(
                 ObservedExpected {
                     observed,
                     expected: 9.5,
                 },
                 level,
                 exact,
-            ))
+            )
+        })
     });
     assert_rejects_bad_input_with_codes("sir_homogeneity", several, |bad| {
         columns(bad).then(|| match bad {
@@ -289,13 +321,15 @@ fn sir_refuses_bad_input() {
     });
     let score = [1.0, 2.0, 3.0, 4.0];
     assert_rejects_bad_input_with_codes("sir_trend", several, |bad| {
-        columns(bad).then(|| sir_trend(
+        columns(bad).then(|| {
+            sir_trend(
                 SirStrata {
                     observed: &EVENTS,
                     expected: &EVENTS0,
                 },
                 &bad.column(&score),
-            ))
+            )
+        })
     });
 }
 
@@ -313,7 +347,13 @@ fn kitagawa_poisson_refuses_bad_columns() {
                 events: &events,
                 time: &TIME,
             };
-            kitagawa_poisson(StrataPair { group, reference }, Split::Reference, level, Per::new(1000.0, TimeUnit::Years), TimeUnit::Years)
+            kitagawa_poisson(
+                StrataPair { group, reference },
+                Split::Reference,
+                level,
+                Per::new(1000.0, TimeUnit::Years),
+                TimeUnit::Years,
+            )
         })
     });
     assert_rejects_bad_input_with_codes("kitagawa_poisson person-time", several, |bad| {
@@ -327,7 +367,13 @@ fn kitagawa_poisson_refuses_bad_columns() {
                 events: &EVENTS,
                 time: &TIME,
             };
-            kitagawa_poisson(StrataPair { group, reference }, Split::Symmetric, level, Per::new(1000.0, TimeUnit::Years), TimeUnit::Years)
+            kitagawa_poisson(
+                StrataPair { group, reference },
+                Split::Symmetric,
+                level,
+                Per::new(1000.0, TimeUnit::Years),
+                TimeUnit::Years,
+            )
         })
     });
 }

@@ -103,8 +103,13 @@ fn ratio_and_difference_of_standardised_rates() {
             (RatioInterval::F, &case.fay),
             (RatioInterval::ModifiedF, &case.tcz),
         ] {
-            let r = standardised_ratio(StrataPair { group, reference }, &case.weights, level, interval)
-                .unwrap();
+            let r = standardised_ratio(
+                StrataPair { group, reference },
+                &case.weights,
+                level,
+                interval,
+            )
+            .unwrap();
             check(&mut worst, r.estimate, case.ratio, 1e-13);
             if limits[0] == 0.0 {
                 assert_eq!(r.lower(), Some(0.0), "{name}");
@@ -114,8 +119,13 @@ fn ratio_and_difference_of_standardised_rates() {
             check(&mut worst, r.upper().unwrap(), limits[1], 1e-12);
             assert_eq!(r.p_value, None);
         }
-        let log = standardised_ratio(StrataPair { group, reference }, &case.weights, level, RatioInterval::Log)
-            .unwrap();
+        let log = standardised_ratio(
+            StrataPair { group, reference },
+            &case.weights,
+            level,
+            RatioInterval::Log,
+        )
+        .unwrap();
         match &case.log_limits {
             Some(l) => {
                 for (got, want) in [log.lower(), log.upper(), log.p_value].into_iter().zip(l) {
@@ -124,8 +134,14 @@ fn ratio_and_difference_of_standardised_rates() {
             }
             None => assert_eq!((log.estimate, log.lower()), (0.0, None), "{name}"),
         }
-        let d = standardised_difference(StrataPair { group, reference }, &case.weights, level, Per::new(1.0, TimeUnit::Years), TimeUnit::Years)
-            .unwrap();
+        let d = standardised_difference(
+            StrataPair { group, reference },
+            &case.weights,
+            level,
+            Per::new(1.0, TimeUnit::Years),
+            TimeUnit::Years,
+        )
+        .unwrap();
         // The difference is a difference of two sums: its error is relative to
         // the rates, not to the difference.
         let scale = case.difference.abs().max(case.difference_limits[1].abs());
@@ -216,13 +232,38 @@ fn undefined_comparisons() {
         RatioInterval::Log,
     ] {
         let level = Level::default();
-        let r = standardised_ratio(StrataPair { group: some, reference: none }, &weights, level, interval);
+        let r = standardised_ratio(
+            StrataPair {
+                group: some,
+                reference: none,
+            },
+            &weights,
+            level,
+            interval,
+        );
         assert_eq!(crate::common::defined(r), None);
-        let r = standardised_ratio(StrataPair { group: some, reference: missing }, &weights, level, interval);
+        let r = standardised_ratio(
+            StrataPair {
+                group: some,
+                reference: missing,
+            },
+            &weights,
+            level,
+            interval,
+        );
         assert_eq!(crate::common::defined(r), None);
     }
-    let d = standardised_difference(StrataPair { group: none, reference: none }, &weights, Level::default(), Per::new(1.0, TimeUnit::Years), TimeUnit::Years)
-        .unwrap();
+    let d = standardised_difference(
+        StrataPair {
+            group: none,
+            reference: none,
+        },
+        &weights,
+        Level::default(),
+        Per::new(1.0, TimeUnit::Years),
+        TimeUnit::Years,
+    )
+    .unwrap();
     assert_eq!((d.estimate, d.interval), (0.0, None));
     // A common ratio with every event in one arm has no finite estimate.
     let strata = [
@@ -239,7 +280,10 @@ fn undefined_comparisons() {
             unexposed_time: 12.0,
         },
     ];
-    assert_eq!(crate::common::defined(rate_ratio_homogeneity(&strata)), None);
+    assert_eq!(
+        crate::common::defined(rate_ratio_homogeneity(&strata)),
+        None
+    );
     assert_eq!(
         crate::common::defined(rate_ratio_breslow_day(&strata, BreslowDay::Tarone)),
         None
