@@ -2,11 +2,9 @@
 //! references do not cover: results that do not depend on the number of
 //! threads, rows that cannot be imputed, and the rejection of invalid input.
 
-use epistat_core::InputError;
-use epistat_did::{
-    Error, ImputationOptions, ImputationTarget, ImputationTerm, Pretrends, StaggeredPanel,
-    StaggeredPanelBuilder, TwoStageOptions, TwoStageSpec, imputation, two_stage,
-};
+use epistat_core::{Classify, Concept, FitError, InputError, Table, Weights};
+use epistat_did::engine::{StaggeredPanel, StaggeredPanelBuilder};
+use epistat_did::{Error, Imputation, ImputationTerm, PretrendPeriods, TwoStage, TwoStageForm};
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, SplitMix64, assert_rejects_bad_input, assert_same_on_threads};
 
@@ -19,6 +17,7 @@ struct Sim {
     y: Vec<f64>,
     w: Vec<f64>,
     x: Mat<f64>,
+    x_column: Vec<f64>,
     cl: Vec<u32>,
 }
 
@@ -57,6 +56,7 @@ fn simulate(units: u32, periods: i64, seed: u64) -> Sim {
         y,
         w,
         x: Mat::from_fn(n, 1, |i, _| x[i]),
+        x_column: x,
         cl,
     }
 }
@@ -71,41 +71,66 @@ impl Sim {
     fn panel(&self) -> StaggeredPanel<'_> {
         self.columns().build().unwrap()
     }
+
+    /// The panel's columns as a table, with the target weights `target` as
+    /// the column `wtr`, or the table's refusal of them.
+    fn table(&self, target: Vec<f64>) -> Result<Table<'_>, Error> {
+        Ok(Table::builder()
+            .col("id", &self.unit)
+            .col("t", &self.time)
+            .col("g", &self.g)
+            .col("y", &self.y)
+            .col("w", &self.w)
+            .col("x", &self.x_column)
+            .col("wtr", target)
+            .build()?)
+    }
+
+    /// The imputation estimates of the table's target weights.
+    fn fit_target(&self, target: Vec<f64>) -> Result<usize, Error> {
+        let table = self.table(target)?;
+        Imputation::new()
+            .id("id")
+            .period("t")
+            .first_treated("g")
+            .outcome("y")
+            .weights(Weights::prior("w"))
+            .terms("x")
+            .target_weights(["wtr"])
+            .fit(&table)
+            .map(|out| out.effects().len())
+            .map_err(FitError::into_error)
+    }
 }
 
 /// The event study of `did2s` with reference period -1.
-fn event_study() -> TwoStageOptions {
-    TwoStageOptions {
-        spec: TwoStageSpec::EventStudy {
-            references: vec![-1],
-        },
-        ..TwoStageOptions::default()
-    }
+fn event_study() -> TwoStage {
+    TwoStage::new().form(TwoStageForm::EventStudy {
+        references: vec![-1],
+    })
 }
 
 #[test]
 fn results_do_not_depend_on_the_number_of_threads() {
     let sim = simulate(3000, 9, 7);
-    let panel = sim.columns().clusters(&sim.cl).build().unwrap();
+    let panel = sim.columns().cluster(&sim.cl).build().unwrap();
     assert_same_on_threads(|| {
-        let config = ImputationOptions {
-            target: ImputationTarget::Horizons(None),
-            pretrends: Some(Pretrends::All),
-            ..ImputationOptions::default()
-        };
-        let imp = imputation::estimate(&panel, &config).unwrap();
-        let two = two_stage::estimate(&panel, &event_study()).unwrap();
+        let config = Imputation::new()
+            .horizons(Vec::<i64>::new())
+            .pretrends(PretrendPeriods::All);
+        let imp = config.fit_data(&panel).unwrap();
+        let two = event_study().fit_data(&panel).unwrap();
         let mut out = Vec::new();
         let estimates = imp
-            .effects
+            .effects()
             .iter()
-            .map(|e| e.estimate)
+            .map(|e| e.estimate().copied())
             .chain(
-                imp.pretrends
-                    .iter()
+                imp.pretrends()
+                    .into_iter()
                     .flat_map(|p| p.terms.iter().map(|t| t.estimate)),
             )
-            .chain(two.terms.iter().map(|t| t.estimate));
+            .chain(two.terms().iter().map(|t| t.estimate));
         for e in estimates.flatten() {
             out.extend([
                 e.estimate,
@@ -114,7 +139,7 @@ fn results_do_not_depend_on_the_number_of_threads() {
                 e.upper().unwrap(),
             ]);
         }
-        for inf in imp.influence.iter().chain(&two.influence) {
+        for inf in imp.influence().into_iter().chain(two.influence()) {
             for j in 0..inf.n_columns() {
                 out.extend(inf.column(j));
             }
@@ -148,11 +173,11 @@ fn a_row_whose_effects_lie_in_different_components_is_dropped() {
     let panel = StaggeredPanel::builder(&unit, &time, &g[..], &y)
         .build()
         .unwrap();
-    let out = imputation::estimate(&panel, &ImputationOptions::default()).unwrap();
-    assert_eq!(out.dropped_rows, vec![2, 7]);
-    assert_eq!(out.effects[0].estimate, None);
-    assert_eq!(out.effects[0].n_rows, 0);
-    assert!(out.influence.is_none());
+    let out = Imputation::new().fit_data(&panel).unwrap();
+    assert_eq!(out.dropped_rows(), [2, 7]);
+    assert_eq!(out.effects()[0].estimate(), None);
+    assert_eq!(out.effects()[0].n_rows(), 0);
+    assert!(out.influence().is_none());
 }
 
 #[test]
@@ -178,79 +203,51 @@ fn invalid_input_is_an_error() {
     let mut cl = sim.cl.clone();
     cl[last_of_first] += 1;
     assert_eq!(
-        sim.columns().clusters(&cl).build().unwrap_err(),
+        sim.columns().cluster(&cl).build().unwrap_err(),
         Error::Input(InputError::NotConstant {
             what: "clusters",
             unit: sim.unit[0]
         })
     );
+    let fail = |spec: Imputation| spec.fit_data(&panel).map_err(FitError::into_error);
     assert_eq!(
-        imputation::estimate(
-            &panel,
-            &ImputationOptions {
-                target: ImputationTarget::Horizons(Some(vec![0, -1])),
-                ..ImputationOptions::default()
-            }
-        )
-        .unwrap_err(),
+        fail(Imputation::new().horizons(vec![0, -1])).unwrap_err(),
         Error::Horizon(-1)
     );
     assert_eq!(
-        imputation::estimate(
-            &panel,
-            &ImputationOptions {
-                pretrends: Some(Pretrends::Periods(vec![-2, 0])),
-                ..ImputationOptions::default()
-            }
-        )
-        .unwrap_err(),
+        fail(Imputation::new().pretrends(PretrendPeriods::Periods(vec![-2, 0]))).unwrap_err(),
         Error::Pretrend(0)
     );
+    // Target weights are read from a table by name; a panel view has none.
+    assert!(matches!(
+        fail(Imputation::new().target_weights(["wtr"])).unwrap_err(),
+        Error::Unsupported { .. }
+    ));
     let untreated = (0..n)
         .find(|&i| sim.g[i].is_none_or(|g| sim.time[i] < g))
         .unwrap();
     let mut custom = vec![0.0; n];
     custom[untreated] = 1.0;
     assert_eq!(
-        imputation::estimate(
-            &panel,
-            &ImputationOptions {
-                target: ImputationTarget::Weights(vec![custom.clone()]),
-                ..ImputationOptions::default()
-            }
-        )
-        .unwrap_err(),
+        sim.fit_target(custom.clone()).unwrap_err(),
         Error::TargetOnUntreated {
             column: 0,
             row: untreated
         }
     );
+    // A target column of the wrong length is the table's refusal.
     assert_eq!(
-        imputation::estimate(
-            &panel,
-            &ImputationOptions {
-                target: ImputationTarget::Weights(vec![custom[1..].to_vec()]),
-                ..ImputationOptions::default()
-            }
-        )
-        .unwrap_err(),
-        Error::Input(InputError::Length {
-            what: "target weights",
-            expected: n,
-            found: n - 1
-        })
+        sim.fit_target(custom[1..].to_vec()).unwrap_err().code(),
+        Concept::Length
     );
     assert_eq!(
-        two_stage::estimate(
-            &panel,
-            &TwoStageOptions {
-                spec: TwoStageSpec::EventStudy {
-                    references: vec![0]
-                },
-                ..TwoStageOptions::default()
-            }
-        )
-        .unwrap_err(),
+        TwoStage::new()
+            .form(TwoStageForm::EventStudy {
+                references: vec![0]
+            })
+            .fit_data(&panel)
+            .map_err(FitError::into_error)
+            .unwrap_err(),
         Error::Reference(0)
     );
     let mut y = sim.y.clone();
@@ -270,22 +267,12 @@ fn invalid_input_is_an_error() {
 #[test]
 fn bad_target_weights_are_input_errors() {
     let sim = simulate(50, 8, 5);
-    let panel = sim.panel();
     let treated: Vec<f64> = (0..sim.y.len())
         .map(|i| f64::from(u8::from(sim.g[i].is_some_and(|g| sim.time[i] >= g))))
         .collect();
-    assert_rejects_bad_input("imputation::estimate target weights", |bad| {
+    assert_rejects_bad_input("Imputation::fit target weights", |bad| {
         // Reversed weights fall on untreated rows, which is its own error.
-        (bad != BadInput::Unsorted).then(|| {
-            imputation::estimate(
-                &panel,
-                &ImputationOptions {
-                    target: ImputationTarget::Weights(vec![bad.column(&treated)]),
-                    ..ImputationOptions::default()
-                },
-            )
-            .map(|out| out.effects.len())
-        })
+        (bad != BadInput::Unsorted).then(|| sim.fit_target(bad.column(&treated)))
     });
 }
 
@@ -300,20 +287,16 @@ fn horizons_without_imputable_rows_have_no_estimate() {
             *g = Some(7);
         }
     }
-    let out = imputation::estimate(
-        &sim.panel(),
-        &ImputationOptions {
-            target: ImputationTarget::Horizons(Some(vec![0, 1, 5, 40])),
-            ..ImputationOptions::default()
-        },
-    )
-    .unwrap();
+    let out = Imputation::new()
+        .horizons(vec![0, 1, 5, 40])
+        .fit_data(&sim.panel())
+        .unwrap();
     let estimate = |h: i64| {
-        out.effects
+        out.effects()
             .iter()
-            .find(|e| e.term == ImputationTerm::Horizon(h))
+            .find(|e| e.term() == ImputationTerm::Horizon(h))
             .unwrap()
-            .estimate
+            .estimate()
     };
     assert!(estimate(0).is_some());
     assert!(estimate(1).is_some());

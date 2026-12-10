@@ -30,10 +30,11 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_core::Vcov;
+use epistat_did::engine::StaggeredPanel;
 use epistat_did::{
-    EtwfeFamily, EtwfeOptions, EtwfeType, EtwfeVcov, ImputationOptions, ImputationTarget,
-    ImputationTerm, StaggeredPanel, SunabOptions, SunabTerm, TwoStageOptions, TwoStageSpec, etwfe,
-    imputation, sunab, two_stage,
+    Etwfe, EtwfeComparison, EtwfeFamily, EtwfeType, Imputation, ImputationTerm, Sunab,
+    SunabComparison, SunabTerm, TwoStage, TwoStageForm,
 };
 use epistat_linalg::Mat;
 
@@ -126,36 +127,30 @@ fn main() {
         _ => "y",
     });
     let columns = StaggeredPanel::builder(&unit, &time, &g, outcome).covariates(x.as_ref());
-    let clustered = columns.clusters(&cl).build().expect("panel");
+    let clustered = columns.cluster(&cl).build().expect("panel");
     let mut lines = Lines::default();
     let times = match method.as_str() {
         "imputation_es" => {
-            let config = ImputationOptions {
-                target: ImputationTarget::Horizons(None),
-                ..ImputationOptions::default()
-            };
+            let config = Imputation::new().horizons(Vec::<i64>::new());
             let (times, out) = common::timed(common::reps(), || {
-                imputation::estimate(&clustered, &config).expect("imputation")
+                config.fit_data(&clustered).expect("imputation")
             });
-            for e in &out.effects {
-                if let ImputationTerm::Horizon(h) = e.term {
-                    lines.push_opt(&format!("est_{h}"), e.estimate.map(|e| e.estimate));
-                    lines.push_opt(&format!("se_{h}"), e.estimate.and_then(|e| e.se));
+            for e in out.effects() {
+                if let ImputationTerm::Horizon(h) = e.term() {
+                    lines.push_opt(&format!("est_{h}"), e.estimate().map(|e| e.estimate));
+                    lines.push_opt(&format!("se_{h}"), e.estimate().and_then(|e| e.se));
                 }
             }
             times
         }
         "did2s_es" => {
-            let config = TwoStageOptions {
-                spec: TwoStageSpec::EventStudy {
-                    references: vec![-1],
-                },
-                ..TwoStageOptions::default()
-            };
-            let (times, out) = common::timed(common::reps(), || {
-                two_stage::estimate(&clustered, &config).expect("did2s")
+            let config = TwoStage::new().form(TwoStageForm::EventStudy {
+                references: vec![-1],
             });
-            for term in &out.terms {
+            let (times, out) = common::timed(common::reps(), || {
+                config.fit_data(&clustered).expect("did2s")
+            });
+            for term in out.terms() {
                 let r = term.relative_period.expect("event study");
                 lines.push_opt(&format!("est_{r}"), term.estimate.map(|e| e.estimate));
                 lines.push_opt(&format!("se_{r}"), term.estimate.and_then(|e| e.se));
@@ -163,11 +158,11 @@ fn main() {
             times
         }
         "sunab_es" => {
-            let config = SunabOptions::default();
+            let config = Sunab::new(SunabComparison::NeverTreated);
             let (times, out) = common::timed(common::reps(), || {
-                sunab::fit(&clustered, &config).expect("sunab")
+                config.fit_data(&clustered).expect("sunab")
             });
-            for e in &out.aggregates {
+            for e in out.aggregates() {
                 let name = match e.term {
                     SunabTerm::Period(r) => format!("{r}"),
                     SunabTerm::Att => "att".to_string(),
@@ -179,21 +174,18 @@ fn main() {
             times
         }
         "etwfe_es" => {
-            let config = EtwfeOptions {
-                vcov: EtwfeVcov::Clustered,
-                ..EtwfeOptions::default()
-            };
+            let config = Etwfe::new(EtwfeComparison::NotYetTreated).vcov(Vcov::Cluster);
             let (times, out) = common::timed(common::reps(), || {
-                etwfe::fit(&clustered, &config).expect("etwfe")
+                config.fit_data(&clustered).expect("etwfe")
             });
-            for e in &out.effects {
-                let name = match e.term {
+            for e in out.effects() {
+                let name = match e.term() {
                     EtwfeType::Simple => "simple".to_string(),
                     EtwfeType::Event(r) => format!("{r}"),
                     _ => continue,
                 };
-                lines.push(&format!("est_{name}"), e.estimate.estimate);
-                lines.push_opt(&format!("se_{name}"), e.estimate.se);
+                lines.push(&format!("est_{name}"), e.estimate().estimate);
+                lines.push_opt(&format!("se_{name}"), e.estimate().se);
             }
             times
         }
@@ -203,22 +195,20 @@ fn main() {
             } else {
                 EtwfeFamily::Logit
             };
-            let config = EtwfeOptions {
-                family,
-                vcov: EtwfeVcov::Clustered,
-                ..EtwfeOptions::default()
-            };
+            let config = Etwfe::new(EtwfeComparison::NotYetTreated)
+                .family(family)
+                .vcov(Vcov::Cluster);
             let (times, out) = common::timed(common::reps(), || {
-                etwfe::fit(&clustered, &config).expect("etwfe glm")
+                config.fit_data(&clustered).expect("etwfe glm")
             });
-            for e in &out.effects {
-                let name = match e.term {
+            for e in out.effects() {
+                let name = match e.term() {
                     EtwfeType::Simple => "simple".to_string(),
                     EtwfeType::Event(r) => format!("{r}"),
                     _ => continue,
                 };
-                lines.push(&format!("est_{name}"), e.estimate.estimate);
-                lines.push_opt(&format!("se_{name}"), e.estimate.se);
+                lines.push(&format!("est_{name}"), e.estimate().estimate);
+                lines.push_opt(&format!("se_{name}"), e.estimate().se);
             }
             times
         }

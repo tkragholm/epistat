@@ -63,9 +63,10 @@
 
 use std::collections::HashMap;
 
+use epistat_core::{Table, Weights};
+use epistat_did::engine::StaggeredPanel;
 use epistat_did::{
-    ImputationOptions, ImputationTarget, Pretrends, StaggeredPanel, TwoStageOptions, TwoStageSpec,
-    imputation, two_stage,
+    Imputation, ImputationFit, ImputationTerm, PretrendPeriods, TwoStage, TwoStageForm,
 };
 use epistat_glm::Absorb;
 use epistat_linalg::Mat;
@@ -108,8 +109,8 @@ struct Case {
     dropped_unweighted: usize,
     lambda: Lambda,
     lambda_unweighted: Lambda,
-    imputation: Vec<Imputation>,
-    did2s: Vec<TwoStage>,
+    imputation: Vec<ImputationCase>,
+    did2s: Vec<TwoStageCase>,
 }
 
 #[derive(Deserialize)]
@@ -143,7 +144,7 @@ struct PretrendExact {
 }
 
 #[derive(Deserialize)]
-struct Imputation {
+struct ImputationCase {
     name: String,
     weighted: bool,
     target: String,
@@ -164,7 +165,7 @@ struct TwoStagePackage {
 }
 
 #[derive(Deserialize)]
-struct TwoStage {
+struct TwoStageCase {
     name: String,
     spec: String,
     references: Vec<i64>,
@@ -185,6 +186,60 @@ fn reference() -> Reference {
 impl Case {
     fn covariates(&self) -> Option<Mat<f64>> {
         (!self.x.is_empty()).then(|| Mat::from_fn(self.y.len(), self.x.len(), |i, j| self.x[j][i]))
+    }
+
+    /// The case as a table: `id`, `t`, `g`, `y`, `cl`, the covariates `x0`,
+    /// `x1`, .., the weights `w` when weighted and the target weights `wtr`.
+    fn table<'a>(&'a self, weighted: bool, target: Option<&'a Vec<f64>>) -> Table<'a> {
+        let mut table = Table::builder()
+            .col("id", &self.unit)
+            .col("t", &self.time)
+            .col("g", &self.g)
+            .col("y", &self.y)
+            .col("cl", &self.cl);
+        for (j, x) in self.x.iter().enumerate() {
+            table = table.col(format!("x{j}"), x);
+        }
+        if weighted {
+            table = table.col("w", &self.w);
+        }
+        if let Some(target) = target {
+            table = table.col("wtr", target);
+        }
+        table.build().expect("a valid table")
+    }
+
+    /// `spec` with the roles of [`Case::table`].
+    fn roles(&self, spec: Imputation, weighted: bool) -> Imputation {
+        let terms: Vec<String> = (0..self.x.len()).map(|j| format!("x{j}")).collect();
+        let spec = spec
+            .id("id")
+            .period("t")
+            .first_treated("g")
+            .outcome("y")
+            .cluster("cl");
+        let spec = if terms.is_empty() {
+            spec
+        } else {
+            spec.terms(terms)
+        };
+        if weighted {
+            spec.weights(Weights::prior("w"))
+        } else {
+            spec
+        }
+    }
+
+    /// The codes the table gives the unit labels `labels`: their ranks among
+    /// the case's distinct units.
+    fn unit_codes(&self, labels: &[u32]) -> Vec<u32> {
+        let mut distinct = self.unit.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        labels
+            .iter()
+            .map(|u| u32::try_from(distinct.binary_search(u).expect("a unit")).expect("a code"))
+            .collect()
     }
 }
 
@@ -312,7 +367,7 @@ fn close(got: f64, want: f64, tol: f64, what: &str) {
 /// The panel of `case`, clustered by its clusters.
 fn panel<'a>(case: &'a Case, weighted: bool, x: Option<&'a Mat<f64>>) -> StaggeredPanel<'a> {
     let mut panel =
-        StaggeredPanel::builder(&case.unit, &case.time, &case.g, &case.y).clusters(&case.cl);
+        StaggeredPanel::builder(&case.unit, &case.time, &case.g, &case.y).cluster(&case.cl);
     if weighted {
         panel = panel.weights(epistat_core::CaseWeights::new(&case.w).expect("weights"));
     }
@@ -338,58 +393,69 @@ fn imputation_matches_the_exact_values_and_did_imputation() {
         for spec in &case.imputation {
             let weighted = spec.weighted;
             let label = format!("{} {}", case.name, spec.name);
-            let target = match spec.target.as_str() {
-                "static" => ImputationTarget::Static,
-                "horizons" => {
-                    if spec.all_horizons {
-                        ImputationTarget::Horizons(None)
-                    } else {
-                        ImputationTarget::Horizons(spec.horizons.clone())
-                    }
-                }
-                _ => ImputationTarget::Weights(vec![spec.custom.clone().unwrap()]),
-            };
             let periods = spec.pretrends.as_ref().map(pretrend_values);
-            let pretrends = periods.map(|p| match p {
-                None => Pretrends::All,
-                Some(p) => Pretrends::Periods(p),
-            });
-            let config = ImputationOptions {
-                target,
-                pretrends,
-                absorb: TIGHT,
-                keep_weights: true,
-                ..ImputationOptions::default()
-            };
-            let out = imputation::estimate(&panel(case, weighted, x.as_ref()), &config).unwrap();
+            let mut config = Imputation::new().absorb(TIGHT).keep_weights(true);
+            if let Some(p) = periods {
+                config = config.pretrends(match p {
+                    None => PretrendPeriods::All,
+                    Some(p) => PretrendPeriods::Periods(p),
+                });
+            }
+            let custom = spec.target.as_str() == "weights";
+            let out = match spec.target.as_str() {
+                "static" => config.fit_data(&panel(case, weighted, x.as_ref())),
+                "horizons" => {
+                    let horizons = match &spec.horizons {
+                        Some(h) if !spec.all_horizons => h.clone(),
+                        _ => Vec::new(),
+                    };
+                    config
+                        .horizons(horizons)
+                        .fit_data(&panel(case, weighted, x.as_ref()))
+                }
+                // Target weights by name go through the table.
+                _ => {
+                    let custom = spec.custom.as_ref().unwrap();
+                    let table = case.table(weighted, Some(custom));
+                    case.roles(config, weighted)
+                        .target_weights(["wtr"])
+                        .fit(&table)
+                }
+            }
+            .unwrap();
             let (dropped, units) = if weighted {
                 (case.dropped, &case.units)
             } else {
                 (case.dropped_unweighted, &case.units_unweighted)
             };
-            assert_eq!(out.dropped_rows.len(), dropped, "{label}");
+            assert_eq!(out.dropped_rows().len(), dropped, "{label}");
+            let units: Vec<u32> = if custom {
+                case.unit_codes(units)
+            } else {
+                units.clone()
+            };
             assert_eq!(
-                out.influence.as_ref().unwrap().units(),
+                out.influence().unwrap().units(),
                 Some(units.as_slice()),
                 "{label}"
             );
             let b = Bounds::new(
                 case,
                 weighted,
-                &out.dropped_rows,
-                &out.covariate_coefficients,
+                out.dropped_rows(),
+                out.covariate_coefficients(),
             );
-            let k = out.effects.len();
+            let k = out.effects().len();
             assert_eq!(k, spec.exact.estimate.len(), "{label}");
-            let n_units = out.n_units as f64;
+            let n_units = out.n_units() as f64;
             let mut s_bound = vec![0.0; k];
-            for (j, e) in out.effects.iter().enumerate() {
+            for (j, e) in out.effects().iter().enumerate() {
                 let what = format!("{label} term {j}");
                 let Some(want) = spec.exact.estimate[j] else {
-                    assert!(e.estimate.is_none(), "{what}");
+                    assert!(e.estimate().is_none(), "{what}");
                     continue;
                 };
-                let got = e.estimate.unwrap().estimate;
+                let got = e.estimate().unwrap().estimate;
                 let tol = b.p + b.rounding * want.abs().max(1.0);
                 close(got, want, tol, &format!("{what} estimate"));
                 close(
@@ -399,20 +465,20 @@ fn imputation_matches_the_exact_values_and_did_imputation() {
                     &format!("{what} estimate against the package"),
                 );
                 // The standard error, from the a-posteriori bound on v.
-                let v = &out.weights.as_ref().unwrap()[j];
+                let v = &out.weights().unwrap()[j];
                 let r = b.normal_residual(case, v);
                 let (mut adjusted_ss, mut v0) = (0.0, 0.0);
                 for i in 0..v.len() {
                     if b.fit[i] && b.used[i] {
                         v0 += v[i].abs();
-                        adjusted_ss += b.weight[i] * out.residualised[i].unwrap().powi(2);
+                        adjusted_ss += b.weight[i] * out.residualised()[i].unwrap().powi(2);
                     }
                 }
                 let bound = r / b.lambda.full_plus.sqrt() * adjusted_ss.sqrt()
                     + b.p * (2.0 + v0)
                     + b.rounding * spec.exact.std_error[j].unwrap();
                 s_bound[j] = bound;
-                let se = e.estimate.unwrap().se.unwrap();
+                let se = e.estimate().unwrap().se.unwrap();
                 close(
                     se,
                     spec.exact.std_error[j].unwrap(),
@@ -440,7 +506,7 @@ fn imputation_matches_the_exact_values_and_did_imputation() {
             for a in 0..k {
                 for c in 0..k {
                     if let (Some(want), Some(got)) =
-                        (spec.exact.covariance[a][c], out.covariance.get(a, c))
+                        (spec.exact.covariance[a][c], out.covariance().get(a, c))
                     {
                         let (sa, sc) = (
                             spec.exact.std_error[a].unwrap(),
@@ -460,12 +526,12 @@ fn imputation_matches_the_exact_values_and_did_imputation() {
 
 fn check_pretrends(
     label: &str,
-    spec: &Imputation,
+    spec: &ImputationCase,
     pre: &PretrendExact,
-    out: &epistat_did::Imputation,
+    out: &ImputationFit,
     b: &Bounds,
 ) {
-    let result = out.pretrends.as_ref().unwrap();
+    let result = out.pretrends().unwrap();
     let periods: Vec<i64> = result.terms.iter().map(|t| t.relative_period).collect();
     assert_eq!(periods, pre.periods, "{label} pre-trend periods");
     let kept: Vec<i64> = result
@@ -518,27 +584,27 @@ fn did2s_matches_the_exact_values_and_the_package() {
         let n = case.y.len();
         for spec in &case.did2s {
             let label = format!("{} did2s {}", case.name, spec.name);
-            let config = TwoStageOptions {
-                spec: if spec.spec == "static" {
-                    TwoStageSpec::Static
-                } else {
-                    TwoStageSpec::EventStudy {
-                        references: spec.references.clone(),
-                    }
-                },
-                absorb: TIGHT,
-                keep_projections: true,
-                ..TwoStageOptions::default()
+            let form = if spec.spec == "static" {
+                TwoStageForm::Static
+            } else {
+                TwoStageForm::EventStudy {
+                    references: spec.references.clone(),
+                }
             };
-            let out =
-                two_stage::estimate(&panel(case, spec.weighted, x.as_ref()), &config).unwrap();
+            let config = TwoStage::new()
+                .form(form)
+                .absorb(TIGHT)
+                .keep_projections(true);
+            let out = config
+                .fit_data(&panel(case, spec.weighted, x.as_ref()))
+                .unwrap();
             let b = Bounds::new(
                 case,
                 spec.weighted,
-                &out.dropped_rows,
-                &out.covariate_coefficients,
+                out.dropped_rows(),
+                out.covariate_coefficients(),
             );
-            let periods: Vec<Option<i64>> = out.terms.iter().map(|t| t.relative_period).collect();
+            let periods: Vec<Option<i64>> = out.terms().iter().map(|t| t.relative_period).collect();
             match &spec.terms {
                 None => assert_eq!(periods, vec![None], "{label}"),
                 Some(t) => assert_eq!(
@@ -547,10 +613,10 @@ fn did2s_matches_the_exact_values_and_the_package() {
                     "{label}"
                 ),
             }
-            let k_terms = out.terms.len();
-            let n_units = out.n_units as f64;
+            let k_terms = out.terms().len();
+            let n_units = out.n_units() as f64;
             let mut s_bound = vec![0.0; k_terms];
-            for (k, term) in out.terms.iter().enumerate() {
+            for (k, term) in out.terms().iter().enumerate() {
                 let what = format!("{label} term {k}");
                 let in_term = |i: usize| -> bool {
                     b.used[i]
@@ -570,7 +636,7 @@ fn did2s_matches_the_exact_values_and_the_package() {
                     &format!("{what} estimate against the package"),
                 );
                 // The normal equations of the projection: Z0' W h = Z' W x2.
-                let h = &out.projections.as_ref().unwrap()[k];
+                let h = &out.projections().unwrap()[k];
                 let mut lhs = vec![0.0; n];
                 for i in 0..n {
                     if in_term(i) {
@@ -587,7 +653,7 @@ fn did2s_matches_the_exact_values_and_the_package() {
                         w_k += b.weight[i];
                     }
                     if b.fit[i] && b.used[i] {
-                        uu += b.weight[i] * out.residualised[i].unwrap().powi(2);
+                        uu += b.weight[i] * out.residualised()[i].unwrap().powi(2);
                         wh += b.weight[i] * h[i].abs();
                     }
                 }
@@ -617,7 +683,7 @@ fn did2s_matches_the_exact_values_and_the_package() {
             for a in 0..k_terms {
                 for c in 0..k_terms {
                     let want = spec.exact.covariance[a][c].unwrap();
-                    let got = out.covariance.get(a, c).unwrap();
+                    let got = out.covariance().get(a, c).unwrap();
                     let (sa, sc) = (
                         spec.exact.std_error[a].unwrap(),
                         spec.exact.std_error[c].unwrap(),
@@ -640,43 +706,35 @@ fn did2s_and_imputation_agree_on_the_effects_after_treatment() {
         let x = case.covariates();
         for weighted in [false, true] {
             let p = panel(case, weighted, x.as_ref());
-            let two = two_stage::estimate(
-                &p,
-                &TwoStageOptions {
-                    spec: TwoStageSpec::EventStudy {
-                        references: vec![-1],
-                    },
-                    absorb: TIGHT,
-                    ..TwoStageOptions::default()
-                },
-            )
-            .unwrap();
-            let imp = imputation::estimate(
-                &p,
-                &ImputationOptions {
-                    target: ImputationTarget::Horizons(None),
-                    absorb: TIGHT,
-                    ..ImputationOptions::default()
-                },
-            )
-            .unwrap();
+            let two = TwoStage::new()
+                .form(TwoStageForm::EventStudy {
+                    references: vec![-1],
+                })
+                .absorb(TIGHT)
+                .fit_data(&p)
+                .unwrap();
+            let imp = Imputation::new()
+                .horizons(Vec::<i64>::new())
+                .absorb(TIGHT)
+                .fit_data(&p)
+                .unwrap();
             let largest = imp
-                .residualised
+                .residualised()
                 .iter()
                 .flatten()
                 .fold(0.0_f64, |a, &v| a.max(v.abs()));
             let tol = case.y.len() as f64 * EPS * largest;
             let mut compared = 0;
-            for term in &two.terms {
+            for term in two.terms() {
                 let Some(r) = term.relative_period.filter(|&r| r >= 0) else {
                     continue;
                 };
                 let e = imp
-                    .effects
+                    .effects()
                     .iter()
-                    .find(|e| e.term == epistat_did::ImputationTerm::Horizon(r))
+                    .find(|e| e.term() == ImputationTerm::Horizon(r))
                     .unwrap();
-                match (term.estimate, e.estimate) {
+                match (term.estimate.as_ref(), e.estimate()) {
                     (Some(a), Some(b)) => close(
                         a.estimate,
                         b.estimate,
@@ -689,25 +747,11 @@ fn did2s_and_imputation_agree_on_the_effects_after_treatment() {
                 compared += 1;
             }
             assert!(compared > 0, "{}", case.name);
-            let two_static = two_stage::estimate(
-                &p,
-                &TwoStageOptions {
-                    absorb: TIGHT,
-                    ..TwoStageOptions::default()
-                },
-            )
-            .unwrap();
-            let imp_static = imputation::estimate(
-                &p,
-                &ImputationOptions {
-                    absorb: TIGHT,
-                    ..ImputationOptions::default()
-                },
-            )
-            .unwrap();
+            let two_static = TwoStage::new().absorb(TIGHT).fit_data(&p).unwrap();
+            let imp_static = Imputation::new().absorb(TIGHT).fit_data(&p).unwrap();
             close(
-                two_static.terms[0].estimate.unwrap().estimate,
-                imp_static.effects[0].estimate.unwrap().estimate,
+                two_static.terms()[0].estimate.unwrap().estimate,
+                imp_static.effects()[0].estimate().unwrap().estimate,
                 tol,
                 &format!("{} static", case.name),
             );
@@ -721,7 +765,7 @@ fn did_imputation_understates_the_weighted_variance_on_castle() {
     // weights in its auxiliary system (module documentation). On castle its
     // standard error of the static effect is 0.0224 where the derivative of
     // its own estimate gives 0.0268; the parity test checks that
-    // imputation::estimate gives the latter.
+    // Imputation::fit_data gives the latter.
     let reference = reference();
     let case = reference.cases.iter().find(|c| c.name == "castle").unwrap();
     let spec = case
