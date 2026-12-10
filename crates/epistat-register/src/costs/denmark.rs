@@ -155,14 +155,16 @@ pub fn is_child_care_case(code: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     #[test]
     fn fee_weeks_start_on_1_january_plus_whole_weeks() {
-        assert_eq!(fee_week_start("0501"), Some(days_from_civil(2005, 1, 1)));
-        assert_eq!(fee_week_start(" 0502 "), Some(days_from_civil(2005, 1, 8)));
-        assert_eq!(fee_week_start("0553"), Some(days_from_civil(2005, 12, 31)));
-        assert_eq!(fee_week_start("9901"), Some(days_from_civil(1999, 1, 1)));
+        assert_eq!(fee_week_start("0501"), Some(uday(days_from_civil(2005, 1, 1))));
+        assert_eq!(fee_week_start(" 0502 "), Some(uday(days_from_civil(2005, 1, 8))));
+        assert_eq!(fee_week_start("0553"), Some(uday(days_from_civil(2005, 12, 31))));
+        assert_eq!(fee_week_start("9901"), Some(uday(days_from_civil(1999, 1, 1))));
         assert_eq!(fee_week_start("0500"), None);
         assert_eq!(fee_week_start("0554"), None);
         assert_eq!(fee_week_start("501"), None);

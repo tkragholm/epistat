@@ -85,6 +85,8 @@ pub fn agreed<T: PartialEq>(values: impl IntoIterator<Item = Option<T>>) -> Opti
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
     use crate::person_time::year_from_days;
 
@@ -133,33 +135,33 @@ mod tests {
                 .collect();
             let index = (below(10) != 0).then(|| 13_950 + below(3_100));
             assert_eq!(
-                at_index(&days, index),
+                at_index(&uodays(&days), index.map(uday)),
                 at_index_by_scan(&days, index),
                 "{days:?}"
             );
             let year = 2006 + below(12);
             assert_eq!(
-                in_force(&days, year),
+                in_force(&uodays(&days), year),
                 in_force_by_scan(&days, year),
                 "{days:?}"
             );
         }
         for year in [i64::MIN, -1, i64::MAX] {
             let days = [None, Some(0), Some(-5)];
-            assert_eq!(in_force(&days, year), in_force_by_scan(&days, year));
+            assert_eq!(in_force(&uodays(&days), year), in_force_by_scan(&days, year));
         }
     }
 
     #[test]
     fn the_snapshot_at_the_index_is_the_latest_before_it() {
         let days = [Some(10), Some(20), None, Some(30)];
-        assert_eq!(at_index(&days, Some(25)), Some(1));
-        assert_eq!(at_index(&days, Some(20)), Some(1));
-        assert_eq!(at_index(&days, Some(5)), Some(0));
-        assert_eq!(at_index(&days, Some(99)), Some(3));
-        assert_eq!(at_index(&days, None), None);
-        assert_eq!(at_index(&[None, None], Some(1)), None);
-        assert_eq!(at_index(&[Some(10), Some(10)], Some(12)), Some(1));
+        assert_eq!(at_index(&uodays(&days), Some(uday(25))), Some(1));
+        assert_eq!(at_index(&uodays(&days), Some(uday(20))), Some(1));
+        assert_eq!(at_index(&uodays(&days), Some(uday(5))), Some(0));
+        assert_eq!(at_index(&uodays(&days), Some(uday(99))), Some(3));
+        assert_eq!(at_index(&uodays(&days), None), None);
+        assert_eq!(at_index(&[None, None], Some(uday(1))), None);
+        assert_eq!(at_index(&[Some(uday(10)), Some(uday(10))], Some(uday(12))), Some(1));
     }
 
     #[test]
@@ -168,15 +170,15 @@ mod tests {
         let day = |y, m, d| Some(days_from_civil(y, m, d));
         // 2010, 2015, an undated record, and 31 December 2020.
         let from = [day(2010, 8, 1), day(2015, 6, 30), None, day(2020, 12, 31)];
-        assert_eq!(in_force(&from, 2016), Some(1));
-        assert_eq!(in_force(&from, 2015), Some(1));
+        assert_eq!(in_force(&uodays(&from), 2016), Some(1));
+        assert_eq!(in_force(&uodays(&from), 2015), Some(1));
         // A spell that starts on the last day of the year is in force in it.
-        assert_eq!(in_force(&from, 2020), Some(3));
+        assert_eq!(in_force(&uodays(&from), 2020), Some(3));
         // Before any dated spell only the undated one is in force.
-        assert_eq!(in_force(&from, 2009), Some(2));
-        assert_eq!(in_force(&from[..2], 2009), None);
+        assert_eq!(in_force(&uodays(&from), 2009), Some(2));
+        assert_eq!(in_force(&uodays(&from[..2]), 2009), None);
         // A tie on the first day goes to the later position, as do undated ones.
-        assert_eq!(in_force(&[day(2010, 1, 1), day(2010, 1, 1)], 2010), Some(1));
+        assert_eq!(in_force(&[day(2010, 1, 1).map(uday), day(2010, 1, 1).map(uday)], 2010), Some(1));
         assert_eq!(in_force(&[None, None], 2010), Some(1));
         assert_eq!(in_force(&[], 2010), None);
     }

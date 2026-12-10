@@ -181,6 +181,8 @@ fn civil_years(birth: i64, at: i64, leap: LeapBirthday) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
     use crate::person_time::days_from_civil;
 
@@ -190,7 +192,7 @@ mod tests {
     const FEB28: AgeRule = AgeRule::CivilYears(LeapBirthday::February28);
 
     fn age(rule: AgeRule, birth: Date, at: Date) -> Option<u32> {
-        age_in_years(
+        age_in_days(
             days_from_civil(birth.0, birth.1, birth.2),
             days_from_civil(at.0, at.1, at.2),
             rule,
@@ -200,15 +202,15 @@ mod tests {
     #[test]
     fn days_carry_the_rule_and_refuse_a_birthday_beyond_the_last_day() {
         let rule = AgeRule::CivilYears(LeapBirthday::March1);
-        let birth = Day::from_civil(1990, 6, 15).unwrap();
-        let at = Day::from_civil(2026, 6, 14).unwrap();
+        let birth = Day::civil(1990, 6, 15).unwrap();
+        let at = Day::civil(2026, 6, 14).unwrap();
         assert_eq!(
             age_at(birth, at, rule),
-            age_in_years(birth.unix_days(), at.unix_days(), rule)
+            age_in_days(birth.unix_days(), at.unix_days(), rule)
         );
         assert_eq!(
             birthday_on_age(birth, 36, rule),
-            Day::from_civil(2026, 6, 15)
+            Day::civil(2026, 6, 15).ok()
         );
         assert_eq!(birthday_on_age(Day::MAX, 1, rule), None);
         assert_eq!(birthday_on_age(Day::MAX, 1, AgeRule::DaysOver365_25), None);
@@ -270,8 +272,8 @@ mod tests {
         for at in birth..birth + 366 * 130 {
             let (_, month, dom) = civil_from_days(at);
             let (m, f) = (
-                age_in_years(birth, at, MARCH1),
-                age_in_years(birth, at, FEB28),
+                age_in_days(birth, at, MARCH1),
+                age_in_days(birth, at, FEB28),
             );
             let year = civil_from_days(at).0;
             if (month, dom) == (2, 28) && !is_leap_year(year) {
@@ -291,8 +293,8 @@ mod tests {
         assert_eq!(age(rule, (2001, 1, 1), (2002, 1, 2)), Some(1));
         // 4 * 365.25 = 1461 days.
         let birth = days_from_civil(2001, 1, 1);
-        assert_eq!(age_in_years(birth, birth + 1460, rule), Some(3));
-        assert_eq!(age_in_years(birth, birth + 1461, rule), Some(4));
+        assert_eq!(age_in_days(birth, birth + 1460, rule), Some(3));
+        assert_eq!(age_in_days(birth, birth + 1461, rule), Some(4));
     }
 
     #[test]
@@ -305,7 +307,7 @@ mod tests {
             )]
             let expected = (elapsed as f64 / 365.25).floor() as u32;
             assert_eq!(
-                age_in_years(0, elapsed, AgeRule::DaysOver365_25),
+                age_in_days(0, elapsed, AgeRule::DaysOver365_25),
                 Some(expected)
             );
         }
@@ -343,7 +345,7 @@ mod tests {
             } else {
                 Some(naive(b, a, leap))
             };
-            let got = age_in_years(birth, at, AgeRule::CivilYears(leap));
+            let got = age_in_days(birth, at, AgeRule::CivilYears(leap));
             assert_eq!(got.map(i64::from), expected, "{leap:?} {b:?} -> {a:?}");
         }
     }

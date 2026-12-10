@@ -466,6 +466,8 @@ pub fn consistent_clusters<'a>(
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     fn components(keys: &[&[Option<u32>]]) -> Vec<u32> {
@@ -508,7 +510,7 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        assert!(connected_components(&[]).is_err());
+        assert!(connected_components::<i64>(&[]).is_err());
         assert!(connected_components(&[&[Some(0)], &[Some(0), None]]).is_err());
         assert!(connected_components(&[&[Some(1)]]).is_err());
     }

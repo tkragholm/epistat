@@ -4,6 +4,8 @@
     reason = "test sizes and days are small draws from a generator"
 )]
 
+#[allow(unused_imports)]
+use crate::test_days::*;
 use super::*;
 use crate::person_time::days_from_civil;
 use epistat_testkit::{SplitMix64, assert_same_on_threads};
@@ -35,15 +37,15 @@ fn periods_of(
     let d = Dispensings {
         person_offsets: &[0, rows.len()],
         group: &group,
-        day: &days,
+        day: ucol(&days),
         quantity: &quantity,
     };
     let (ps, pe): (Vec<i64>, Vec<i64>) = pauses.iter().copied().unzip();
     let offsets = [0, pauses.len()];
     let p = Pauses {
         person_offsets: &offsets,
-        start: &ps,
-        end: &pe,
+        start: ucol(&ps),
+        end: ucol(&pe),
     };
     let assumptions = [a];
     let s = Supply {
@@ -57,7 +59,7 @@ fn periods_of(
 
 fn spans(p: &Periods) -> Vec<(i64, i64)> {
     (0..p.len())
-        .map(|i| (p.start[i], p.end_day(i).unwrap()))
+        .map(|i| (p.start[i].unix_days(), p.end_day(i).unwrap().unix_days()))
         .collect()
 }
 
@@ -257,7 +259,7 @@ fn people_and_groups_are_separate_and_unassigned_rows_are_counted() {
     let d = Dispensings {
         person_offsets: &[0, 2, 5],
         group: &group,
-        day: &days,
+        day: ucol(&days),
         quantity: &quantity,
     };
     let assumptions = [
@@ -278,7 +280,7 @@ fn people_and_groups_are_separate_and_unassigned_rows_are_counted() {
     assert_eq!(p.person, [0, 0, 1]);
     assert_eq!(p.group, [0, 1, 0]);
     // Person 1's rows are unsorted: days 5 and 3 become one period from day 3.
-    assert_eq!(p.start, [0, 0, 3]);
+    assert_eq!(p.start, udays(&[0, 0, 3]));
     assert_eq!(spans(&p), [(0, 50), (0, 100), (3, 85)]);
 }
 
@@ -291,7 +293,7 @@ fn refusals() {
         let d = Dispensings {
             person_offsets: &[0, 1],
             group: &group,
-            day: &days,
+            day: ucol(&days),
             quantity: &quantity,
         };
         let s = Supply {
@@ -460,14 +462,14 @@ fn cumulative_dose_at_dispensing_and_prorated() {
     let d = Dispensings {
         person_offsets: &[0, 3],
         group: &group,
-        day: &days,
+        day: ucol(&days),
         quantity: &quantity,
     };
     let w = Windows {
         person: &[0, 0],
         group: &[0, 0],
-        start: &[0, 25],
-        end: &[11, 75],
+        start: ucol(&[0, 25]),
+        end: ucol(&[11, 75]),
     };
     let at = cumulative_dose(&d, &w, 0, DoseMode::AtDispensing).unwrap();
     assert_eq!(at, [200.0, 0.0]);
@@ -486,7 +488,6 @@ fn cumulative_dose_at_dispensing_and_prorated() {
     // dispensing on day 10; [200, 250) with 100 units.
     let prorated = cumulative_dose(&d, &w, 0, DoseMode::ProratedOverSupply(&s)).unwrap();
     assert_eq!(prorated, [11.0 * 2.0, 25.0 * 2.0 + 35.0 * 2.0]);
-    assert!(cumulative_dose(&d, &w, -1, DoseMode::AtDispensing).is_err());
 }
 
 #[test]
@@ -501,7 +502,7 @@ fn exposure_on_a_day_with_a_lag() {
     let q = PointTable {
         person: &[0, 0, 0, 0, 1],
         group: &[0, 0, 0, 0, 0],
-        day: &[9, 10, 59, 60, 30],
+        day: ucol(&[9, 10, 59, 60, 30]),
     };
     assert_eq!(
         exposed_on(&p, &q, 0).unwrap(),
@@ -541,17 +542,17 @@ fn a_fractional_end_rounds_up_to_the_first_day_without_supply() {
     };
     let p = periods_of(&[(0, 49.0)], a, DoseRule::Default, Stock::Discard, &[]);
     assert!((p.end[0] - 4.9).abs() < 1e-12);
-    assert_eq!((p.end_day(0), p.last_day(0)), (Some(5), Some(4)));
+    assert_eq!((p.end_day(0), p.last_day(0)), (Some(uday(5)), Some(uday(4))));
     let q = PointTable {
         person: &[0, 0],
         group: &[0, 0],
-        day: &[4, 5],
+        day: ucol(&[4, 5]),
     };
     assert_eq!(exposed_on(&p, &q, 0).unwrap(), [true, false]);
     let set = p.span_set(0, 1).unwrap();
     assert_eq!(
         (set.start.as_slice(), set.end.as_slice()),
-        (&[0][..], &[5][..])
+        (&udays(&[0])[..], &udays(&[5])[..])
     );
 }
 
@@ -585,7 +586,7 @@ fn span_sets_agree_with_exposed_on_day_by_day() {
         let d = Dispensings {
             person_offsets: &offsets,
             group: &group,
-            day: &day,
+            day: ucol(&day),
             quantity: &quantity,
         };
         let rule = if rng.next_u64().is_multiple_of(2) {
@@ -605,11 +606,11 @@ fn span_sets_agree_with_exposed_on_day_by_day() {
             for person in 0..persons {
                 let rows = set.key_offsets[person]..set.key_offsets[person + 1];
                 for t in -2..400_i64 {
-                    let in_set = rows.clone().any(|r| set.start[r] <= t && t < set.end[r]);
+                    let in_set = rows.clone().any(|r| set.start[r] <= uday(t) && uday(t) < set.end[r]);
                     let q = PointTable {
                         person: &[person as u32],
                         group: &[g],
-                        day: &[t],
+                        day: ucol(&[t]),
                     };
                     assert_eq!(in_set, exposed_on(&p, &q, 0).unwrap()[0]);
                 }

@@ -41,6 +41,8 @@ pub fn income_type_code(code: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     #[test]

@@ -590,9 +590,11 @@ impl<D: DayColumn + ?Sized> Sides for Lookup<'_, D> {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
     use crate::person_time::days_from_civil;
-    use epistat_core::Classify;
+    use epistat_core::{Classify, Concept};
 
     #[test]
     fn a_scan_of_unsorted_rows_picks_what_a_stable_sort_and_the_search_pick() {
@@ -622,24 +624,25 @@ mod tests {
             order.sort_by_key(|&row| (days[row].is_some(), days[row]));
             let sorted: Vec<Option<i64>> = order.iter().map(|&row| days[row]).collect();
             for &policy in &policies {
-                for ties in [Ties::First, Ties::Last] {
+                for ties in [AsofTies::First, AsofTies::Last] {
                     for undated in [Undated::Skip, Undated::Earliest] {
                         for granularity in [Granularity::Day, Granularity::Year] {
                             let max_gap = [None, Some(0), Some(1), Some(300)]
                                 [below(4).unsigned_abs() as usize];
-                            let rule = AsOfRule {
-                                policy,
-                                max_gap,
-                                ties,
-                                undated,
-                                granularity,
-                                ..AsOfRule::default()
+                            let rule = AsOfRule::new()
+                                .roll(policy)
+                                .ties(ties)
+                                .undated(undated)
+                                .granularity(granularity);
+                            let rule = match max_gap {
+                                Some(gap) => with_gap(rule, gap),
+                                None => rule,
                             };
                             let q = 13_900 + below(1_900);
                             let q = unit(&rule, q);
                             assert_eq!(
-                                choose_unsorted(&days, q, &rule),
-                                choose_sorted(&sorted, q, &rule).map(|p| order[p]),
+                                choose_unsorted(&days[..], q, &rule),
+                                choose_sorted(&sorted[..], q, &rule).map(|p| order[p]),
                                 "{days:?} {q} {rule:?}"
                             );
                         }
@@ -653,15 +656,20 @@ mod tests {
         let offsets = [0, day.len()];
         let records = Records {
             key_offsets: &offsets,
-            day,
+            day: uocol(day),
         };
-        as_of(&records, &[0], &[q], rule).unwrap()[0]
+        as_of_with(&records, &[0], &uocol(&[q]), rule).unwrap()[0]
     }
 
     fn rule(policy: Roll) -> AsOfRule {
-        AsOfRule {
-            policy,
-            ..AsOfRule::default()
+        AsOfRule::new().roll(policy)
+    }
+
+    /// The rule with a largest gap in the unit of its granularity.
+    fn with_gap(rule: AsOfRule, gap: u32) -> AsOfRule {
+        match rule.granularity {
+            Granularity::Day => rule.max_gap_days(gap),
+            Granularity::Year => rule.max_gap_years(gap),
         }
     }
 
@@ -683,15 +691,9 @@ mod tests {
         assert_eq!(at(Roll::Nearest, 16), Some(3));
         assert_eq!(at(Roll::Nearest, 26), Some(4));
         assert_eq!(at(Roll::Nearest, -50), Some(1));
-        let first = AsOfRule {
-            ties: Ties::First,
-            ..rule(Roll::OnOrAfter)
-        };
+        let first = rule(Roll::OnOrAfter).ties(AsofTies::First);
         assert_eq!(one_key(&day, Some(11), &first), Some(2));
-        let first = AsOfRule {
-            ties: Ties::First,
-            ..rule(Roll::OnOrBefore)
-        };
+        let first = rule(Roll::OnOrBefore).ties(AsofTies::First);
         assert_eq!(one_key(&day, Some(25), &first), Some(2));
         assert_eq!(one_key(&day, None, &rule(Roll::OnOrBefore)), None);
     }
@@ -699,10 +701,7 @@ mod tests {
     #[test]
     fn a_gap_removes_distant_candidates_before_the_choice() {
         let day = [Some(10), Some(40)];
-        let gap = |policy, g| AsOfRule {
-            max_gap: Some(g),
-            ..rule(policy)
-        };
+        let gap = |policy, g| with_gap(rule(policy), g);
         assert_eq!(
             one_key(&day, Some(20), &gap(Roll::OnOrBefore, 10)),
             Some(0)
@@ -724,10 +723,7 @@ mod tests {
     #[test]
     fn undated_records_rank_below_every_dated_one() {
         let day = [None, None, Some(10)];
-        let earliest = |policy| AsOfRule {
-            undated: Undated::Earliest,
-            ..rule(policy)
-        };
+        let earliest = |policy| rule(policy).undated(Undated::Earliest);
         assert_eq!(
             one_key(&day, Some(5), &earliest(Roll::OnOrBefore)),
             Some(1)
@@ -744,16 +740,10 @@ mod tests {
             one_key(&day[..2], Some(5), &earliest(Roll::Nearest)),
             Some(1)
         );
-        let first = AsOfRule {
-            ties: Ties::First,
-            ..earliest(Roll::OnOrBefore)
-        };
+        let first = earliest(Roll::OnOrBefore).ties(AsofTies::First);
         assert_eq!(one_key(&day, Some(5), &first), Some(0));
         // No gap admits an unknown distance.
-        let gap = AsOfRule {
-            max_gap: Some(1_000),
-            ..earliest(Roll::OnOrBefore)
-        };
+        let gap = with_gap(earliest(Roll::OnOrBefore), 1_000);
         assert_eq!(one_key(&day, Some(5), &gap), None);
         assert_eq!(one_key(&day, Some(5), &rule(Roll::OnOrBefore)), None);
     }
@@ -767,24 +757,15 @@ mod tests {
             d(2015, 12, 31),
             d(2020, 1, 1),
         ];
-        let year = |policy| AsOfRule {
-            granularity: Granularity::Year,
-            ..rule(policy)
-        };
+        let year = |policy| rule(policy).granularity(Granularity::Year);
         let q = d(2015, 1, 1);
         assert_eq!(one_key(&day, q, &year(Roll::OnOrBefore)), Some(2));
         assert_eq!(one_key(&day, q, &year(Roll::Before)), Some(0));
         assert_eq!(one_key(&day, q, &year(Roll::OnOrAfter)), Some(1));
         assert_eq!(one_key(&day, q, &year(Roll::After)), Some(3));
-        let gap = AsOfRule {
-            max_gap: Some(4),
-            ..year(Roll::Before)
-        };
+        let gap = with_gap(year(Roll::Before), 4);
         assert_eq!(one_key(&day, q, &gap), None);
-        let gap = AsOfRule {
-            max_gap: Some(5),
-            ..gap
-        };
+        let gap = with_gap(gap, 5);
         assert_eq!(one_key(&day, q, &gap), Some(0));
         // 2017 is two years from 2015 and three from 2020.
         assert_eq!(
@@ -803,13 +784,12 @@ mod tests {
         let day = [Some(1), Some(5), Some(3)];
         let records = Records {
             key_offsets: &offsets,
-            day: &day,
+            day: uocol(&day),
         };
         let got = as_of(
             &records,
             &[2, 0, 1, 0],
-            &[Some(9), Some(4), Some(9), Some(0)],
-            &AsOfRule::default(),
+            &uocol(&[Some(9), Some(4), Some(9), Some(0)]),
         )
         .unwrap();
         assert_eq!(got, [Some(2), Some(0), None, None]);
@@ -819,13 +799,13 @@ mod tests {
     fn refusals() {
         let offsets = [0, 2];
         let call = |day: &[Option<i64>], key: &[u32], q: &[Option<i64>], rule: &AsOfRule| {
-            as_of(
+            as_of_with(
                 &Records {
                     key_offsets: &offsets,
-                    day,
+                    day: uocol(day),
                 },
                 key,
-                q,
+                &uocol(q),
                 rule,
             )
         };
@@ -840,15 +820,27 @@ mod tests {
             .into()
         );
         let undated_late = call(&[Some(5), None], &[0], &[Some(1)], &ok).unwrap_err();
-        assert_eq!(undated_late.code(), "input.unsorted");
+        assert_eq!(undated_late.code(), Concept::Unsorted);
         let key = call(&[Some(1), Some(4)], &[1], &[Some(1)], &ok).unwrap_err();
-        assert_eq!(key.code(), "register.out_of_range");
-        let gap = AsOfRule {
-            max_gap: Some(-1),
-            ..ok
-        };
-        let negative = call(&[Some(1), Some(4)], &[0], &[Some(1)], &gap).unwrap_err();
-        assert_eq!(negative.code(), "input.domain");
+        assert!(matches!(
+            key,
+            Error::OutOfRange {
+                what: "query_key",
+                ..
+            }
+        ));
+        // A gap in the unit the granularity does not use.
+        let years = ok.max_gap_years(1);
+        let stray = call(&[Some(1), Some(4)], &[0], &[Some(1)], &years).unwrap_err();
+        assert!(matches!(
+            stray,
+            Error::Input(InputError::Domain {
+                what: "max_gap_years",
+                ..
+            })
+        ));
+        let days = ok.granularity(Granularity::Year).max_gap_days(1);
+        assert!(call(&[Some(1), Some(4)], &[0], &[Some(1)], &days).is_err());
         assert!(call(&[Some(1), Some(4)], &[0, 0], &[Some(1)], &ok).is_err());
         assert!(call(&[Some(1)], &[0], &[Some(1)], &ok).is_err());
     }

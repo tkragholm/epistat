@@ -1,3 +1,5 @@
+#[allow(unused_imports)]
+use crate::test_days::*;
 use super::*;
 
 fn level(hfaudd: Option<&str>) -> EducationLevel {

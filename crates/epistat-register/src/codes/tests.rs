@@ -3,6 +3,8 @@
     reason = "test sizes are small draws from a generator"
 )]
 
+#[allow(unused_imports)]
+use crate::test_days::*;
 use super::*;
 use epistat_testkit::SplitMix64;
 

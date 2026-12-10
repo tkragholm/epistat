@@ -138,6 +138,8 @@ pub fn mfr_era(year: Option<i32>) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     #[test]

@@ -3,6 +3,8 @@
     reason = "test sizes are small draws from a generator"
 )]
 
+#[allow(unused_imports)]
+use crate::test_days::*;
 use super::*;
 
 fn draw_state(seed: u64) -> impl FnMut(u32) -> u32 {
@@ -164,7 +166,7 @@ fn naive_first(
             rows.sort_by_key(|&r| (date[r].is_some(), date[r], rank[r], r));
             FirstEvent {
                 row: rows.first().copied(),
-                date: rows.first().and_then(|&r| date[r]),
+                date: rows.first().and_then(|&r| date[r]).map(uday),
                 categories: rows.iter().fold(0, |mask, &r| mask | (1 << rank[r])),
             }
         })
@@ -184,7 +186,7 @@ fn first_events_match_the_rule_written_out() {
             .collect();
         let rank: Vec<u32> = (0..n).map(|_| [0, 1, 2, 63][draw(4) as usize]).collect();
         assert_eq!(
-            first_events(&person, &date, &rank, persons).expect("valid events"),
+            first_events(&person, &uocol(&date), &rank, persons).expect("valid events"),
             naive_first(&person, &date, &rank, persons),
             "seed {seed}"
         );
@@ -193,15 +195,15 @@ fn first_events_match_the_rule_written_out() {
 
 #[test]
 fn first_events_refuse_bad_input() {
-    assert!(first_events(&[0], &[None, None], &[0], 1).is_err());
-    assert!(first_events(&[0], &[None], &[], 1).is_err());
+    assert!(first_events(&[0], &uocol([None, None]), &[0], 1).is_err());
+    assert!(first_events(&[0], &uocol([None]), &[], 1).is_err());
     assert!(matches!(
-        first_events(&[1], &[None], &[0], 1),
+        first_events(&[1], &uocol([None]), &[0], 1),
         Err(Error::OutOfRange { what: "person", .. })
     ));
     assert!(matches!(
-        first_events(&[0], &[None], &[64], 1),
+        first_events(&[0], &uocol([None]), &[64], 1),
         Err(Error::OutOfRange { what: "rank", .. })
     ));
-    assert_eq!(first_events(&[], &[], &[], 2).expect("no events").len(), 2);
+    assert_eq!(first_events(&[], &ucol(&[]), &[], 2).expect("no events").len(), 2);
 }

@@ -456,14 +456,42 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn codes_are_unique_and_prefixed() {
+    fn errors_name_their_documented_concepts() {
+        use Concept::{Domain, Duplicate, Empty, Role, UnsupportedOption};
         let errors = one_of_each();
-        epistat_testkit::assert_codes_unique("register", &errors);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &errors);
-        assert!(errors.iter().all(|e| e.kind() == ErrorKind::Input));
+        let concepts = [
+            Domain,
+            Domain,
+            Domain,
+            Domain,
+            Domain,
+            Duplicate,
+            Domain,
+            Domain,
+            Duplicate,
+            UnsupportedOption,
+            Duplicate,
+            Domain,
+            Domain,
+            Role,
+            Empty,
+            Domain,
+            Domain,
+        ];
+        assert_eq!(errors.len(), concepts.len());
+        let cases: Vec<(Error, Concept)> = errors.iter().cloned().zip(concepts).collect();
+        epistat_testkit::assert_concepts(&cases);
+        epistat_testkit::assert_concepts_documented(include_str!("error.rs"), &errors);
+        epistat_testkit::assert_origin(ORIGIN, &errors);
+        assert!(
+            errors
+                .iter()
+                .filter(|e| e.code() != UnsupportedOption)
+                .all(|e| e.kind() == epistat_core::ErrorKind::Input)
+        );
         assert_eq!(
             Error::from(InputError::Empty { what: "x" }).code(),
-            "input.empty"
+            Concept::Empty
         );
         assert_eq!(
             Error::from(epistat_optim::Error::NotDescent).code(),
@@ -485,5 +513,12 @@ pub(crate) mod tests {
             problem: CodeItemProblem::Character('$'),
         };
         assert!(item.to_string().contains("'$'"));
+    }
+
+    /// Crates that wrap this error stay under clippy's 128-byte
+    /// `result_large_err` threshold.
+    #[test]
+    fn the_error_stays_small() {
+        assert!(size_of::<Error>() <= 80, "{}", size_of::<Error>());
     }
 }

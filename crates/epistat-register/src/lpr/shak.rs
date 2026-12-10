@@ -450,6 +450,8 @@ impl SorTranslator {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     #[test]
@@ -491,8 +493,8 @@ mod tests {
             code: code.into(),
             shak: shak.map(Into::into),
             parent: parent.map(Into::into),
-            valid_from: Some(from),
-            valid_to: to,
+            valid_from: Some(uday(from)),
+            valid_to: to.map(uday),
             last_changed: None,
         }
     }
@@ -508,23 +510,23 @@ mod tests {
             ],
             &[],
         );
-        let direct = translator.translate("1", 50).expect("translated");
+        let direct = translator.translate("1", uday(50)).expect("translated");
         assert_eq!(
             (direct.shak.as_str(), direct.route),
             ("1301011", SorRoute::Direct)
         );
         assert_eq!(
-            translator.translate("2", 150).expect("translated").shak,
+            translator.translate("2", uday(150)).expect("translated").shak,
             "1301022"
         );
         assert_eq!(
-            translator.translate("2", 150).expect("translated").route,
+            translator.translate("2", uday(150)).expect("translated").route,
             SorRoute::Parent
         );
-        assert_eq!(translator.translate("3", 0), None);
+        assert_eq!(translator.translate("3", uday(0)), None);
         // No version is valid before day 0, and the latest is used.
         assert_eq!(
-            translator.translate("1", -5).expect("translated").shak,
+            translator.translate("1", uday(-5)).expect("translated").shak,
             "1301022"
         );
     }
@@ -537,21 +539,21 @@ mod tests {
             department_shak: Some("011".into()),
             section_shak: section.map(Into::into),
             main_specialty: specialty.map(Into::into),
-            valid_from: Some(0),
+            valid_from: Some(uday(0)),
             valid_to: None,
-            closed_date: Some(10),
+            closed_date: Some(uday(10)),
         };
         let translator =
             SorTranslator::new(&[], &[row(Some("x"), Some("b")), row(None, Some("a"))]);
-        let found = translator.translate("9", 5).expect("translated");
+        let found = translator.translate("9", uday(5)).expect("translated");
         assert_eq!(
             (found.shak.as_str(), found.route),
             ("1301011", SorRoute::Organisations)
         );
         assert_eq!(
-            translator.department_specialty("1301011", 5),
+            translator.department_specialty("1301011", uday(5)),
             Some(Some("a"))
         );
-        assert_eq!(translator.department_specialty("1301012", 5), None);
+        assert_eq!(translator.department_specialty("1301012", uday(5)), None);
     }
 }

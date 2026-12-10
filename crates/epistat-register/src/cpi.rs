@@ -334,6 +334,8 @@ pub const DENMARK_ANNUAL_CPI: &[(i32, f64)] = &[
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     /// A table with the gap years 2011 to 2014 and 2016 to 2019 absent.
@@ -445,15 +447,11 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        deprecated,
-        reason = "the unchecked constructor keeps its behaviour until it is removed"
-    )]
-    fn a_later_row_wins_a_duplicate_year() {
-        let table = CpiTable::new([(2000, 1.0), (2001, 2.0), (2000, 4.0)]);
-        assert_eq!(table.index(2000).unwrap().to_bits(), 4.0_f64.to_bits());
-        let rows: Vec<_> = table.rows().collect();
-        assert_eq!(rows, [(2000, 4.0), (2001, 2.0)]);
+    fn a_year_given_twice_is_refused() {
+        assert!(matches!(
+            CpiTable::try_new([(2000, 1.0), (2001, 2.0), (2000, 4.0)]),
+            Err(Error::Input(InputError::Domain { row: Some(2), .. }))
+        ));
     }
 
     #[cfg(feature = "denmark")]

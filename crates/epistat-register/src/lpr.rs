@@ -489,6 +489,8 @@ pub mod lpr3 {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     #[test]
@@ -607,9 +609,9 @@ mod tests {
 
     #[test]
     fn stays_are_inpatient_by_length_or_bed_days() {
-        assert!(inpatient_by_stay(Some(10), Some(11), None));
-        assert!(!inpatient_by_stay(Some(10), Some(10), None));
+        assert!(inpatient_by_stay(Some(uday(10)), Some(uday(11)), None));
+        assert!(!inpatient_by_stay(Some(uday(10)), Some(uday(10)), None));
         assert!(inpatient_by_stay(None, None, Some(1.0)));
-        assert!(!inpatient_by_stay(Some(10), None, None));
+        assert!(!inpatient_by_stay(Some(uday(10)), None, None));
     }
 }

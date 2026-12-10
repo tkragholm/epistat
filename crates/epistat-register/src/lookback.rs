@@ -55,6 +55,8 @@ pub fn first_visible_day(birth: Day, emulated_birth_year: i32, history_start: Da
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
     use crate::person_time::days_from_civil;
 
@@ -66,7 +68,11 @@ mod tests {
     fn the_window_varies_within_the_emulated_year() {
         let early = days_from_civil(2001, 1, 1);
         let late = days_from_civil(2001, 12, 31);
-        let hidden = |birth| first_visible_day(birth, 1986, start()) - birth;
+        let hidden = |birth: i64| {
+            first_visible_day(uday(birth), 1986, uday(start()))
+                .unwrap()
+                .days_since(uday(birth))
+        };
         assert_eq!(hidden(early), start() - days_from_civil(1986, 1, 1));
         assert_eq!(hidden(late), start() - days_from_civil(1986, 12, 31));
     }
@@ -74,9 +80,9 @@ mod tests {
     #[test]
     fn a_leap_day_birth_pairs_with_28_february() {
         let birth = days_from_civil(2000, 2, 29);
-        let first = first_visible_day(birth, 1990, start());
-        assert_eq!(first - birth, start() - days_from_civil(1990, 2, 28));
-        let leap = first_visible_day(birth, 1992, start());
-        assert_eq!(leap - birth, start() - days_from_civil(1992, 2, 29));
+        let first = first_visible_day(uday(birth), 1990, uday(start())).unwrap();
+        assert_eq!(first.days_since(uday(birth)), start() - days_from_civil(1990, 2, 28));
+        let leap = first_visible_day(uday(birth), 1992, uday(start())).unwrap();
+        assert_eq!(leap.days_since(uday(birth)), start() - days_from_civil(1992, 2, 29));
     }
 }

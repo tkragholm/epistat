@@ -200,6 +200,33 @@ pub mod stays;
 pub mod wtd;
 pub mod years_of_life;
 
+/// Day counts since 1970-01-01 as the date types the functions take, for
+/// the unit tests.
+#[cfg(test)]
+mod test_days {
+    use epistat_core::{DateCol, Day};
+
+    pub(crate) fn uday(days: i64) -> Day {
+        Day::from_unix_days(days).expect("a day")
+    }
+
+    pub(crate) fn udays(days: &[i64]) -> Vec<Day> {
+        days.iter().copied().map(uday).collect()
+    }
+
+    pub(crate) fn uodays(days: &[Option<i64>]) -> Vec<Option<Day>> {
+        days.iter().map(|d| d.map(uday)).collect()
+    }
+
+    pub(crate) fn ucol(days: impl AsRef<[i64]>) -> DateCol<'static> {
+        DateCol::unix(days.as_ref().to_vec()).expect("days")
+    }
+
+    pub(crate) fn uocol(days: impl AsRef<[Option<i64>]>) -> DateCol<'static> {
+        DateCol::of_optional_days(&uodays(days.as_ref()))
+    }
+}
+
 pub use age::{Age, AgeRule, Ages, LeapBirthday, age_at, birthday_on_age};
 pub use asof::AsOf;
 pub use comorbidity::Comorbidity;

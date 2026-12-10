@@ -440,6 +440,8 @@ fn congenital(d3: &str, d4: &str) -> Option<DiseaseCategory> {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     /// A representative positive code for each included condition, with the
@@ -596,19 +598,19 @@ mod tests {
         let (cases, counts) = first_diagnoses(
             &["child"; 4],
             &["DE10", "DC910", "DJ06", "DJ45"],
-            &[
+            &uocol([
                 Some(day(2017, 6, 1)),
                 Some(day(2015, 9, 9)),
                 Some(day(2014, 1, 1)),
                 Some(day(2013, 1, 1)),
-            ],
+            ]),
         )
         .unwrap();
         let [(person, case)] = cases.as_slice() else {
             panic!("one case")
         };
         assert_eq!(*person, "child");
-        assert_eq!(case.date, Some(day(2015, 9, 9)));
+        assert_eq!(case.date, Some(uday(day(2015, 9, 9))));
         assert_eq!(case.chapter, Some(Icd10Chapter::Neoplasms));
         assert_eq!(
             case.categories.iter().collect::<Vec<_>>(),
@@ -622,12 +624,12 @@ mod tests {
         let (cases, counts) = first_diagnoses(
             &["p1", "p1", "p1", "p2"],
             &["   ", "DE10", "DJ45", "DZ000"],
-            &[
+            &uocol([
                 Some(day(2015, 1, 1)),
                 None,
                 Some(day(2015, 1, 1)),
                 Some(day(2015, 1, 1)),
-            ],
+            ]),
         )
         .unwrap();
         assert_eq!(
@@ -648,19 +650,19 @@ mod tests {
         let (cases, _) = first_diagnoses(
             &["p3", "p1", "p2"],
             &["DE10"; 3],
-            &[Some(day(2015, 1, 1)); 3],
+            &uocol([Some(day(2015, 1, 1)); 3]),
         )
         .unwrap();
         let people: Vec<&str> = cases.iter().map(|(p, _)| *p).collect();
         assert_eq!(people, ["p1", "p2", "p3"]);
-        let (none, counts) = first_diagnoses::<&str, &str>(&[], &[], &[]).unwrap();
+        let (none, counts) = first_diagnoses::<&str, &str>(&[], &[], &ucol(&[])).unwrap();
         assert_eq!(none.len(), 0);
         assert_eq!(counts, Counts::default());
     }
 
     #[test]
     fn columns_of_different_lengths_are_refused() {
-        assert!(first_diagnoses(&["p1"], &["DE10", "DE10"], &[None]).is_err());
+        assert!(first_diagnoses(&["p1"], &["DE10", "DE10"], &uocol([None])).is_err());
     }
 
     #[test]

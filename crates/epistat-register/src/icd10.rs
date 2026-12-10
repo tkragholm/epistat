@@ -418,6 +418,8 @@ fn parse_chapter_number(code: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     #[test]

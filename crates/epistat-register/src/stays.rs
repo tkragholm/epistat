@@ -461,6 +461,8 @@ fn reaches_further(reach: Option<i64>, end: Option<i64>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
     use epistat_core::Classify;
 
@@ -562,7 +564,7 @@ mod tests {
             )
         };
         let unsorted = call(&[5, 4], &[Some(6), Some(6)], &offsets, 0).unwrap_err();
-        assert_eq!(unsorted.code(), "input.unsorted");
+        assert_eq!(unsorted.code(), epistat_core::Concept::Unsorted);
         let inverted = call(&[1, 4], &[Some(2), Some(3)], &offsets, 0).unwrap_err();
         assert_eq!(
             inverted,
@@ -572,7 +574,7 @@ mod tests {
             }
         );
         let negative = call(&[1, 4], &[Some(2), Some(5)], &offsets, -1).unwrap_err();
-        assert_eq!(negative.code(), "input.domain");
+        assert_eq!(negative.code(), epistat_core::Concept::Domain);
         assert!(call(&[1], &[Some(2), Some(5)], &offsets, 0).is_err());
         assert!(call(&[1, 4], &[Some(2), Some(5)], &[0, 1], 0).is_err());
         // An unsorted pair across two persons is fine.

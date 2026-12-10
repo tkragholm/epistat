@@ -202,6 +202,8 @@ pub fn main_grade(rows: impl IntoIterator<Item = (Option<i32>, Option<f64>)>) ->
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     #[test]

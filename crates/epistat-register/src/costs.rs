@@ -156,7 +156,7 @@ mod tests {
     fn rule<'a>(mode: RuleMode, columns: &[&'a [Option<f64>]]) -> PriceRule<'a> {
         PriceRule {
             mode,
-            columns: columns.to_vec(),
+            columns: columns.iter().map(|&c| Col::from(c)).collect(),
         }
     }
 
@@ -194,6 +194,7 @@ mod tests {
             priority_coalesce(&[rule(RuleMode::Sum, &[&big, &one, &one])], 1, 1.0).unwrap();
         assert_eq!(priced.cost, [Some(1e16 + 2.0)]);
         let columns: [&[Option<f64>]; 5] = [&one, &one, &big, &one, &one];
+        let columns = columns.map(Col::from);
         assert_eq!(sum_in_halves(&columns, 0), 2.0 + (1e16 + 2.0));
     }
 

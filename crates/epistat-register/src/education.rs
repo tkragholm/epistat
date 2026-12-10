@@ -273,6 +273,8 @@ pub fn spell_route(primary: Option<i64>, fallback: Option<i64>, start_year: Opti
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     #[test]
