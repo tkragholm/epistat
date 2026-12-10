@@ -21,18 +21,13 @@
 //! that MatchIt's numbers follow the controls, and compares ours after
 //! renumbering MatchIt's by the anchors.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
 use crate::r_reference;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
-use epistat_matching::BaseRecord;
+use epistat_matching::engine::BaseRecord;
 use epistat_matching::Error;
-use epistat_matching::{SubclassedUnits, exact_match_subclasses};
+use epistat_matching::engine::{SubclassedUnits, exact_match_subclasses};
 
 use epistat_testkit::Tolerance;
 use r_reference::{Versions, reference as load_reference, unit_id as id};
@@ -67,7 +62,7 @@ fn reference() -> Reference {
 }
 
 fn ours(data: &Dataset) -> Result<SubclassedUnits, Error> {
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (idx, label) in data.treat.iter().enumerate() {
@@ -177,10 +172,12 @@ fn subclasses_and_weights_match_matchit() {
             assert_eq!(by_first_row, one_based, "{label}: MatchIt numbering");
 
             let weights: HashMap<u32, f64> = {
-                let (ids, values) = got
-                    .weights_sorted(estimand_of(&run.estimand))
-                    .expect("weights");
-                ids.into_iter().zip(values).collect()
+                // The weights of the kept units by id.
+(0..got.len())
+.filter_map(|position| {
+got.weight(estimand_of(&run.estimand), position).map(|weight| (got.id(position), weight))
+})
+.collect()
             };
             let assigned: HashMap<u32, usize> = got.assignments().collect();
             let dropped: Vec<u32> = got.dropped_ids();
@@ -237,11 +234,11 @@ fn subclass_counts_match_matchit() {
         assert_eq!(got.subclasses.len(), table.len(), "{}", data.name);
         for summary in &got.subclasses {
             assert_eq!(
-                [summary.case_count, summary.control_count],
-                table[&summary.subclass],
+                [summary.case_count(), summary.control_count()],
+                table[&summary.subclass()],
                 "{} subclass {}",
                 data.name,
-                summary.subclass
+                summary.subclass()
             );
         }
     }

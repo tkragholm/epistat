@@ -30,12 +30,10 @@ use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::DeterministicSelection;
-use epistat_matching::{
-    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio,
-    MatchingRecord, RoleTransitionRecord,
-};
-use epistat_matching::{DefaultRiskSetPolicy, RiskSetPolicy};
+use epistat_matching::engine::DeterministicSelection;
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchingRecord, RoleTransitionRecord};
+use epistat_matching::engine::{DefaultRiskSetPolicy, RiskSetPolicy};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
@@ -94,7 +92,7 @@ fn reference() -> Reference {
 type Rec = RoleTransitionRecord<BaseRecord>;
 
 fn day(days: i64) -> Day {
-    Day::from_civil(1970, 1, 1)
+    Day::civil(1970, 1, 1)
         .expect("valid date")
         .checked_add_days(
             i64::try_from(u64::try_from(days).expect("after 1970")).expect("a day count"),
@@ -212,9 +210,9 @@ fn age_limit(reference: &Reference) -> AgeLimitYears {
 }
 
 /// Controls per case in the order of the case ids.
-fn by_case(outcome: &MatchOutcome) -> BTreeMap<String, Vec<String>> {
+fn by_case(outcome: &PassOutcome) -> BTreeMap<String, Vec<String>> {
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for pair in &outcome.pairs {
+    for pair in outcome.pairs() {
         map.entry(codes::label(pair.case_id))
             .or_default()
             .push(codes::label(pair.control_id));
@@ -229,7 +227,7 @@ fn run_calendar(
     k: usize,
     replacement: bool,
     seed: Option<u64>,
-) -> MatchOutcome {
+) -> PassOutcome {
     let job = MatchJob::new_transition(recs, Seed(seed.unwrap_or(0)))
         .with_ratio(ratio(k))
         .with_birth_window(window())
@@ -255,7 +253,7 @@ fn run_calendar_policy(
     k: usize,
     replacement: bool,
     seed: Option<u64>,
-) -> MatchOutcome {
+) -> PassOutcome {
     let policy = EntryPolicy {
         entry: entry_map(&reference.people),
     };
@@ -277,7 +275,7 @@ fn run_calendar_policy(
     }
 }
 
-fn run_age(reference: &Reference, recs: &[Rec], k: usize) -> MatchOutcome {
+fn run_age(reference: &Reference, recs: &[Rec], k: usize) -> PassOutcome {
     let policy = AgePolicy {
         entry: entry_map(&reference.people),
         risk_end: risk_end_map(&reference.people),
@@ -304,7 +302,7 @@ fn expected_sets(scale: &Scale) -> BTreeMap<String, BTreeSet<String>> {
         .collect()
 }
 
-fn assert_same_sets(outcome: &MatchOutcome, scale: &Scale, label: &str) {
+fn assert_same_sets(outcome: &PassOutcome, scale: &Scale, label: &str) {
     let got = by_case(outcome);
     let expected = expected_sets(scale);
     assert_eq!(
@@ -341,7 +339,7 @@ fn calendar_risk_sets_equal_ccwc() {
     let recs = records_with_entry(&reference.people);
     let outcome = run_calendar(&reference, &recs, 10_000, true, None);
     assert_eq!(
-        outcome.diagnostics.total_cases_evaluated,
+        outcome.diagnostics().total_cases_evaluated(),
         reference.calendar.cases.len(),
         "the cases the age limit leaves"
     );
@@ -364,15 +362,15 @@ fn entry_policy_and_entry_date_give_the_same_risk_sets() {
         let native = run_calendar(&reference, &with_entry, k, replacement, seed);
         let policy = run_calendar_policy(&reference, &plain, k, replacement, seed);
         assert_eq!(
-            native.pairs, policy.pairs,
+            native.pairs(), policy.pairs(),
             "k={k} replacement={replacement}"
         );
-        assert_eq!(native.matched_cases, policy.matched_cases);
-        assert_eq!(native.unmatched_cases, policy.unmatched_cases);
+        assert_eq!(native.matched_cases(), policy.matched_cases());
+        assert_eq!(native.unmatched_cases(), policy.unmatched_cases());
     }
     let ignored = run_calendar(&reference, &plain, 10_000, true, None);
     let native = run_calendar(&reference, &with_entry, 10_000, true, None);
-    assert_ne!(ignored.pairs, native.pairs);
+    assert_ne!(ignored.pairs(), native.pairs());
 }
 
 /// The same on the age scale (`origin = date of birth` in `ccwc`), through a
@@ -383,7 +381,7 @@ fn age_scale_risk_sets_equal_ccwc() {
     let recs = records(&reference.people);
     let outcome = run_age(&reference, &recs, 10_000);
     assert_eq!(
-        outcome.diagnostics.total_cases_evaluated,
+        outcome.diagnostics().total_cases_evaluated(),
         reference.age.cases.len()
     );
     assert_same_sets(&outcome, &reference.age, "age");
@@ -497,8 +495,8 @@ fn shortfall_counts_follow_ccwc_for_cases_alone_at_their_time() {
     let outcome = run_calendar(&reference, &recs, k, true, Some(1));
     let none = sizes.iter().filter(|m| **m == 0).count();
     let below = sizes.iter().filter(|m| **m > 0 && **m < k).count();
-    assert_eq!(outcome.diagnostics.cases_with_no_controls, none);
-    assert_eq!(outcome.diagnostics.cases_below_required_ratio, below);
+    assert_eq!(outcome.diagnostics().cases_with_no_controls(), none);
+    assert_eq!(outcome.diagnostics().cases_below_required_ratio(), below);
     assert_eq!(none, ccwc_nomatch);
 
     let got = by_case(&outcome);
@@ -530,9 +528,9 @@ fn shortfall_counts_follow_ccwc_for_cases_alone_at_their_time() {
     assert_eq!(ccwc_incomplete, below + 1);
 }
 
-fn uses(outcome: &MatchOutcome) -> HashMap<u32, usize> {
+fn uses(outcome: &PassOutcome) -> HashMap<u32, usize> {
     let mut count: HashMap<u32, usize> = HashMap::new();
-    for pair in &outcome.pairs {
+    for pair in outcome.pairs() {
         *count.entry(pair.control_id).or_default() += 1;
     }
     count
@@ -553,20 +551,20 @@ fn replacement_and_future_cases() {
     let with = run_calendar(&reference, &recs, k, true, Some(7));
     assert!(uses(&with).values().any(|n| *n > 1));
     assert!(
-        with.pairs.iter().any(|p| case_ids.contains(&p.control_id)),
+        with.pairs().iter().any(|p| case_ids.contains(&p.control_id)),
         "a future case serves as a control"
     );
     let without = run_calendar(&reference, &recs, k, false, Some(7));
     assert!(uses(&without).values().all(|n| *n == 1));
     assert!(
         without
-            .pairs
+            .pairs()
             .iter()
             .any(|p| case_ids.contains(&p.control_id)),
         "a future case serves as a control without replacement too"
     );
     // The engine's default can leave cases short that replacement would fill.
-    assert!(without.diagnostics.cases_with_no_controls >= with.diagnostics.cases_with_no_controls);
+    assert!(without.diagnostics().cases_with_no_controls() >= with.diagnostics().cases_with_no_controls());
 }
 
 /// Cases tied at one time are in neither's risk set. `ccwc` makes one set for

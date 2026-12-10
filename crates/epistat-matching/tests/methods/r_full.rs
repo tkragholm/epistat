@@ -18,29 +18,21 @@
 //! * The number of units in subclasses and of subclasses.
 //! * Where the partition is unique (four perturbations of every distance by
 //!   1e-5 standard deviations give the same partition), the subclasses as sets
-//!   of units, and MatchIt's weights against the crate's weights rescaled by
-//!   [`SubclassedUnits::match_data`].
+//!   of units, and MatchIt's weights against the crate's weights rescaled to
+//!   a mean of 1 in each group, as `UnitWeightSet::normalized` gives them.
 //! * Where MatchIt finds no match, the crate reports an error.
 //!
 //! Weights in the file carry 17 digits and the crate's are ratios of small
 //! integers rescaled by a mean, so they are compared to a relative 1e-12.
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 
 use crate::codes;
 use crate::r_reference;
-use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
-use epistat_matching::BaseRecord;
-use epistat_matching::match_full;
-use epistat_matching::output::Units;
-use epistat_matching::{
-    DistanceCaliper, DistanceConfig, FullMatchConfig, MatchingCriteria, OptimalRequest, Retain,
-};
+use epistat_matching::engine::BaseRecord;
+use epistat_matching::engine::match_full;
+use epistat_matching::engine::{DistanceCaliper, DistanceConfig, FullMatchConfig, MatchingCriteria, OptimalRequest, Retain};
 use rapidhash::RapidHashMap;
 
 use r_reference::{Versions, reference as load_reference};
@@ -168,7 +160,7 @@ fn subclasses_totals_and_weights_match_matchit() {
         reference.versions["optmatch"],
         reference.versions["solver"]
     );
-    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
+    let birth = Day::civil(2000, 1, 1).expect("valid date");
     let (mut totals, mut partitions, mut errors) = (0, 0, 0);
     for run in &reference.runs {
         let scenario = &reference.scenarios[&run.scenario];
@@ -290,27 +282,27 @@ fn subclasses_totals_and_weights_match_matchit() {
                 "ATE" => Estimand::Ate,
                 _ => Estimand::Att,
             };
-            let units = Units::new(
-                (1..=n).map(codes::number).collect(),
-                (1..=n)
-                    .map(|row| scenario.treat[row - 1] == focal)
-                    .collect(),
-            )
-            .expect("unique ids");
-            let data = outcome
-                .match_data_for(&units, estimand, true, false)
-                .expect("weights");
+            let weights = outcome
+                .unit_weights(estimand)
+                .expect("weights")
+                .normalized();
             let expected = run.weights.as_ref().expect("weights");
-            for (position, id) in data.id.iter().enumerate() {
-                let want = expected[row_of(*id) - 1];
-                let got = data.weight[position];
+            for position in 0..outcome.len() {
+                let id = outcome.id(position);
+                let want = expected[row_of(id) - 1];
+                let got = if outcome.is_case(position) {
+                    weights.case_weight(id)
+                } else {
+                    weights.control_weight(id)
+                }
+                .unwrap_or(0.0);
                 assert!(
                     (got - want).abs() <= 1e-12 * want.abs().max(1.0),
                     "{label}: weight of row {id} is {got}, R has {want}"
                 );
                 assert_eq!(
-                    data.subclass[position].is_some(),
-                    r_subclass[row_of(*id) - 1].is_some(),
+                    outcome.subclass[position].is_some(),
+                    r_subclass[row_of(id) - 1].is_some(),
                     "{label}: subclass of row {id}"
                 );
             }
@@ -327,8 +319,8 @@ fn row_of(id: u32) -> usize {
 }
 
 #[test]
-fn match_data_numbers_subclasses_from_one_and_leaves_out_unmatched_units() {
-    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
+fn full_matching_gives_each_unit_its_subclass_and_weight() {
+    let birth = Day::civil(2000, 1, 1).expect("valid date");
     let rows: Vec<(&str, f64)> = vec![
         ("a1", 0.0),
         ("a2", 5.0),
@@ -347,23 +339,15 @@ fn match_data_numbers_subclasses_from_one_and_leaves_out_unmatched_units() {
         match_full(&anchors, &candidates, &request, &FullMatchConfig::default()).expect("feasible");
     assert_eq!(outcome.retained_units(), 5);
     assert_eq!(outcome.subclasses.len(), 2);
-    let units = Units::new(
-        vec![code("a1"), code("a2"), code("c1"), code("c2"), code("c3")],
-        vec![true, true, false, false, false],
-    )
-    .expect("unique");
-    let data = outcome
-        .match_data_for(&units, Estimand::Att, false, true)
-        .expect("weights");
-    assert_eq!(data.len(), 5);
     assert_eq!(
-        data.subclass,
-        vec![Some(1), Some(2), Some(1), Some(2), Some(2)]
+        outcome.subclass,
+        vec![Some(0), Some(1), Some(0), Some(1), Some(1)]
     );
     // The second subclass has one anchor and two candidates.
     // The weight of a candidate is p / (1 - p) of the anchor share p, which
     // rounds within a few ulps of the ratio of the counts.
-    for (got, want) in data.weight.iter().zip([1.0, 1.0, 1.0, 0.5, 0.5]) {
+    let weights = outcome.weights(Estimand::Att).expect("weights");
+    for (got, want) in weights.iter().zip([1.0, 1.0, 1.0, 0.5, 0.5]) {
         assert!((got - want).abs() < 1e-15, "{got} against {want}");
     }
 }
@@ -379,7 +363,7 @@ fn optmatch_negative_omit_fraction_is_not_the_transposed_problem() {
     assert!(defect.total_negative > defect.total_transposed + 1e-3);
     assert!(defect.largest_group_negative < defect.largest_group_transposed);
 
-    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
+    let birth = Day::civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut vectors: RapidHashMap<u32, Vec<f64>> = RapidHashMap::default();

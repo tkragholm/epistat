@@ -28,15 +28,10 @@ use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::constraints::caliper_on_field;
-use epistat_matching::{
-    BalanceRecord, CovariateValue, DistanceCaliper, DistanceConfig, InvalidCriteriaReason,
-};
-use epistat_matching::{Error, MatchJob, MatchRatio};
-use epistat_matching::{
-    EuclideanPreparationConfig, EuclideanScale, MahalanobisCovarianceStrategy,
-    MahalanobisPreparationConfig, MahalanobisTransform, MatchOrder,
-    prepare_euclidean_distance_config, prepare_mahalanobis_distance_config,
-};
+use epistat_matching::engine::{BalanceRecord, CovariateValue, DistanceCaliper, DistanceConfig, InvalidCriteriaReason};
+use epistat_matching::Error;
+use epistat_matching::engine::{MatchJob, MatchRatio};
+use epistat_matching::engine::{EuclideanPreparationConfig, EuclideanScale, MahalanobisCovarianceStrategy, MahalanobisPreparationConfig, MahalanobisTransform, MatchOrder, prepare_euclidean_distance_config, prepare_mahalanobis_distance_config};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
@@ -110,7 +105,7 @@ fn order_of(name: &str) -> MatchOrder {
 }
 
 fn split(data: &Data, focal: u8) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
+    let birth = Day::civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (row, treat) in data.treat.iter().enumerate() {
@@ -230,7 +225,7 @@ fn prepared_distances_give_matchits_pairs() {
             .run()
             .expect("a valid job");
         let mut by_anchor: HashMap<usize, Vec<usize>> = HashMap::new();
-        for pair in &outcome.pairs {
+        for pair in outcome.pairs() {
             by_anchor
                 .entry(codes::unnumber(pair.case_id))
                 .or_default()

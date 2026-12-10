@@ -2,40 +2,31 @@
 //! support against a brute-force scan, input checks, thread independence and
 //! the options of the trial loop.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
 use crate::codes;
 use crate::trial_panel;
 use codes::code;
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::DeterministicSelection;
-use epistat_matching::TrialMatching;
-use epistat_matching::{
-    AgeLimitYears, BaseRecord, BirthDateWindowDays, Error, MatchJob, MatchRatio,
-    RoleTransitionRecord,
-};
-use epistat_matching::{
-    CommonSupport, ControlReuse, DefaultRiskSetPolicy, DistanceConfig, RiskSetPolicy, TrialOptions,
-    TrialOutcome, exposure_density_sets, match_trials, trial_seed,
-};
+use epistat_matching::engine::DeterministicSelection;
+use epistat_matching::engine::TrialMatching;
+use epistat_matching::Error;
+use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, RoleTransitionRecord};
+use epistat_matching::ControlReuse;
+use epistat_matching::engine::{CommonSupport, DefaultRiskSetPolicy, DistanceConfig, RiskSetPolicy, TrialOptions, TrialOutcome, match_trials, trial_seed};
 use std::collections::{BTreeMap, BTreeSet};
 use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
 
 type Rec = RoleTransitionRecord<BaseRecord>;
 
 fn day(days: u64) -> Day {
-    Day::from_civil(2010, 1, 1)
+    Day::civil(2010, 1, 1)
         .unwrap()
         .checked_add_days(i64::try_from(days).expect("a day count"))
         .unwrap()
 }
 
 fn birth() -> Day {
-    Day::from_civil(2000, 1, 1).unwrap()
+    Day::civil(2000, 1, 1).unwrap()
 }
 
 struct Lcg(u64);
@@ -129,9 +120,9 @@ fn trimmed_count(c: &[P], alive: bool, scan: bool, policy: CommonSupport) -> (us
             .expect("a valid job"),
     };
     (
-        o.diagnostics.common_support_trimmed_cases,
-        o.diagnostics.common_support_trimmed_controls,
-        o.pairs.is_empty() && o.diagnostics.common_support_overlap.is_none(),
+        o.diagnostics().common_support_trimmed_cases(),
+        o.diagnostics().common_support_trimmed_controls(),
+        o.pairs().is_empty() && o.diagnostics().common_support_overlap().is_none(),
     )
 }
 
@@ -216,7 +207,7 @@ fn common_support_sweep_agrees_with_brute_force() {
 /// default policy, and the error names the id.
 #[test]
 fn event_before_birth_is_an_error_naming_the_id() {
-    let early = Day::from_civil(1990, 1, 1).unwrap();
+    let early = Day::civil(1990, 1, 1).unwrap();
     let cohort = vec![
         RoleTransitionRecord::from_record(BaseRecord::new(code("bad"), birth()), Some(early)),
         RoleTransitionRecord::from_record(BaseRecord::new(code("ctl"), birth()), None),
@@ -271,7 +262,7 @@ fn tied_cases_are_not_each_others_controls_and_without_replacement_is_distinct()
             })
             .collect();
         let mut seen = BTreeSet::new();
-        for pair in &o.pairs {
+        for pair in o.pairs() {
             let a = by[&pair.case_id];
             let k = by[&pair.control_id];
             let d = a.event.unwrap();
@@ -304,7 +295,7 @@ fn wide_scan_is_the_same_on_one_and_many_threads() {
             .with_replacement(false)
             .run()
             .expect("a valid job")
-            .pairs
+            .pairs()
             .iter()
             .map(|p| format!("{}>{}", p.case_id, p.control_id))
             .collect::<Vec<_>>()
@@ -336,27 +327,21 @@ fn exposure_density_invariants() {
             .with_replacement(replacement)
             .run()
             .expect("a valid job");
-        let r = exposure_density_sets(&cohort, o).unwrap();
-        let mut total = 0;
-        for e in &r.exposed {
-            total += e.n_controls;
-            assert_eq!(
-                r.controls.iter().filter(|k| k.exposed_id == e.id).count(),
-                e.n_controls
-            );
-        }
-        assert_eq!(total, r.controls.len());
-        for k in &r.controls {
-            if let Some(x) = k.exposure_date {
-                assert!(x > k.index_date);
+        // The sets of exposure density sampling: each exposed person's index
+        // date is their exposure, and a control drawn is unexposed on it.
+        let exposure: BTreeMap<u32, Option<Day>> = cohort
+            .iter()
+            .map(|r| (r.record.id, r.transition_date))
+            .collect();
+        for pair in o.pairs() {
+            let index_date = exposure[&pair.case_id].expect("a case is exposed");
+            if let Some(x) = exposure[&pair.control_id] {
+                assert!(x > index_date, "a control is unexposed on the index date");
             }
         }
-        for w in r.exposed.windows(2) {
-            assert!((w[0].index_date, &w[0].id) < (w[1].index_date, &w[1].id));
-        }
         if !replacement {
-            let ids: BTreeSet<_> = r.controls.iter().map(|k| &k.control_id).collect();
-            assert_eq!(ids.len(), r.controls.len());
+            let ids: BTreeSet<_> = o.pairs().iter().map(|k| k.control_id).collect();
+            assert_eq!(ids.len(), o.pairs().len());
         }
     }
 }
@@ -407,10 +392,10 @@ fn trial_reuse_options() {
     ];
     let default = run_trials(&panel, &TrialOptions::default(), false);
     // Trial 0: initiator i0, pool i0 i1 i2 c.
-    assert_eq!(default.trials[0].n_eligible, 4);
-    assert_eq!(default.trials[0].n_initiators, 1);
+    assert_eq!(default.trials()[0].n_eligible(), 4);
+    assert_eq!(default.trials()[0].n_initiators(), 1);
     // Trial 2: initiators i0, i1, i2 all assigned t, only c is a control.
-    assert_eq!(default.trials[2].n_initiators, 3);
+    assert_eq!(default.trials()[2].n_initiators(), 3);
     let no_future = run_trials(
         &panel,
         &TrialOptions {
@@ -421,28 +406,28 @@ fn trial_reuse_options() {
     );
     // Trial 0: i1 and i2 initiate later (i1 at 2 as last), so only i0 and c remain.
     assert_eq!(
-        no_future.trials[0].n_eligible, 2,
+        no_future.trials()[0].n_eligible(), 2,
         "pool {:?}",
-        no_future.trials[0].members
+        no_future.trials()[0].members()
     );
     let once = run_trials(
         &panel,
         &TrialOptions {
-            control_reuse: ControlReuse::OncePerRun,
+            control_reuse: ControlReuse::Once,
             ..TrialOptions::default()
         },
         true,
     );
     let mut first_trial: BTreeMap<String, i64> = BTreeMap::new();
-    for t in &once.trials {
-        for p in &t.outcome.pairs {
+    for t in once.trials() {
+        for p in t.outcome().pairs() {
             let at = *first_trial
                 .entry(p.control_id.to_string())
-                .or_insert(t.period);
+                .or_insert(t.period());
             assert_eq!(
-                at, t.period,
+                at, t.period(),
                 "{} served in trials {at} and {}",
-                p.control_id, t.period
+                p.control_id, t.period()
             );
         }
     }

@@ -40,26 +40,15 @@
 //! in the script's, after the rescaling to a group size of at most 400, so
 //! the relative error is below 400 roundings, 1e-13. The tolerance is 1e-12.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
 use crate::codes;
 use crate::r_reference;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
-use epistat_matching::BaseRecord;
-use epistat_matching::{
-    BalanceRecord, CovariateEncodingConfig, CovariateValue, prepare_euclidean_distance_config,
-    prepare_mahalanobis_distance_config,
-};
-use epistat_matching::{
-    CemBinning, CemRule, CemVariable, EuclideanPreparationConfig, EuclideanScale,
-    MahalanobisPreparationConfig, MatchOrder, cem_k2k_pairs, cem_strata, cem_subclasses,
-};
+use epistat_matching::engine::BaseRecord;
+use epistat_matching::engine::{BalanceRecord, CovariateEncodingConfig, CovariateValue, prepare_euclidean_distance_config, prepare_mahalanobis_distance_config};
+use epistat_matching::engine::{CemBinning, CemRule, CemVariable, EuclideanPreparationConfig, EuclideanScale, MahalanobisPreparationConfig, MatchOrder, cem_k2k_pairs, cem_strata, cem_subclasses};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference, unit_id as id};
 use serde::Deserialize;
@@ -178,7 +167,7 @@ fn records(
     for (row, group) in treat.iter().enumerate() {
         let mut record = BalanceRecord::new(
             id(row + 1),
-            Day::from_civil(2000, 1, 1).expect("valid date"),
+            Day::civil(2000, 1, 1).expect("valid date"),
         );
         for (name, column) in columns {
             match column {
@@ -286,10 +275,12 @@ fn strata_and_weights_match_matchit() {
         let r_weights = run.weights.as_ref().expect("weights");
         let by_anchors = renumbered(&treat, r_subclass, group);
         let weights: HashMap<u32, f64> = {
-            let (ids, values) = got
-                .weights_sorted(estimand_of(&run.estimand))
-                .expect("weights for the estimand");
-            ids.into_iter().zip(values).collect()
+            // The weights of the kept units by id.
+(0..got.len())
+.filter_map(|position| {
+got.weight(estimand_of(&run.estimand), position).map(|weight| (got.id(position), weight))
+})
+.collect()
         };
         let assigned: HashMap<u32, usize> = got.assignments().collect();
         let ours: Vec<Option<f64>> = (0..treat.len())
@@ -333,7 +324,7 @@ fn strata_do_not_depend_on_which_group_is_the_anchors() {
     let other = cem_strata(&control_anchors, &treated_candidates, &variables).expect("strata");
     assert_eq!(one.count, other.count);
     // Both kept sets are the same units.
-    let kept = |strata: &epistat_matching::CemStrata, a: &[BalanceRecord], c: &[BalanceRecord]| {
+    let kept = |strata: &epistat_matching::engine::CemStrata, a: &[BalanceRecord], c: &[BalanceRecord]| {
         let mut ids: Vec<u32> = a
             .iter()
             .zip(&strata.cases)
@@ -418,7 +409,7 @@ fn k2k_pairs_match_matchit() {
         )
         .expect("pairs");
         let partner: BTreeMap<u32, u32> = outcome
-            .pairs
+            .pairs()
             .iter()
             .map(|pair| (pair.case_id, pair.control_id))
             .collect();
@@ -468,10 +459,10 @@ fn k2k_without_a_distance_pairs_within_strata() {
         .expect("pairs")
     };
     let first = draw(Seed(3));
-    assert_eq!(first.pairs, draw(Seed(3)).pairs);
-    assert_ne!(first.pairs, draw(Seed(4)).pairs);
+    assert_eq!(first.pairs(), draw(Seed(3)).pairs());
+    assert_ne!(first.pairs(), draw(Seed(4)).pairs());
     let mut used = std::collections::HashSet::new();
-    for pair in &first.pairs {
+    for pair in first.pairs() {
         assert!(used.insert(pair.control_id.to_string()));
         let a = anchors
             .iter()
@@ -493,7 +484,7 @@ fn k2k_without_a_distance_pairs_within_strata() {
             .count();
         expected += a.min(c);
     }
-    assert_eq!(first.pairs.len(), expected);
+    assert_eq!(first.pairs().len(), expected);
 }
 
 /// "q2" is a defect in MatchIt 4.8.2: the one quantile is read as a number of
@@ -565,7 +556,7 @@ fn a_value_on_a_cut_point_follows_the_floating_point_cut() {
     let unit = |id: &str, x: f64| {
         BaseRecord::new(
             codes::code(id),
-            Day::from_civil(2000, 1, 1).expect("valid date"),
+            Day::civil(2000, 1, 1).expect("valid date"),
         )
         .with_numeric("x", x)
     };

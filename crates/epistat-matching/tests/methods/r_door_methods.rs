@@ -51,7 +51,8 @@ use epistat_matching::treatment::{
     K2k, Mahalanobis, Method, Nearest, Optimal, Options, PairDistances, Propensity, PsModel,
     SolverLimits, Subclass, Tolerance, VariableRatio,
 };
-use epistat_matching::{MatchKind, Matched, MethodReport, TreatmentData};
+use epistat_matching::{MatchKind, Matched, MethodReport};
+use epistat_matching::engine::TreatmentData;
 use r_reference::{Versions, assert_r_version, reference};
 use serde::Deserialize;
 
@@ -132,7 +133,7 @@ fn view(data: &Data, sampling: bool) -> TreatmentData {
         .numeric("re74", &data.re74)
         .numeric("re75", &data.re75);
     let builder = if sampling {
-        builder.sampling_weights(CaseWeights::sampling(&data.sw).expect("valid weights"))
+        builder.weights(CaseWeights::sampling(&data.sw).expect("valid weights"))
     } else {
         builder
     };
@@ -148,7 +149,7 @@ fn exact_view(data: &Data) -> TreatmentData {
         .categorical("race", &data.race)
         .categorical("married", level(&data.married))
         .categorical("nodegree", level(&data.nodegree))
-        .sampling_weights(CaseWeights::sampling(&data.sw).expect("valid weights"))
+        .weights(CaseWeights::sampling(&data.sw).expect("valid weights"))
         .build()
         .expect("a valid view")
 }
@@ -185,32 +186,29 @@ fn genetic() -> Method {
 /// The options of each run and whether it reads the sampling weights.
 fn options(name: &str, data: &Data) -> (Options, bool) {
     let nearest = |nearest: Nearest| Method::Nearest(nearest);
-    let variable = Nearest {
-        variable_ratio: Some(VariableRatio {
-            mean: 2.0,
-            min: 1,
-            max: 3,
-        }),
-        ..Nearest::default()
-    };
+    let variable = Nearest::new().variable_ratio(VariableRatio {
+        mean: 2.0,
+        min: 1,
+        max: 3,
+    });
     let discard = |group| Some(Discard::group(group));
     let options = match name {
         "mahvars" => Options {
-            method: nearest(Nearest {
-                caliper: Some(Caliper::Sd(0.25)),
-                mahvars: Some(["age", "educ", "re74", "re75"].map(String::from).to_vec()),
-                ..Nearest::default()
-            }),
-            ..Options::default()
+            method: nearest(
+                Nearest::new()
+                    .caliper(Caliper::Sd(0.25))
+                    .mahvars(["age", "educ", "re74", "re75"]),
+            ),
+            ..Options::new(Estimand::Att)
         },
         "variable_ratio" => Options {
             method: nearest(variable),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "variable_ratio_atc" => Options {
             method: nearest(variable),
             estimand: Estimand::Atc,
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "mahalanobis" | "robust_mahalanobis" => Options {
             distance: if name == "mahalanobis" {
@@ -219,46 +217,46 @@ fn options(name: &str, data: &Data) -> (Options, bool) {
                 Distance::RobustMahalanobis
             },
             covariates: numeric(),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "matrix" => Options {
             distance: Distance::Matrix(pair_matrix(data)),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "matrix_optimal" => Options {
             method: Method::Optimal(Optimal::default()),
             distance: Distance::Matrix(pair_matrix(data)),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "discard_both" => Options {
             discard: discard(DiscardGroup::Both),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "discard_treated_atc" => Options {
             discard: discard(DiscardGroup::Treated),
             estimand: Estimand::Atc,
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "discard_control_reestimate" => Options {
             discard: Some(Discard::group(DiscardGroup::Control).reestimated()),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "discard_treated_subclass" => Options {
             method: Method::Subclass(Subclass::default()),
             discard: discard(DiscardGroup::Treated),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "cbps_exact" | "cbps_exact_root" => Options {
             distance: Distance::Propensity(Propensity {
                 model: PsModel::Cbps { over: false },
                 ..Propensity::default()
             }),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "genetic" => Options {
             method: genetic(),
             covariates: numeric(),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "cem_k2k" | "cem_k2k_atc" => Options {
             method: Method::Cem(Cem {
@@ -271,23 +269,23 @@ fn options(name: &str, data: &Data) -> (Options, bool) {
             } else {
                 Estimand::Atc
             },
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
-        "sampling_nearest" => Options::default(),
+        "sampling_nearest" => Options::new(Estimand::Att),
         "sampling_subclass_ate" => Options {
             method: Method::Subclass(Subclass::default()),
             estimand: Estimand::Ate,
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "sampling_exact" => Options {
             method: Method::Exact,
             distance: Distance::None,
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "sampling_full_atc" => Options {
             method: Method::Full(Full::default()),
             estimand: Estimand::Atc,
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         other => panic!("run {other}"),
     };
@@ -308,9 +306,9 @@ fn weights(matched: &Matched) -> (Vec<f64>, Vec<f64>) {
     let table = matched.unit_table();
     let mut raw = vec![0.0; matched.n_rows()];
     let mut normalized = vec![0.0; matched.n_rows()];
-    for (at, &row) in table.row.iter().enumerate() {
-        raw[row as usize] += table.weight[at];
-        normalized[row as usize] += table.weight_normalized[at];
+    for (at, &row) in table.row().iter().enumerate() {
+        raw[row as usize] += table.weight()[at];
+        normalized[row as usize] += table.weight_normalized()[at];
     }
     (raw, normalized)
 }
@@ -330,8 +328,8 @@ fn pair_total(matched: &Matched, data: &Data) -> f64 {
     matched
         .sets()
         .flat_map(|set| {
-            set.controls.iter().map(move |&control| {
-                (data.ps[set.focal as usize] - data.ps[control as usize]).abs()
+            set.controls().iter().map(move |&control| {
+                (data.ps[set.focal() as usize] - data.ps[control as usize]).abs()
             })
         })
         .sum()
@@ -409,7 +407,7 @@ fn the_door_s_further_methods_and_options_give_matchit_s_matches_on_lalonde() {
             "{label}: the discarded focal units"
         );
         assert_eq!(
-            matched.sample_sizes().other.discarded,
+            matched.sample_sizes().other().discarded(),
             run.discarded
                 .iter()
                 .filter(|&&row| treated[row as usize] != (options.estimand != Estimand::Atc))
@@ -468,20 +466,20 @@ fn the_door_s_further_methods_and_options_give_matchit_s_matches_on_lalonde() {
             let want_focal: Vec<u32> = want.iter().map(|m| m.focal).collect();
             let mut want_focal_sorted = want_focal.clone();
             want_focal_sorted.sort_unstable();
-            assert_eq!(got.focal, want_focal_sorted, "{label}: the focal units");
+            assert_eq!(got.focal(), want_focal_sorted, "{label}: the focal units");
             for m in want {
                 let at = got
-                    .focal
+                    .focal()
                     .iter()
                     .position(|&row| row == m.focal)
                     .expect("every focal unit is listed");
                 if label.starts_with("genetic") {
-                    let got: BTreeSet<u32> = got.matched[at].iter().copied().collect();
+                    let got: BTreeSet<u32> = got.matched()[at].iter().copied().collect();
                     let want: BTreeSet<u32> = m.matched.iter().copied().collect();
                     assert_eq!(got, want, "{label}: matches of row {}", m.focal);
                 } else {
                     assert_eq!(
-                        got.matched[at], m.matched,
+                        got.matched()[at], m.matched,
                         "{label}: matches of row {}",
                         m.focal
                     );
@@ -516,7 +514,7 @@ fn the_door_s_further_methods_and_options_give_matchit_s_matches_on_lalonde() {
             MatchKind::Pairs => matched.n_sets(),
             _ => matched
                 .unit_table()
-                .role
+                .role()
                 .iter()
                 .filter(|&&role| role == matched.focal_role())
                 .count(),
@@ -543,15 +541,15 @@ fn cardinality_and_profile_matching_select_matchit_s_numbers_of_units() {
             method: Method::Cardinality(Cardinality {
                 ratio: (label == "cardinality").then_some(1.0),
                 tols: vec![Tolerance::Sd(0.1)],
-                solver: SolverLimits {
-                    time: None,
-                    nodes: Some(4000),
+                limits: SolverLimits {
+                    time_limit: None,
+                    node_limit: Some(4000),
                 },
                 ..Cardinality::default()
             }),
             distance: Distance::None,
             covariates: numeric(),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         };
         let matched = treatment::match_groups(&view, &options)
             .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -560,8 +558,8 @@ fn cardinality_and_profile_matching_select_matchit_s_numbers_of_units() {
             panic!("{label}: no report of the search");
         };
         let sizes = matched.sample_sizes();
-        let (treated, control) = (sizes.focal.matched, sizes.other.matched);
-        if strata.iter().all(|stratum| stratum.proven_optimal) {
+        let (treated, control) = (sizes.focal().matched(), sizes.other().matched());
+        if strata.iter().all(|stratum| stratum.proven_optimal()) {
             assert_eq!(
                 (treated, control),
                 (run.selected_treated, run.selected_control),

@@ -47,9 +47,9 @@
 
 use crate::r_reference;
 
-use epistat_core::Estimand;
+use epistat_core::{Classify, Concept, Estimand, Solver};
 use epistat_matching::Error;
-use epistat_matching::{CardinalityLimits, CardinalityRequest, match_cardinality, pair_units};
+use epistat_matching::engine::{CardinalityLimits, CardinalityRequest, match_cardinality, pair_units};
 use epistat_testkit::{assert_same_on_pools, load_json};
 use r_reference::Versions;
 use serde::{Deserialize, Deserializer};
@@ -170,9 +170,11 @@ fn request<'a>(case: &'a Case, data: &'a Dataset, treated: &'a [bool]) -> Cardin
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(if cfg!(debug_assertions) { 1_000 } else { 4_000 });
+    // The best subset at the node limit, as MatchIt gives it.
     request.limits = CardinalityLimits {
-        time: None,
-        nodes: Some(nodes),
+        time_limit: None,
+        node_limit: Some(nodes),
+        solver: Solver::AcceptLimitReached,
     };
     request
 }
@@ -432,27 +434,27 @@ fn selection_sizes_and_balance_agree_with_matchit() {
             }
             Err(e) => panic!("{}: {e}", case.name),
         };
-        let ours = selected_from(&outcome.weights);
+        let ours = selected_from(&outcome.weights());
         eprintln!(
             "{}: {} selected, HiGHS {}, bound {}, proven {}, {} nodes, {:?}",
             case.name,
             ours.iter().filter(|&&b| b).count(),
             case.n_selected,
-            outcome.strata.iter().map(|s| s.bound).sum::<f64>(),
-            outcome.strata.iter().all(|s| s.proven_optimal),
-            outcome.strata.iter().map(|s| s.nodes).sum::<u64>(),
+            outcome.strata().iter().map(|s| s.bound()).sum::<f64>(),
+            outcome.strata().iter().all(|s| s.proven_optimal()),
+            outcome.strata().iter().map(|s| s.nodes()).sum::<u64>(),
             t0.elapsed()
         );
-        let violation = worst_violation(case, data, &treated, &outcome.selected);
+        let violation = worst_violation(case, data, &treated, &outcome.selected());
         worst_ours = worst_ours.max(violation);
         assert!(
             violation < 1e-8,
             "{}: balance broken by {violation}",
             case.name
         );
-        for (i, (a, b)) in expected_weights(case, &treated, &outcome.selected)
+        for (i, (a, b)) in expected_weights(case, &treated, &outcome.selected())
             .iter()
-            .zip(&outcome.weights)
+            .zip(outcome.weights())
             .enumerate()
         {
             assert!(
@@ -462,7 +464,7 @@ fn selection_sizes_and_balance_agree_with_matchit() {
             );
         }
         let n_ours = ours.iter().filter(|&&b| b).count();
-        let proven = outcome.strata.iter().all(|s| s.proven_optimal);
+        let proven = outcome.strata().iter().all(|s| s.proven_optimal());
         if case.optimal {
             // A search that closes proves its subset the largest, so it equals
             // HiGHS's. One that stops at its node limit can only be smaller.
@@ -490,7 +492,7 @@ fn selection_sizes_and_balance_agree_with_matchit() {
         compared += 1;
         if ours == their_selected {
             identical += 1;
-            for (i, (a, b)) in outcome.weights.iter().zip(&case.weights).enumerate() {
+            for (i, (a, b)) in outcome.weights().iter().zip(&case.weights).enumerate() {
                 assert!(
                     (a - b).abs() <= 1e-12 * b.abs().max(1.0),
                     "{}: weight {i}: {a} vs {b}",
@@ -649,7 +651,7 @@ fn weights_on_a_size_tie_do_not_depend_on_the_order_of_the_data() {
         // Back to the row order of the treated-first data.
         let mut weights = vec![0.0; order.len()];
         for (k, &i) in order.iter().enumerate() {
-            weights[i] = out.weights[k];
+            weights[i] = out.weights()[k];
         }
         weights
     };
@@ -677,7 +679,8 @@ fn weights_do_not_depend_on_threads() {
         assert_same_on_pools(&[1, 2, 8], || {
             match_cardinality(&request(case, data, &treated))
                 .unwrap()
-                .weights
+                .weights()
+                .to_vec()
         });
     }
 }
@@ -715,21 +718,48 @@ fn a_node_limit_is_reported_as_not_proven() {
     let treated: Vec<bool> = data.treat.iter().map(|&t| t == 1).collect();
     let mut r = request(case, data, &treated);
     r.limits = CardinalityLimits {
-        time: None,
-        nodes: Some(1),
+        time_limit: None,
+        node_limit: Some(1),
+        solver: Solver::AcceptLimitReached,
     };
     match match_cardinality(&r) {
         Ok(outcome) => {
-            let report = &outcome.strata[0];
-            let size = (report.selected_treated + report.selected_control) as f64;
-            assert!(!report.proven_optimal, "proven at one node: {report:?}");
+            let report = &outcome.strata()[0];
+            let size = (report.selected_treated() + report.selected_control()) as f64;
+            assert!(!report.proven_optimal(), "proven at one node: {report:?}");
             assert!(
-                report.bound > size,
+                report.bound() > size,
                 "bound {} not above {size}",
-                report.bound
+                report.bound()
             );
         }
         Err(Error::NoSolutionInTime { .. }) => {}
         Err(e) => panic!("{e}"),
+    }
+}
+
+/// By default a search stopped at a limit before it proved its subset
+/// optimal is refused, so a result is never short of optimal unless the
+/// caller accepts that.
+#[test]
+fn a_node_limit_is_refused_by_default() {
+    let reference = load();
+    let case = reference
+        .cases
+        .iter()
+        .find(|c| c.name == "sim_ate_profile")
+        .unwrap();
+    let data = &reference.datasets[&case.dataset];
+    let treated: Vec<bool> = data.treat.iter().map(|&t| t == 1).collect();
+    let mut r = request(case, data, &treated);
+    r.limits = CardinalityLimits {
+        time_limit: None,
+        node_limit: Some(1),
+        ..CardinalityLimits::default()
+    };
+    match match_cardinality(&r) {
+        Err(Error::Refused(refusal)) => assert_eq!(refusal.code(), Concept::LimitReached),
+        Err(Error::NoSolutionInTime { .. }) => {}
+        other => panic!("not refused: {other:?}"),
     }
 }

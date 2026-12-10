@@ -43,16 +43,10 @@ use crate::codes;
 use crate::r_reference;
 use codes::code;
 
-use epistat_matching::DistanceMetric;
+use epistat_matching::engine::DistanceMetric;
 use epistat_matching::Error;
-use epistat_matching::{
-    BalanceRecord, CovariateValue, MahalanobisCovarianceStrategy, MahalanobisPreparationConfig,
-    MahalanobisTransform, prepare_mahalanobis_distance_config,
-};
-use epistat_matching::{
-    EuclideanPreparationConfig, EuclideanScale, IdMapEuclideanDistance, IdMapMahalanobisDistance,
-    prepare_euclidean_distance_config,
-};
+use epistat_matching::engine::{BalanceRecord, CovariateValue, MahalanobisCovarianceStrategy, MahalanobisPreparationConfig, MahalanobisTransform, prepare_mahalanobis_distance_config};
+use epistat_matching::engine::{EuclideanPreparationConfig, EuclideanScale, IdMapEuclideanDistance, IdMapMahalanobisDistance, prepare_euclidean_distance_config};
 
 use r_reference::{Versions, assert_r_version, covariate_unit, reference as load_reference};
 use serde::Deserialize;

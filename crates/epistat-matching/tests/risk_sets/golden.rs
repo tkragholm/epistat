@@ -17,14 +17,12 @@ use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::risk_set::{self, AgeLimit, Pass, PassSeeds, Ratio};
-use epistat_matching::{
-    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchedPair,
-};
-use epistat_matching::{Constraint, Matched, Role, UnitRole};
-use epistat_matching::{DeterministicSelection, NearestBirthDateSelection};
-use epistat_matching::{
-    MatchDiagnostics, MatchWeightMethod, match_weights_from_pairs, pair_weights_from_pairs,
-};
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair};
+use epistat_matching::{Constraint, MatchRole as Role, Matched};
+use epistat_matching::engine::UnitRole;
+use epistat_matching::engine::{DeterministicSelection, NearestBirthDateSelection};
+use epistat_matching::engine::{MatchWeightMethod, match_weights_from_pairs, pair_weights_from_pairs};
 use std::collections::HashMap;
 
 fn fnv(text: &str) -> u64 {
@@ -36,12 +34,12 @@ fn fnv(text: &str) -> u64 {
     hash
 }
 
-fn outcome_hash(outcome: &MatchOutcome, labels: &[String]) -> u64 {
+fn outcome_hash(outcome: &PassOutcome, labels: &[String]) -> u64 {
     fnv(&common::golden_debug(outcome, labels))
 }
 
-fn weights_hash(outcome: &MatchOutcome, labels: &[String]) -> u64 {
-    pairs_hash(&outcome.pairs, labels)
+fn weights_hash(outcome: &PassOutcome, labels: &[String]) -> u64 {
+    pairs_hash(&outcome.pairs(), labels)
 }
 
 /// The hash of the unit and pair weights of `pairs`, which reads the pairs in
@@ -60,7 +58,7 @@ fn pairs_hash(pairs: &[MatchedPair], labels: &[String]) -> u64 {
 
 fn check(
     name: &str,
-    outcome: &MatchOutcome,
+    outcome: &PassOutcome,
     labels: &[String],
     expected: (u64, u64),
     nonempty: bool,
@@ -68,15 +66,15 @@ fn check(
     let got = (outcome_hash(outcome, labels), weights_hash(outcome, labels));
     if nonempty {
         assert!(
-            !outcome.pairs.is_empty(),
+            !outcome.pairs().is_empty(),
             "{name}: no pairs, test is vacuous"
         );
     }
     println!(
         "GOLDEN {name} pairs={} matched={} unmatched={} => ({:#018x}, {:#018x})",
-        outcome.pairs.len(),
-        outcome.matched_cases,
-        outcome.unmatched_cases,
+        outcome.pairs().len(),
+        outcome.matched_cases(),
+        outcome.unmatched_cases(),
         got.0,
         got.1
     );
@@ -92,7 +90,7 @@ fn two_pass_municipality_then_region() {
     let people = cohort(6_000, 90, 12, 11);
     let labels = common::labels(&people);
     let (p1, p2) = two_pass(&people, 7, false);
-    assert!(p2.matched_cases > 0, "region pass must do work");
+    assert!(p2.matched_cases() > 0, "region pass must do work");
     check("tp_pass1", &p1, &labels, E_TP_PASS1, true);
     check("tp_pass2", &p2, &labels, E_TP_PASS2, true);
 }
@@ -112,7 +110,7 @@ fn sparse_strata_many_municipalities() {
     let people = cohort(3_000, 120, 90, 13);
     let labels = common::labels(&people);
     let (p1, p2) = two_pass(&people, 3, false);
-    assert!(p1.unmatched_cases > 0);
+    assert!(p1.unmatched_cases() > 0);
     check("sparse_pass1", &p1, &labels, E_SPARSE_PASS1, true);
     check("sparse_pass2", &p2, &labels, E_SPARSE_PASS2, true);
 }
@@ -140,7 +138,7 @@ fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64
             .to_outcome(pass, &ids)
             .expect("a label per row")
             .expect("the pass ran");
-        assert_eq!(outcome.pairs, pairs, "{name}, pass {pass}");
+        assert_eq!(outcome.pairs(), pairs, "{name}, pass {pass}");
         assert_eq!(
             outcome_hash(&outcome, &labels),
             expected.0,
@@ -166,10 +164,10 @@ fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64
     let ess = |role: Option<UnitRole>| {
         epistat_stats::weighted::effective_sample_size(
             &unit
-                .rows
+                .rows()
                 .iter()
-                .filter(|row| role.is_none_or(|role| row.role == role))
-                .map(|row| row.match_weight)
+                .filter(|row| role.is_none_or(|role| row.role() == role))
+                .map(|row| row.match_weight())
                 .collect::<Vec<_>>(),
         )
         .expect("weights from the matcher")
@@ -191,8 +189,8 @@ fn check_door(name: &str, matched: &Matched, people: &[Person], expected: &[(u64
         ess(None),
         "{name}"
     );
-    let total: f64 = unit.rows.iter().map(|row| row.match_weight).sum();
-    let door_total: f64 = matched.unit_table().weight.iter().sum();
+    let total: f64 = unit.rows().iter().map(|row| row.match_weight()).sum();
+    let door_total: f64 = matched.unit_table().weight().iter().sum();
     assert_eq!(door_total.to_bits(), total.to_bits(), "{name}");
 }
 
@@ -269,7 +267,7 @@ fn transition(
     with_family: bool,
     unique: Option<&str>,
     nearest: bool,
-) -> MatchOutcome {
+) -> PassOutcome {
     let cohort_records = records(people, level, with_family, false);
     let job = MatchJob::new_transition(&cohort_records, Seed(99))
         .with_ratio(MatchRatio::new(3).unwrap())
@@ -434,10 +432,17 @@ fn hash_is_sensitive_to_order() {
     // The golden hashes see pair order: swapping two pairs changes them.
     let people = cohort(1_000, 100, 4, 22);
     let labels = common::labels(&people);
-    let (mut p1, _) = two_pass(&people, 1, false);
-    let before = outcome_hash(&p1, &labels);
-    p1.pairs.swap(0, 1);
-    assert_ne!(before, outcome_hash(&p1, &labels));
+    let (p1, _) = two_pass(&people, 1, false);
+    // Two outcomes that differ only in the order of their first two pairs.
+    let pairs = p1.pairs().to_vec();
+    let mut swapped = pairs.clone();
+    swapped.swap(0, 1);
+    let before = PassOutcome::from_pairs(pairs, Estimand::Att);
+    let after = PassOutcome::from_pairs(swapped, Estimand::Att);
+    assert_ne!(
+        outcome_hash(&before, &labels),
+        outcome_hash(&after, &labels)
+    );
     let _: HashMap<u8, Day> = HashMap::new();
 }
 
@@ -460,11 +465,9 @@ const E_STD_NOSTRATA: (u64, u64) = (0xd72f85f8c74df990, 0x1a8b1221f7c395a3);
 fn the_golden_rendering_writes_the_average_as_the_plain_number() {
     let pair = MatchedPair::new(0, 1);
     let labels = ["a", "c"].map(String::from);
-    let mut matched = MatchOutcome::from_pairs(vec![pair], Estimand::Att);
-    matched.diagnostics = MatchDiagnostics::default();
-    let mut unmatched = MatchOutcome::from_pairs(Vec::new(), Estimand::Att);
-    unmatched.unmatched_cases = 1;
-    unmatched.diagnostics = MatchDiagnostics::default();
+    // One pair gives an average of 1, no pair no average.
+    let matched = PassOutcome::from_pairs(vec![pair], Estimand::Att);
+    let unmatched = PassOutcome::from_pairs(Vec::new(), Estimand::Att);
     assert!(
         common::golden_debug(&matched, &labels).contains("avg_controls_per_case: 1.0, diagnostics")
     );

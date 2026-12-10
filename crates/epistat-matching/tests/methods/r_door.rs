@@ -48,7 +48,8 @@ use epistat_core::Estimand;
 use epistat_matching::treatment::{
     self, Caliper, Distance, Full, Method, Nearest, Optimal, Options, Subclass,
 };
-use epistat_matching::{MatchKind, Matched, TreatmentData};
+use epistat_matching::{MatchKind, Matched};
+use epistat_matching::engine::TreatmentData;
 use r_reference::{Versions, assert_r_version, reference};
 use serde::Deserialize;
 
@@ -117,12 +118,13 @@ fn options(run: &Run) -> Options {
         other => panic!("estimand {other}"),
     };
     let method = match run.method.as_str() {
-        "nearest" => Method::Nearest(Nearest {
-            ratio: run.ratio,
-            replace: run.replace,
-            caliper: run.caliper.map(Caliper::Sd),
-            ..Nearest::default()
-        }),
+        "nearest" => {
+            let nearest = Nearest::new().ratio(run.ratio).replace(run.replace);
+            Method::Nearest(match run.caliper {
+                Some(width) => nearest.caliper(Caliper::Sd(width)),
+                None => nearest,
+            })
+        }
         "optimal" => Method::Optimal(Optimal {
             ratio: run.ratio,
             ..Optimal::default()
@@ -139,7 +141,7 @@ fn options(run: &Run) -> Options {
         method,
         distance,
         estimand,
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     }
 }
 
@@ -157,9 +159,9 @@ fn weights(matched: &Matched) -> (Vec<f64>, Vec<f64>) {
     let table = matched.unit_table();
     let mut raw = vec![0.0; matched.n_rows()];
     let mut normalized = vec![0.0; matched.n_rows()];
-    for (at, &row) in table.row.iter().enumerate() {
-        raw[row as usize] += table.weight[at];
-        normalized[row as usize] += table.weight_normalized[at];
+    for (at, &row) in table.row().iter().enumerate() {
+        raw[row as usize] += table.weight()[at];
+        normalized[row as usize] += table.weight_normalized()[at];
     }
     (raw, normalized)
 }
@@ -201,13 +203,13 @@ fn the_door_gives_matchit_s_matched_sets_and_weights_on_lalonde() {
         if let Some(want) = &run.matches {
             assert_eq!(matched.kind(), MatchKind::Pairs, "{label}");
             let got = matched.match_matrix().expect("pairs have a match matrix");
-            assert_eq!(got.focal, focal, "{label}: focal units");
+            assert_eq!(got.focal(), focal, "{label}: focal units");
             if optimal {
                 let score = matched.distance().expect("a score distance");
                 let total: f64 = got
-                    .focal
+                    .focal()
                     .iter()
-                    .zip(&got.matched)
+                    .zip(got.matched())
                     .flat_map(|(&focal, matched)| {
                         matched.iter().map(move |&other| {
                             (score[focal as usize] - score[other as usize]).abs()
@@ -218,7 +220,7 @@ fn the_door_gives_matchit_s_matched_sets_and_weights_on_lalonde() {
                 assert_close(&format!("{label} total distance"), total, want_total, 1e-9);
                 let count = |entries: &mut dyn Iterator<Item = usize>| entries.sum::<usize>();
                 assert_eq!(
-                    count(&mut got.matched.iter().map(Vec::len)),
+                    count(&mut got.matched().iter().map(Vec::len)),
                     count(&mut want.iter().map(|entry| entry.matched.len())),
                     "{label}: matched units"
                 );
@@ -228,7 +230,7 @@ fn the_door_gives_matchit_s_matched_sets_and_weights_on_lalonde() {
                 .filter(|entry| entry.matched.is_empty())
                 .map(|entry| entry.focal)
                 .collect();
-            let listed: Vec<u32> = matched.unmatched().iter().map(|unit| unit.row).collect();
+            let listed: Vec<u32> = matched.unmatched().iter().map(|unit| unit.row()).collect();
             if optimal {
                 assert_eq!(
                     listed.len(),
@@ -237,9 +239,9 @@ fn the_door_gives_matchit_s_matched_sets_and_weights_on_lalonde() {
                 );
             } else {
                 for (at, entry) in want.iter().enumerate() {
-                    assert_eq!(got.focal[at], entry.focal, "{label}: focal row");
+                    assert_eq!(got.focal()[at], entry.focal, "{label}: focal row");
                     assert_eq!(
-                        got.matched[at], entry.matched,
+                        got.matched()[at], entry.matched,
                         "{label}: matches of row {}",
                         entry.focal
                     );
@@ -300,7 +302,7 @@ fn the_door_gives_matchit_s_matched_sets_and_weights_on_lalonde() {
             let table = matched.unit_table();
             assert!(
                 table
-                    .weight
+                    .weight()
                     .iter()
                     .all(|w| w.to_bits() == 1.0_f64.to_bits()),
                 "{label}: 1:1 weights"

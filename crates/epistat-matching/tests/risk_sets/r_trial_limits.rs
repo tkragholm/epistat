@@ -14,14 +14,11 @@
 use crate::codes;
 use crate::trial_panel;
 use epistat_core::Day;
-use epistat_core::Panel;
+use epistat_core::{FitPolicy, Panel};
 use epistat_linalg::Mat;
-use epistat_matching::{BaseRecord, TrialColumns, TrialOptions, expand_trial_columns};
-use epistat_survival::weighting::trials::{
-    Msm, MsmInput, PersonPeriod, Population, ProtocolPanel, TrialRows, TrialWeightFit,
-    WeightLimits, WeightModel, WeightRows, censoring_weights, cumulative_incidence, fit_msm,
-    protocol_rows, switch_weights, trial_weights,
-};
+use epistat_matching::engine::{BaseRecord, TrialColumns, TrialOptions, expand_trial_columns};
+use epistat_survival::engine::weighting::trials::{MsmInput, PersonPeriod, Population, ProtocolPanel, TrialRows, WeightModel, WeightRows, censoring_weights, cumulative_incidence, fit_msm, protocol_rows, switch_weights, trial_weights};
+use epistat_survival::weighting::trials::{Msm, TrialWeightFit, WeightLimits};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
@@ -82,12 +79,11 @@ struct Limits {
 }
 
 fn day(period: i64) -> Day {
-    Day::from_civil(2020, 1, 1)
-        .and_then(|d| {
-            d.checked_add_days(
-                i64::try_from(30 * u64::try_from(period).ok()?).expect("a day count"),
-            )
-        })
+    let days = i64::try_from(30 * u64::try_from(period).expect("a period from 0"))
+        .expect("a day count");
+    Day::civil(2020, 1, 1)
+        .ok()
+        .and_then(|d| d.checked_add_days(days))
         .expect("a date")
 }
 
@@ -164,12 +160,13 @@ fn weights(
     let data = PersonPeriod {
         panel: Panel::new(&cols.unit, &cols.period).expect("sorted"),
         treatment: &treatment,
-        previous: &chosen.previous,
+        previous: &chosen.previous(),
     };
     let n = cols.len();
     let rows = WeightRows {
-        fitted: Some(&chosen.fitted),
+        fitted: Some(&chosen.fitted()),
         case_weight: None,
+        ..WeightRows::default()
     };
     let den = Mat::from_fn(n, 4, |i, j| [1.0, p.x1[i], p.x2[i], p.period[i] as f64][j]);
     let num = Mat::from_fn(n, 2, |i, j| [1.0, p.x1[i]][j]);
@@ -189,16 +186,16 @@ fn weights(
         }
     };
     check(
-        &switch.denominator_coefficients,
+        &switch.denominator_coefficients(),
         [&models.d0, &models.d1],
         "switch denominator",
     );
     check(
-        &switch.numerator_coefficients,
+        &switch.numerator_coefficients(),
         [&models.n0, &models.n1],
         "switch numerator",
     );
-    let mut row_weight = switch.weight;
+    let mut row_weight = switch.weight().to_vec();
     if a.use_censor {
         let censored: Vec<bool> = p.censored.iter().map(|&c| c == 1).collect();
         let den = Mat::from_fn(n, 3, |i, j| [1.0, p.x1[i], p.x2[i]][j]);
@@ -215,16 +212,16 @@ fn weights(
         .expect("censoring weights");
         let models = a.censor_coef.as_ref().expect("censoring models");
         check(
-            &cens.denominator_coefficients,
+            &cens.denominator_coefficients(),
             [&models.d0, &models.d1],
             "censoring denominator",
         );
         check(
-            &cens.numerator_coefficients,
+            &cens.numerator_coefficients(),
             [&models.n0, &models.n1],
             "censoring numerator",
         );
-        for (w, c) in row_weight.iter_mut().zip(&cens.weight) {
+        for (w, c) in row_weight.iter_mut().zip(cens.weight()) {
             *w *= c;
         }
     }
@@ -254,7 +251,8 @@ fn risk(msm: &Msm, p: &PanelJson, t: &TrialColumns, assigned: bool) -> Vec<f64> 
         },
     )
     .expect("risk")
-    .risk
+    .risk()
+    .to_vec()
 }
 
 #[test]
@@ -277,7 +275,7 @@ fn truncated_weights_agree_with_trial_emulation() {
     ));
     for a in &limits.analyses {
         let rule = match a.analysis_weights.as_str() {
-            "p99" => WeightLimits::P99,
+            "p99" => WeightLimits::p99(),
             _ => WeightLimits::Values {
                 lower: 0.5,
                 upper: 3.0,
@@ -289,17 +287,20 @@ fn truncated_weights_agree_with_trial_emulation() {
             design_row(&t, p, t.assigned[r], t.follow_up_time[r], r, &mut out);
             out[j]
         });
-        let msm = fit_msm(MsmInput {
+        let msm = fit_msm(
+            MsmInput {
             design: design.as_ref(),
             outcome: &t.outcome,
             weight: &limited,
             unit: &t.unit,
-        })
+            },
+            FitPolicy::strict(),
+        )
         .expect("outcome model");
         let what = &a.analysis_weights;
-        assert!(worst(&msm.coefficients, &a.msm_coef) < 1e-6, "{what}");
+        assert!(worst(&msm.estimates(), &a.msm_coef) < 1e-6, "{what}");
         let covariance: Vec<f64> = msm
-            .covariance
+            .covariance()
             .as_slice()
             .iter()
             .map(|v| v.unwrap())

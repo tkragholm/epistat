@@ -18,20 +18,13 @@
 //! unscaled subclass weights, so the test applies the same rescaling before it
 //! compares them.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
 use crate::codes;
 use crate::r_reference;
 
 use epistat_core::Day;
 use epistat_core::Estimand;
-use epistat_matching::BaseRecord;
-use epistat_matching::{
-    SubclassificationConfig, SubclassificationOutcome, subclassify_by_propensity_score_map,
-};
+use epistat_matching::engine::BaseRecord;
+use epistat_matching::engine::{SubclassificationConfig, SubclassificationOutcome, subclassify_by_propensity_score_map};
 
 use r_reference::{Versions, reference as load_reference, unit_id as id};
 use serde::Deserialize;
@@ -76,7 +69,7 @@ fn estimand_of(name: &str) -> Estimand {
 }
 
 fn ours(data: &Dataset, run: &RRun) -> SubclassificationOutcome {
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut scores = HashMap::new();
@@ -112,8 +105,10 @@ fn rescaled(data: &Dataset, outcome: &SubclassificationOutcome) -> Vec<f64> {
     let mut count = [0.0_f64; 2];
     let group = |idx: usize| usize::from(data.treat[idx] < 0.5);
     let weights: HashMap<u32, f64> = {
-        let (ids, values) = outcome.weights_sorted();
-        ids.into_iter().zip(values).collect()
+        // The weights of the kept units by id.
+(0..outcome.len())
+.filter_map(|position| outcome.weight(position).map(|weight| (outcome.id(position), weight)))
+.collect()
     };
     for idx in 0..data.treat.len() {
         if let Some(w) = weights.get(&id(idx)) {
@@ -154,8 +149,8 @@ fn subclasses_and_weights_match_matchit() {
             );
             let got = ours(data, run);
             let q_cut = run.q_cut.as_ref().expect("q.cut");
-            assert_eq!(got.quantile_cuts.len(), q_cut.len(), "{label}");
-            for (position, (a, b)) in got.quantile_cuts.iter().zip(q_cut).enumerate() {
+            assert_eq!(got.quantile_cuts().len(), q_cut.len(), "{label}");
+            for (position, (a, b)) in got.quantile_cuts().iter().zip(q_cut).enumerate() {
                 // The same two multiplications and an addition, in the same
                 // order, so the cutpoints agree to the bit.
                 assert_eq!(
@@ -194,14 +189,14 @@ fn subclasses_and_weights_match_matchit() {
                 );
             }
             let min_group = |treated: bool| {
-                got.subclasses
+                got.subclasses()
                     .iter()
-                    .filter(|s| s.case_count > 0 && s.control_count > 0)
+                    .filter(|s| s.case_count() > 0 && s.control_count() > 0)
                     .map(|s| {
                         if treated {
-                            s.case_count
+                            s.case_count()
                         } else {
-                            s.control_count
+                            s.control_count()
                         }
                     })
                     .min()
@@ -225,8 +220,8 @@ fn subclasses_and_weights_match_matchit() {
             compared += 1;
             // A run counts as filled when the plain quantile intervals leave
             // some subclass without a unit of one group.
-            if run.min_n > 0 && got.quantile_cuts.len() > 2 {
-                let interior = &got.quantile_cuts[1..got.quantile_cuts.len() - 1];
+            if run.min_n > 0 && got.quantile_cuts().len() > 2 {
+                let interior = &got.quantile_cuts()[1..got.quantile_cuts().len() - 1];
                 let mut seen = BTreeSet::new();
                 for (label_value, score) in data.treat.iter().zip(&data.distance) {
                     seen.insert((
@@ -264,7 +259,7 @@ fn infeasible_min_n_drops_every_unit() {
                 "{} {} {:?}",
                 data.name,
                 run.estimand,
-                got.subclass
+                got.subclass()
             );
             assert!(got.weights().iter().all(|w| *w == 0.0));
             assert_eq!(got.dropped_ids().len(), data.treat.len());

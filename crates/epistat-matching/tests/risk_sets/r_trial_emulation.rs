@@ -30,10 +30,6 @@
 //! The options that say how people are reused between trials have no
 //! counterpart in R and are checked here against the data.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 
 use crate::codes;
 use crate::r_reference;
@@ -43,16 +39,11 @@ use crate::trial_panel;
 use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::Error;
-use epistat_matching::TrialMatching;
-use epistat_matching::spec::{MatchMethod, MatchMode};
-use epistat_matching::{
-    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchSpec,
-    MatchedPair, RoleTransitionRecord, SpecInput, run_spec,
-};
-use epistat_matching::{
-    BalanceRecord, ControlReuse, SpecOutput, TrialOptions, TrialOutcome, TrialView, match_trials,
-    trial_seed,
-};
+use epistat_matching::engine::TrialMatching;
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair, RoleTransitionRecord};
+use epistat_matching::ControlReuse;
+use epistat_matching::engine::{BalanceRecord, TrialOptions, TrialOutcome, TrialView, match_trials, trial_seed};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use trial_panel::{ExpandedRow, PanelPeriod, PanelPerson, PanelRows, expand_trials};
 
@@ -133,7 +124,7 @@ fn reference() -> Reference {
 }
 
 fn day(days: i64) -> Day {
-    Day::from_civil(1970, 1, 1)
+    Day::civil(1970, 1, 1)
         .expect("valid date")
         .checked_add_days(
             i64::try_from(u64::try_from(days).expect("after 1970")).expect("a day count"),
@@ -341,7 +332,7 @@ fn run_trial(
     k: usize,
     replacement: bool,
     seed: Seed,
-) -> MatchOutcome {
+) -> PassOutcome {
     MatchJob::new_transition(cohort, seed)
         .with_ratio(ratio(k))
         .with_birth_window(BirthDateWindowDays::new(30_000).expect("non-negative"))
@@ -381,9 +372,9 @@ fn key(period: i64, id: &str) -> String {
 
 fn controls_by_initiator(outcome: &TrialOutcome) -> BTreeMap<String, Vec<String>> {
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for trial in &outcome.trials {
-        for pair in &trial.outcome.pairs {
-            map.entry(key(trial.period, &codes::label(pair.case_id)))
+    for trial in outcome.trials() {
+        for pair in trial.outcome().pairs() {
+            map.entry(key(trial.period(), &codes::label(pair.case_id)))
                 .or_default()
                 .push(codes::label(pair.control_id));
         }
@@ -424,7 +415,7 @@ fn risk_sets_of_every_trial_equal_ccwc() {
     for (initiator, controls) in &want {
         assert_eq!(&got[initiator], controls, "risk set of {initiator}");
     }
-    let n_trials = outcome.trials.len();
+    let n_trials = outcome.trials().len();
     assert!(n_trials >= 10, "{n_trials} trials");
     let over_age = reference.risk_sets.len()
         < reference
@@ -461,29 +452,29 @@ fn deviation_and_follow_up_equal_the_expansion() {
         .collect();
     let outcome = run(&reference, &panel, &TrialOptions::default(), 3, true, 4);
     let (mut deviating, mut staying) = (0, 0);
-    for trial in &outcome.trials {
-        for member in &trial.members {
-            let (pp, itt, assigned) = truth[&(codes::label(member.id), trial.period)];
-            assert_eq!(member.assigned, assigned);
-            assert_eq!(member.follow_up_start_period, trial.period);
+    for trial in outcome.trials() {
+        for member in trial.members() {
+            let (pp, itt, assigned) = truth[&(codes::label(member.id()), trial.period())];
+            assert_eq!(member.assigned(), assigned);
+            assert_eq!(member.follow_up_start_period(), trial.period());
             assert_eq!(
-                member.follow_up_start,
-                day(reference.day0 + reference.step_days * trial.period)
+                member.follow_up_start(),
+                day(reference.day0 + reference.step_days * trial.period())
             );
-            assert_eq!(member.last_period, trial.period + pp - 1);
+            assert_eq!(member.last_period(), trial.period() + pp - 1);
             if pp < itt {
                 deviating += 1;
-                assert_eq!(member.deviation_period, Some(trial.period + pp));
+                assert_eq!(member.deviation_period(), Some(trial.period() + pp));
                 assert_eq!(
-                    member.deviation_date,
+                    member.deviation_date(),
                     Some(day(
-                        reference.day0 + reference.step_days * (trial.period + pp)
+                        reference.day0 + reference.step_days * (trial.period() + pp)
                     ))
                 );
             } else {
                 staying += 1;
-                assert_eq!(member.deviation_period, None);
-                assert_eq!(member.deviation_date, None);
+                assert_eq!(member.deviation_period(), None);
+                assert_eq!(member.deviation_date(), None);
             }
         }
     }
@@ -496,20 +487,20 @@ fn deviation_and_follow_up_equal_the_expansion() {
         ..TrialOptions::default()
     };
     let outcome = run(&reference, &panel, &itt, 3, true, 4);
-    for trial in &outcome.trials {
-        for member in &trial.members {
-            let (pp, itt_rows, _) = truth[&(codes::label(member.id), trial.period)];
-            assert_eq!(member.last_period, trial.period + itt_rows - 1);
+    for trial in outcome.trials() {
+        for member in trial.members() {
+            let (pp, itt_rows, _) = truth[&(codes::label(member.id()), trial.period())];
+            assert_eq!(member.last_period(), trial.period() + itt_rows - 1);
             assert_eq!(
-                member.deviation_period,
-                (pp < itt_rows).then_some(trial.period + pp)
+                member.deviation_period(),
+                (pp < itt_rows).then_some(trial.period() + pp)
             );
         }
     }
 }
 
 /// With replacement, a control serves in several trials. With
-/// `ControlReuse::OncePerRun` a person drawn as a control in one trial is not
+/// `ControlReuse::Once` a person drawn as a control in one trial is not
 /// a control in any later trial, and is still an initiator in later trials.
 #[test]
 fn control_reuse_across_trials() {
@@ -517,10 +508,10 @@ fn control_reuse_across_trials() {
     let panel = simulated_panel(&reference);
     let uses = |outcome: &TrialOutcome| -> HashMap<u32, usize> {
         let mut seen: HashMap<u32, usize> = HashMap::new();
-        for trial in &outcome.trials {
+        for trial in outcome.trials() {
             let controls: BTreeSet<u32> = trial
-                .outcome
-                .pairs
+                .outcome()
+                .pairs()
                 .iter()
                 .map(|pair: &MatchedPair| pair.control_id)
                 .collect();
@@ -536,21 +527,21 @@ fn control_reuse_across_trials() {
         "a control serves in several trials by default"
     );
     let once = TrialOptions {
-        control_reuse: ControlReuse::OncePerRun,
+        control_reuse: ControlReuse::Once,
         ..TrialOptions::default()
     };
     let outcome = run(&reference, &panel, &once, 2, false, 9);
-    assert!(!outcome.trials.is_empty());
+    assert!(!outcome.trials().is_empty());
     assert!(uses(&outcome).values().all(|n| *n == 1));
     // A control of an early trial is an initiator of a later one.
     let controls: BTreeSet<u32> = outcome
-        .trials
+        .trials()
         .iter()
-        .flat_map(|t| t.outcome.pairs.iter().map(|p| p.control_id))
+        .flat_map(|t| t.outcome().pairs().iter().map(|p| p.control_id))
         .collect();
-    let initiators_later = outcome.trials.iter().any(|t| {
-        t.outcome
-            .pairs
+    let initiators_later = outcome.trials().iter().any(|t| {
+        t.outcome()
+            .pairs()
             .iter()
             .any(|p| controls.contains(&p.case_id))
     });
@@ -580,11 +571,11 @@ fn initiators_as_earlier_controls_option() {
     };
     let by_default = run(&reference, &panel, &TrialOptions::default(), 3, true, 2);
     assert!(
-        by_default.trials.iter().any(|t| t
-            .outcome
-            .pairs
+        by_default.trials().iter().any(|t| t
+            .outcome()
+            .pairs()
             .iter()
-            .any(|p| later_initiator(p.control_id, t.period))),
+            .any(|p| later_initiator(p.control_id, t.period()))),
         "by default a later initiator is a control"
     );
     let options = TrialOptions {
@@ -592,96 +583,24 @@ fn initiators_as_earlier_controls_option() {
         ..TrialOptions::default()
     };
     let outcome = run(&reference, &panel, &options, 3, true, 2);
-    assert!(!outcome.trials.is_empty());
-    for trial in &outcome.trials {
-        for pair in &trial.outcome.pairs {
+    assert!(!outcome.trials().is_empty());
+    for trial in outcome.trials() {
+        for pair in trial.outcome().pairs() {
             assert!(
-                !later_initiator(pair.control_id, trial.period),
+                !later_initiator(pair.control_id, trial.period()),
                 "{} controls in trial {} and initiates later",
                 pair.control_id,
-                trial.period
+                trial.period()
             );
         }
     }
 }
 
-/// The mode of the spec gives the trials of the function, with the seed of
-/// each trial derived from the seed of the spec.
+/// A panel with two people of one id is refused.
 #[test]
-fn spec_mode_matches_the_function() {
+fn a_panel_with_two_people_of_one_id_is_refused() {
     let reference = reference();
     let panel = simulated_panel(&reference);
-    let spec = MatchSpec {
-        mode: MatchMode::SequentialTrials,
-        method: MatchMethod::Random,
-        seed: Some(31),
-        ratio: 2,
-        replace: true,
-        birth_window_days: 30_000,
-        age_limit_years: Some(reference.age_limit_years),
-        exact: vec!["sex".into(), "area".into()],
-        require_alive: true,
-        require_resident: true,
-        ..MatchSpec::default()
-    };
-    let SpecOutput::Trials(from_spec) = run_spec(
-        &spec,
-        SpecInput::Trials {
-            panel: &PanelRows::of(&panel).panel(),
-        },
-    )
-    .expect("valid spec") else {
-        panic!("expected trials");
-    };
-    let by_hand = run(&reference, &panel, &TrialOptions::default(), 2, true, 31);
-    assert_eq!(from_spec.trials.len(), by_hand.trials.len());
-    assert!(!by_hand.trials.is_empty());
-    for (a, b) in from_spec.trials.iter().zip(&by_hand.trials) {
-        assert_eq!(a.period, b.period);
-        assert_eq!(a.outcome.pairs, b.outcome.pairs);
-        assert_eq!(a.members, b.members);
-    }
-}
-
-/// The mode needs a panel, takes the options of risk-set matching and rejects
-/// a panel with two people of one id.
-#[test]
-fn spec_mode_needs_a_panel() {
-    let reference = reference();
-    let panel = simulated_panel(&reference);
-    let spec = MatchSpec {
-        mode: MatchMode::SequentialTrials,
-        seed: Some(0),
-        ..MatchSpec::default()
-    };
-    assert!(matches!(
-        run_spec::<BalanceRecord>(
-            &spec,
-            SpecInput::Standard {
-                cases: &[],
-                controls: &[]
-            }
-        ),
-        Err(Error::InputMode {
-            mode: MatchMode::SequentialTrials
-        })
-    ));
-    let nearest = MatchSpec {
-        method: MatchMethod::Nearest,
-        ..spec.clone()
-    };
-    assert!(matches!(
-        run_spec(
-            &nearest,
-            SpecInput::Trials {
-                panel: &PanelRows::of(&panel).panel(),
-            }
-        ),
-        Err(Error::Option {
-            option: "method",
-            ..
-        })
-    ));
     let mut twice = panel.clone();
     twice.push(panel[0].clone());
     assert!(matches!(

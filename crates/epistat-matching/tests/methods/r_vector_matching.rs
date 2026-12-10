@@ -25,12 +25,12 @@ use crate::codes;
 use crate::r_reference;
 
 use epistat_core::Day;
-use epistat_matching::MatchedPair;
+use epistat_matching::engine::MatchedPair;
 use epistat_matching::multigroup::{
     GpsConfig, VectorMatchSpec, balance_by_group, generalised_propensity_score,
     match_within_clusters, vector_match,
 };
-use epistat_matching::{BalanceRecord, BalanceReportOptions, CovariateValue};
+use epistat_matching::engine::{BalanceRecord, BalanceReportOptions, CovariateValue};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
@@ -122,7 +122,7 @@ impl Lcg {
 /// `n` units in `k` groups with two covariates that the group depends on.
 fn simulate(n: usize, k: usize, seed: u64) -> (Vec<BalanceRecord>, Vec<usize>) {
     let mut rng = Lcg(seed);
-    let birth = Day::from_civil(2010, 1, 1).unwrap();
+    let birth = Day::civil(2010, 1, 1).unwrap();
     let mut records = Vec::new();
     let mut groups = Vec::new();
     for i in 0..n {
@@ -160,57 +160,57 @@ fn the_final_cohort_has_a_match_in_every_comparison() {
     let (records, groups) = simulate(900, 3, 7);
     let spec = VectorMatchSpec::new(0, 3);
     let out = vector_match(&records, &groups, 3, &spec).unwrap();
-    assert_eq!(out.comparisons.len(), 2);
-    assert!(out.matched_focal.len() > 10);
+    assert_eq!(out.comparisons().len(), 2);
+    assert!(out.matched_focal().len() > 10);
     let group_of: HashMap<u32, usize> = records
         .iter()
         .zip(&groups)
         .map(|(r, g)| (r.core.id, *g))
         .collect();
     let position: HashMap<u32, usize> = out
-        .kept
+        .kept()
         .iter()
         .enumerate()
         .map(|(i, id)| (*id, i))
         .collect();
-    let cohort: HashSet<u32> = out.matched_focal.iter().copied().collect();
-    for comparison in &out.comparisons {
+    let cohort: HashSet<u32> = out.matched_focal().iter().copied().collect();
+    for comparison in out.comparisons() {
         let anchors: HashSet<u32> = comparison
-            .outcome
-            .pairs
+            .outcome()
+            .pairs()
             .iter()
             .map(|pair: &MatchedPair| pair.case_id)
             .collect();
-        assert_eq!(anchors, cohort, "group {}", comparison.group);
+        assert_eq!(anchors, cohort, "group {}", comparison.group());
         // Standard deviation of the focal logit score within each cluster of
         // the units of the two groups.
         let mut scores: HashMap<usize, Vec<f64>> = HashMap::new();
-        for (row, id) in out.kept.iter().enumerate() {
+        for (row, id) in out.kept().iter().enumerate() {
             let g = group_of[id];
-            if g == 0 || g == comparison.group {
+            if g == 0 || g == comparison.group() {
                 scores
-                    .entry(comparison.cluster[row])
+                    .entry(comparison.cluster()[row])
                     .or_default()
-                    .push(out.gps.logit(row, 0).unwrap());
+                    .push(out.gps().logit(row, 0).unwrap());
             }
         }
-        for pair in &comparison.outcome.pairs {
+        for pair in comparison.outcome().pairs() {
             assert_eq!(group_of[&pair.case_id], 0);
-            assert_eq!(group_of[&pair.control_id], comparison.group);
+            assert_eq!(group_of[&pair.control_id], comparison.group());
             let (a, c) = (position[&pair.case_id], position[&pair.control_id]);
-            assert_eq!(comparison.cluster[a], comparison.cluster[c], "same cluster");
-            let values = &scores[&comparison.cluster[a]];
+            assert_eq!(comparison.cluster()[a], comparison.cluster()[c], "same cluster");
+            let values = &scores[&comparison.cluster()[a]];
             let mean = values.iter().sum::<f64>() / values.len() as f64;
             let sd = (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / values.len() as f64)
                 .sqrt();
-            let gap = (out.gps.logit(a, 0).unwrap() - out.gps.logit(c, 0).unwrap()).abs();
+            let gap = (out.gps().logit(a, 0).unwrap() - out.gps().logit(c, 0).unwrap()).abs();
             assert!(gap <= 0.25 * sd * (1.0 + 1e-12), "caliper {gap} vs {sd}");
         }
     }
     // With replacement, one unit serves several pairs somewhere.
-    let reused = out.comparisons.iter().any(|c| {
+    let reused = out.comparisons().iter().any(|c| {
         let mut seen = HashSet::new();
-        c.outcome.pairs.iter().any(|p| !seen.insert(p.control_id))
+        c.outcome().pairs().iter().any(|p| !seen.insert(p.control_id))
     });
     assert!(reused);
 }
@@ -221,8 +221,8 @@ fn common_support_drops_units_outside_the_ranges_of_every_group() {
     let mut spec = VectorMatchSpec::new(0, 2);
     spec.refit = false;
     let out = vector_match(&records, &groups, 3, &spec).unwrap();
-    assert!(out.discarded.len() > 10);
-    assert_eq!(out.discarded.len() + out.kept.len(), records.len());
+    assert!(out.discarded().len() > 10);
+    assert_eq!(out.discarded().len() + out.kept().len(), records.len());
     // The rule, applied to the fit on all units.
     let gps = generalised_propensity_score(&records, &groups, 3, &GpsConfig::default()).unwrap();
     let mut expected = HashSet::new();
@@ -246,7 +246,7 @@ fn common_support_drops_units_outside_the_ranges_of_every_group() {
             }
         }
     }
-    let got: HashSet<u32> = out.discarded.iter().copied().collect();
+    let got: HashSet<u32> = out.discarded().iter().copied().collect();
     assert_eq!(got, expected);
 
     let mut off = VectorMatchSpec::new(0, 2);
@@ -254,7 +254,7 @@ fn common_support_drops_units_outside_the_ranges_of_every_group() {
     assert_eq!(
         vector_match(&records, &groups, 3, &off)
             .unwrap()
-            .discarded
+            .discarded()
             .len(),
         0
     );
@@ -266,13 +266,13 @@ fn two_groups_need_no_clusters_and_the_match_is_reproducible() {
     let spec = VectorMatchSpec::new(1, 4);
     let first = vector_match(&records, &groups, 2, &spec).unwrap();
     let again = vector_match(&records, &groups, 2, &spec).unwrap();
-    assert_eq!(first.comparisons.len(), 1);
-    assert!(first.comparisons[0].cluster.iter().all(|c| *c == 0));
-    assert_eq!(first.matched_focal, again.matched_focal);
+    assert_eq!(first.comparisons().len(), 1);
+    assert!(first.comparisons()[0].cluster().iter().all(|c| *c == 0));
+    assert_eq!(first.matched_focal(), again.matched_focal());
     let pairs = |o: &epistat_matching::multigroup::VectorMatchOutcome| -> Vec<(String, String)> {
-        o.comparisons[0]
-            .outcome
-            .pairs
+        o.comparisons()[0]
+            .outcome()
+            .pairs()
             .iter()
             .map(|p| (p.case_id.to_string(), p.control_id.to_string()))
             .collect()
@@ -289,9 +289,9 @@ fn matching_reduces_the_imbalance_of_each_pair_of_groups() {
         balance_by_group(&records, &groups, 0, &out, &BalanceReportOptions::default()).unwrap();
     assert_eq!(reports.len(), 2);
     for (group, report) in &reports {
-        let a = report.numeric.iter().find(|n| n.name == "a").unwrap();
-        let before = a.smd_pre.unwrap().abs();
-        let after = a.smd_post.unwrap().abs();
+        let a = report.numeric().iter().find(|n| n.name() == "a").unwrap();
+        let before = a.smd_pre().unwrap().abs();
+        let after = a.smd_post().unwrap().abs();
         assert!(after < before, "group {group}: {after} against {before}");
     }
 }

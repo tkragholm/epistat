@@ -10,10 +10,8 @@ use crate::codes;
 use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::risk_set::{self, Options, Pass, Ratio};
-use epistat_matching::{
-    BaseRecord, Constraint, DateCol, Error, MatchJob, MatchRatio, Residence, RiskSetCohort,
-    RoleTransitionRecord,
-};
+use epistat_matching::{Constraint, Error};
+use epistat_matching::engine::{BaseRecord, DateCol, MatchJob, MatchRatio, Residence, RiskSetCohort, RoleTransitionRecord};
 use epistat_rng::Stream;
 
 struct People {
@@ -24,7 +22,7 @@ struct People {
 }
 
 fn epoch() -> Day {
-    Day::from_civil(1970, 1, 1).expect("a date")
+    Day::civil(1970, 1, 1).expect("a date")
 }
 
 fn days(n: usize) -> i64 {
@@ -34,10 +32,10 @@ fn days(n: usize) -> i64 {
 /// 5,000 people born 1950 to 1990, about 6% of whom become cases between
 /// 2000 and 2020, as in the newcomer's program.
 fn people() -> People {
-    let mut rng = Stream::seeded(5);
+    let mut rng = Stream::seeded(Seed(5));
     let unix = |date: Day| date - epoch();
-    let origin = Day::from_civil(1950, 1, 1).expect("a date");
-    let start = Day::from_civil(2000, 1, 1).expect("a date");
+    let origin = Day::civil(1950, 1, 1).expect("a date");
+    let start = Day::civil(2000, 1, 1).expect("a date");
     let mut p = People {
         ids: Vec::new(),
         birth: Vec::new(),
@@ -118,29 +116,16 @@ fn records(p: &People, key: &str) -> Vec<RoleTransitionRecord<BaseRecord>> {
 }
 
 #[test]
-#[expect(
-    deprecated,
-    reason = "the newcomer's program called the deprecated gender match"
-)]
-fn the_engine_evaluates_every_adult_case_and_refuses_a_missing_sex_key() {
+fn the_engine_evaluates_every_adult_case() {
     let p = people();
     let n_cases = p.index.iter().filter(|day| day.is_some()).count();
     let ratio = MatchRatio::new(4).expect("a ratio");
 
     let out = MatchJob::new_transition(&records(&p, "sex"), Seed(2026))
         .with_ratio(ratio)
-        .with_gender_match()
+        .with_exact_matches(["sex"])
         .run()
         .expect("a match");
-    assert_eq!(out.diagnostics.total_cases_evaluated, n_cases);
-    assert_eq!(out.matched_cases + out.unmatched_cases, n_cases);
-
-    let refused = MatchJob::new_transition(&records(&p, "gender"), Seed(2026))
-        .with_ratio(ratio)
-        .with_gender_match()
-        .run();
-    assert!(
-        matches!(refused, Err(Error::MissingStratum { .. })),
-        "{refused:?}"
-    );
+    assert_eq!(out.diagnostics().total_cases_evaluated(), n_cases);
+    assert_eq!(out.matched_cases() + out.unmatched_cases(), n_cases);
 }

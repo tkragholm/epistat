@@ -24,9 +24,11 @@ use crate::r_reference;
 use codes::code;
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::DeterministicSelection;
-use epistat_matching::{BaseRecord, Error, MatchJob, MatchOutcome, MatchRatio};
-use epistat_matching::{CommonSupport, CommonSupportFailureReason, DistanceConfig};
+use epistat_matching::engine::DeterministicSelection;
+use epistat_matching::Error;
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{BaseRecord, MatchJob, MatchRatio};
+use epistat_matching::engine::{CommonSupport, CommonSupportFailureReason, DistanceConfig};
 use rapidhash::RapidHashMap;
 
 use r_reference::{Versions, reference as load_reference, unit_id as id};
@@ -61,13 +63,13 @@ fn reference() -> Reference {
 }
 
 struct Run {
-    outcome: MatchOutcome,
+    outcome: PassOutcome,
     kept_anchors: BTreeSet<usize>,
     kept_candidates: BTreeSet<usize>,
 }
 
-fn job(case: &Case, policy: Option<CommonSupport>) -> Result<MatchOutcome, Error> {
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+fn job(case: &Case, policy: Option<CommonSupport>) -> Result<PassOutcome, Error> {
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut scores = RapidHashMap::default();
@@ -93,9 +95,9 @@ fn job(case: &Case, policy: Option<CommonSupport>) -> Result<MatchOutcome, Error
 fn run(case: &Case, policy: Option<CommonSupport>) -> Run {
     let outcome = job(case, policy).expect("a valid job");
     let index_of = |id: u32| codes::label(id)[1..].parse::<usize>().expect("unit id");
-    let kept_anchors = outcome.pairs.iter().map(|p| index_of(p.case_id)).collect();
+    let kept_anchors = outcome.pairs().iter().map(|p| index_of(p.case_id)).collect();
     let kept_candidates = outcome
-        .pairs
+        .pairs()
         .iter()
         .map(|p| index_of(p.control_id))
         .collect();
@@ -166,14 +168,14 @@ fn trimmed_units_match_matchit() {
                 expected_kept(case, discarded, 0.0),
                 "kept control units, {label}"
             );
-            let diagnostics = &got.outcome.diagnostics;
+            let diagnostics = &got.outcome.diagnostics();
             assert_eq!(
-                diagnostics.common_support_trimmed_cases,
+                diagnostics.common_support_trimmed_cases(),
                 count_discarded(case, discarded, 1.0),
                 "trimmed treated count, {label}"
             );
             assert_eq!(
-                diagnostics.common_support_trimmed_controls,
+                diagnostics.common_support_trimmed_controls(),
                 count_discarded(case, discarded, 0.0),
                 "trimmed control count, {label}"
             );
@@ -185,29 +187,29 @@ fn trimmed_units_match_matchit() {
                     .collect()
             };
             assert_eq!(
-                diagnostics.common_support_trimmed_ids.cases,
+                diagnostics.common_support_trimmed_ids().cases(),
                 discarded_ids(1.0),
                 "trimmed treated ids, {label}"
             );
             assert_eq!(
-                diagnostics.common_support_trimmed_ids.controls,
+                diagnostics.common_support_trimmed_ids().controls(),
                 discarded_ids(0.0),
                 "trimmed control ids, {label}"
             );
             if policy.is_some() {
                 assert_eq!(
-                    diagnostics.common_support_overlap,
-                    Some((lower, upper)),
+                    diagnostics.common_support_overlap(),
+                    Some(&(lower, upper)),
                     "{label}"
                 );
                 assert_eq!(
-                    diagnostics.common_support_case_score_bounds,
-                    Some(treated_range),
+                    diagnostics.common_support_case_score_bounds(),
+                    Some(&treated_range),
                     "{label}"
                 );
                 assert_eq!(
-                    diagnostics.common_support_control_score_bounds,
-                    Some(control_range),
+                    diagnostics.common_support_control_score_bounds(),
+                    Some(&control_range),
                     "{label}"
                 );
             }
@@ -296,7 +298,7 @@ fn no_overlap_is_reported() {
 /// A policy without propensity scores is refused, not ignored.
 #[test]
 fn policy_without_scores_is_refused() {
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let anchors = vec![BaseRecord::new(code("a"), birth)];
     let candidates = vec![BaseRecord::new(code("c"), birth)];
     let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))

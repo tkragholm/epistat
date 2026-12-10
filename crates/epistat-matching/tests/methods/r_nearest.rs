@@ -54,9 +54,10 @@ use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::constraints::caliper_on_field;
-use epistat_matching::{Assignment, DeterministicSelection, MatchOrder};
-use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio};
-use epistat_matching::{DistanceCaliper, DistanceConfig};
+use epistat_matching::engine::{Assignment, DeterministicSelection, MatchOrder};
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio};
+use epistat_matching::engine::{DistanceCaliper, DistanceConfig};
 use epistat_testkit::load_json;
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use rapidhash::RapidHashMap;
@@ -144,7 +145,7 @@ fn reference() -> Reference {
 }
 
 fn birth() -> Day {
-    Day::from_civil(2000, 1, 1).expect("valid date")
+    Day::civil(2000, 1, 1).expect("valid date")
 }
 
 /// Anchors and candidates in row order, with the rows of the anchors.
@@ -221,7 +222,7 @@ fn run_ours(
     spec: &Spec,
     order: Option<MatchOrder>,
     seed: u64,
-) -> (Vec<usize>, MatchOutcome) {
+) -> (Vec<usize>, PassOutcome) {
     let focal = u8::from(spec.estimand != "ATC");
     let (focal_rows, anchors, candidates) = split(scenario, focal);
     let caliper = spec
@@ -263,9 +264,9 @@ fn run_ours(
     (focal_rows, outcome)
 }
 
-fn rows_of(outcome: &MatchOutcome, focal_rows: &[usize]) -> Vec<Vec<usize>> {
+fn rows_of(outcome: &PassOutcome, focal_rows: &[usize]) -> Vec<Vec<usize>> {
     let mut by_anchor: HashMap<usize, Vec<usize>> = HashMap::new();
-    for pair in &outcome.pairs {
+    for pair in outcome.pairs() {
         by_anchor
             .entry(codes::unnumber(pair.case_id))
             .or_default()
@@ -384,8 +385,8 @@ fn ties_are_broken_by_row_order_where_matchit_is_not() {
             .with_distance_config(DistanceConfig::propensity_score_map(scores, None))
             .run()
             .expect("a valid job");
-        assert_eq!(outcome.pairs.len(), 1);
-        assert_eq!(outcome.pairs[0].control_id, codes::number(ours_expected));
+        assert_eq!(outcome.pairs().len(), 1);
+        assert_eq!(outcome.pairs()[0].control_id, codes::number(ours_expected));
     }
 }
 
@@ -418,9 +419,9 @@ fn random_order_keeps_the_rules_and_is_reproducible() {
             };
             let first = run_ours(scenario, &spec, Some(MatchOrder::Random), 7);
             let again = run_ours(scenario, &spec, Some(MatchOrder::Random), 7);
-            assert_eq!(first.1.pairs, again.1.pairs, "same seed, same pairs");
+            assert_eq!(first.1.pairs(), again.1.pairs(), "same seed, same pairs");
             let other = run_ours(scenario, &spec, Some(MatchOrder::Random), 8);
-            assert_ne!(first.1.pairs, other.1.pairs, "another seed, another order");
+            assert_ne!(first.1.pairs(), other.1.pairs(), "another seed, another order");
 
             let (focal_rows, outcome) = first;
             let (_, anchors, candidates) = split(scenario, 1);
@@ -432,7 +433,7 @@ fn random_order_keeps_the_rules_and_is_reproducible() {
             });
             let mut used = HashSet::new();
             let mut matched_rows = HashSet::new();
-            for pair in &outcome.pairs {
+            for pair in outcome.pairs() {
                 let a: usize = codes::unnumber(pair.case_id);
                 let c: usize = codes::unnumber(pair.control_id);
                 matched_rows.insert(a);
@@ -598,6 +599,6 @@ fn sequential_assignment_is_still_available_in_the_nearest_mode() {
         .run()
         .expect("a valid job");
     let rounds = run_ours(scenario, &spec, Some(MatchOrder::Largest), 0).1;
-    assert_eq!(sequential.pairs.len(), rounds.pairs.len());
-    assert_ne!(sequential.pairs, rounds.pairs);
+    assert_eq!(sequential.pairs().len(), rounds.pairs().len());
+    assert_ne!(sequential.pairs(), rounds.pairs());
 }

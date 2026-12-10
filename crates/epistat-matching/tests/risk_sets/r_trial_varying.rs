@@ -17,9 +17,9 @@ use crate::trial_panel;
 use epistat_core::Day;
 use epistat_core::Seed;
 use epistat_matching::Error;
-use epistat_matching::match_trials;
-use epistat_matching::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchRatio};
-use epistat_matching::{PeriodDates, PeriodStrata, TrialMatching, TrialOptions, trial_seed};
+use epistat_matching::engine::match_trials;
+use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchRatio};
+use epistat_matching::engine::{PeriodDates, PeriodStrata, TrialMatching, TrialOptions, trial_seed};
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -56,7 +56,7 @@ struct Reference {
 }
 
 fn day(days: i64) -> Day {
-    Day::from_civil(1970, 1, 1)
+    Day::civil(1970, 1, 1)
         .expect("valid date")
         .checked_add_days(
             i64::try_from(u64::try_from(days).expect("after 1970")).expect("a day count"),
@@ -124,24 +124,24 @@ fn sets(
             .run()
     })?;
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for trial in &outcome.trials {
-        for pair in &trial.outcome.pairs {
-            map.entry(format!("{}:{}", trial.period, codes::label(pair.case_id)))
+    for trial in outcome.trials() {
+        for pair in trial.outcome().pairs() {
+            map.entry(format!("{}:{}", trial.period(), codes::label(pair.case_id)))
                 .or_default()
                 .push(codes::label(pair.control_id));
         }
         // Each member starts follow-up on the date of its own period.
-        for m in &trial.members {
+        for m in trial.members() {
             let person = panel
                 .iter()
-                .find(|p| p.record.id == m.id)
+                .find(|p| p.record.id == m.id())
                 .expect("in the panel");
             let row = person
                 .periods
                 .iter()
-                .find(|row| row.period == trial.period)
+                .find(|row| row.period == trial.period())
                 .expect("a row in the trial's period");
-            assert_eq!(m.follow_up_start, row.date);
+            assert_eq!(m.follow_up_start(), row.date);
         }
     }
     for controls in map.values_mut() {

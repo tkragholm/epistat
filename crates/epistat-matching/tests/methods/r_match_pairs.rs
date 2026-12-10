@@ -32,21 +32,16 @@
 //!   the stratum weights of `estimand = "ATE"`, which nearest neighbour
 //!   matching itself refuses, and agrees with them once both are normalized
 //!   when every anchor has the same number of controls.
-//! * `match.matrix`, `get_matches()` and `match_data()` are the crate's
-//!   `match_matrix`, `get_matches` and `match_data` of its pairs, and are
-//!   compared with MatchIt's: the rows and columns of the matrix, the units,
-//!   subclasses and weights of the long table, and the weights and subclass of
-//!   the matched data, with and without rescaling.
+//! * `match.matrix`, `get_matches()` and `match_data()` are the
+//!   `match_matrix`, `long_table` and `unit_table` of the pairs as a
+//!   `Matched`, and are compared with MatchIt's: the rows of the matrix, the
+//!   units, subclasses and weights of the long table, and the weights and
+//!   subclass of the matched data, with and without rescaling.
 //!
 //! Weights in the file are rounded to 12 decimals, so they are compared to an
 //! absolute 1e-12 (half a unit in the last place is 5e-13, and the crate's
 //! weights are sums of a few reciprocals of small integers, exact to about
 //! 1e-16).
-
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 
 use crate::codes;
 use crate::r_reference;
@@ -54,12 +49,13 @@ use crate::r_reference;
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
-use epistat_matching::DeterministicSelection;
-use epistat_matching::MatchWeightMethod;
+use epistat_matching::engine::DeterministicSelection;
+use epistat_matching::engine::MatchWeightMethod;
 use epistat_matching::constraints::caliper_on_field;
-use epistat_matching::output::{MatchDataOptions, Units, get_matches, match_data, match_matrix};
-use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio};
-use epistat_matching::{UnitRole, UnitWeightSet};
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::{MatchRole, Matched};
+use epistat_matching::engine::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, MatchedPair};
+use epistat_matching::engine::UnitWeightSet;
 use epistat_testkit::Tolerance;
 use r_reference::{Versions, reference as load_reference};
 use serde::Deserialize;
@@ -139,7 +135,7 @@ fn reference() -> Reference {
 }
 
 fn records(scenario: &Scenario, focal_value: u8) -> (Vec<usize>, Vec<BaseRecord>, Vec<BaseRecord>) {
-    let birth_date = Day::from_civil(2000, 1, 1).expect("valid date");
+    let birth_date = Day::civil(2000, 1, 1).expect("valid date");
     let mut focal_idx = Vec::new();
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
@@ -161,7 +157,7 @@ fn records(scenario: &Scenario, focal_value: u8) -> (Vec<usize>, Vec<BaseRecord>
     (focal_idx, anchors, candidates)
 }
 
-fn run_ours(run: &Run, anchors: &[BaseRecord], candidates: &[BaseRecord]) -> MatchOutcome {
+fn run_ours(run: &Run, anchors: &[BaseRecord], candidates: &[BaseRecord]) -> PassOutcome {
     let calipers: Vec<_> = run.caliper.as_object().map_or_default(|map| {
         map.iter()
             .map(|(name, window)| {
@@ -180,28 +176,40 @@ fn run_ours(run: &Run, anchors: &[BaseRecord], candidates: &[BaseRecord]) -> Mat
         .expect("a valid job")
 }
 
-/// The units of a run in row order, with the focal group as anchors.
-fn units_of(scenario: &Scenario, focal_value: u8) -> Units {
-    Units::new(
-        (1..=scenario.treat.len()).map(codes::number).collect(),
-        scenario.treat.iter().map(|t| *t == focal_value).collect(),
-    )
-    .expect("row numbers are unique")
+/// The pairs as a `Matched` on the rows of the scenario, 0 for unit 1.
+fn matched_of(outcome: &PassOutcome, n: usize) -> Matched {
+    let row = |id: u32| u32::try_from(codes::unnumber(id) - 1).expect("a row");
+    let pairs = outcome
+        .pairs()
+        .iter()
+        .map(|pair| MatchedPair::new(row(pair.case_id), row(pair.control_id)))
+        .collect();
+    // Labels of one width sort in row order, so a label's position is its row.
+    let labels: Vec<String> = (0..n).map(|row| format!("{row:04}")).collect();
+    Matched::from_outcome(&PassOutcome::from_pairs(pairs, Estimand::Att), &labels)
+        .expect("pairs among the rows")
 }
 
-/// The controls of each anchor in order of assignment, by anchor row, read
-/// from the crate's match matrix.
-fn rows_of(outcome: &MatchOutcome, units: &Units, ratio: usize) -> Vec<Vec<usize>> {
-    let matrix = match_matrix(outcome, units, ratio).expect("pairs are among the units");
-    assert_eq!(matrix.ncol(), ratio.max(matrix.ncol()));
-    (0..matrix.nrow())
-        .map(|row| {
-            matrix
-                .controls_of_row(row)
-                .into_iter()
-                .map(codes::unnumber)
-                .collect()
+/// The controls of each anchor in order of assignment, by anchor, read from
+/// the match matrix. An anchor left unmatched has no row in the matrix of
+/// pairs alone, so it gets an empty one.
+fn rows_of(matched: &Matched, focal_idx: &[usize], ratio: usize) -> Vec<Vec<usize>> {
+    let matrix = matched.match_matrix().expect("pairs");
+    let by_anchor: HashMap<usize, Vec<usize>> = matrix
+        .focal()
+        .iter()
+        .zip(matrix.matched())
+        .map(|(&focal, controls)| {
+            assert!(controls.len() <= ratio, "no more controls than the ratio");
+            (
+                focal as usize + 1,
+                controls.iter().map(|&row| row as usize + 1).collect(),
+            )
         })
+        .collect();
+    focal_idx
+        .iter()
+        .map(|anchor| by_anchor.get(anchor).cloned().unwrap_or_default())
         .collect()
 }
 
@@ -264,18 +272,30 @@ fn normalized_by_group(expected: &HashMap<usize, f64>, treat: &[u8]) -> HashMap<
     out
 }
 
-/// The crate's `get_matches` as (unit, subclass, weight), in the order of the
-/// table: by subclass, and in each subclass the treated unit first. The
-/// units of one group keep the order the crate lists them in, which is the
-/// order MatchIt lists them in.
-fn long_rows(outcome: &MatchOutcome, units: &Units, treat: &[u8]) -> Vec<(usize, usize, f64)> {
-    let long = get_matches(outcome, units, false).expect("pairs are among the units");
-    let mut out: Vec<(usize, usize, f64)> = (0..long.len())
-        .map(|row| {
+/// The long table as (unit, subclass, weight), in the order of the table: by
+/// subclass, and in each subclass the treated unit first. The units of one
+/// group keep the order the crate lists them in, which is the order MatchIt
+/// lists them in. Subclasses are numbered from 1, as MatchIt's.
+fn long_rows(
+    matched: &Matched,
+    treat: &[u8],
+    subclass_of_focal: &HashMap<usize, usize>,
+) -> Vec<(usize, usize, f64)> {
+    let long = matched.long_table();
+    // The sets are numbered in the order their cases first appear in the
+    // pairs, MatchIt's subclasses in the order of the focal units, so each
+    // set takes the number of its focal unit's subclass.
+    let focal_of_set: HashMap<u32, usize> = (0..long.row().len())
+        .filter(|&i| long.role()[i] == matched.focal_role())
+        .map(|i| (long.set()[i], long.row()[i] as usize + 1))
+        .collect();
+    let mut out: Vec<(usize, usize, f64)> = (0..long.row().len())
+        .map(|i| {
+            let focal = focal_of_set[&long.set()[i]];
             (
-                codes::unnumber(long.id[row]),
-                long.pair_id[row].expect("matched rows only"),
-                long.weight[row],
+                long.row()[i] as usize + 1,
+                subclass_of_focal[&focal],
+                long.weight()[i],
             )
         })
         .collect();
@@ -313,8 +333,8 @@ fn pairs_weights_and_shapes_agree_with_matchit() {
             run.scenario, run.estimand, run.exact, run.caliper, run.replace, run.ratio
         );
         let outcome = run_ours(run, &anchors, &candidates);
-        let units = units_of(scenario, focal_value);
-        let rows = rows_of(&outcome, &units, run.ratio);
+        let matched_set = matched_of(&outcome, scenario.treat.len());
+        let rows = rows_of(&matched_set, &focal_idx, run.ratio);
         tally.runs += 1;
 
         // The order of assignment, and which block of the reference the crate
@@ -346,20 +366,20 @@ fn pairs_weights_and_shapes_agree_with_matchit() {
         // Counts. MatchIt has no unique-control count, so used_controls is
         // compared with the number of distinct controls in the pairs.
         let matched = rows.iter().filter(|row| !row.is_empty()).count();
-        assert_eq!(outcome.matched_cases, matched, "{label}");
+        assert_eq!(outcome.matched_cases(), matched, "{label}");
         assert_eq!(
-            outcome.unmatched_cases,
+            outcome.unmatched_cases(),
             focal_idx.len() - matched,
             "{label}"
         );
-        tally.unmatched_cases += outcome.unmatched_cases;
+        tally.unmatched_cases += outcome.unmatched_cases();
         tally.shortfall_anchors += rows
             .iter()
             .filter(|row| !row.is_empty() && row.len() < run.ratio)
             .count();
         let distinct: HashSet<usize> = rows.iter().flatten().copied().collect();
         assert_eq!(
-            outcome.used_controls,
+            outcome.used_controls(),
             distinct.len(),
             "{label}: used_controls"
         );
@@ -445,34 +465,36 @@ fn pairs_weights_and_shapes_agree_with_matchit() {
             focal_idx.len(),
             "{label}: one row per anchor"
         );
-        let matrix = match_matrix(&outcome, &units, run.ratio).expect("matrix");
-        assert_eq!(matrix.ncol(), run.ratio, "{label}: columns");
+        let matrix = matched_set.match_matrix().expect("matrix");
+        let with_controls: Vec<usize> = focal_idx
+            .iter()
+            .zip(&rows)
+            .filter(|(_, controls)| !controls.is_empty())
+            .map(|(anchor, _)| *anchor)
+            .collect();
         assert_eq!(
             matrix
-                .case_id
+                .focal()
                 .iter()
-                .map(|&id| codes::unnumber(id))
+                .map(|&row| row as usize + 1)
                 .collect::<Vec<_>>(),
-            focal_idx,
+            with_controls,
             "{label}: anchors in input order"
+        );
+        assert_eq!(
+            matched_set.sample_sizes().focal().matched(),
+            with_controls.len(),
+            "{label}: matched anchors"
         );
 
         // match_data(): the matched units with their weights and subclass.
+        let table = matched_set.unit_table();
+        let reused = rows.iter().flatten().count() > distinct.len();
         for normalize in [false, true] {
-            let data = match_data(
-                &outcome,
-                &units,
-                MatchDataOptions {
-                    normalize,
-                    replacement: run.replace,
-                    ..MatchDataOptions::default()
-                },
-            )
-            .expect("match data");
-            let wanted = if normalize {
-                &expected.norm
+            let (wanted, weights) = if normalize {
+                (&expected.norm, table.weight_normalized())
             } else {
-                &expected.raw
+                (&expected.raw, table.weight())
             };
             let reference: HashMap<usize, f64> = expected
                 .idx
@@ -482,7 +504,7 @@ fn pairs_weights_and_shapes_agree_with_matchit() {
                 .filter(|(_, weight)| *weight > 0.0)
                 .collect();
             let units_in_order: Vec<usize> =
-                data.id.iter().map(|&id| codes::unnumber(id)).collect();
+                table.row().iter().map(|&row| row as usize + 1).collect();
             assert!(
                 units_in_order.windows(2).all(|pair| pair[0] < pair[1]),
                 "{label}: match_data keeps the order of the data"
@@ -494,48 +516,73 @@ fn pairs_weights_and_shapes_agree_with_matchit() {
             );
             for (row, unit) in units_in_order.iter().enumerate() {
                 assert!(
-                    WEIGHT_TOLERANCE.accepts(data.weight[row], reference[unit]),
+                    WEIGHT_TOLERANCE.accepts(weights[row], reference[unit]),
                     "{label}: match_data weight of unit {unit}"
                 );
                 let expected_role = if scenario.treat[*unit - 1] == focal_value {
-                    UnitRole::Case
+                    MatchRole::Case
                 } else {
-                    UnitRole::Control
+                    MatchRole::Control
                 };
-                assert_eq!(data.role[row], expected_role, "{label}: role");
+                assert_eq!(table.role()[row], expected_role, "{label}: role");
             }
-            if run.replace {
+            // A control in two sets makes the match one with replacement,
+            // which has no subclass, as MatchIt gives none.
+            if reused {
                 assert!(
-                    data.subclass.iter().all(Option::is_none),
+                    table.set().iter().all(Option::is_none),
                     "{label}: no subclass with replacement"
                 );
             }
-            if let (Some(subclass_idx), Some(subclass)) =
-                (&expected.subclass_idx, &expected.subclass)
+            if let (Some(subclass_idx), Some(subclass), false) =
+                (&expected.subclass_idx, &expected.subclass, run.replace)
             {
                 let reference_subclass: HashMap<usize, usize> = subclass_idx
                     .iter()
                     .copied()
                     .zip(subclass.iter().copied())
                     .collect();
+                // The sets of the bridge are numbered in the order their
+                // cases first appear in the pairs, MatchIt's subclasses in
+                // the order of the treated units, so the two must be the
+                // same partition: one subclass for each set and back.
+                let mut theirs_of: HashMap<u32, usize> = HashMap::new();
+                let mut ours_of: HashMap<usize, u32> = HashMap::new();
                 for (row, unit) in units_in_order.iter().enumerate() {
-                    // MatchIt gives no subclass with replacement.
-                    let want = if run.replace {
-                        None
-                    } else {
-                        reference_subclass.get(unit).copied()
-                    };
-                    assert_eq!(data.subclass[row], want, "{label}: subclass of unit {unit}");
+                    let ours = table.set()[row];
+                    let theirs = reference_subclass.get(unit).copied();
+                    assert_eq!(
+                        ours.is_some(),
+                        theirs.is_some(),
+                        "{label}: unit {unit} in a subclass"
+                    );
+                    if let (Some(ours), Some(theirs)) = (ours, theirs) {
+                        assert_eq!(
+                            *theirs_of.entry(ours).or_insert(theirs),
+                            theirs,
+                            "{label}: subclass of unit {unit}"
+                        );
+                        assert_eq!(
+                            *ours_of.entry(theirs).or_insert(ours),
+                            ours,
+                            "{label}: set of unit {unit}"
+                        );
+                    }
                 }
             }
         }
 
         // get_matches(): rebuilt from the pairs when the pairs are MatchIt's.
         if let (Some(long), None) = (&run.get_matches, &run.sequential) {
-            let rebuilt = long_rows(&outcome, &units, &scenario.treat);
             let mut theirs: Vec<(usize, usize, f64)> = (0..long.id.len())
                 .map(|row| (long.id[row], long.subclass[row], long.weights[row]))
                 .collect();
+            let subclass_of_focal: HashMap<usize, usize> = theirs
+                .iter()
+                .filter(|(unit, _, _)| scenario.treat[*unit - 1] == focal_value)
+                .map(|&(unit, subclass, _)| (unit, subclass))
+                .collect();
+            let rebuilt = long_rows(&matched_set, &scenario.treat, &subclass_of_focal);
             theirs.sort_by_key(|(unit, subclass, _)| {
                 (*subclass, std::cmp::Reverse(scenario.treat[*unit - 1]))
             });

@@ -59,9 +59,7 @@
 use crate::r_reference;
 
 use epistat_core::Seed;
-use epistat_matching::{
-    BalanceMeasure, GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, LossRule,
-};
+use epistat_matching::engine::{BalanceMeasure, GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, LossRule};
 use epistat_testkit::{POOLS, assert_same_on_pools, assert_within_standard_errors};
 use r_reference::{Versions, reference as load_reference};
 use serde::{Deserialize, Deserializer};
@@ -291,15 +289,9 @@ fn fit_of(name: &str) -> GeneticFit {
     let base = GeneticFit::default();
     match name {
         "pvals" => base,
-        "pvals_minimum" => GeneticFit {
-            loss: LossRule::Minimum,
-            ..base
-        },
-        "pvals_no_ks" => GeneticFit { ks: false, ..base },
-        "pvals_unpaired" => GeneticFit {
-            paired: false,
-            ..base
-        },
+        "pvals_minimum" => base.with_loss(LossRule::Minimum),
+        "pvals_no_ks" => base.with_ks(false),
+        "pvals_unpaired" => base.with_paired(false),
         "qqmean.mean" => measure(BalanceMeasure::QqMeanMean),
         "qqmean.max" => measure(BalanceMeasure::QqMeanMax),
         "qqmax.mean" => measure(BalanceMeasure::QqMaxMean),
@@ -311,10 +303,7 @@ fn fit_of(name: &str) -> GeneticFit {
 }
 
 fn measure(measure: BalanceMeasure) -> GeneticFit {
-    GeneticFit {
-        measure,
-        ..GeneticFit::default()
-    }
+    GeneticFit::default().with_measure(measure)
 }
 
 /// See the module documentation for the bound.
@@ -350,7 +339,7 @@ fn pairs_for_given_weights_equal_matchit() {
         let problem = problem(sc, run, &order);
         let matches = problem.match_pairs(&run.weights).unwrap();
         let mut ours: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for (f, c) in matches.focal.iter().zip(&matches.control) {
+        for (f, c) in matches.focal().iter().zip(matches.control()) {
             ours.entry(f + 1).or_default().push(c + 1);
         }
         for (treated, row) in run.treated.iter().zip(&run.matchit) {
@@ -367,7 +356,7 @@ fn pairs_for_given_weights_equal_matchit() {
         }
         assert!(ours.is_empty(), "run {k}: pairs for units MatchIt left out");
         // Weights are the reciprocal of the controls of a focal unit.
-        for w in &matches.weight {
+        for w in matches.weight() {
             assert!(*w > 0.0 && *w <= 1.0);
         }
     }
@@ -424,25 +413,25 @@ fn kolmogorov_smirnov_equals_ks_test() {
     let mut worst_asymptotic: f64 = 0.0;
     let bound = r_limit_error_bound() + LOSS_BOUND;
     for (k, case) in reference.ks.iter().enumerate() {
-        let test = epistat_epi::balance::ks_test(&case.x, &case.y).unwrap();
-        let gap = (test.p_value - case.p).abs();
+        let test = epistat_epi::engine::balance::ks_test(&case.x, &case.y).unwrap();
+        let gap = (test.p_value() - case.p).abs();
         assert!(
-            (test.statistic - case.d).abs() <= 1e-15,
+            (test.statistic() - case.d).abs() <= 1e-15,
             "case {k}: statistic {} against {}",
-            test.statistic,
+            test.statistic(),
             case.d
         );
         assert_eq!(
-            test.exact,
+            test.is_exact(),
             case.x.len() * case.y.len() < 10_000,
             "case {k}: exact or asymptotic"
         );
-        if test.exact {
+        if test.is_exact() {
             worst_exact = worst_exact.max(gap);
             assert!(
                 gap <= LOSS_BOUND,
                 "case {k}: p {} against {}",
-                test.p_value,
+                test.p_value(),
                 case.p
             );
         } else {
@@ -450,7 +439,7 @@ fn kolmogorov_smirnov_equals_ks_test() {
             assert!(
                 gap <= bound,
                 "case {k}: p {} against {}",
-                test.p_value,
+                test.p_value(),
                 case.p
             );
         }
@@ -468,7 +457,7 @@ fn r_asymptotic_p_value_is_off_below_one() {
     let mut worst_r: f64 = 0.0;
     for case in &reference.limit {
         // The crate: the series to rounding.
-        let ours = epistat_epi::balance::kolmogorov_upper(case.x).clamp(0.0, 1.0);
+        let ours = epistat_epi::engine::balance::kolmogorov_upper(case.x).clamp(0.0, 1.0);
         assert!(
             (ours - case.series).abs() <= 1e-14,
             "x {}: {ours} against the series {}",
@@ -508,10 +497,7 @@ fn bootstrap_p_values_agree_in_distribution() {
     let sc = scenario(&reference, &run.scenario);
     let order: Vec<usize> = run.order.iter().map(|i| i - 1).collect();
     let problem = problem(sc, run, &order);
-    let fit = GeneticFit {
-        bootstrap: 500,
-        ..GeneticFit::default()
-    };
+    let fit = GeneticFit::default().with_bootstrap(500);
     let ours: Vec<Vec<f64>> = (0..30)
         .map(|seed| {
             problem
@@ -581,7 +567,7 @@ fn search_is_as_good_as_genmatch() {
                 ..GeneticSearch::new(Seed(seed))
             };
             let outcome = problem.search(&fit, &search).unwrap();
-            ours.push(outcome.loss.values().to_vec());
+            ours.push(outcome.loss().values().to_vec());
         }
         let start = problem
             .loss(&vec![1.0; problem.variables()], &fit, Seed(0))
@@ -661,10 +647,7 @@ fn search_does_not_depend_on_threads() {
         losses: Vec::new(),
     };
     let problem = problem(sc, &run, &order);
-    let fit = GeneticFit {
-        bootstrap: 20,
-        ..GeneticFit::default()
-    };
+    let fit = GeneticFit::default().with_bootstrap(20);
     assert_same_on_pools(&POOLS, || {
         let outcome = problem
             .search(
@@ -678,10 +661,10 @@ fn search_does_not_depend_on_threads() {
                 },
             )
             .unwrap();
-        let mut out = outcome.weights.clone();
-        out.extend_from_slice(outcome.loss.values());
-        out.extend(outcome.matches.control.iter().map(|&c| c as f64));
-        out.push(outcome.evaluations as f64);
+        let mut out = outcome.weights().to_vec();
+        out.extend_from_slice(outcome.loss().values());
+        out.extend(outcome.matches().control().iter().map(|&c| c as f64));
+        out.push(outcome.evaluations() as f64);
         out
     });
 }

@@ -39,12 +39,10 @@ use crate::r_reference;
 
 use epistat_core::Day;
 use epistat_matching::Error;
-use epistat_matching::{BaseRecord, MatchOutcome};
-use epistat_matching::{
-    DistanceCaliper, DistanceConfig, FullMatchConfig, MatchWeightMethod, MatchingCriteria,
-    OptimalRequest, PairDistanceMatrix,
-};
-use epistat_matching::{match_full, match_optimal};
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::BaseRecord;
+use epistat_matching::engine::{DistanceCaliper, DistanceConfig, FullMatchConfig, MatchWeightMethod, MatchingCriteria, OptimalRequest, PairDistanceMatrix};
+use epistat_matching::engine::{match_full, match_optimal};
 use rapidhash::RapidHashMap;
 
 use r_reference::{Versions, reference as load_reference};
@@ -145,7 +143,7 @@ struct Setup {
 /// The units of a run with the focal group as anchors, ids the row numbers of
 /// the data set from 1, and the distance of the scenario.
 fn setup(name: &str, scenario: &Scenario, focal: u8, caliper: Option<f64>) -> Setup {
-    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
+    let birth = Day::civil(2000, 1, 1).expect("valid date");
     let width = caliper.map(|width| DistanceCaliper::new(width).expect("non-negative caliper"));
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
@@ -177,7 +175,7 @@ fn setup(name: &str, scenario: &Scenario, focal: u8, caliper: Option<f64>) -> Se
     }
 }
 
-fn run_ours(setup: &Setup, ratio: usize, exact: bool) -> Result<MatchOutcome, Error> {
+fn run_ours(setup: &Setup, ratio: usize, exact: bool) -> Result<PassOutcome, Error> {
     let criteria = MatchingCriteria {
         match_ratio: ratio,
         required_strata: if exact {
@@ -195,9 +193,9 @@ fn row(id: u32) -> usize {
     codes::unnumber(id)
 }
 
-fn pairs_of(outcome: &MatchOutcome) -> BTreeSet<(usize, usize)> {
+fn pairs_of(outcome: &PassOutcome) -> BTreeSet<(usize, usize)> {
     outcome
-        .pairs
+        .pairs()
         .iter()
         .map(|pair| (row(pair.case_id), row(pair.control_id)))
         .collect()
@@ -259,7 +257,7 @@ fn check_total(label: &str, ours: f64, r_total: f64, pairs: usize, r_epsilon: f6
     );
 }
 
-fn check_weights(label: &str, outcome: &MatchOutcome, scenario: &Scenario, expected: &[f64]) {
+fn check_weights(label: &str, outcome: &PassOutcome, scenario: &Scenario, expected: &[f64]) {
     let weights = outcome
         .match_weights(MatchWeightMethod::CaseUnitControlFractional)
         .normalized();
@@ -441,12 +439,12 @@ fn a_distance_matrix_gives_the_pairs_and_subclasses_of_its_distance() {
         let case_ids: Vec<u32> = on_vectors
             .anchors
             .iter()
-            .map(epistat_matching::MatchingRecord::id)
+            .map(epistat_matching::engine::MatchingRecord::id)
             .collect();
         let control_ids: Vec<u32> = on_vectors
             .candidates
             .iter()
-            .map(epistat_matching::MatchingRecord::id)
+            .map(epistat_matching::engine::MatchingRecord::id)
             .collect();
         let point = |id: u32| {
             let row = row(id) - 1;

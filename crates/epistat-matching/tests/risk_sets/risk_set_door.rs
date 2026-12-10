@@ -5,13 +5,10 @@
 use crate::common;
 
 use common::{cohort, door_cohort, two_pass_options};
-use epistat_core::Day;
-use epistat_core::{Classify, Seed};
+use epistat_core::{Classify, Concept, Day, Seed};
 use epistat_matching::risk_set::{self, AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio};
-use epistat_matching::{
-    CaliperMissing, ColumnKind, Constraint, DateCol, Error, Matched, RiskSetCohort, Unmatched,
-    UnmatchedUnit,
-};
+use epistat_matching::{CaliperMissing, Constraint, Error, Matched, Unmatched, UnmatchedUnit};
+use epistat_matching::engine::{ColumnKind, DateCol, RiskSetCohort};
 
 /// Ten people born in 2010: two cases indexed in 2012 and eight others, all
 /// in municipality 101, with a parent year that p08 and p09 lack.
@@ -20,10 +17,10 @@ fn small(sex: &[Option<&str>]) -> RiskSetCohort {
         "c1", "c2", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10",
     ];
     let birth: Vec<Day> = (0..10)
-        .map(|i| Day::from_civil(2010, 1, 1 + i).expect("valid date"))
+        .map(|i| Day::civil(2010, 1, 1 + i).expect("valid date"))
         .collect();
     let index: Vec<Option<Day>> = (0..10)
-        .map(|i| (i < 2).then(|| Day::from_civil(2012, 6, 1).expect("valid date")))
+        .map(|i| (i < 2).then(|| Day::civil(2012, 6, 1).expect("valid date")))
         .collect();
     let municipality = ["101"; 10];
     let parent: Vec<Option<f64>> = (0..10).map(|i| (i < 7).then_some(1980.0)).collect();
@@ -67,7 +64,7 @@ fn a_column_the_cohort_lacks_is_refused_with_the_names_it_has() {
             ],
         }
     );
-    assert_eq!(error.code(), "matching.unknown_column");
+    assert_eq!(error.code(), Concept::NoColumn);
     let caliper = Options {
         constraints: vec![Constraint::within("father_year", 1.0)],
         ..base()
@@ -127,7 +124,7 @@ fn a_ratio_of_zero_is_refused() {
                 ..
             }
         ));
-        assert_eq!(error.code(), "matching.option");
+        assert_eq!(error.code(), Concept::Domain);
     }
 }
 
@@ -221,7 +218,7 @@ fn a_caliper_no_case_has_a_value_of_leaves_every_case_unmatched() {
     let ids = ["c1", "p2", "p3"];
     let birth = [0_i64, 1, 2];
     let index = [Some(800_i64), None, None];
-    let refused = Unmatched::Refused(epistat_matching::ConstraintReason::CaliperExceeded);
+    let refused = Unmatched::Refused(epistat_matching::engine::ConstraintReason::CaliperExceeded);
     for parent in [[None, Some(1.0), Some(2.0)], [None; 3]] {
         let cohort = RiskSetCohort::builder(&ids, DateCol::unix_days(&birth[..]))
             .index_date(DateCol::unix_days(&index[..]))
@@ -245,9 +242,9 @@ fn a_caliper_no_case_has_a_value_of_leaves_every_case_unmatched() {
             );
             if parent[1].is_some() || on_missing == CaliperMissing::Refuse {
                 assert_eq!(matched.unmatched().len(), 1);
-                assert_eq!(matched.unmatched()[0].reason, refused);
-                assert_eq!(matched.unmatched()[0].pass, Some(0));
-                assert_eq!(matched.passes()[0].unmatched, 1);
+                assert_eq!(matched.unmatched()[0].reason(), &refused);
+                assert_eq!(matched.unmatched()[0].pass(), Some(0));
+                assert_eq!(matched.passes()[0].unmatched(), 1);
             } else {
                 // Two nulls agree under MatchMissing.
                 assert_eq!(matched.unmatched(), []);
@@ -279,7 +276,7 @@ fn the_defaults_ignore_dates_and_ages() {
         .build()
         .expect("a valid cohort");
     let matched = run(&cohort, &base()).expect("a valid match");
-    assert_eq!(matched.sets().next().map(|set| set.controls.len()), Some(2));
+    assert_eq!(matched.sets().next().map(|set| set.controls().len()), Some(2));
     let window = Options {
         constraints: vec![Constraint::birth_window(30)],
         ..base()
@@ -287,8 +284,8 @@ fn the_defaults_ignore_dates_and_ages() {
     let matched = run(&cohort, &window).expect("a valid match");
     assert_eq!(matched.n_sets(), 0);
     assert_eq!(
-        matched.unmatched()[0].reason,
-        Unmatched::NoCandidateInBirthWindow
+        matched.unmatched()[0].reason(),
+        &Unmatched::NoCandidateInBirthWindow
     );
 }
 
@@ -305,7 +302,7 @@ fn a_run_with_no_case_attempted_says_so_first() {
         matched
             .unmatched()
             .iter()
-            .all(|unit| unit.reason == Unmatched::OverAgeLimit && unit.pass.is_none())
+            .all(|unit| *unit.reason() == Unmatched::OverAgeLimit && unit.pass().is_none())
     );
     let text = matched.to_string();
     assert!(
@@ -334,34 +331,31 @@ fn every_case_is_matched_or_listed_with_its_pass() {
         matched
             .unmatched()
             .iter()
-            .any(|unit| unit.reason == Unmatched::OverAgeLimit)
+            .any(|unit| *unit.reason() == Unmatched::OverAgeLimit)
     );
     assert!(
         matched
             .unmatched()
             .iter()
-            .any(|unit| unit.reason != Unmatched::OverAgeLimit && unit.pass == Some(1))
+            .any(|unit| *unit.reason() != Unmatched::OverAgeLimit && unit.pass() == Some(1))
     );
     let [first, second] = matched.passes() else {
         panic!("two passes");
     };
-    assert!(first.ran && second.ran);
-    assert_eq!(second.cases, first.unmatched);
-    assert_eq!(first.seed, Some(Seed(epistat_rng::replicate_seed(5, 0))));
-    assert_eq!(second.seed, Some(Seed(epistat_rng::replicate_seed(5, 1))));
+    assert!(first.ran() && second.ran());
+    assert_eq!(second.cases(), first.unmatched());
+    assert_eq!(first.seed(), Some(epistat_rng::replicate_seed(Seed(5), 0)));
+    assert_eq!(second.seed(), Some(epistat_rng::replicate_seed(Seed(5), 1)));
     // A control is drawn once across both passes.
     let table = matched.pair_table().expect("risk sets are pairs");
-    let mut controls = table.control.clone();
+    let mut controls = table.control().to_vec();
     controls.sort_unstable();
     controls.dedup();
     assert_eq!(controls.len(), table.len());
     for set in matched.sets() {
-        assert!((1..=4).contains(&set.controls.len()) && set.controls.len() != 3);
+        assert!((1..=4).contains(&set.controls().len()) && set.controls().len() != 3);
     }
-    let days = table
-        .index_day
-        .as_ref()
-        .expect("risk-set pairs carry a day");
+    let days = table.index_day().expect("risk-set pairs carry a day");
     let text = matched.to_string();
     assert!(
         text.starts_with("Risk-set matching: 2 passes, ratio 4 then 2 then 1, controls drawn once"),
@@ -378,12 +372,12 @@ fn controls_may_repeat_with_replacement() {
     let people = cohort(2_000, 150, 4, 42);
     let cohort = door_cohort(&people, true, false);
     let options = Options {
-        controls: ControlReuse::Replace,
+        control_reuse: ControlReuse::Replace,
         ..two_pass_options(9, false, PassSeeds::Replicate)
     };
     let matched = run(&cohort, &options).expect("a valid match");
     let table = matched.pair_table().expect("risk sets are pairs");
-    let mut controls = table.control.clone();
+    let mut controls = table.control().to_vec();
     controls.sort_unstable();
     controls.dedup();
     assert!(controls.len() < table.len(), "no control was drawn twice");
@@ -403,7 +397,7 @@ fn the_second_pass_does_not_run_when_the_first_matches_every_case() {
     let [first, second] = matched.passes() else {
         panic!("two passes");
     };
-    assert!(first.ran && !second.ran);
+    assert!(first.ran() && !second.ran());
     assert!(matched.to_string().contains("not run, no case left"));
 }
 
@@ -429,20 +423,20 @@ fn a_case_outside_common_support_is_listed_as_discarded() {
         .expect("a valid cohort");
     let options = Options {
         score: Some("score".to_string()),
-        common_support: Some(epistat_matching::CommonSupport::Treated),
+        common_support: Some(epistat_matching::engine::CommonSupport::Treated),
         ..base()
     };
     let matched = run(&cohort, &options).expect("a valid match");
     assert_eq!(matched.n_sets(), 1);
-    assert_eq!(matched.sets().next().map(|set| set.focal), Some(1));
+    assert_eq!(matched.sets().next().map(|set| set.focal()), Some(1));
     let [unit] = matched.unmatched() else {
         panic!("one case unmatched");
     };
     assert_eq!(
-        (unit.row, &unit.reason, unit.pass),
+        (unit.row(), unit.reason(), unit.pass()),
         (0, &Unmatched::Discarded, Some(0))
     );
-    assert_eq!(matched.passes()[0].discarded, 1);
+    assert_eq!(matched.passes()[0].discarded(), 1);
     let score_kind = Options {
         score: Some("missing".to_string()),
         ..options
@@ -481,7 +475,7 @@ fn reasons(cohort: &RiskSetCohort, options: &Options) -> [Vec<(u32, Unmatched)>;
             .expect("a valid match")
             .unmatched()
             .iter()
-            .map(|unit| (unit.row, unit.reason.clone()))
+            .map(|unit| (unit.row(), unit.reason().clone()))
             .collect()
     })
 }
@@ -579,7 +573,7 @@ fn the_summary_tallies_the_unmatched_by_reason_in_words() {
         "{text}"
     );
     assert_eq!(
-        Unmatched::Refused(epistat_matching::ConstraintReason::CaliperExceeded).to_string(),
+        Unmatched::Refused(epistat_matching::engine::ConstraintReason::CaliperExceeded).to_string(),
         "refused by a caliper"
     );
     assert_eq!(
@@ -613,7 +607,7 @@ proptest::proptest! {
         options.age_limit = age_limit.map(AgeLimit::civil_years);
         options.score = score.then(|| "parent_year".to_string());
         if replace {
-            options.controls = ControlReuse::Replace;
+            options.control_reuse = ControlReuse::Replace;
         }
         let matched = run(&cohort, &options);
         proptest::prop_assert!(matched.is_ok(), "{:?}", matched.err());
@@ -627,8 +621,8 @@ proptest::proptest! {
         let mut seen = vec![false; people.len()];
         for row in matched
             .sets()
-            .map(|set| set.focal)
-            .chain(matched.unmatched().iter().map(|unit| unit.row))
+            .map(|set| set.focal())
+            .chain(matched.unmatched().iter().map(|unit| unit.row()))
         {
             proptest::prop_assert!(!seen[row as usize], "row {} twice", row);
             seen[row as usize] = true;

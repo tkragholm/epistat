@@ -35,9 +35,10 @@ use crate::r_reference;
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
-use epistat_matching::{BaseRecord, MatchJob, MatchOutcome};
-use epistat_matching::{DistanceCaliper, DistanceConfig, MatchWeightMethod};
-use epistat_matching::{MatchOrder, VariableRatio};
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{BaseRecord, MatchJob};
+use epistat_matching::engine::{DistanceCaliper, DistanceConfig, MatchWeightMethod};
+use epistat_matching::engine::{MatchOrder, VariableRatio};
 use epistat_testkit::Tolerance;
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use rapidhash::RapidHashMap;
@@ -116,7 +117,7 @@ fn reference() -> Reference {
 }
 
 fn birth() -> Day {
-    Day::from_civil(2000, 1, 1).expect("valid date")
+    Day::civil(2000, 1, 1).expect("valid date")
 }
 
 fn split(scenario: &Scenario, focal: u8) -> (Vec<usize>, Vec<BaseRecord>, Vec<BaseRecord>) {
@@ -177,7 +178,7 @@ fn order_of(name: &str) -> MatchOrder {
     }
 }
 
-fn run_ours(scenario: &Scenario, spec: &Spec) -> (Vec<usize>, MatchOutcome) {
+fn run_ours(scenario: &Scenario, spec: &Spec) -> (Vec<usize>, PassOutcome) {
     let focal = u8::from(spec.estimand != "ATC");
     let (focal_rows, anchors, candidates) = split(scenario, focal);
     // The caliper is on the score, in standard deviations of the score over
@@ -211,9 +212,9 @@ fn run_ours(scenario: &Scenario, spec: &Spec) -> (Vec<usize>, MatchOutcome) {
     (focal_rows, job.run().expect("a valid job"))
 }
 
-fn rows_of(outcome: &MatchOutcome, focal_rows: &[usize]) -> Vec<Vec<usize>> {
+fn rows_of(outcome: &PassOutcome, focal_rows: &[usize]) -> Vec<Vec<usize>> {
     let mut by_anchor: HashMap<usize, Vec<usize>> = HashMap::new();
-    for pair in &outcome.pairs {
+    for pair in outcome.pairs() {
         by_anchor
             .entry(codes::unnumber(pair.case_id))
             .or_default()

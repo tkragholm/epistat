@@ -10,9 +10,9 @@
 use crate::codes;
 
 use epistat_core::Day;
-use epistat_matching::BaseRecord;
-use epistat_matching::{DistanceConfig, MatchingCriteria, OptimalRequest};
-use epistat_matching::{FineBalance, match_fine_balance};
+use epistat_matching::engine::BaseRecord;
+use epistat_matching::engine::{DistanceConfig, MatchingCriteria, OptimalRequest};
+use epistat_matching::engine::{FineBalance, match_fine_balance};
 use rapidhash::RapidHashMap;
 
 struct Rng(u64);
@@ -72,7 +72,7 @@ fn assign(
 #[test]
 fn matches_exhaustive_search() {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    let birth = Day::from_civil(2000, 1, 1).expect("date");
+    let birth = Day::civil(2000, 1, 1).expect("date");
     for case in 0..60 {
         let k = 1 + case % 2;
         let (na, nc) = (4, 5 + 2 * k);
@@ -137,15 +137,15 @@ fn matches_exhaustive_search() {
             }
         }
         let best = best.expect("an assignment");
-        let levels = &got.levels;
+        let levels = &got.levels();
         assert_eq!(
             (levels[0].total_deviation(), levels[1].total_deviation()),
             (best.0, best.1),
             "case {case}"
         );
         let total: f64 = got
-            .outcome
-            .pairs
+            .outcome()
+            .pairs()
             .iter()
             .map(|p| {
                 let a: usize = codes::unnumber(p.case_id);

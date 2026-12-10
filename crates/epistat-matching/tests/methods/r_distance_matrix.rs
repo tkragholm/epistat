@@ -27,9 +27,10 @@ use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::Error;
-use epistat_matching::{BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio};
-use epistat_matching::{DistanceCaliper, DistanceConfig, InvalidCriteriaReason};
-use epistat_matching::{MatchOrder, PairDistanceMatrix};
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio};
+use epistat_matching::engine::{DistanceCaliper, DistanceConfig, InvalidCriteriaReason};
+use epistat_matching::engine::{MatchOrder, PairDistanceMatrix};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
@@ -83,7 +84,7 @@ fn reference() -> Reference {
 fn record(row: usize) -> BaseRecord {
     BaseRecord::new(
         codes::number(row),
-        Day::from_civil(2000, 1, 1).expect("valid date"),
+        Day::civil(2000, 1, 1).expect("valid date"),
     )
 }
 
@@ -135,9 +136,9 @@ fn order_of(name: &str) -> MatchOrder {
     }
 }
 
-fn rows_of(outcome: &MatchOutcome, focal_rows: &[usize]) -> Vec<Vec<usize>> {
+fn rows_of(outcome: &PassOutcome, focal_rows: &[usize]) -> Vec<Vec<usize>> {
     let mut by_anchor: HashMap<usize, Vec<usize>> = HashMap::new();
-    for pair in &outcome.pairs {
+    for pair in outcome.pairs() {
         by_anchor
             .entry(codes::unnumber(pair.case_id))
             .or_default()
@@ -228,7 +229,7 @@ fn a_pair_at_the_caliper_is_kept() {
             .with_distance_config(config)
             .run()
             .expect("a valid job")
-            .matched_cases
+            .matched_cases()
     };
     assert_eq!(count(reference.caliper_exact), 5);
     assert_eq!(count(reference.caliper_exact * (1.0 - 1e-12)), 4);
@@ -252,8 +253,8 @@ fn matrix_is_a_caliper_for_the_other_strategies() {
         .with_birth_window(BirthDateWindowDays::new(10).expect("window"))
         .run()
         .expect("a valid job");
-    assert!(!outcome.pairs.is_empty(), "no output, test is vacuous");
-    for pair in &outcome.pairs {
+    assert!(!outcome.pairs().is_empty(), "no output, test is vacuous");
+    for pair in outcome.pairs() {
         let distance = matrix
             .case_position(pair.case_id)
             .zip(matrix.control_position(pair.control_id))
@@ -273,21 +274,21 @@ fn units_outside_the_matrix_are_not_matched() {
     )
     .expect("valid");
     let anchors = [
-        BaseRecord::new(code("a"), Day::from_civil(2000, 1, 1).unwrap()),
-        BaseRecord::new(code("z"), Day::from_civil(2000, 1, 1).unwrap()),
+        BaseRecord::new(code("a"), Day::civil(2000, 1, 1).unwrap()),
+        BaseRecord::new(code("z"), Day::civil(2000, 1, 1).unwrap()),
     ];
     let candidates = [
-        BaseRecord::new(code("x"), Day::from_civil(2000, 1, 1).unwrap()),
-        BaseRecord::new(code("w"), Day::from_civil(2000, 1, 1).unwrap()),
+        BaseRecord::new(code("x"), Day::civil(2000, 1, 1).unwrap()),
+        BaseRecord::new(code("w"), Day::civil(2000, 1, 1).unwrap()),
     ];
     let outcome = MatchJob::new_standard(&anchors, &candidates, Seed(0))
         .with_nearest()
         .with_distance_config(DistanceConfig::matrix(matrix.clone(), None))
         .run()
         .expect("a valid job");
-    assert_eq!(outcome.pairs.len(), 1);
-    assert_eq!(outcome.pairs[0].case_id, code("a"));
-    assert_eq!(outcome.pairs[0].control_id, code("x"));
+    assert_eq!(outcome.pairs().len(), 1);
+    assert_eq!(outcome.pairs()[0].case_id, code("a"));
+    assert_eq!(outcome.pairs()[0].control_id, code("x"));
     let (rows, columns) = matrix.positions_of(&anchors, &candidates);
     assert_eq!(rows, vec![Some(0), None]);
     assert_eq!(columns, vec![Some(0), None]);

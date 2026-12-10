@@ -33,11 +33,10 @@ use codes::code;
 
 use epistat_core::Day;
 use epistat_matching::Error;
-use epistat_matching::{
-    BalanceLevel, BalanceMode, FineBalance, FineBalanceOutcome, match_fine_balance,
-};
-use epistat_matching::{BaseRecord, MatchOutcome};
-use epistat_matching::{DistanceCaliper, DistanceConfig, MatchingCriteria, OptimalRequest};
+use epistat_matching::engine::{BalanceLevel, BalanceMode, FineBalance, FineBalanceOutcome, match_fine_balance};
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::BaseRecord;
+use epistat_matching::engine::{DistanceCaliper, DistanceConfig, MatchingCriteria, OptimalRequest};
 use epistat_testkit::load_json;
 use r_reference::Versions;
 use rapidhash::RapidHashMap;
@@ -91,7 +90,7 @@ struct Run {
 }
 
 fn record(id: u32, units: &Units, i: usize) -> BaseRecord {
-    let mut record = BaseRecord::new(id, Day::from_civil(2000, 1, 1).expect("date"));
+    let mut record = BaseRecord::new(id, Day::civil(2000, 1, 1).expect("date"));
     for (key, values) in [("a", &units.a), ("b", &units.b), ("s", &units.s)] {
         record.strata.insert(key.to_string(), values[i].clone());
     }
@@ -133,9 +132,9 @@ fn run_ours(run: &Run, mode: BalanceMode) -> Result<FineBalanceOutcome, Error> {
     match_fine_balance(&anchors, &candidates, &request, &balance)
 }
 
-fn pairs_of(outcome: &MatchOutcome) -> BTreeSet<(usize, usize)> {
+fn pairs_of(outcome: &PassOutcome) -> BTreeSet<(usize, usize)> {
     outcome
-        .pairs
+        .pairs()
         .iter()
         .map(|pair| {
             (
@@ -173,15 +172,15 @@ fn balance_tables_totals_and_pairs_match_rcbalance() {
             assert!(
                 matches!(got, Err(Error::Infeasible { .. })),
                 "{label}: R found no match but the crate gave {:?}",
-                got.map(|o| o.outcome.pairs.len())
+                got.map(|o| o.outcome().pairs().len())
             );
             errors += 1;
             continue;
         }
         let ours = got.unwrap_or_else(|error| panic!("{label}: {error}"));
         let r_levels = run.levels.as_ref().expect("levels");
-        assert_eq!(ours.levels.len(), r_levels.len(), "{label}: levels");
-        for (depth, (mine, theirs)) in ours.levels.iter().zip(r_levels).enumerate() {
+        assert_eq!(ours.levels().len(), r_levels.len(), "{label}: levels");
+        for (depth, (mine, theirs)) in ours.levels().iter().zip(r_levels).enumerate() {
             assert_eq!(mine.keys, theirs.keys, "{label}: keys of level {depth}");
             assert_eq!(
                 mine.categories.len(),
@@ -215,7 +214,7 @@ fn balance_tables_totals_and_pairs_match_rcbalance() {
             );
         }
 
-        let pairs = pairs_of(&ours.outcome);
+        let pairs = pairs_of(&ours.outcome());
         let r_matches = run.matches.as_ref().expect("matches");
         let r_pairs: BTreeSet<(usize, usize)> = r_matches
             .iter()
@@ -259,10 +258,10 @@ fn balance_tables_totals_and_pairs_match_rcbalance() {
 
         // Exact mode reproduces a balanced match and refuses an unbalanced one.
         let exact = run_ours(run, BalanceMode::Exact);
-        let deviation: usize = ours.levels.iter().map(BalanceLevel::total_deviation).sum();
+        let deviation: usize = ours.levels().iter().map(BalanceLevel::total_deviation).sum();
         if deviation == 0 {
             let exact = exact.unwrap_or_else(|error| panic!("{label}: {error}"));
-            assert_eq!(pairs_of(&exact.outcome), pairs, "{label}: exact mode");
+            assert_eq!(pairs_of(&exact.outcome()), pairs, "{label}: exact mode");
         } else {
             assert!(
                 matches!(exact, Err(Error::Infeasible { .. })),
