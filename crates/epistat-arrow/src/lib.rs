@@ -164,17 +164,16 @@ pub fn table(batch: &RecordBatch) -> Result<Table<'_>, Error> {
 ///
 /// As [`table`].
 pub fn column<'a>(name: &str, array: &'a dyn Array) -> Result<Column<'a>, Error> {
-    read(array)
-        .map_err(|error| match error {
-            Unread::Input(error) => Error::Input(InputError::InColumn {
-                name: name.to_owned(),
-                error: Box::new(error),
-            }),
-            Unread::Type(data_type) => Error::ColumnType {
-                column: name.to_owned(),
-                data_type: data_type.to_string(),
-            },
-        })
+    read(array).map_err(|error| match error {
+        Unread::Input(error) => Error::Input(InputError::InColumn {
+            name: name.to_owned(),
+            error: Box::new(error),
+        }),
+        Unread::Type(data_type) => Error::ColumnType {
+            column: name.to_owned(),
+            data_type: data_type.to_string(),
+        },
+    })
 }
 
 /// Why one array could not be read, before the column's name is known.
@@ -265,9 +264,7 @@ where
     K::Native: TryInto<u32>,
 {
     let dictionary: &DictionaryArray<K> = array.as_dictionary::<K>();
-    let keys = widened::<K, u32>(dictionary.keys(), |key| {
-        key.try_into().unwrap_or(u32::MAX)
-    })?;
+    let keys = widened::<K, u32>(dictionary.keys(), |key| key.try_into().unwrap_or(u32::MAX))?;
     Ok(FactorCol::new(keys, levels(dictionary.values().as_ref())?)?)
 }
 
@@ -314,11 +311,7 @@ fn text(array: &dyn Array) -> Result<TextCol<'_>, InputError> {
         }
         DataType::Utf8View => {
             let array = array.as_string_view();
-            let buffers = array
-                .data_buffers()
-                .iter()
-                .map(Buffer::as_slice)
-                .collect();
+            let buffers = array.data_buffers().iter().map(Buffer::as_slice).collect();
             TextCol::from_arrow_views(array.views().inner().as_slice(), buffers, validity, offset)
         }
         _ => {
@@ -364,23 +357,38 @@ fn write(name: &str, column: Column<'_>) -> Result<ArrayRef, Error> {
     Ok(match column {
         Column::F64(col) => {
             let nulls = nulls(&col);
-            Arc::new(Float64Array::new(ScalarBuffer::from(col.into_values()), nulls))
+            Arc::new(Float64Array::new(
+                ScalarBuffer::from(col.into_values()),
+                nulls,
+            ))
         }
         Column::I32(col) => {
             let nulls = nulls(&col);
-            Arc::new(Int32Array::new(ScalarBuffer::from(col.into_values()), nulls))
+            Arc::new(Int32Array::new(
+                ScalarBuffer::from(col.into_values()),
+                nulls,
+            ))
         }
         Column::I64(col) => {
             let nulls = nulls(&col);
-            Arc::new(Int64Array::new(ScalarBuffer::from(col.into_values()), nulls))
+            Arc::new(Int64Array::new(
+                ScalarBuffer::from(col.into_values()),
+                nulls,
+            ))
         }
         Column::U32(col) => {
             let nulls = nulls(&col);
-            Arc::new(UInt32Array::new(ScalarBuffer::from(col.into_values()), nulls))
+            Arc::new(UInt32Array::new(
+                ScalarBuffer::from(col.into_values()),
+                nulls,
+            ))
         }
         Column::U64(col) => {
             let nulls = nulls(&col);
-            Arc::new(UInt64Array::new(ScalarBuffer::from(col.into_values()), nulls))
+            Arc::new(UInt64Array::new(
+                ScalarBuffer::from(col.into_values()),
+                nulls,
+            ))
         }
         Column::Bool(col) => Arc::new(col.iter().collect::<BooleanArray>()),
         Column::Text(col) => Arc::new(col.iter().collect::<StringArray>()),
