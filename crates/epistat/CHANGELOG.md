@@ -6,6 +6,7 @@ The umbrella's front page has a tour with one example per area, the error model 
 
 - The feature `arrow` turns on epistat-arrow, and `all` turns on every crate.
 - No two crates export one name for different types, and the prelude withholds nothing.
+- Code written against the crates' earlier releases is upgraded crate by crate; each crate's changelog says what to change.
 
 ## [0.1.0] - unreleased
 

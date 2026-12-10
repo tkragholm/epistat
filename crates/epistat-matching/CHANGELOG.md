@@ -4,9 +4,12 @@
 
 Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
 
+To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), set the columns and options with the specification's setters, and call `fit(&data)`; code that passes slices calls the same names under `engine`. Where a fit came back with a convergence flag, match `FitError::Refused` to read it, or accept it ahead with `policy(FitPolicy::strict().accept_non_convergence())`. Compare error codes with `Concept` values rather than strings, and read results through their accessors.
+
 - `MatchGroups` and `RiskSet` are specifications; `MatchOutcome` gives the effect in the matched sample.
 - `AbadieImbens` reads the Abadie-Imbens estimator from a table and refuses to be resampled; `AbadieImbensEstimate::estimate` gives the bias-adjusted estimate. With a given score, named covariates are kept for the balance tables. The defaults of `ControlReuse` in risk-set matching and in sequential trials are explained.
 - Balance rows, matched sets, weights and result tables have private fields.
+- `Error::InconsistentPair`, `Error::UnitsDiffer` and `Error::ReestimateAcross` are removed. They belonged to exposure-density sampling and `match_imputed`, which are gone, and no call returned them; delete the match arms that name them.
 
 ## [0.3.0] - unreleased
 

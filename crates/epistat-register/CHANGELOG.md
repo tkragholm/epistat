@@ -4,6 +4,8 @@
 
 Every specification reads a `Table` through named roles, `fit(&data)`, and keeps its slice and bound-data forms under `engine`. Setters take the names of the workspace's one vocabulary. A fit that did not converge is refused with the fit inside, `FitError::Refused`, unless its `policy` accepts it. Errors carry core's `Concept` codes, results keep their fields private behind accessors, and the prelude holds core's prelude and the crate's own types.
 
+To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), set the columns and options with the specification's setters, and call `fit(&data)`; code that passes slices calls the same names under `engine`. Where a fit came back with a convergence flag, match `FitError::Refused` to read it, or accept it ahead with `policy(FitPolicy::strict().accept_non_convergence())`. Compare error codes with `Concept` values rather than strings, and read results through their accessors.
+
 - Age, as-of joins, spans, Lexis splits, events, exposure periods, comorbidity, PRE2DUP and WTD have table doors, with dates as date columns.
 - `ExposedOn` reads exposure on given days, and `CumulativeDose` the dose in given windows, from tables; `DoseCount` says whether a dose counts packs at dispensing or supply spread over its days. `Pieces::label`, `numbers` and `days` read a cut source's labels by name. `DateCol` is in the prelude.
 - The person column is `id` and the birth column `birth_date`. Data operations refuse nulls.
