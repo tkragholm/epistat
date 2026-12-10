@@ -1,3 +1,5 @@
+use epistat_kernels::math;
+
 /// How far a value may be from its reference. A value passes when it is
 /// within any one of the bounds that are set; with none set it must be equal.
 ///
@@ -151,7 +153,7 @@ pub fn assert_within_standard_errors(a: f64, se_a: f64, b: f64, se_b: f64, k: f6
         k >= 0.0 && se_a >= 0.0 && se_b >= 0.0,
         "k and the standard errors must be non-negative: k {k}, se {se_a}, {se_b}"
     );
-    let combined = se_a.hypot(se_b);
+    let combined = math::hypot(se_a, se_b);
     let gap = (a - b).abs();
     assert!(
         gap <= k * combined,

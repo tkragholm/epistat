@@ -17,6 +17,7 @@ rustdoc-args = ["--cfg", "docsrs", "--html-in-header", "katex-header.html"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.5.0" }
+epistat-kernels = { path = "../epistat-kernels", version = "0.5.0" }
 rayon = "1.10"
 serde = { version = "1.0.200", features = ["derive"] }
 # Exact float parsing, so reference values read the same in a package build

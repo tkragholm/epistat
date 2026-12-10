@@ -926,6 +926,7 @@ name = "epistat-testkit"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "proc-macro2",
  "rayon",
  "serde",
