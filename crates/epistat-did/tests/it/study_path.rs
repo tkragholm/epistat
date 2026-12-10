@@ -4,8 +4,9 @@
 //! Each case makes the study's calls with the settings it passes on
 //! epistat-did: the doubly robust ATT(g,t) on the panel
 //! route with a universal base period, comparators matched to each cohort,
-//! the unbalanced panel estimated cell by cell, `refuse_poor_overlap` off,
-//! `legacy_repeated_cross_section` on, propensity clip 1e-6, ridge 1e-8, 200
+//! the unbalanced panel estimated cell by cell, failed cells skipped, poor
+//! overlap and separating propensity designs accepted, the legacy repeated
+//! cross-section computation, propensity clip 1e-6, ridge 1e-8, 200
 //! iterations to a tolerance of 1e-8 and one bootstrap replicate; the same
 //! with the pooled never-treated comparators and with two years of
 //! anticipation; the `did::aggte` aggregations by event time, cohort, period
@@ -34,14 +35,16 @@
 
 use std::collections::BTreeSet;
 
-use epistat_core::{Bootstrap, Level, Seed};
-use epistat_did::att_gt::{
-    self, Aggte, AggteOptions, AggteType, AggteWeights, AttGt, AttGtOptions, BasePeriod,
-    ComparisonGroup, FitFailure, NuisanceOptions, SkipReason, UnbalancedPanel,
+use epistat_core::{
+    Bootstrap, CellFailure, FitPolicy, Level, OpenProbability, PropensityRule, Seed,
 };
-use epistat_did::two_period::nuisance::{self, Pruning};
-use epistat_did::two_period::{self, Estimator, TwoPeriodOptions};
-use epistat_did::{StaggeredPanel, TwoPeriodData, did_cluster_sums};
+use epistat_did::att_gt::{
+    self, Aggregation, Aggte, AggteType, AttGt, AttGtFit, BasePeriod, CellWeights, Comparison,
+    FitFailure, NuisanceOptions, PoorOverlap, RepeatedCrossSection, SkipReason, UnbalancedPanel,
+};
+use epistat_did::engine::nuisance::{self, Pruning};
+use epistat_did::engine::{StaggeredPanel, TwoPeriodData, did_cluster_sums};
+use epistat_did::two_period::{TwoPeriod, TwoPeriodEstimator as Estimator};
 use epistat_inference::Clusters;
 use epistat_linalg::MatRef;
 use epistat_testkit::{Fingerprint, SplitMix64};
@@ -120,14 +123,14 @@ impl Hash {
     /// influence function, then each point with its influence function, the
     /// critical value and whether the band is uniform.
     fn aggte(&mut self, result: &Aggte) {
-        let overall = result.overall.expect("an overall effect");
+        let overall = result.overall_summary().expect("an overall effect");
         let influence = result.influence();
         self.f(overall.estimate.estimate);
         self.o(overall.estimate.se);
         self.o(overall.estimate.lower());
         self.o(overall.estimate.upper());
-        self.fs(influence.column(result.points.len()));
-        for (j, point) in result.points.iter().enumerate() {
+        self.fs(influence.column(result.points().len()));
+        for (j, point) in result.points().iter().enumerate() {
             self.int(point.key);
             self.f(point.estimate.estimate);
             self.o(point.estimate.se);
@@ -135,8 +138,8 @@ impl Hash {
             self.o(point.estimate.upper());
             self.fs(influence.column(j));
         }
-        self.f(result.critical_value);
-        self.word(u64::from(result.uniform_band));
+        self.f(result.critical_value());
+        self.word(u64::from(result.uniform_band()));
     }
 
     fn finish(&self) -> u64 {
@@ -273,39 +276,41 @@ fn columns(rows: &[Row]) -> Columns {
 /// The study's ATT(g,t): the matched or pooled never-treated comparators, a
 /// universal base, the per-cell panel, no overlap refusal, the legacy
 /// repeated cross-section computation, and the one-replicate cell bootstrap
-/// the study sets, seeded as the estimator's former default.
+/// the study sets, seeded as the estimator's former default. Failed cells
+/// are skipped and a separating propensity design is fitted, as the study
+/// sets them.
 fn study_att_gt(
     data: &Columns,
-    comparison_group: ComparisonGroup,
+    comparison: Comparison,
     anticipation: i64,
     clustered: bool,
-) -> AttGt {
+) -> AttGtFit {
     let covariates = MatRef::from_column_major_slice(&data.covariates, data.unit.len(), 3);
     let builder = StaggeredPanel::builder(&data.unit, &data.period, &data.cohort, &data.outcome)
         .weights(epistat_core::CaseWeights::new(&data.weight).expect("weights"))
         .covariates(covariates)
         .comparison_cohort(&data.matched);
     let builder = if clustered {
-        builder.clusters(&data.cluster)
+        builder.cluster(&data.cluster)
     } else {
         builder
     };
     let panel = builder.build().expect("panel");
-    let options = AttGtOptions {
-        comparison_group,
-        base_period: BasePeriod::Universal,
-        anticipation,
-        unbalanced: UnbalancedPanel::PerCell,
-        refuse_poor_overlap: false,
-        nuisance: NuisanceOptions {
-            legacy_repeated_cross_section: true,
-            ..NuisanceOptions::default()
-        },
-        level: Level::confidence(CONFIDENCE).expect("level"),
-        bootstrap: (!clustered).then_some(Bootstrap::new(1, Seed(17_431))),
-        ..AttGtOptions::default()
+    let spec = AttGt::new(comparison)
+        .cells(CellFailure::Skip)
+        .base_period(BasePeriod::Universal)
+        .anticipation(anticipation)
+        .unbalanced(UnbalancedPanel::PerCell)
+        .poor_overlap(PoorOverlap::Accept)
+        .nuisance(NuisanceOptions::new().repeated_cross_section(RepeatedCrossSection::Legacy))
+        .nuisance_policy(FitPolicy::strict().accept_separation())
+        .level(Level::confidence(CONFIDENCE).expect("level"));
+    let spec = if clustered {
+        spec
+    } else {
+        spec.bootstrap(Bootstrap::new(1, Seed(17_431)))
     };
-    att_gt::estimate(&panel, &options).expect("ATT(g,t)")
+    spec.fit_data(&panel).expect("ATT(g,t)")
 }
 
 /// The label the panel route gave each reason before the reasons were an
@@ -331,7 +336,7 @@ fn panel_reason(reason: SkipReason) -> &'static str {
     }
 }
 
-fn att_gt_digest(fitted: &AttGt) -> u64 {
+fn att_gt_digest(fitted: &AttGtFit) -> u64 {
     let mut h = Hash::new();
     let influence = fitted.influence().expect("influence");
     for (j, cell) in fitted
@@ -395,16 +400,12 @@ fn att_gt_digest(fitted: &AttGt) -> u64 {
 /// The aggregations of the study: `did::aggte`'s four summaries on the
 /// family-clustered fit, the event study restricted by `balance_e`, and the
 /// fixed-weight summaries, whose event-time path is unclustered.
-fn aggregations(out: &mut Vec<(&'static str, u64)>, fitted: &AttGt, clustered: &AttGt) {
+fn aggregations(out: &mut Vec<(&'static str, u64)>, fitted: &AttGtFit, clustered: &AttGtFit) {
     let level = Level::confidence(CONFIDENCE).expect("level");
     let families = clustered.clusters().expect("clusters").to_vec();
     let clusters = Clusters::from_labels_first_seen(&families).unwrap();
-    let run = |fit: &AttGt, options: AggteOptions| fit.aggregate(&options).expect("aggregation");
-    let by_share = |aggregation| AggteOptions {
-        aggregation,
-        level,
-        ..AggteOptions::default()
-    };
+    let run = |fit: &AttGtFit, options: Aggregation| fit.aggregate(&options).expect("aggregation");
+    let by_share = |kind| Aggregation::new(kind).level(level);
 
     let dynamic = run(clustered, by_share(AggteType::Dynamic));
     let mut h = Hash::new();
@@ -417,37 +418,30 @@ fn aggregations(out: &mut Vec<(&'static str, u64)>, fitted: &AttGt, clustered: &
     let mut h = Hash::new();
     h.aggte(&run(
         clustered,
-        AggteOptions {
-            balance_e: Some(5),
-            ..by_share(AggteType::Dynamic)
-        },
+        by_share(AggteType::Dynamic).balance_e(5),
     ));
     out.push(("aggte/balance_e_5", h.finish()));
 
     for (name, weights) in [
-        ("fixed_weights/by_total_weight", AggteWeights::TotalWeight),
-        ("fixed_weights/equal", AggteWeights::Equal),
+        ("fixed_weights/by_total_weight", CellWeights::TotalWeight),
+        ("fixed_weights/equal", CellWeights::Equal),
     ] {
-        let fixed = |aggregation| AggteOptions {
-            weights,
-            ..by_share(aggregation)
-        };
+        let fixed = |kind| by_share(kind).cell_weights(weights);
         let mut h = Hash::new();
         let event_time = run(fitted, fixed(AggteType::Dynamic));
-        for (j, point) in event_time.points.iter().enumerate() {
+        for (j, point) in event_time.points().iter().enumerate() {
             h.int(point.key);
             h.summary(&point.estimate, point.n_cells, point.total_weight);
             h.fs(event_time.influence().column(j));
         }
         for kind in [AggteType::Group, AggteType::Calendar] {
-            for point in &run(clustered, fixed(kind)).points {
+            for point in run(clustered, fixed(kind)).points() {
                 h.int(point.key);
                 h.summary(&point.estimate, point.n_cells, point.total_weight);
             }
         }
-        let overall = run(clustered, fixed(AggteType::Simple))
-            .overall
-            .expect("overall");
+        let simple = run(clustered, fixed(AggteType::Simple));
+        let overall = simple.overall_summary().expect("overall");
         h.summary(&overall.estimate, overall.n_cells, overall.total_weight);
         out.push((name, h.finish()));
     }
@@ -457,7 +451,7 @@ fn aggregations(out: &mut Vec<(&'static str, u64)>, fitted: &AttGt, clustered: &
     for j in 0..influence.n_columns() {
         h.fs(&did_cluster_sums(influence.column(j), &clusters).expect("sums"));
     }
-    for j in 0..dynamic.points.len() {
+    for j in 0..dynamic.points().len() {
         h.fs(&did_cluster_sums(dynamic.influence().column(j), &clusters).expect("sums"));
     }
     out.push(("cluster_sums", h.finish()));
@@ -467,14 +461,22 @@ fn aggregations(out: &mut Vec<(&'static str, u64)>, fitted: &AttGt, clustered: &
 /// iterations to 1e-8, and the legacy repeated cross-section computation,
 /// which the panel ignores.
 fn nuisance_options() -> NuisanceOptions {
-    NuisanceOptions {
-        _extensible: epistat_core::Extensible::NEW,
-        propensity_clip: 1e-6,
-        ridge: 1e-8,
-        max_iterations: 200,
-        tolerance: 1e-8,
-        legacy_repeated_cross_section: true,
-    }
+    NuisanceOptions::new()
+        .propensity_rule(PropensityRule::truncate_symmetric(
+            OpenProbability::new(1e-6).expect("clip"),
+        ))
+        .ridge(1e-8)
+        .max_iterations(200)
+        .tolerance(1e-8)
+        .repeated_cross_section(RepeatedCrossSection::Legacy)
+}
+
+/// The policy of the study's nuisance fits: a fit that separates the arms or
+/// stops at its iteration limit is reported, not refused.
+fn reported() -> FitPolicy {
+    FitPolicy::strict()
+        .accept_non_convergence()
+        .accept_separation()
 }
 
 /// The pairwise estimator's two-period panels: parents observed at the
@@ -520,46 +522,41 @@ fn pairwise(out: &mut Vec<(&'static str, u64)>, rows: &[Row]) {
             .covariates(covariates)
             .build()
             .expect("two-period data");
-        let fitted = two_period::estimate(
-            &data,
-            &TwoPeriodOptions {
-                _extensible: epistat_core::Extensible::NEW,
-                estimator: Estimator::DoublyRobust,
-                nuisance: nuisance_options(),
-                level: Level::confidence(CONFIDENCE).expect("level"),
-                bootstrap: Some(Bootstrap::new(1, Seed(20_260_819))),
-            },
-        )
-        .expect("two-period estimate");
-        let estimate = fitted.estimate;
+        let fitted = TwoPeriod::new()
+            .estimator(Estimator::DoublyRobust)
+            .nuisance(nuisance_options())
+            .nuisance_policy(FitPolicy::strict().accept_separation())
+            .level(Level::confidence(CONFIDENCE).expect("level"))
+            .bootstrap(Bootstrap::new(1, Seed(20_260_819)))
+            .fit_data(&data)
+            .expect("two-period estimate");
+        let estimate = *fitted.effect();
         h_att.f(estimate.estimate);
         h_att.o(estimate.se);
         h_att.o(estimate.lower());
         h_att.o(estimate.upper());
-        h_att.word(fitted.n_treated as u64);
-        h_att.word(fitted.n_control as u64);
-        h_att.f(fitted.total_weight);
-        h_att.fs(fitted.influence.column(0));
-        h_att.word(fitted.columns_dropped as u64);
+        h_att.word(fitted.n_treated() as u64);
+        h_att.word(fitted.n_control() as u64);
+        h_att.f(fitted.total_weight());
+        h_att.fs(fitted.influence().column(0));
+        h_att.word(fitted.columns_dropped() as u64);
         let families: Vec<u32> = frame.iter().map(|row| row.4).collect();
         h_att.fs(&did_cluster_sums(
-            fitted.influence.column(0),
+            fitted.influence().column(0),
             &Clusters::from_labels_first_seen(&families).unwrap(),
         )
         .expect("sums"));
 
         // The study's nuisance models: the covariates, with the intercept the
         // estimators add.
-        let nuisance_settings = NuisanceOptions {
-            legacy_repeated_cross_section: false,
-            ..nuisance_options()
-        };
+        let nuisance_settings =
+            nuisance_options().repeated_cross_section(RepeatedCrossSection::DrdidRc1);
         let data = TwoPeriodData::panel(&treated, &delta)
             .weights(epistat_core::CaseWeights::new(&weight).expect("weights"))
             .covariates(covariates)
             .build()
             .expect("two-period data");
-        let fit = nuisance::fit(&data, &nuisance_settings).expect("nuisance");
+        let fit = nuisance::fit(&data, &nuisance_settings, reported()).expect("nuisance");
         fit.kept_columns
             .iter()
             .for_each(|&kept| h_nuisance.word(u64::from(kept)));
@@ -578,7 +575,7 @@ fn pairwise(out: &mut Vec<(&'static str, u64)>, rows: &[Row]) {
             .build()
             .expect("two-period data");
         let propensity =
-            nuisance::propensity(&zero_change, &nuisance_settings).expect("propensity");
+            nuisance::propensity(&zero_change, &nuisance_settings, reported()).expect("propensity");
         propensity
             .kept_columns
             .iter()
@@ -600,18 +597,18 @@ fn cases() -> Vec<(&'static str, u64)> {
     let data = columns(&rows);
     let mut out = Vec::new();
 
-    let fitted = study_att_gt(&data, ComparisonGroup::MatchedNeverTreated, 0, false);
+    let fitted = study_att_gt(&data, Comparison::MatchedNeverTreated, 0, false);
     assert!(
         fitted.sample().dropped_treated_at_start > 0,
         "no unit dropped at the start"
     );
     out.push(("att_gt/matched_never_treated", att_gt_digest(&fitted)));
-    let pooled = study_att_gt(&data, ComparisonGroup::NeverTreated, 0, false);
+    let pooled = study_att_gt(&data, Comparison::NeverTreated, 0, false);
     out.push(("att_gt/never_treated", att_gt_digest(&pooled)));
-    let anticipation = study_att_gt(&data, ComparisonGroup::MatchedNeverTreated, 2, false);
+    let anticipation = study_att_gt(&data, Comparison::MatchedNeverTreated, 2, false);
     out.push(("att_gt/anticipation_2", att_gt_digest(&anticipation)));
 
-    let clustered = study_att_gt(&data, ComparisonGroup::MatchedNeverTreated, 0, true);
+    let clustered = study_att_gt(&data, Comparison::MatchedNeverTreated, 0, true);
     aggregations(&mut out, &fitted, &clustered);
     pairwise(&mut out, &rows);
     out

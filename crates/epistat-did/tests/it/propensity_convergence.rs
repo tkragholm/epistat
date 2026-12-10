@@ -21,12 +21,14 @@
 //! DRDID::drdid_panel(y, 0 * y, rep(1:0, each = 5), x)
 //! ```
 
-use epistat_did::att_gt::{self, AttGtOptions, FitFailure, SkipReason};
-use epistat_did::triple_did::{self, TripleDidData, TripleDidOptions};
-use epistat_did::two_period::{
-    self, Estimator, NuisanceOptions, TwoPeriodData, TwoPeriodOptions, nuisance,
+use epistat_core::{CellFailure, FitError, FitPolicy};
+use epistat_did::Error;
+use epistat_did::att_gt::{
+    AttGt, AttGtFit, Comparison, FitFailure, PoorOverlap, SkipReason, SmallNeverTreated,
 };
-use epistat_did::{Error, StaggeredPanel};
+use epistat_did::engine::{StaggeredPanel, TripleDidData, TwoPeriodData, nuisance};
+use epistat_did::triple_did::TripleDid;
+use epistat_did::two_period::{NuisanceOptions, TwoPeriod, TwoPeriodEstimator as Estimator};
 use epistat_linalg::{Mat, MatRef};
 
 const UNITS: usize = 10;
@@ -45,11 +47,16 @@ const TREATED: [bool; UNITS] = [
 ];
 const CHANGE: [f64; UNITS] = [3.0, 2.0, 3.0, 7.0, 6.0, 6.0, 0.0, 0.0, 3.0, 3.0];
 
-fn options(estimator: Estimator) -> TwoPeriodOptions {
-    TwoPeriodOptions {
-        estimator,
-        ..TwoPeriodOptions::default()
-    }
+/// The design separates the arms, which the default policy refuses before
+/// the fit is judged; these tests look past that check.
+fn separation() -> FitPolicy {
+    FitPolicy::strict().accept_separation()
+}
+
+fn options(estimator: Estimator) -> TwoPeriod {
+    TwoPeriod::new()
+        .estimator(estimator)
+        .nuisance_policy(separation())
 }
 
 /// `columns` with each row repeated `times` times in turn.
@@ -66,24 +73,62 @@ fn long_outcome() -> Vec<f64> {
     CHANGE.iter().flat_map(|&change| [0.0, change]).collect()
 }
 
-fn staggered(x: MatRef<'_, f64>, options: &AttGtOptions) -> Result<att_gt::AttGt, Error> {
+fn staggered(x: MatRef<'_, f64>, spec: &AttGt) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
     let unit: Vec<u32> = long(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     let period = [1_i64, 2].repeat(UNITS);
     let cohort: Vec<Option<i64>> = long(&TREATED.map(|treated| treated.then_some(2)));
     let outcome = long_outcome();
     let panel = StaggeredPanel::builder(&unit, &period, &cohort[..], &outcome)
         .covariates(x)
-        .build()?;
-    att_gt::estimate(&panel, options)
+        .build()
+        .map_err(FitError::Failed)?;
+    spec.fit_data(&panel)
 }
 
-fn without_overlap_check() -> AttGtOptions {
-    AttGtOptions {
-        refuse_poor_overlap: false,
-        refuse_small_never_treated: false,
-        skip_failed_cells: false,
-        ..AttGtOptions::default()
-    }
+/// The panel of [`staggered`] at periods 1 to 3, with five more units
+/// treated from period 3 whose covariates are those of the comparators, so
+/// that their cells are estimated and a failed cell of cohort 2 is reported
+/// with the fit. Cell (2, 2) is the cell of [`staggered`].
+fn staggered_with_a_fitted_cohort(spec: &AttGt) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
+    const PERIODS: usize = 3;
+    let units = 2 * UNITS - UNITS / 2;
+    let unit: Vec<u32> = (0..u32::try_from(units).expect("units"))
+        .flat_map(|unit| [unit; PERIODS])
+        .collect();
+    let period = [1_i64, 2, 3].repeat(units);
+    let source = |unit: usize| if unit < UNITS { unit } else { unit - UNITS / 2 };
+    let cohort: Vec<Option<i64>> = (0..units)
+        .flat_map(|unit| {
+            let cohort = if unit >= UNITS {
+                Some(3)
+            } else {
+                TREATED[unit].then_some(2)
+            };
+            [cohort; PERIODS]
+        })
+        .collect();
+    let outcome: Vec<f64> = (0..units)
+        .flat_map(|unit| {
+            let change = CHANGE[source(unit)];
+            [0.0, change, 2.0 * change]
+        })
+        .collect();
+    let x = Mat::from_fn(units * PERIODS, 3, |row, col| {
+        SEPARATED[col][source(row / PERIODS)]
+    });
+    let panel = StaggeredPanel::builder(&unit, &period, &cohort[..], &outcome)
+        .covariates(x.as_ref())
+        .build()
+        .map_err(FitError::Failed)?;
+    spec.fit_data(&panel)
+}
+
+fn without_overlap_check() -> AttGt {
+    AttGt::new(Comparison::NeverTreated)
+        .poor_overlap(PoorOverlap::Accept)
+        .small_never_treated(SmallNeverTreated::Accept)
+        .cells(CellFailure::Error)
+        .nuisance_policy(separation())
 }
 
 #[test]
@@ -107,13 +152,28 @@ fn a_score_that_overshot_is_refused_by_the_two_period_estimators() {
         (&repeated, Estimator::InverseProbabilityWeighting),
     ] {
         assert_eq!(
-            two_period::estimate(data, &options(estimator)),
-            Err(Error::PropensityFit { fold: None }),
+            options(estimator).fit_data(data),
+            Err(FitError::Failed(Error::PropensityFit { fold: None })),
+            "{estimator:?}"
+        );
+    }
+    // The default policy refuses the separating design itself.
+    for (data, estimator) in [
+        (&panel, Estimator::DoublyRobust),
+        (&repeated, Estimator::TraditionalDoublyRobust),
+    ] {
+        assert_eq!(
+            TwoPeriod::new().estimator(estimator).fit_data(data),
+            Err(FitError::Failed(Error::Separation)),
             "{estimator:?}"
         );
     }
     // Without a propensity score there is nothing to refuse.
-    assert!(two_period::estimate(&panel, &options(Estimator::OutcomeRegression)).is_ok());
+    assert!(
+        options(Estimator::OutcomeRegression)
+            .fit_data(&panel)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -124,9 +184,12 @@ fn a_score_that_overshot_is_reported_by_the_nuisance_fit() {
             .covariates(x.as_ref())
             .build()
             .expect("data");
-        let score = nuisance::propensity(&data, &NuisanceOptions::default()).expect("fit");
+        let policy = FitPolicy::strict()
+            .accept_separation()
+            .accept_non_convergence();
+        let score = nuisance::propensity(&data, &NuisanceOptions::new(), policy).expect("fit");
         assert_eq!(score.converged, converged);
-        assert!(score.iterations < NuisanceOptions::default().max_iterations);
+        assert!(score.iterations < *NuisanceOptions::new().get_max_iterations());
     }
 }
 
@@ -142,16 +205,30 @@ fn a_score_that_overshot_is_refused_by_the_triple_difference() {
         .build()
         .expect("data");
     assert_eq!(
-        triple_did::estimate(&data, &TripleDidOptions::default()).err(),
-        Some(Error::PropensityFit { fold: None })
+        TripleDid::new()
+            .nuisance_policy(separation())
+            .fit_data(&data)
+            .err(),
+        Some(FitError::Failed(Error::PropensityFit { fold: None }))
+    );
+    assert_eq!(
+        TripleDid::new().fit_data(&data).err(),
+        Some(FitError::Failed(Error::Separation))
     );
 }
 
 #[test]
 fn a_score_that_overshot_leaves_the_cell_out_with_its_reason() {
-    let x = design(&SEPARATED, 2);
-    let reason = |options: &AttGtOptions| match staggered(x.as_ref(), options) {
-        Err(Error::CellFailed { reason, .. }) => reason,
+    let reason = |spec: &AttGt| match staggered_with_a_fitted_cohort(spec) {
+        Err(FitError::Refused(refused)) => {
+            let cells = refused.fit().cells();
+            assert!(cells.iter().any(|cell| cell.estimate.is_some()));
+            let cell = cells
+                .iter()
+                .find(|cell| (cell.group, cell.time) == (2, 2))
+                .expect("cell (2, 2)");
+            cell.skipped.expect("skipped")
+        }
         other => panic!("{other:?}"),
     };
     let propensity = SkipReason::FitFailed(FitFailure::Propensity);
@@ -159,11 +236,20 @@ fn a_score_that_overshot_leaves_the_cell_out_with_its_reason() {
     assert_eq!(propensity.code(), "fit.propensity");
     // `did`'s overlap check, on by default, comes first.
     assert_eq!(
-        reason(&AttGtOptions {
-            refuse_poor_overlap: true,
-            ..without_overlap_check()
-        }),
+        reason(&without_overlap_check().poor_overlap(PoorOverlap::Error)),
         SkipReason::PoorOverlap
+    );
+    // The default policy refuses the separating design before the fit.
+    assert_eq!(
+        reason(&without_overlap_check().nuisance_policy(FitPolicy::strict())),
+        SkipReason::FitFailed(FitFailure::Separation)
+    );
+    // When no cell is estimated there is no fit to return.
+    let x = design(&SEPARATED, 2);
+    let none = staggered(x.as_ref(), &without_overlap_check());
+    assert!(
+        matches!(none, Err(FitError::Failed(Error::NoEstimableCells))),
+        "{none:?}"
     );
 }
 
@@ -177,25 +263,22 @@ fn a_score_near_separation_keeps_its_estimate() {
         .build()
         .expect("data");
     // `DRDID` has no ridge.
-    let options = TwoPeriodOptions {
-        nuisance: NuisanceOptions {
-            ridge: 0.0,
-            ..NuisanceOptions::default()
-        },
-        ..options(Estimator::DoublyRobust)
-    };
-    let pair = two_period::estimate(&data, &options).expect("estimate");
+    let nuisance = NuisanceOptions::new().ridge(0.0);
+    let pair = TwoPeriod::new()
+        .estimator(Estimator::DoublyRobust)
+        .nuisance(nuisance)
+        .fit_data(&data)
+        .expect("estimate");
     let x = design(&OVERLAPPING, 2);
     let cells = staggered(
         x.as_ref(),
-        &AttGtOptions {
-            nuisance: options.nuisance,
-            ..without_overlap_check()
-        },
+        &without_overlap_check()
+            .nuisance_policy(FitPolicy::strict())
+            .nuisance(nuisance),
     )
     .expect("estimate");
     let cell = cells.cells()[0].estimate.expect("estimated");
-    for estimate in [pair.estimate, cell] {
+    for estimate in [*pair.effect(), cell] {
         // Both logits stop at a relative change in the deviance of 1e-8.
         let se = estimate.se.expect("standard error");
         assert!((estimate.estimate / ATT - 1.0).abs() < 1e-8, "{estimate:?}");
