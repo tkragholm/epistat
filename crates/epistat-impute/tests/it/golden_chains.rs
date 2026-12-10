@@ -13,11 +13,12 @@ use crate::engine::{ImputeOptions, impute};
 use epistat_impute::ImputeMethod;
 use epistat_impute::engine::{Column, ImputeModels, Incomplete};
 use epistat_impute::{Imputed, MatchType, Seed};
+use epistat_kernels::math;
 use epistat_testkit::SplitMix64;
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
 }
 
 fn problem(n: usize) -> (Incomplete, ImputeModels) {
@@ -33,8 +34,8 @@ fn problem(n: usize) -> (Incomplete, ImputeModels) {
         x[i] = normal(&mut rng);
         b[i] = u8::from(rng.unit() < 0.4);
         k[i] = u32::try_from(rng.below(4)).unwrap();
-        inc[i] = (2.0 + 0.4 * x[i] + 0.1 * f64::from(k[i]) + 0.5 * normal(&mut rng)).exp();
-        flag[i] = u8::from(rng.unit() < 1.0 / (1.0 + (-(0.5 * x[i] - 0.3)).exp()));
+        inc[i] = math::exp(2.0 + 0.4 * x[i] + 0.1 * f64::from(k[i]) + 0.5 * normal(&mut rng));
+        flag[i] = u8::from(rng.unit() < math::expit(0.5 * x[i] - 0.3));
         cat[i] = u32::try_from(rng.below(3)).unwrap();
         s[i] = normal(&mut rng);
     }

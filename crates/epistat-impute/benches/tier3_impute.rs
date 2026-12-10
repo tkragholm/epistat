@@ -23,6 +23,8 @@
     reason = "test code: codes and counts are small whole numbers, and exact comparisons are intended"
 )]
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -38,16 +40,14 @@ fn generate(n: usize) {
     for _ in 0..n {
         let (x1, x2) = (rng.normal(), rng.normal());
         let x3 = f64::from(u8::from(rng.bernoulli(0.4)));
-        let inc = (3.0 + 0.3 * x1 + 0.2 * x2 + 0.5 * rng.normal()).exp();
-        let flag = f64::from(u8::from(
-            rng.bernoulli(1.0 / (1.0 + (-(0.4 * x1 - 0.3 * x3)).exp())),
-        ));
+        let inc = math::exp(3.0 + 0.3 * x1 + 0.2 * x2 + 0.5 * rng.normal());
+        let flag = f64::from(u8::from(rng.bernoulli(math::expit(0.4 * x1 - 0.3 * x3))));
         let cat = match rng.uniform() {
             u if u < 0.4 => 0.0,
             u if u < 0.4 + 0.3 + 0.1 * x1.tanh() => 1.0,
             _ => 2.0,
         };
-        let mut missing = |p: f64| rng.uniform() < p / (1.0 + (-(x1 + 0.5 * x3)).exp()) * 1.4;
+        let mut missing = |p: f64| rng.uniform() < p / (1.0 + math::exp(-(x1 + 0.5 * x3))) * 1.4;
         let (mi, mf, mc) = (missing(0.6), missing(0.6), missing(0.6));
         out.row(&[
             x1,

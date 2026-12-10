@@ -73,6 +73,7 @@ use epistat_core::CaseWeights;
 use epistat_core::{FitError, FitPolicy};
 use epistat_glm::engine::{GlmData, MultinomData};
 use epistat_glm::{Family, Glm, Link, Multinom};
+use epistat_kernels::math;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_linalg::design::{independent_columns, select_columns};
 use epistat_linalg::{Mat, MatRef};
@@ -643,7 +644,7 @@ pub fn class_probabilities(coefficients: &[f64], classes: usize, x: &[f64]) -> V
         eta[class] = s;
     }
     let top = eta.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let mut prob: Vec<f64> = eta.iter().map(|e| (e - top).exp()).collect();
+    let mut prob: Vec<f64> = eta.iter().map(|e| math::exp(e - top)).collect();
     let total: f64 = prob.iter().sum();
     for q in &mut prob {
         *q /= total;

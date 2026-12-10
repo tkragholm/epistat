@@ -5,6 +5,7 @@ use epistat_core::{
     Fitted, Glance, InputError, Level, Refusal, Scale, Table, Term, TermGroup, Tidy, VarianceKind,
 };
 use epistat_inference::pooling::{Dfcom, Pooled, PooledVector, rubin, rubin_values, rubin_vector};
+use epistat_kernels::math;
 use epistat_linalg::convert::covariance_to_mat;
 use epistat_linalg::{Mat, MatRef};
 
@@ -352,7 +353,7 @@ impl Imputed {
                 let q = Mat::from_fn(self.m(), names.len(), |set, k| {
                     let estimate = &columns[k][set];
                     match estimate.scale {
-                        Scale::Log => estimate.estimate.ln(),
+                        Scale::Log => math::ln(estimate.estimate),
                         _ => estimate.estimate,
                     }
                 });

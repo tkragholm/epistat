@@ -33,6 +33,7 @@ use epistat_impute::engine::{Column, ImputeModels, Incomplete};
 use epistat_impute::{Analysis, Dfcom, Seed, nelson_aalen};
 use epistat_impute::{ImputeMethod, NelsonAalenTies};
 use epistat_inference::pooling::Pooled;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
 use epistat_survival::{Cox, Surv};
@@ -46,11 +47,11 @@ const STUDIES: usize = 500;
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
 }
 
 fn expit(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
+    math::expit(x)
 }
 
 struct Summary {
@@ -194,9 +195,9 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
     for i in 0..n {
         x[i] = normal(&mut rng);
         z[i] = normal(&mut rng);
-        let rate = 0.1 * (BETA * x[i] + 0.3 * z[i]).exp();
-        let t_event = -(1.0 - rng.unit()).ln() / rate;
-        let t_cens = -(1.0 - rng.unit()).ln() / 0.05;
+        let rate = 0.1 * math::exp(BETA * x[i] + 0.3 * z[i]);
+        let t_event = -math::ln(1.0 - rng.unit()) / rate;
+        let t_cens = -math::ln(1.0 - rng.unit()) / 0.05;
         time[i] = t_event.min(t_cens);
         status[i] = i32::from(t_event <= t_cens);
     }

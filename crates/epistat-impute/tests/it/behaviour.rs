@@ -13,13 +13,14 @@ use epistat_impute::engine::{Column, ImputeModels, Incomplete};
 use epistat_impute::{Analysis, Dfcom, Error, PassiveFn, Seed, VectorAnalysis, nelson_aalen};
 use epistat_impute::{ImputeMethod, NelsonAalenTies};
 use epistat_inference::pooling::rubin_values;
+use epistat_kernels::math;
 use epistat_testkit::{
     BadInput, SplitMix64, assert_rejects_bad_input_with_codes, assert_within_standard_errors,
 };
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
 }
 
 const OPTIONS: ImputeOptions = ImputeOptions {
@@ -286,7 +287,7 @@ fn imputed_values_are_valid_for_their_column() {
     let a: Vec<f64> = (0..n).map(|_| normal(&mut rng)).collect();
     let income: Vec<f64> = a
         .iter()
-        .map(|v| (0.4 * v + 0.5 * normal(&mut rng)).exp())
+        .map(|v| math::exp(0.4 * v + 0.5 * normal(&mut rng)))
         .collect();
     let flag: Vec<u8> = a
         .iter()

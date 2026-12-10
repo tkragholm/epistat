@@ -15,11 +15,12 @@ use crate::engine::{ImputeOptions, impute};
 use epistat_impute::ImputeMethod;
 use epistat_impute::engine::{Column, ImputeModels, Incomplete};
 use epistat_impute::{Imputed, PassiveFn, Seed};
+use epistat_kernels::math;
 use epistat_testkit::{SplitMix64, assert_same_on_pools, assert_same_on_threads};
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
 }
 
 /// The data and spec of the run.
@@ -31,10 +32,10 @@ fn problem(n: usize) -> (Incomplete, ImputeModels) {
     for i in 0..n {
         a[i] = normal(&mut rng);
         b[i] = u8::from(rng.unit() < 0.5);
-        c[i] = (0.3 * a[i] + 0.5 * normal(&mut rng)).exp();
+        c[i] = math::exp(0.3 * a[i] + 0.5 * normal(&mut rng));
         d[i] = 1.0 + 0.5 * a[i] - 0.3 * f64::from(b[i]) + normal(&mut rng);
         e[i] = u32::try_from(rng.below(3)).unwrap();
-        f[i] = u8::from(rng.unit() < 1.0 / (1.0 + (-(0.4 * a[i] - 0.2)).exp()));
+        f[i] = u8::from(rng.unit() < math::expit(0.4 * a[i] - 0.2));
         g[i] = a[i] * 2.0;
     }
     let miss = |rng: &mut SplitMix64, p: f64| (0..n).map(|_| rng.unit() < p).collect::<Vec<bool>>();
