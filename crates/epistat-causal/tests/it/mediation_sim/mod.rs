@@ -4,18 +4,20 @@
 //! the mediator and the outcome that the exposure affects, for the
 //! estimators of the nested means.
 
-use epistat_causal::gformula::{
-    Action, Covariate, CovariateKind, GFormula, GFormulaMediation, GFormulaOptions, Intervention,
+use epistat_causal::engine::{
+    Action, Covariate, EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions,
+    GFormulaMediation, GFormulaOptions, Intervention, InterventionalInput, MediationInput,
     Mediator, NaturalEffects, Outcome, PersonPeriods, Rule, Term, gformula, gformula_mediation,
+    mediate_efficient,
 };
+use epistat_causal::gformula::{CovariateKind, GFormulaFit};
 use epistat_causal::mediation::{
-    EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, InterventionalInput,
-    InterventionalOptions, MarginalMediation, MediationInput, MediationOptions, MediationVariance,
-    Regression, WeightingForm, WeightingOptions, mediate_efficient, mediate_interventional,
-    mediate_regression, mediate_weighting,
+    ExposureLevels, MarginalMediation, MediateInterventional, MediateRegression, MediateWeighting,
+    MediationModels, MediationVariance, Regression, WeightingForm,
 };
-use epistat_causal::superlearner::{Folds, GlmLearner};
+use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
 use epistat_causal::{Bootstrap, CaseWeights, Error, Interval, Level, Panel, Seed};
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -35,7 +37,7 @@ fn expit(z: f64) -> f64 {
 
 pub fn simulate() -> Simulated {
     let n = 1500;
-    let mut rng = Stream::seeded(57);
+    let mut rng = Stream::seeded(Seed(57));
     let (mut y, mut a, mut m, mut mb) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut x, mut weight, mut cluster) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..n {
@@ -76,47 +78,44 @@ pub fn run(s: &Simulated) -> Vec<f64> {
         weight: Some(CaseWeights::new(&s.weight).expect("weights")),
         cluster: None,
     };
-    let logistic = MediationOptions {
-        outcome_model: Regression::Logistic,
-        ..MediationOptions::default()
+    let levels = ExposureLevels {
+        exposed: 1.0,
+        reference: 0.0,
+    };
+    let models = |mediator| MediationModels {
+        mediator,
+        outcome: Regression::Logistic,
     };
     let clustered = MediationInput {
         mediator: &s.mb,
         cluster: Some(&s.cluster),
         ..input
     };
+    let linear = MediateRegression::new(models(Regression::Linear), levels);
+    let binary = MediateRegression::new(models(Regression::Logistic), levels);
     let fits = [
-        mediate_regression(&input, &logistic),
-        mediate_regression(
-            &clustered,
-            &MediationOptions {
-                mediator_model: Regression::Logistic,
-                variance: MediationVariance::Robust,
-                ..logistic
-            },
-        ),
-        mediate_regression(
-            &clustered,
-            &MediationOptions {
-                mediator_model: Regression::Logistic,
-                variance: MediationVariance::Bootstrap(Bootstrap::new(50, Seed(3))),
-                ..logistic
-            },
-        ),
+        linear.fit_data(&input),
+        binary
+            .clone()
+            .variance(MediationVariance::Robust)
+            .fit_data(&clustered),
+        binary
+            .variance(MediationVariance::Bootstrap(Bootstrap::new(50, Seed(3))))
+            .fit_data(&clustered),
     ];
     let mut out = Vec::new();
     for fit in fits {
         let fit = fit.expect("mediate_regression");
         for e in [
-            fit.controlled_direct,
-            fit.pure_direct,
-            fit.total_indirect,
-            fit.total_direct,
-            fit.pure_indirect,
-            fit.total,
+            *fit.controlled_direct(),
+            *fit.pure_direct(),
+            *fit.total_indirect(),
+            *fit.total_direct(),
+            *fit.pure_indirect(),
+            *fit.total(),
         ]
         .into_iter()
-        .chain(fit.proportion_mediated)
+        .chain(fit.proportion_mediated().copied())
         {
             out.extend([
                 e.estimate,
@@ -147,7 +146,7 @@ pub struct Confounded {
 
 pub fn simulate_confounded() -> Confounded {
     let n = 1200;
-    let mut rng = Stream::seeded(58);
+    let mut rng = Stream::seeded(Seed(58));
     let mut d = Confounded {
         y: Vec::new(),
         yl: Vec::new(),
@@ -184,19 +183,19 @@ pub fn simulate_confounded() -> Confounded {
 /// Every estimate, standard error and limit of an estimator of the nested
 /// means, the proportion mediated as NaN where it is undefined.
 pub fn marginal_values(fit: &MarginalMediation, out: &mut Vec<f64>) {
-    let [[y00, y01], [y10, y11]] = fit.nested;
+    let [[y00, y01], [y10, y11]] = *fit.nested();
     for e in [
         Some(y11),
         Some(y10),
         Some(y01),
         Some(y00),
-        fit.controlled_direct,
-        Some(fit.pure_direct),
-        Some(fit.total_indirect),
-        Some(fit.total_direct),
-        Some(fit.pure_indirect),
-        Some(fit.total),
-        fit.proportion_mediated,
+        fit.controlled_direct().copied(),
+        Some(*fit.pure_direct()),
+        Some(*fit.total_indirect()),
+        Some(*fit.total_direct()),
+        Some(*fit.pure_indirect()),
+        Some(*fit.total()),
+        fit.proportion_mediated().copied(),
     ] {
         match e {
             Some(e) => out.extend([
@@ -231,23 +230,21 @@ pub fn run_marginal(d: &Confounded) -> Vec<f64> {
         cluster: Some(&d.cluster),
         ..input
     };
+    let levels = ExposureLevels {
+        exposed: 1.0,
+        reference: 0.0,
+    };
+    let weighting = MediateWeighting::new(levels);
     let fits = [
-        mediate_weighting(&input, &WeightingOptions::default()),
-        mediate_weighting(
-            &binary,
-            &WeightingOptions {
-                mediator_model: Regression::Logistic,
-                mediator_level: 1.0,
-                ..WeightingOptions::default()
-            },
-        ),
-        mediate_weighting(
-            &input,
-            &WeightingOptions {
-                form: WeightingForm::ExposureModels,
-                ..WeightingOptions::default()
-            },
-        ),
+        weighting.clone().fit_data(&input),
+        weighting
+            .clone()
+            .mediator_model(Regression::Logistic)
+            .mediator_level(1.0)
+            .fit_data(&binary),
+        weighting
+            .form(WeightingForm::ExposureModels)
+            .fit_data(&input),
     ];
     let confounded = InterventionalInput {
         outcome: &d.y,
@@ -258,30 +255,22 @@ pub fn run_marginal(d: &Confounded) -> Vec<f64> {
         weight: Some(weights),
         cluster: Some(&d.cluster),
     };
+    let interventional = MediateInterventional::new(levels).confounder_model(Regression::Logistic);
     let interventional = [
-        mediate_interventional(
-            &confounded,
-            &InterventionalOptions {
-                confounder_model: Regression::Logistic,
-                mediator_model: Regression::Logistic,
-                outcome_model: Regression::Logistic,
-                ..InterventionalOptions::default()
-            },
-        ),
-        mediate_interventional(
-            &InterventionalInput {
+        interventional
+            .clone()
+            .mediator_model(Regression::Logistic)
+            .outcome_model(Regression::Logistic)
+            .fit_data(&confounded),
+        interventional
+            .outcome_model(Regression::Logistic)
+            .fit_data(&InterventionalInput {
                 outcome: &d.y,
                 mediator: &d.m,
                 weight: None,
                 cluster: None,
                 ..confounded
-            },
-            &InterventionalOptions {
-                confounder_model: Regression::Logistic,
-                outcome_model: Regression::Logistic,
-                ..InterventionalOptions::default()
-            },
-        ),
+            }),
     ];
     let mut out = Vec::new();
     for fit in fits.into_iter().chain(interventional) {
@@ -322,14 +311,14 @@ pub fn run_efficient(d: &Confounded) -> Vec<f64> {
         mediate_efficient(
             &interventional,
             &learners,
-            &EfficientOptions::new(Some(Folds::drawn(5, Seed(4)))),
+            &EfficientOptions::new(Family::Binomial, Some(FoldAssignment::seeded(5, Seed(4)))),
         ),
         mediate_efficient(
             &natural,
             &learners,
             &EfficientOptions {
                 estimator: EfficientEstimator::OneStep,
-                ..EfficientOptions::new(None)
+                ..EfficientOptions::new(Family::Gaussian, None)
             },
         ),
     ];
@@ -441,15 +430,15 @@ impl Layout {
     /// The effects of the exposure through the mediator at period 1, with
     /// the controlled direct effect.
     pub fn effects() -> NaturalEffects {
-        NaturalEffects {
-            exposed: 0,
-            reference: 1,
-            mediators: vec![Mediator {
+        NaturalEffects::new(
+            0,
+            1,
+            vec![Mediator {
                 variable: 1,
                 periods: Some(vec![1]),
             }],
-            controlled: Some([2, 3]),
-        }
+            Some([2, 3]),
+        )
     }
 
     /// [`gformula_mediation`] with the effects given.
@@ -470,7 +459,7 @@ impl Layout {
     }
 
     /// `gformula` on the two strategies of the controlled direct effect.
-    pub fn controlled(&self, options: &GFormulaOptions) -> GFormula {
+    pub fn controlled(&self, options: &GFormulaOptions) -> GFormulaFit {
         self.with(|data, models, outcome, strategies| {
             gformula(data, models, outcome, &strategies[2..], options)
         })
@@ -480,53 +469,35 @@ impl Layout {
     /// Plans that name no intervention, one strategy twice, no mediator, a
     /// variable that does not exist and periods not simulated.
     pub fn bad_plans() -> Vec<(&'static str, NaturalEffects)> {
-        let good = Self::effects();
         let mediator = |variable: usize, periods: Vec<u32>| Mediator {
             variable,
             periods: Some(periods),
         };
+        let good = || vec![mediator(1, vec![1])];
         vec![
             (
                 "no such intervention",
-                NaturalEffects {
-                    exposed: 4,
-                    ..good.clone()
-                },
+                NaturalEffects::new(4, 1, good(), Some([2, 3])),
             ),
             (
                 "one strategy twice",
-                NaturalEffects {
-                    reference: 0,
-                    ..good.clone()
-                },
+                NaturalEffects::new(0, 0, good(), Some([2, 3])),
             ),
             (
                 "no controlled strategy",
-                NaturalEffects {
-                    controlled: Some([2, 9]),
-                    ..good.clone()
-                },
+                NaturalEffects::new(0, 1, good(), Some([2, 9])),
             ),
             (
                 "no mediator",
-                NaturalEffects {
-                    mediators: Vec::new(),
-                    ..good.clone()
-                },
+                NaturalEffects::new(0, 1, Vec::new(), Some([2, 3])),
             ),
             (
                 "no such variable",
-                NaturalEffects {
-                    mediators: vec![mediator(2, vec![1])],
-                    ..good.clone()
-                },
+                NaturalEffects::new(0, 1, vec![mediator(2, vec![1])], Some([2, 3])),
             ),
             (
                 "no period simulated",
-                NaturalEffects {
-                    mediators: vec![mediator(1, vec![5])],
-                    ..good
-                },
+                NaturalEffects::new(0, 1, vec![mediator(1, vec![5])], Some([2, 3])),
             ),
         ]
     }
@@ -535,28 +506,29 @@ impl Layout {
 /// Every estimate and error of a g-formula mediation, NaN where undefined.
 pub fn gformula_values(fit: &GFormulaMediation) -> Vec<f64> {
     let mut out = Vec::new();
-    let [[y00, y01], [y10, y11]] = &fit.nested;
+    let [[y00, y01], [y10, y11]] = fit.nested();
     for q in [
-        y11,
+        y11.as_slice(),
         y10,
         y01,
         y00,
-        fit.controlled_direct.as_ref().expect("cde"),
-        &fit.pure_direct,
-        &fit.total_indirect,
-        &fit.total_direct,
-        &fit.pure_indirect,
-        &fit.total,
-        &fit.proportion_mediated,
+        fit.controlled_direct().expect("cde"),
+        fit.pure_direct(),
+        fit.total_indirect(),
+        fit.total_direct(),
+        fit.pure_indirect(),
+        fit.total(),
+        fit.proportion_mediated(),
     ] {
         for e in q {
             let interval = e
-                .interval
+                .interval()
+                .copied()
                 .unwrap_or(Interval::new(None, None, Level::default()));
             out.extend([
-                e.estimate.unwrap_or(f64::NAN),
-                e.monte_carlo_se.unwrap_or(f64::NAN),
-                e.se.unwrap_or(f64::NAN),
+                e.estimate().unwrap_or(f64::NAN),
+                e.monte_carlo_se().unwrap_or(f64::NAN),
+                e.se().unwrap_or(f64::NAN),
                 interval.lower.unwrap_or(f64::NAN),
                 interval.upper.unwrap_or(f64::NAN),
             ]);
