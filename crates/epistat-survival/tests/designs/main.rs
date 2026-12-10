@@ -46,6 +46,7 @@ mod r_clone_strategies;
 mod r_crossover;
 mod r_crossover_strata;
 mod r_influence_ext;
+mod r_initiators;
 mod r_lexis;
 mod r_ncc;
 mod r_overlap;
