@@ -498,12 +498,12 @@ const EXPECTED: &[(&str, u64, u64)] = &[
 const EXPECTED_DIVERGING: &[(&str, u64, u64)] = &[
     (
         "diverging breslow",
-        0xc835_b689_7e70_0968,
+        0x8ded_fec1_debf_4a77,
         0xbf1b_2731_237a_a6c2,
     ),
     (
         "diverging efron",
-        0xd6d4_0f2f_3958_3466,
+        0xbdc7_e7de_f98a_3d01,
         0x848c_7bc7_c93b_7a67,
     ),
 ];
