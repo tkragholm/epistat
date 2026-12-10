@@ -200,16 +200,28 @@ pub fn years_of_life(
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
     use crate::person_time::days_from_civil;
 
-    fn day(y: i64, m: i64, d: i64) -> i64 {
-        days_from_civil(y, m, d)
+    fn day(y: i64, m: i64, d: i64) -> Day {
+        uday(days_from_civil(y, m, d))
+    }
+
+    fn years(
+        birth: Day,
+        death: Option<Day>,
+        emigration: Option<Day>,
+        ages: RangeInclusive<u32>,
+        leap: LeapBirthday,
+    ) -> Vec<YearOfLife> {
+        years_of_life(birth, ExitDays { death, emigration }, ages, leap)
     }
 
     #[test]
     fn a_full_follow_up_has_one_whole_year_per_age() {
-        let years = years_of_life(day(2001, 7, 4), None, None, 18..=20, LeapBirthday::March1);
+        let years = years(day(2001, 7, 4), None, None, 18..=20, LeapBirthday::March1);
         let got: Vec<(u32, i64, i64)> = years
             .iter()
             .map(|y| (y.age, y.interval_days(), y.observed_days))
@@ -226,8 +238,8 @@ mod tests {
     #[test]
     fn a_leap_day_birth_follows_the_named_rule() {
         let birth = day(2000, 2, 29);
-        let feb = years_of_life(birth, None, None, 18..=18, LeapBirthday::February28);
-        let mar = years_of_life(birth, None, None, 18..=18, LeapBirthday::March1);
+        let feb = years(birth, None, None, 18..=18, LeapBirthday::February28);
+        let mar = years(birth, None, None, 18..=18, LeapBirthday::March1);
         assert_eq!(
             (feb[0].start, feb[0].end),
             (day(2018, 2, 28), day(2019, 2, 27))
@@ -241,7 +253,7 @@ mod tests {
     #[test]
     fn the_exit_day_is_observed_and_ends_follow_up() {
         let birth = day(2000, 1, 1);
-        let years = years_of_life(
+        let years = years(
             birth,
             Some(day(2019, 1, 1)),
             None,
@@ -257,9 +269,9 @@ mod tests {
     fn death_wins_a_tie_and_a_later_death_is_not_an_event() {
         let birth = day(2000, 1, 1);
         let same = day(2018, 5, 1);
-        let tie = years_of_life(birth, Some(same), Some(same), 18..=18, LeapBirthday::March1);
+        let tie = years(birth, Some(same), Some(same), 18..=18, LeapBirthday::March1);
         assert!(tie[0].died && !tie[0].emigrated);
-        let later = years_of_life(
+        let later = years(
             birth,
             Some(day(2018, 9, 1)),
             Some(same),
@@ -267,14 +279,14 @@ mod tests {
             LeapBirthday::March1,
         );
         assert!(!later[0].died && later[0].emigrated);
-        assert_eq!(later[0].observed_days, same - day(2018, 1, 1) + 1);
+        assert_eq!(later[0].observed_days, same.days_since(day(2018, 1, 1)) + 1);
     }
 
     #[test]
     fn censoring_caps_days_and_clears_exits_after_the_end() {
         let birth = day(2000, 1, 1);
         let death = day(2018, 10, 1);
-        let year = years_of_life(birth, Some(death), None, 18..=18, LeapBirthday::March1)[0];
+        let year = years(birth, Some(death), None, 18..=18, LeapBirthday::March1)[0];
         let cut = year.censored_at(day(2018, 6, 30)).unwrap();
         assert_eq!(cut.year.observed_days, 181);
         assert!(!cut.year.died && !cut.fully_observed && cut.cut_by_coverage_end);
@@ -282,7 +294,7 @@ mod tests {
         assert_eq!(after.year, year);
         assert!(!after.fully_observed && !after.cut_by_coverage_end);
         assert_eq!(year.censored_at(day(2017, 12, 31)), None);
-        let whole = years_of_life(birth, None, None, 18..=18, LeapBirthday::March1)[0];
+        let whole = years(birth, None, None, 18..=18, LeapBirthday::March1)[0];
         assert!(whole.observed_through(day(2018, 12, 31)));
         assert!(!whole.observed_through(day(2018, 12, 30)));
     }

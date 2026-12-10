@@ -1306,6 +1306,8 @@ impl Groups {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
 
     /// The coding of the nodes by one hash map, the form `code_nodes` replaces.
@@ -1356,7 +1358,7 @@ mod tests {
                 .collect()
         };
         let (m, f) = (dense(&p.mother), dense(&p.father));
-        connected_components(&[&m, &f]).unwrap()
+        crate::relations::connected_components(&[&m, &f]).unwrap()
     }
 
     /// The cousin pairs from ancestors in a vector per person and groups by a
@@ -1507,7 +1509,7 @@ mod tests {
                 assert_eq!(&p.mother[..p.persons], &rm[..], "{name}");
                 assert_eq!(&p.father[..p.persons], &rf[..], "{name}");
                 assert_eq!(
-                    p.family_clusters(FamilyLinks::SharedParents).unwrap(),
+                    p.family_clusters(FamilyLinks::SharedParents),
                     reference_family_clusters(&p)
                 );
                 for degree in 1..4 {
@@ -1654,7 +1656,7 @@ mod tests {
         // 3, 4, 5 and 9 share mother 1; 6, 7, 8 are linked through 7 and 6:
         // 8's mother is 6, father 7 (rows), different codes from 6's and 7's
         // own parents, so only 8 is alone with them unrelated.
-        let c = p.family_clusters(FamilyLinks::SharedParents).unwrap();
+        let c = p.family_clusters(FamilyLinks::SharedParents);
         assert_eq!(c[2], c[3]);
         assert_eq!(c[2], c[8]);
         assert_ne!(c[2], c[5]);
@@ -1691,11 +1693,11 @@ mod tests {
         ];
         let p = Pedigree::new(&person, &mother, &father).unwrap();
         assert_eq!(
-            p.family_clusters(FamilyLinks::SharedParents).unwrap(),
+            p.family_clusters(FamilyLinks::SharedParents),
             [0, 0, 1, 1, 1, 1, 1, 2, 3]
         );
         assert_eq!(
-            p.family_clusters(FamilyLinks::ParentsAndChildren).unwrap(),
+            p.family_clusters(FamilyLinks::ParentsAndChildren),
             [0; 9]
         );
         // Without the link from 25 to 11 and from the children to 30, the
@@ -1717,7 +1719,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            p.family_clusters(FamilyLinks::ParentsAndChildren).unwrap(),
+            p.family_clusters(FamilyLinks::ParentsAndChildren),
             [0, 0, 0, 0, 0, 0, 0, 1, 2]
         );
     }
@@ -1746,18 +1748,18 @@ mod tests {
             Some(5),
         ];
         assert_eq!(
-            delivery_order(&mother, &day, 0).unwrap(),
+            delivery_order(&mother, &uocol(day), 0).unwrap(),
             [Some(0), Some(1), Some(2), Some(0), Some(1), Some(2), None]
         );
         assert_eq!(
-            delivery_order(&mother, &day, 1).unwrap(),
+            delivery_order(&mother, &uocol(day), 1).unwrap(),
             [Some(0), Some(0), Some(1), Some(0), Some(0), Some(1), None]
         );
         assert_eq!(
-            delivery_order(&mother, &day, 2).unwrap(),
+            delivery_order(&mother, &uocol(day), 2).unwrap(),
             [Some(0), Some(0), Some(1), Some(0), Some(0), Some(0), None]
         );
-        let b = multiple_birth_groups(&mother, &day, 1).unwrap();
+        let b = multiple_birth_groups(&mother, &uocol(day), 1).unwrap();
         assert_eq!(
             b.group,
             [Some(0), Some(0), Some(1), Some(2), Some(2), Some(3), None]
@@ -1769,7 +1771,7 @@ mod tests {
         // Groups are numbered by first row, also when rows are not in day order.
         let b = multiple_birth_groups(
             &[Some(1), Some(1), Some(1)],
-            &[Some(9), Some(0), Some(8)],
+            &uocol([Some(9), Some(0), Some(8)]),
             1,
         )
         .unwrap();
@@ -1818,11 +1820,11 @@ mod tests {
     fn births_and_order() {
         let mother = [Some(1), Some(1), Some(1), Some(2), None, Some(1)];
         let day = [Some(10), Some(10), Some(30), Some(10), Some(10), None];
-        let b = multiple_birth_groups(&mother, &day, 0).unwrap();
+        let b = multiple_birth_groups(&mother, &uocol(day), 0).unwrap();
         assert_eq!(b.group, [Some(0), Some(0), Some(1), Some(2), None, None]);
         assert_eq!(b.size, [Some(2), Some(2), Some(1), Some(1), None, None]);
         assert_eq!(
-            delivery_order(&mother, &day, 0).unwrap(),
+            delivery_order(&mother, &uocol(day), 0).unwrap(),
             [Some(0), Some(0), Some(1), Some(0), None, None]
         );
     }
