@@ -339,10 +339,7 @@ fn controls_are_exposed_later_and_reused_with_replacement() {
     }
     assert!(uses.values().all(|n| *n == 1));
     assert!(
-        without
-            .controls
-            .iter()
-            .any(|c| cases.contains(&c.id)),
+        without.controls.iter().any(|c| cases.contains(&c.id)),
         "an exposed person is a control without replacement too"
     );
 }
