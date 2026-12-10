@@ -38,7 +38,7 @@ mod golden_weighting;
 //TODO mod msm_checks;
 //TODO mod point_checks;
 mod r_aipw;
-//TODO mod r_balance;
+mod r_balance;
 //TODO mod r_crossfit;
 //TODO mod r_gcomputation;
 //TODO mod r_gformula;
