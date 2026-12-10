@@ -497,7 +497,7 @@ pub struct CoxModelFit {
     /// The trial points computed, as `iter` in a `coxph` fit.
     pub(crate) iterations: usize,
     /// Whether the log partial likelihood stopped changing within the
-    /// iteration limit.
+    /// iteration limit and no column diverges.
     pub(crate) converged: bool,
     /// The columns whose coefficient diverges, which `coxph` warns about as
     /// possibly infinite. Empty when none do.
