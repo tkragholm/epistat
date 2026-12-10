@@ -204,6 +204,11 @@ mod tests {
         let summary = summarize_posterior(&samples);
         let sd = summary.alpha[0].std_dev.unwrap();
         assert!((sd - 1.294_218_0).abs() < 1e-6, "{sd}");
+        // By hand: the mean is 1.9, the centred squares 2.56, 0.64, 0.01,
+        // 0.25 and 3.24 sum to 6.7, and 6.7 / 4 is the variance. The sum is
+        // rounded in another order, so a few ulps apart.
+        let by_hand = (6.7_f64 / 4.0).sqrt();
+        assert!((sd - by_hand).abs() <= 4.0 * f64::EPSILON * by_hand, "{sd}");
         let one = MtpPosteriorSamples {
             draws: vec![draw(1.0)],
         };

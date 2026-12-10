@@ -34,9 +34,12 @@ fn a_weighted_log_likelihood_is_that_of_the_repeated_rows() {
     let (y, x, w) = columns();
     let (mut yr, mut xr) = (vec![], vec![]);
     for i in 0..y.len() {
-        for _ in 0..w[i] as usize {
+        // Each row as often as its weight, a whole number.
+        let mut left = w[i];
+        while left > 0.0 {
             yr.push(y[i]);
             xr.push(x[i]);
+            left -= 1.0;
         }
     }
     let (xw, xrep) = (design(&x), design(&xr));
@@ -85,4 +88,67 @@ fn a_weighted_log_likelihood_is_that_of_the_repeated_rows() {
     ] {
         close(loglik(&cw, candidate), loglik(&cr, candidate));
     }
+}
+
+/// The intercept-only fits of a small weighted sample, whose estimates have
+/// closed forms: the weighted share of positive outcomes, the weighted mean
+/// of the positive outcomes and the weighted mean of all outcomes.
+///
+/// The fits reach the closed forms to the convergence tolerance, and a
+/// log-likelihood is stationary at its maximum, so the fitted log-likelihood
+/// differs from the closed-form one by the square of that error: `1e-12`
+/// relative is far above it. R gives the same numbers, from `dgamma` and from
+/// the deviance of a weighted `statmod::tweedie` glm: -16.5282503749457 and
+/// -12.1925598091177.
+#[test]
+fn a_weighted_log_likelihood_is_the_weighted_sum_of_its_terms() {
+    use epistat_stats::dist::gamma::ln_gamma;
+    let y = [0.0, 1.5, 0.0, 2.0, 4.0, 0.5];
+    let w = [1.0, 2.0, 3.0, 1.0, 2.0, 1.0];
+    let x = Mat::from_fn(y.len(), 1, |_, _| 1.0);
+    let data = CostData::builder(x.as_ref(), &y)
+        .weights(CaseWeights::new(&w).unwrap())
+        .build()
+        .unwrap();
+    let close = |a: f64, b: f64| assert!((a - b).abs() <= 1e-12 * b.abs(), "{a} against {b}");
+
+    // Two-part: six of the ten weights are positive; the positive mean is
+    // 13.5 / 6 and the dispersion the weighted mean squared Pearson residual.
+    let p: f64 = 0.6;
+    let mu: f64 = 13.5 / 6.0;
+    let phi = (2.0 * (1.5 - mu).powi(2)
+        + (2.0 - mu).powi(2)
+        + 2.0 * (4.0 - mu).powi(2)
+        + (0.5 - mu).powi(2))
+        / (mu * mu)
+        / 6.0;
+    let shape = 1.0 / phi;
+    let gamma = |yi: f64| {
+        (shape - 1.0) * yi.ln() - yi / (mu * phi) - ln_gamma(shape) - shape * (mu * phi).ln()
+    };
+    let binomial = 6.0 * p.ln() + 4.0 * (1.0 - p).ln();
+    let by_hand = binomial + 2.0 * gamma(1.5) + gamma(2.0) + 2.0 * gamma(4.0) + gamma(0.5);
+    let two_part = TwoPart::new().fit_data(&data).unwrap();
+    close(two_part.log_likelihood(&data).unwrap(), by_hand);
+    close(by_hand, -16.528_250_374_945_7);
+
+    // Tweedie at power 1.5: -D / 2 with D the weighted sum of the unit
+    // deviances 2 (y^(2-p) / ((1-p)(2-p)) - y mu^(1-p) / (1-p) + mu^(2-p) / (2-p))
+    // at the weighted mean 13.5 / 10.
+    let m: f64 = 1.35;
+    let unit = |yi: f64| {
+        let first = if yi > 0.0 {
+            yi.powf(0.5) / (-0.5 * 0.5)
+        } else {
+            0.0
+        };
+        2.0 * (first - yi * m.powf(-0.5) / -0.5 + m.powf(0.5) / 0.5)
+    };
+    let deviance: f64 = y.iter().zip(&w).map(|(&yi, &wi)| wi * unit(yi)).sum();
+    let tweedie = Tweedie::new(1.5).fit_data(&data).unwrap();
+    close(
+        tweedie.quasi_log_likelihood(&data).unwrap(),
+        -deviance / 2.0,
+    );
+    close(-deviance / 2.0, -12.192_559_809_117_7);
 }
