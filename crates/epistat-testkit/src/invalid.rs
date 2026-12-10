@@ -42,16 +42,15 @@
 //! panic. The kinds of input a particular entry point cannot see, such as an
 //! unsorted column where order does not matter, are answered with `None`.
 //!
-//! [`assert_rejects_bad_input_with_codes`] checks the code as well as the
-//! kind, so that a crate reporting a NaN under its own code instead of
-//! `input.not_finite` fails. It takes the expected code of each kind, usually
-//! [`BadInput::code`], the code of the shared check that refuses it. A crate
-//! opts in per entry point once its errors use the shared codes; an entry
-//! point that meets an empty column through a length check passes its own
-//! mapping.
+//! [`assert_rejects_bad_input_with_codes`] checks the concept as well as the
+//! kind, so that a crate reporting a NaN as anything but `input.not_finite`
+//! fails. It takes the expected [`Concept`] of each kind, usually
+//! [`BadInput::code`], the concept of the shared check that refuses it. An
+//! entry point that meets an empty column through a length check passes its
+//! own mapping.
 //!
 //! ```
-//! # use epistat_core::{InputError, check};
+//! # use epistat_core::{Concept, InputError, check};
 //! # use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 //! # fn entry(x: &[f64], y: &[f64]) -> Result<f64, InputError> {
 //! #     check::same_length("y", x.len(), y.len())?;
@@ -63,7 +62,7 @@
 //! # let y = [0.5, 0.1, 0.9, 0.3];
 //! // An empty x differs in length from y, so it is a length error here.
 //! let code = |bad| match bad {
-//!     BadInput::Empty => "input.length",
+//!     BadInput::Empty => Concept::Length,
 //!     other => other.code(),
 //! };
 //! assert_rejects_bad_input_with_codes("entry", code, |bad| {
@@ -179,16 +178,16 @@ impl BadInput {
         column
     }
 
-    /// The code of the shared check that refuses this kind:
+    /// The concept of the shared check that refuses this kind:
     /// `input.empty`, `input.not_finite` for NaN and infinities,
     /// `input.length` and `input.unsorted`.
     #[must_use]
-    pub const fn code(self) -> &'static str {
+    pub const fn code(self) -> Concept {
         match self {
-            Self::Empty => "input.empty",
-            Self::Nan | Self::Infinite => "input.not_finite",
-            Self::Mismatched => "input.length",
-            Self::Unsorted => "input.unsorted",
+            Self::Empty => Concept::Empty,
+            Self::Nan | Self::Infinite => Concept::NotFinite,
+            Self::Mismatched => Concept::Length,
+            Self::Unsorted => Concept::Unsorted,
         }
     }
 }
@@ -223,21 +222,24 @@ where
     }
 }
 
-/// Calls `call` and checks that it returns an `Input` error with the code
-/// `code`.
+/// Calls `call` and checks that it returns an `Input` error with the
+/// concept `code`.
 ///
 /// # Panics
 ///
-/// As [`assert_input_error`], and if the code is not `code`.
-pub fn assert_input_error_code<T, E>(label: &str, code: &str, call: impl FnOnce() -> Result<T, E>)
-where
+/// As [`assert_input_error`], and if the concept is not `code`.
+pub fn assert_input_error_code<T, E>(
+    label: &str,
+    code: Concept,
+    call: impl FnOnce() -> Result<T, E>,
+) where
     T: Debug,
     E: Classify + Debug,
 {
     assert_input_error(label, || {
         call().map_err(|error| {
             assert_eq!(
-                error.code().as_str(),
+                error.code(),
                 code,
                 "{label}: error {error:?} has code {}, expected {code}",
                 error.code()
@@ -287,7 +289,7 @@ where
 /// `code` gives for its kind.
 pub fn assert_rejects_bad_input_with_codes<T, E>(
     label: &str,
-    code: impl Fn(BadInput) -> &'static str,
+    code: impl Fn(BadInput) -> Concept,
     build: impl Fn(BadInput) -> Option<Result<T, E>>,
 ) where
     T: Debug,
@@ -489,7 +491,7 @@ mod tests {
             Some(if bad == BadInput::Nan {
                 Err::<(), _>(Fail(Concept::Domain))
             } else {
-                Err(Fail(bad.code().parse().expect("a concept")))
+                Err(Fail(bad.code()))
             })
         });
     }
