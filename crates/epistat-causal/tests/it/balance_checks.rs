@@ -14,6 +14,7 @@ use epistat_causal::balancing::{
 };
 use epistat_causal::engine::{CbpsInput, EntropyInput};
 use epistat_core::{Classify, ErrorKind};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 fn weighted_mean(col: impl Fn(usize) -> f64, rows: &[usize], s: &[f64], w: &[f64]) -> f64 {
@@ -55,7 +56,7 @@ fn entropy_balancing_matches_the_target_moments_exactly() {
             let m = weighted_mean(col, tgt, &sim.s, &ones);
             let sd = (tgt
                 .iter()
-                .map(|&i| sim.s[i] * (col(i) - m).powi(2))
+                .map(|&i| sim.s[i] * math::powi(col(i) - m, 2))
                 .sum::<f64>()
                 / tgt.iter().map(|&i| sim.s[i]).sum::<f64>())
             .sqrt();

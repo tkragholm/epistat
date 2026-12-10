@@ -52,6 +52,7 @@ use epistat_testkit::load_json;
 use serde::Deserialize;
 
 use crate::rule;
+use epistat_kernels::math;
 
 const EPS: f64 = f64::EPSILON;
 
@@ -209,7 +210,7 @@ fn tmle_variance(r: &TmleFit, used: &[bool], cluster: Option<&[u32]>) -> f64 {
     };
     let k = values.len() as f64;
     let mean = values.iter().sum::<f64>() / k;
-    values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (k - 1.0) / k
+    values.iter().map(|v| math::powi(v - mean, 2)).sum::<f64>() / (k - 1.0) / k
 }
 
 /// Whether the persons used fill every cluster with the same number, or there
@@ -328,7 +329,7 @@ fn compare_tmle(
     let name = format!("{} {:?} against tmle", s.name, TARGETS[t]);
     let used: Vec<bool> = got.targeted1().iter().map(Option::is_some).collect();
     let variance = if equal_clusters(&used, s.cluster.as_deref()) {
-        got.contrast().difference.se.unwrap().powi(2)
+        math::powi(got.contrast().difference.se.unwrap(), 2)
     } else {
         tmle_variance(got, &used, s.cluster.as_deref())
     };

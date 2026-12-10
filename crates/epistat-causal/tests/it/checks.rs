@@ -209,7 +209,11 @@ fn estimator_is_unbiased_when_one_model_is_wrong() {
             covered += usize::from(d.lower().unwrap() <= 1.0 && 1.0 <= d.upper().unwrap());
         }
         let mean = estimates.iter().sum::<f64>() / reps as f64;
-        let var = estimates.iter().map(|e| (e - mean).powi(2)).sum::<f64>() / (reps as f64 - 1.0);
+        let var = estimates
+            .iter()
+            .map(|e| math::powi(e - mean, 2))
+            .sum::<f64>()
+            / (reps as f64 - 1.0);
         let mc_se = (var / reps as f64).sqrt();
         println!(
             "{name}: mean {mean:.4}, sd {:.4}, mean se {:.4}, coverage {:.3}",

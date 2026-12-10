@@ -467,8 +467,10 @@ pub fn balance_columns(
                 cols.push(
                     (0..n)
                         .map(|i| {
-                            (covariates[(i, j)] - mean[j])
-                                .powi(i32::try_from(k).unwrap_or(i32::MAX))
+                            math::powi(
+                                covariates[(i, j)] - mean[j],
+                                i32::try_from(k).unwrap_or(i32::MAX),
+                            )
                         })
                         .collect(),
                 );
@@ -661,7 +663,7 @@ pub(crate) fn entropy_balance(
             (compensated(
                 target_rows
                     .iter()
-                    .map(|&i| s[i] * (c[(i, j)] - mean[j]).powi(2)),
+                    .map(|&i| s[i] * math::powi(c[(i, j)] - mean[j], 2)),
             ) / size)
                 .sqrt()
         })

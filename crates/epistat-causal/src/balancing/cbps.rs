@@ -1865,7 +1865,8 @@ pub(crate) fn cbps(input: &CbpsInput<'_>, opts: &CbpsOptions) -> Result<CbpsFit>
     for j in 0..k {
         let col = |i: usize| input.design[(i, j)];
         let m = compensated(all.iter().map(|&i| s[i] * col(i))) / total;
-        let sd = (compensated(all.iter().map(|&i| s[i] * (col(i) - m).powi(2))) / total).sqrt();
+        let sd =
+            (compensated(all.iter().map(|&i| s[i] * math::powi(col(i) - m, 2))) / total).sqrt();
         if sd == 0.0 {
             continue;
         }
