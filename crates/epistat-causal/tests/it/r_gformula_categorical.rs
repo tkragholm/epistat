@@ -22,9 +22,10 @@
 
 use epistat_causal::Panel;
 use epistat_causal::Seed;
-use epistat_causal::gformula::{
-    Covariate, CovariateKind, GFormulaOptions, Intervention, Outcome, PersonPeriods, Term, gformula,
+use epistat_causal::engine::{
+    Covariate, GFormulaOptions, Intervention, Outcome, PersonPeriods, Term, gformula,
 };
+use epistat_causal::gformula::CovariateKind;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -125,15 +126,15 @@ fn a_categorical_covariate_agrees_with_gformula() {
         },
     )
     .expect("g-formula");
-    let model = g.models.covariates[L3].as_ref().expect("a model of L3");
-    assert_eq!(model.coefficients.len(), r.l3_coef.len());
-    for (b, want) in model.coefficients.iter().zip(&r.l3_coef) {
+    let model = g.models().covariates()[L3].as_ref().expect("a model of L3");
+    assert_eq!(model.estimates().len(), r.l3_coef.len());
+    for (b, want) in model.estimates().iter().zip(&r.l3_coef) {
         assert!((b - want).abs() < 1e-5, "{b} against {want}");
     }
     for (s, want) in [r.natural, r.treat].into_iter().enumerate() {
-        let e = &g.strategies[s].value[1];
-        let mine = e.estimate.expect("a risk");
-        let tol = 4.0 * e.monte_carlo_se.expect("an error");
+        let e = &g.strategies()[s].value()[1];
+        let mine = e.estimate().expect("a risk");
+        let tol = 4.0 * e.monte_carlo_se().expect("an error");
         assert!(
             (mine - want).abs() < tol,
             "strategy {s}: {mine} against {want} (tolerance {tol:e})"

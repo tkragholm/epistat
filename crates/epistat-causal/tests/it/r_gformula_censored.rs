@@ -15,10 +15,10 @@
 //! five of them, by `20` times that, `2e-9`; it is checked to `1e-8`.
 
 use epistat_causal::Seed;
-use epistat_causal::gformula::{
-    Censoring, Competing, Covariate, CovariateKind, GFormulaOptions, Outcome, PersonPeriods, Term,
-    WeightCutoff, gformula,
+use epistat_causal::engine::{
+    Censoring, Competing, Covariate, GFormulaOptions, Outcome, PersonPeriods, Term, gformula,
 };
+use epistat_causal::gformula::{CovariateKind, WeightCutoff};
 use epistat_causal::{Error, Panel};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -125,12 +125,12 @@ fn the_models_and_the_weighted_observed_risk_agree_with_gformula() {
         .expect("g-formula")
     };
     let g = run(&outcome);
-    assert!(worst(&g.models.outcome.coefficients, &r.outcome_coef) < 1e-9);
-    let competing_model = g.models.competing.as_ref().expect("competing model");
-    assert!(worst(&competing_model.coefficients, &r.competing_coef) < 1e-9);
-    let censoring_model = g.models.censoring.as_ref().expect("censoring model");
-    assert!(worst(&censoring_model.coefficients, &r.censoring_coef) < 1e-9);
-    let observed: Vec<f64> = g.observed.iter().map(|o| o.expect("defined")).collect();
+    assert!(worst(&g.models().outcome().estimates(), &r.outcome_coef) < 1e-9);
+    let competing_model = g.models().competing().expect("competing model");
+    assert!(worst(&competing_model.estimates(), &r.competing_coef) < 1e-9);
+    let censoring_model = g.models().censoring().expect("censoring model");
+    assert!(worst(&censoring_model.estimates(), &r.censoring_coef) < 1e-9);
+    let observed: Vec<f64> = g.observed().iter().map(|o| o.expect("defined")).collect();
     assert!(
         worst(&observed, &r.observed) < 1e-8,
         "{observed:?} against {:?}",
@@ -159,7 +159,7 @@ fn the_models_and_the_weighted_observed_risk_agree_with_gformula() {
             censoring: censoring.clone().map(|c| Censoring { cutoff, ..c }),
         };
         let got: Vec<f64> = run(&cut)
-            .observed
+            .observed()
             .iter()
             .map(|o| o.expect("defined"))
             .collect();

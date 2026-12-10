@@ -28,10 +28,11 @@
 use std::collections::BTreeMap;
 
 use epistat_causal::Panel;
-use epistat_causal::gformula::{
-    Action, Competing, Covariate, CovariateKind, GFormula, GFormulaOptions, History, Intervention,
-    Outcome, PersonPeriods, Restriction, Rule, Term, gformula,
+use epistat_causal::engine::{
+    Action, Competing, Covariate, GFormulaOptions, History, Intervention, Outcome, PersonPeriods,
+    Restriction, Rule, Term, gformula,
 };
+use epistat_causal::gformula::{CovariateKind, GFormulaFit};
 use epistat_causal::{Bootstrap as Replicates, Seed};
 use epistat_testkit::{
     Tolerance, assert_close, assert_within_standard_errors, load_json, na_f64_vec,
@@ -208,7 +209,7 @@ const DETERMINISTIC: Tolerance = Tolerance::exact().abs(1.1e-9);
 const COUNTS: Tolerance = Tolerance::exact().rel(1e-14).abs(1e-16);
 
 fn coefficients(model: &epistat_causal::gformula::FittedModel) -> &[f64] {
-    &model.coefficients
+    &model.estimates()
 }
 
 // main: time-varying L1 = 0, L2 = 1, A = 2; baseline V = 0, W = 1.
@@ -299,7 +300,7 @@ fn with_main<T>(
     competing_terms: Vec<Term>,
     interventions: &[Intervention],
     options: &GFormulaOptions,
-    f: impl FnOnce(GFormula) -> T,
+    f: impl FnOnce(GFormulaFit) -> T,
 ) -> T {
     let d = &m.data;
     let id = ids(&d.id);
@@ -340,18 +341,18 @@ fn main_models_and_observed_risk_match_gformula() {
         &GFormulaOptions::new(Seed(SEED)),
         |g| {
             for (name, j) in [("L1", 0), ("L2", 1), ("A", 2)] {
-                let fit = g.models.covariates[j].as_ref().expect("fitted");
+                let fit = g.models().covariates()[j].as_ref().expect("fitted");
                 assert_close(coefficients(fit), &m.coefficients[name], COEF);
             }
-            assert_close(&g.models.outcome.coefficients, &m.coefficients["Y"], COEF);
-            let d = g.models.competing.as_ref().expect("competing");
-            assert_close(&d.coefficients, &m.coefficients["D"], COEF);
-            let rmse = g.models.covariates[1].as_ref().unwrap().rmse.unwrap();
+            assert_close(&g.models().outcome().estimates(), &m.coefficients["Y"], COEF);
+            let d = g.models().competing().expect("competing");
+            assert_close(&d.estimates(), &m.coefficients["D"], COEF);
+            let rmse = g.models().covariates()[1].as_ref().unwrap().rmse().unwrap();
             assert_close(&[rmse], &[m.rmse["L2"]], COEF);
-            let observed: Vec<f64> = g.observed.iter().map(|o| o.unwrap()).collect();
+            let observed: Vec<f64> = g.observed().iter().map(|o| o.unwrap()).collect();
             assert_close(&observed, &m.observed, COUNTS);
             assert_eq!(
-                g.periods,
+                g.periods(),
                 (0..i64::try_from(m.periods).unwrap()).collect::<Vec<_>>()
             );
         },
@@ -374,22 +375,22 @@ fn main_risks_agree_within_monte_carlo_error() {
         &main_interventions(),
         &options,
         |g| {
-            assert_eq!(g.simulated, 4 * m.simulated);
+            assert_eq!(g.simulated(), 4 * m.simulated);
             for (s, curve) in m.mc.iter().enumerate() {
                 for t in 0..m.periods {
-                    let ours = &g.strategies[s].value[t];
+                    let ours = &g.strategies()[s].value()[t];
                     assert_within_standard_errors(
-                        ours.estimate.unwrap(),
-                        ours.monte_carlo_se.unwrap(),
+                        ours.estimate().unwrap(),
+                        ours.monte_carlo_se().unwrap(),
                         curve.estimate[t],
                         curve.mc_se[t],
                         4.0,
                     );
                     if s > 0 {
-                        let d = &g.strategies[s].difference[t];
+                        let d = &g.strategies()[s].difference()[t];
                         assert_within_standard_errors(
-                            d.estimate.unwrap(),
-                            d.monte_carlo_se.unwrap(),
+                            d.estimate().unwrap(),
+                            d.monte_carlo_se().unwrap(),
                             curve.estimate[t] - m.mc[0].estimate[t],
                             curve.difference_mc_se[t],
                             4.0,
@@ -398,8 +399,8 @@ fn main_risks_agree_within_monte_carlo_error() {
                 }
             }
             // The rule of strategy 4 applies from period 2 only.
-            let late = &g.strategies[4];
-            assert!(late.intervened_person_periods < late.intervened_persons);
+            let late = &g.strategies()[4];
+            assert!(late.intervened_person_periods() < late.intervened_persons());
         },
     );
 }
@@ -479,22 +480,22 @@ fn deterministic_risks_match_gformula() {
     );
 }
 
-fn check_exact(g: &GFormula, e: &Exact, periods: usize) {
-    assert_eq!(g.periods.len(), periods);
-    let a = g.models.covariates[0].as_ref().unwrap();
-    assert_close(&a.coefficients, &e.coefficients["A"], COEF);
-    assert_close(&g.models.outcome.coefficients, &e.coefficients["Y"], COEF);
-    let d = g.models.competing.as_ref().unwrap();
-    assert_close(&d.coefficients, &e.coefficients["D"], COEF);
+fn check_exact(g: &GFormulaFit, e: &Exact, periods: usize) {
+    assert_eq!(g.periods().len(), periods);
+    let a = g.models().covariates()[0].as_ref().unwrap();
+    assert_close(&a.estimates(), &e.coefficients["A"], COEF);
+    assert_close(&g.models().outcome().estimates(), &e.coefficients["Y"], COEF);
+    let d = g.models().competing().unwrap();
+    assert_close(&d.estimates(), &e.coefficients["D"], COEF);
     for s in 1..=3 {
-        let risk: Vec<f64> = g.strategies[s]
-            .value
+        let risk: Vec<f64> = g.strategies()[s]
+            .value()
             .iter()
-            .map(|v| v.estimate.unwrap())
+            .map(|v| v.estimate().unwrap())
             .collect();
         assert_close(&risk, &e.risk[s], DETERMINISTIC);
     }
-    let observed: Vec<f64> = g.observed.iter().map(|o| o.unwrap()).collect();
+    let observed: Vec<f64> = g.observed().iter().map(|o| o.unwrap()).collect();
     assert_close(&observed, &e.observed, COUNTS);
 }
 
@@ -515,18 +516,18 @@ fn bootstrap_matches_gformula_and_covers_the_truth() {
         &main_interventions(),
         &options,
         |g| {
-            assert_eq!(g.failed_replicates, 0);
+            assert_eq!(g.failed_replicates(), 0);
             let relative = (1.0 / (2.0 * (b as f64 - 1.0))).sqrt();
-            for s in 0..g.strategies.len() {
+            for s in 0..g.strategies().len() {
                 for t in 0..m.periods {
-                    let v = &g.strategies[s].value[t];
-                    let (se, se_r) = (v.se.unwrap(), m.bootstrap.risk_se[s][t]);
+                    let v = &g.strategies()[s].value()[t];
+                    let (se, se_r) = (v.se().unwrap(), m.bootstrap.risk_se[s][t]);
                     assert_within_standard_errors(se, se * relative, se_r, se_r * relative, 5.0);
-                    assert!(v.interval.and_then(|i| i.lower).unwrap() <= v.estimate.unwrap());
-                    assert!(v.estimate.unwrap() <= v.interval.and_then(|i| i.upper).unwrap());
+                    assert!(v.interval().and_then(|i| i.lower).unwrap() <= v.estimate().unwrap());
+                    assert!(v.estimate().unwrap() <= v.interval().and_then(|i| i.upper).unwrap());
                     if s > 0 {
-                        let d = &g.strategies[s].difference[t];
-                        let (se, se_r) = (d.se.unwrap(), m.bootstrap.difference_se[s][t]);
+                        let d = &g.strategies()[s].difference()[t];
+                        let (se, se_r) = (d.se().unwrap(), m.bootstrap.difference_se[s][t]);
                         assert_within_standard_errors(
                             se,
                             se * relative,
@@ -539,11 +540,11 @@ fn bootstrap_matches_gformula_and_covers_the_truth() {
             }
             for (name, s) in [("never", 1), ("always", 2), ("dynamic", 3), ("from_two", 4)] {
                 for (t, &truth) in m.truth[name].iter().enumerate() {
-                    let v = &g.strategies[s].value[t];
+                    let v = &g.strategies()[s].value()[t];
                     let truth_se = (truth * (1.0 - truth) / m.truth_n).sqrt();
                     assert_within_standard_errors(
-                        v.estimate.unwrap(),
-                        v.se.unwrap(),
+                        v.estimate().unwrap(),
+                        v.se().unwrap(),
                         truth,
                         truth_se,
                         4.0,
@@ -552,10 +553,10 @@ fn bootstrap_matches_gformula_and_covers_the_truth() {
             }
             // The natural course reproduces the observed risk.
             for t in 0..m.periods {
-                let v = &g.strategies[0].value[t];
+                let v = &g.strategies()[0].value()[t];
                 assert_within_standard_errors(
-                    v.estimate.unwrap(),
-                    v.se.unwrap(),
+                    v.estimate().unwrap(),
+                    v.se().unwrap(),
                     m.observed[t],
                     0.0,
                     4.0,
@@ -566,7 +567,7 @@ fn bootstrap_matches_gformula_and_covers_the_truth() {
 }
 
 /// eof: time-varying L = 0 (absorbing), Z = 1; baseline V = 0.
-fn eof_run(e: &Eof, binary: bool, simulated: Option<usize>) -> GFormula {
+fn eof_run(e: &Eof, binary: bool, simulated: Option<usize>) -> GFormulaFit {
     use Term::{Baseline, CumulativeAverage, Current, Intercept, Lag};
     let d = &e.data;
     let id = ids(&d.id);
@@ -631,31 +632,31 @@ fn end_of_follow_up_agrees_with_gformula() {
     let e = &r.eof;
     for (binary, run, y) in [(true, &e.binary, "Y"), (false, &e.continuous, "Yc")] {
         let g = eof_run(e, binary, Some(4 * e.simulated));
-        assert_eq!(g.periods, vec![3]);
-        let l = g.models.covariates[0].as_ref().unwrap();
-        let z = g.models.covariates[1].as_ref().unwrap();
-        assert_close(&l.coefficients, &run.coefficients["L"], COEF);
-        assert_close(&z.coefficients, &run.coefficients["Z"], COEF);
-        assert_close(&[z.rmse.unwrap()], &[run.rmse["Z"]], COEF);
-        assert_close(&g.models.outcome.coefficients, &run.coefficients[y], COEF);
+        assert_eq!(g.periods(), vec![3]);
+        let l = g.models().covariates()[0].as_ref().unwrap();
+        let z = g.models().covariates()[1].as_ref().unwrap();
+        assert_close(&l.estimates(), &run.coefficients["L"], COEF);
+        assert_close(&z.estimates(), &run.coefficients["Z"], COEF);
+        assert_close(&[z.rmse().unwrap()], &[run.rmse["Z"]], COEF);
+        assert_close(&g.models().outcome().estimates(), &run.coefficients[y], COEF);
         if !binary {
-            assert_close(&[g.models.outcome.rmse.unwrap()], &[run.rmse[y]], COEF);
+            assert_close(&[g.models().outcome().rmse().unwrap()], &[run.rmse[y]], COEF);
         }
-        assert_close(&[g.observed[0].unwrap()], &[run.observed], COUNTS);
+        assert_close(&[g.observed()[0].unwrap()], &[run.observed], COUNTS);
         for (s, point) in run.mc.iter().enumerate() {
-            let v = &g.strategies[s].value[0];
+            let v = &g.strategies()[s].value()[0];
             assert_within_standard_errors(
-                v.estimate.unwrap(),
-                v.monte_carlo_se.unwrap(),
+                v.estimate().unwrap(),
+                v.monte_carlo_se().unwrap(),
                 point.estimate,
                 point.mc_se,
                 4.0,
             );
             if s > 0 {
-                let d = &g.strategies[s].difference[0];
+                let d = &g.strategies()[s].difference()[0];
                 assert_within_standard_errors(
-                    d.estimate.unwrap(),
-                    d.monte_carlo_se.unwrap(),
+                    d.estimate().unwrap(),
+                    d.monte_carlo_se().unwrap(),
                     point.estimate - run.mc[0].estimate,
                     point.difference_mc_se,
                     4.0,
@@ -716,11 +717,11 @@ fn deterministic_end_of_follow_up_matches_gformula() {
             &GFormulaOptions::new(Seed(SEED)),
         )
         .unwrap();
-        let z = g.models.covariates[0].as_ref().unwrap();
-        assert_close(&z.coefficients, &exact.coefficients["Z"], COEF);
-        assert_close(&g.models.outcome.coefficients, &exact.coefficients[y], COEF);
+        let z = g.models().covariates()[0].as_ref().unwrap();
+        assert_close(&z.estimates(), &exact.coefficients["Z"], COEF);
+        assert_close(&g.models().outcome().estimates(), &exact.coefficients[y], COEF);
         for s in 1..=2 {
-            let v = g.strategies[s].value[0].estimate.unwrap();
+            let v = g.strategies()[s].value()[0].estimate().unwrap();
             assert_close(&[v], &[exact.value[s]], DETERMINISTIC);
         }
     }
@@ -789,18 +790,18 @@ fn two_periods_match_the_exact_g_formula() {
     )
     .unwrap();
     assert_close(
-        &g.models.covariates[0].as_ref().unwrap().coefficients,
+        &g.models().covariates()[0].as_ref().unwrap().estimates(),
         &t.coefficients["L"],
         COEF,
     );
     assert_close(
-        &g.models.covariates[1].as_ref().unwrap().coefficients,
+        &g.models().covariates()[1].as_ref().unwrap().estimates(),
         &t.coefficients["A"],
         COEF,
     );
-    assert_close(&g.models.outcome.coefficients, &t.coefficients["Y"], COEF);
+    assert_close(&g.models().outcome().estimates(), &t.coefficients["Y"], COEF);
     assert_close(
-        &g.models.competing.as_ref().unwrap().coefficients,
+        &g.models().competing().unwrap().estimates(),
         &t.coefficients["D"],
         COEF,
     );
@@ -811,10 +812,10 @@ fn two_periods_match_the_exact_g_formula() {
         ("treat_if_l", 3),
     ] {
         for (k, &exact) in t.exact[name].iter().enumerate() {
-            let v = &g.strategies[s].value[k];
+            let v = &g.strategies()[s].value()[k];
             assert_within_standard_errors(
-                v.estimate.unwrap(),
-                v.monte_carlo_se.unwrap(),
+                v.estimate().unwrap(),
+                v.monte_carlo_se().unwrap(),
                 exact,
                 0.0,
                 4.0,
