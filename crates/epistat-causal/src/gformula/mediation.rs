@@ -106,6 +106,24 @@ pub struct NaturalEffects {
 }
 
 impl NaturalEffects {
+    /// The effects of the strategies at positions `exposed` and `reference`
+    /// among the interventions, through `mediators`, with the strategies of
+    /// the controlled direct effect at `controlled` when given.
+    #[must_use]
+    pub const fn new(
+        exposed: usize,
+        reference: usize,
+        mediators: Vec<Mediator>,
+        controlled: Option<[usize; 2]>,
+    ) -> Self {
+        Self {
+            exposed,
+            reference,
+            mediators,
+            controlled,
+        }
+    }
+
     /// The position among the interventions of the strategy with the
     /// exposure at its exposed level $a$.
     #[must_use]
