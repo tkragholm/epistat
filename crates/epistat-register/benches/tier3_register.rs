@@ -26,8 +26,9 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_register::asof::{AsOf, Policy, Records, as_of};
-use epistat_register::merge_sorted_spans;
+use epistat_core::{DateCol, Day};
+use epistat_register::asof::Roll;
+use epistat_register::engine::{AsOfRule, Records, as_of_with, merge_sorted_spans};
 use epistat_register::person_time::{
     YearOverlapOptions, calendar_year_overlaps_with, year_from_days,
 };
@@ -109,17 +110,18 @@ fn main() {
             // The contact starts are the records; each person asks at day 11 500.
             let day: Vec<Option<i64>> = start.iter().copied().map(Some).collect();
             let query_key: Vec<u32> = (0..n as u32).collect();
-            let query_day = vec![Some(11_500_i64); n];
-            let rule = AsOf {
-                policy: Policy::Nearest,
-                max_gap: Some(365),
-                ..AsOf::default()
-            };
+            let query_day = DateCol::unix(vec![11_500_i64; n]).expect("days");
+            let day = DateCol::of_optional_days(
+                &day.iter()
+                    .map(|d| d.and_then(Day::from_unix_days))
+                    .collect::<Vec<_>>(),
+            );
+            let rule = AsOfRule::new().roll(Roll::Nearest).max_gap_days(365);
             let (times, rows) = common::timed(common::reps(), || {
-                as_of(
+                as_of_with(
                     &Records {
                         key_offsets: &key_offsets,
-                        day: &day,
+                        day: day.clone(),
                     },
                     &query_key,
                     &query_day,
@@ -141,14 +143,11 @@ fn main() {
             let (times, total) = common::timed(common::reps(), || {
                 let mut out = Vec::new();
                 let mut total = 0_i64;
+                let day = |d: i64| Day::from_unix_days(d).expect("a day");
                 for &s in &start {
-                    let options = YearOverlapOptions {
-                        floor: Some(s),
-                        cap: Some(s + 364),
-                        ..YearOverlapOptions::default()
-                    };
+                    let options = YearOverlapOptions::new().floor(day(s)).cap(day(s + 364));
                     out.clear();
-                    calendar_year_overlaps_with(s, s + 1_000, &options, &mut out);
+                    calendar_year_overlaps_with(day(s), day(s + 1_000), &options, &mut out);
                     total += out.iter().map(|y| y.overlap_days).sum::<i64>();
                 }
                 total
@@ -163,18 +162,27 @@ fn main() {
             let (times, m) = common::timed(common::reps(), || {
                 merge_sorted_spans(&new_key, &start, &end, 1).expect("spans")
             });
-            let (first, last) = m.bounds(&start, &end).expect("bounds");
+            let days = |values: &[i64]| DateCol::unix(values.to_vec()).expect("days");
+            let (first, last) = m.bounds(&days(&start), &days(&end)).expect("bounds");
             lines.push("spans", m.first_row.len() as f64);
             lines.push(
                 "days",
-                first.iter().zip(&last).map(|(s, e)| (e - s) as f64).sum(),
+                first
+                    .iter()
+                    .zip(&last)
+                    .map(|(s, e)| e.days_since(*s) as f64)
+                    .sum(),
             );
             times
         }
         "at_index" | "in_force" => {
-            let days = snapshot_days(&key_offsets, &start, &end);
+            let days: Vec<Option<Day>> = snapshot_days(&key_offsets, &start, &end)
+                .into_iter()
+                .map(|d| d.map(|d| Day::from_unix_days(d).expect("a day")))
+                .collect();
             let index = 11_500_i64;
             let year = year_from_days(index);
+            let index = Day::from_unix_days(index).expect("a day");
             let (times, (found, row_sum)) = common::timed(common::reps(), || {
                 let (mut found, mut row_sum) = (0_usize, 0_usize);
                 for w in key_offsets.windows(2) {

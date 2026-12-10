@@ -21,9 +21,10 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_core::{DateCol, Day};
 use epistat_register::codes::Dictionary;
 use epistat_register::comorbidity::{
-    ComorbidityMap, IndexTable, charlson_quan2011, flags_at_index,
+    ComorbidityMap, IncompleteHistory, IndexDay, IndexTable, charlson_quan2011, flags_at_index,
 };
 use epistat_register::events::{
     CaseDate, ConfirmBy, EventRows, Lookback, PersonWindows, PriorStatus, Rule, evaluate,
@@ -144,27 +145,26 @@ fn main() {
                 persons.ints("exit"),
                 persons.ints("hist"),
             );
+            let days = |values: &[i64]| DateCol::unix(values.to_vec()).expect("days");
             let event_rows = EventRows {
                 person_offsets: &offsets,
-                day: &day,
+                day: days(&day),
                 mask: &mask,
                 contact: None,
             };
             let windows = PersonWindows {
-                entry: &entry,
-                exit: &exit,
-                history_start: &hist,
+                entry: days(&entry),
+                exit: days(&exit),
+                history_start: days(&hist),
             };
             let rules = [
-                Rule::single(Lookback::Days(365)),
-                Rule {
-                    lookback: Lookback::None,
-                    require: 2,
-                    confirm_within: Some(30),
-                    confirm_by: ConfirmBy::Dates,
-                    date_of_case: CaseDate::FirstEvent,
-                    entry_inclusive: false,
-                },
+                Rule::new(Lookback::Days(365)),
+                Rule::new(Lookback::None)
+                    .require(2)
+                    .confirm_within_days(30)
+                    .confirm_by(ConfirmBy::Dates)
+                    .date_of_case(CaseDate::FirstEvent)
+                    .entry_day(IndexDay::Excluded),
             ];
             let (times, out) = common::timed(common::reps(), || {
                 evaluate(&event_rows, &windows, &rules).expect("events")
@@ -174,8 +174,8 @@ fn main() {
                     let v: Vec<i64> = outcomes.iter().filter_map(f).collect();
                     (v.len() as f64, v.iter().sum::<i64>() as f64)
                 };
-                let (nf, sf) = sum(&|o| o.first_in_window);
-                let (nc, sc) = sum(&|o| o.case_day);
+                let (nf, sf) = sum(&|o| o.first_in_window.map(Day::unix_days));
+                let (nc, sc) = sum(&|o| o.case_day.map(Day::unix_days));
                 lines.push(&format!("rule{k}_nfirst"), nf);
                 lines.push(&format!("rule{k}_sumfirst"), sf);
                 lines.push(&format!("rule{k}_ncase"), nc);
@@ -209,6 +209,9 @@ fn main() {
             let index_person: Vec<u32> = (0..persons as u32).collect();
             let index_day = vec![INDEX_DAY; persons];
             let history = vec![0_i64; persons];
+            let day = DateCol::unix(day).expect("days");
+            let index_day = DateCol::unix(index_day).expect("days");
+            let history = DateCol::unix(history).expect("days");
             let map = ComorbidityMap::charlson_quan_icd10();
             let weights = charlson_quan2011();
             let (times, scores) = common::timed(common::reps(), || {
@@ -217,21 +220,21 @@ fn main() {
                 let mask = dict.gather(&per_code);
                 let rows = EventRows {
                     person_offsets: &offsets,
-                    day: &day,
+                    day: day.clone(),
                     mask: &mask,
                     contact: None,
                 };
                 let index = IndexTable {
                     person: &index_person,
-                    day: &index_day,
-                    history_start: &history,
+                    day: index_day.clone(),
+                    history_start: history.clone(),
                 };
-                let flags =
-                    flags_at_index(&rows, &index, Lookback::Unlimited, true).expect("flags");
+                let flags = flags_at_index(&rows, &index, Lookback::Unlimited, IndexDay::Included)
+                    .expect("flags");
                 flags
                     .iter()
                     .map(|f| {
-                        f.score(&map, &weights, false)
+                        f.score(&map, &weights, IncompleteHistory::Score)
                             .expect("score")
                             .expect("score")
                     })
@@ -257,7 +260,7 @@ fn main() {
             let dispensings = Dispensings {
                 person_offsets: &offsets,
                 group: &group,
-                day: &day,
+                day: DateCol::unix(day).expect("days"),
                 quantity: t.col("quantity"),
             };
             let assumptions = [Assumption {
@@ -277,7 +280,10 @@ fn main() {
                 exposure_periods(&dispensings, &supply).expect("exposure")
             });
             lines.push("episodes", periods.len() as f64);
-            lines.push("sum_start", periods.start().iter().map(|&s| s as f64).sum());
+            lines.push(
+                "sum_start",
+                periods.start().iter().map(|s| s.unix_days() as f64).sum(),
+            );
             lines.push("sum_end", periods.end().iter().sum());
             times
         }

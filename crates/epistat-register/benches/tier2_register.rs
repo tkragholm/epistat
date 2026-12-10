@@ -22,6 +22,7 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_core::{DateCol, Day};
 use epistat_register::AgeRule;
 use epistat_register::intervals::{SpanSet, clip, intersect, subtract};
 use epistat_register::lexis::{Cuts, split_at};
@@ -136,6 +137,8 @@ fn main() {
             let t = Table::read(&common::data_path("lx", n));
             let (birth, start, end): (Vec<i64>, Vec<i64>, Vec<i64>) =
                 (t.ints("birth"), t.ints("start"), t.ints("end"));
+            let days = |values: Vec<i64>| DateCol::unix(values).expect("days");
+            let (birth, start, end) = (days(birth), days(start), days(end));
             let (times, split) = common::timed(common::reps(), || {
                 split_at(
                     &start,
@@ -158,7 +161,7 @@ fn main() {
                     .start
                     .iter()
                     .zip(&split.end)
-                    .map(|(s, e)| (e - s) as f64)
+                    .map(|(s, e)| e.days_since(*s) as f64)
                     .sum(),
             );
             times
@@ -173,8 +176,8 @@ fn main() {
                 let mut offsets = vec![0_usize; n + 1];
                 for r in 0..key.len() {
                     if set[r] == which {
-                        s.push(start[r]);
-                        e.push(end[r]);
+                        s.push(Day::from_unix_days(start[r]).expect("a day"));
+                        e.push(Day::from_unix_days(end[r]).expect("a day"));
                         offsets[key[r] + 1] += 1;
                     }
                 }
@@ -184,7 +187,8 @@ fn main() {
                 SpanSet::new(s, e, offsets).expect("set")
             };
             let (a, b) = (build(0), build(1));
-            let (lo, hi) = (vec![50_i64; n], vec![250_i64; n]);
+            let lo = DateCol::unix(vec![50_i64; n]).expect("days");
+            let hi = DateCol::unix(vec![250_i64; n]).expect("days");
             let (times, (i, s, c)) = common::timed(common::reps(), || {
                 (
                     intersect(&a, &b).expect("intersect"),
@@ -218,11 +222,12 @@ fn main() {
                 offsets[p + 1] += offsets[p];
             }
             let query_person: Vec<u32> = (0..persons as u32).collect();
-            let query_day = vec![1_500_i64; persons];
+            let query_day = DateCol::unix(vec![1_500_i64; persons]).expect("days");
+            let day = DateCol::unix(day).expect("days");
             let (times, (spells, resident, departure)) = common::timed(common::reps(), || {
                 let e = Events {
                     person_offsets: &offsets,
-                    day: &day,
+                    day: day.clone(),
                     direction: &direction,
                 };
                 let spells = residence_spells(&e, SameDay::Cancel).expect("spells");
@@ -235,11 +240,21 @@ fn main() {
             lines.push("spells", spells.from.len() as f64);
             lines.push(
                 "from_sum",
-                spells.from.iter().flatten().map(|&d| d as f64).sum(),
+                spells
+                    .from
+                    .iter()
+                    .flatten()
+                    .map(|d| d.unix_days() as f64)
+                    .sum(),
             );
             lines.push(
                 "to_sum",
-                spells.to.iter().flatten().map(|&d| d as f64).sum(),
+                spells
+                    .to
+                    .iter()
+                    .flatten()
+                    .map(|d| d.unix_days() as f64)
+                    .sum(),
             );
             lines.push("resident", resident.iter().filter(|&&r| r).count() as f64);
             lines.push(
@@ -267,9 +282,7 @@ fn main() {
                     let cousins = ped
                         .cousin_pairs(1, CousinKinds::ALL, 10_000)
                         .expect("cousins");
-                    let clusters = ped
-                        .family_clusters(FamilyLinks::SharedParents)
-                        .expect("clusters");
+                    let clusters = ped.family_clusters(FamilyLinks::SharedParents);
                     (siblings, cousins, clusters, ped.depth())
                 });
             let by = |k: SiblingKind| siblings.kind.iter().filter(|&&x| x == k).count() as f64;
