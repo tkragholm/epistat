@@ -3,17 +3,18 @@
 
 use crate::sim;
 
-use epistat_causal::ProbabilityBounds;
-use epistat_causal::aipw::{AipwOptions, GlmInput, aipw_glm};
-use epistat_causal::balancing::{OutcomeOptions, WeightVariance};
-use epistat_causal::gcomputation::{
-    GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
+use epistat_causal::aipw::Aipw;
+use epistat_causal::balancing::WeightVariance;
+use epistat_causal::engine::{
+    CellInput, GcomputationInput, GlmInput, IpwInput, OverlapInput, OverlapOptions, empty_cells,
+    propensity_overlap,
 };
-use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
-use epistat_causal::positivity::{
-    ArmOverlap, CellInput, OverlapInput, OverlapOptions, empty_cells, propensity_overlap,
-};
-use epistat_causal::{CaseWeights, Contrast, Estimand, Influence};
+use epistat_causal::gcomputation::{Gcomputation, RegressionForm};
+use epistat_causal::ipw::Ipw;
+use epistat_causal::positivity::ArmOverlap;
+use epistat_causal::{CaseWeights, Contrast, Estimand, Influence, PropensityRule};
+use epistat_core::OpenProbability;
+use epistat_glm::engine::GlmData;
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 
@@ -26,6 +27,11 @@ pub fn designs(s: &sim::Simulated) -> (Mat<f64>, Mat<f64>) {
         })
     };
     (design(1.0), design(0.0))
+}
+
+/// The treatment as 0 and 1.
+fn treatment_column(s: &sim::Simulated) -> Vec<f64> {
+    s.a.iter().map(|&a| f64::from(u8::from(a))).collect()
 }
 
 /// The estimates of a contrast and the influences of its means.
@@ -55,17 +61,11 @@ pub fn gcomputation(s: &sim::Simulated) -> Vec<f64> {
     };
     let mut out = Vec::new();
     for estimand in [Estimand::Ate, Estimand::Att, Estimand::Atc] {
-        let r = gcomputation_glm(
-            &input,
-            Family::Binomial,
-            &GcomputationOptions {
-                estimand,
-                ..GcomputationOptions::default()
-            },
-        )
-        .unwrap();
-        out.extend(&r.coefficients);
-        out.extend(flatten(&r.contrast, &r.influence));
+        let r = Gcomputation::new(estimand, Family::Binomial)
+            .fit_data(&input)
+            .unwrap();
+        out.extend(r.estimates());
+        out.extend(flatten(r.contrast(), r.influence()));
     }
     out
 }
@@ -73,32 +73,28 @@ pub fn gcomputation(s: &sim::Simulated) -> Vec<f64> {
 /// The Hájek means for each estimand, with both variances.
 pub fn ipw(s: &sim::Simulated) -> Vec<f64> {
     let mut out = Vec::new();
-    for estimand in [Estimand::Ate, Estimand::Att, Estimand::Atc, Estimand::Ato] {
-        let w = propensity_weights(
-            &PropensityInput {
-                treatment: &s.a,
-                design: s.x.as_ref(),
-                weight: Some(CaseWeights::new(&s.weight).expect("weights")),
-            },
-            &PropensityOptions {
-                estimand,
-                ..PropensityOptions::default()
-            },
-        )
+    let treatment = treatment_column(s);
+    let propensity = GlmData::builder(s.x.as_ref(), &treatment)
+        .weights(CaseWeights::new(&s.weight).expect("weights"))
+        .build()
         .unwrap();
-        out.extend(w.weights());
-        for variance in [WeightVariance::Estimated, WeightVariance::Fixed] {
-            let r = w
-                .mean_difference(
-                    &s.y,
-                    Some(&s.cluster),
-                    &OutcomeOptions {
-                        variance,
-                        ..OutcomeOptions::default()
-                    },
-                )
+    for estimand in [Estimand::Ate, Estimand::Att, Estimand::Atc, Estimand::Ato] {
+        for (k, variance) in [WeightVariance::Estimated, WeightVariance::Fixed]
+            .into_iter()
+            .enumerate()
+        {
+            let r = Ipw::new(estimand)
+                .variance(variance)
+                .fit_data(&IpwInput {
+                    propensity: &propensity,
+                    outcome: &s.y,
+                    cluster: Some(&s.cluster),
+                })
                 .unwrap();
-            out.extend(flatten(&r.contrast, &r.influence));
+            if k == 0 {
+                out.extend(r.weights());
+            }
+            out.extend(flatten(r.contrast(), r.influence()));
         }
     }
     out
@@ -119,19 +115,12 @@ pub fn regression_dr(s: &sim::Simulated) -> Vec<f64> {
     let mut out = Vec::new();
     for form in [RegressionForm::Weighted, RegressionForm::CleverCovariates] {
         for estimand in [Estimand::Ate, Estimand::Att, Estimand::Atc] {
-            let r = regression_dr_glm(
-                &input,
-                s.x.as_ref(),
-                Family::Binomial,
-                form,
-                &GcomputationOptions {
-                    estimand,
-                    ..GcomputationOptions::default()
-                },
-            )
-            .unwrap();
-            out.extend(&r.coefficients);
-            out.extend(flatten(&r.contrast, &r.influence));
+            let r = Gcomputation::new(estimand, Family::Binomial)
+                .doubly_robust(form)
+                .fit_doubly_robust_data(&input, s.x.as_ref())
+                .unwrap();
+            out.extend(r.estimates());
+            out.extend(flatten(r.contrast(), r.influence()));
         }
     }
     out
@@ -142,26 +131,23 @@ pub fn regression_dr(s: &sim::Simulated) -> Vec<f64> {
 pub fn aipw_trim(s: &sim::Simulated) -> Vec<f64> {
     let mut out = Vec::new();
     for estimand in [Estimand::Ate, Estimand::Att, Estimand::Atc] {
-        let r = aipw_glm(
-            &GlmInput {
+        let r = Aipw::new(estimand, Family::Binomial)
+            .propensity_rule(PropensityRule::Trim {
+                lower: OpenProbability::new(0.3).expect("bounds"),
+                upper: OpenProbability::new(0.6).expect("bounds"),
+            })
+            .fit_data(&GlmInput {
                 outcome: &s.y,
                 treatment: &s.a,
                 outcome_design: s.x.as_ref(),
                 propensity_design: s.x.as_ref(),
                 weight: Some(CaseWeights::new(&s.weight).expect("weights")),
                 cluster: Some(&s.cluster),
-            },
-            Family::Binomial,
-            &AipwOptions {
-                estimand,
-                trim: Some(ProbabilityBounds::new(0.3, 0.6).expect("bounds")),
-                ..AipwOptions::default()
-            },
-        )
-        .unwrap();
-        let t = r.trimmed.as_ref().unwrap();
-        out.push(t.n_removed as f64);
-        out.extend(flatten(&r.contrast, &r.influence));
+            })
+            .unwrap();
+        let t = r.trimmed().unwrap();
+        out.push(t.n_removed() as f64);
+        out.extend(flatten(r.contrast(), r.influence()));
     }
     out
 }
@@ -169,15 +155,15 @@ pub fn aipw_trim(s: &sim::Simulated) -> Vec<f64> {
 /// The overlap of the propensities of the treated and the controls, and the
 /// covariate cells with an empty arm.
 pub fn positivity(s: &sim::Simulated) -> Vec<f64> {
-    let p = propensity_weights(
-        &PropensityInput {
-            treatment: &s.a,
-            design: s.x.as_ref(),
-            weight: None,
-        },
-        &PropensityOptions::default(),
-    )
-    .unwrap();
+    let treatment = treatment_column(s);
+    let propensity = GlmData::builder(s.x.as_ref(), &treatment).build().unwrap();
+    let p = Ipw::new(Estimand::Ate)
+        .fit_data(&IpwInput {
+            propensity: &propensity,
+            outcome: &s.y,
+            cluster: None,
+        })
+        .unwrap();
     let weight = Some(CaseWeights::new(&s.weight).expect("weights"));
     let o = propensity_overlap(
         &OverlapInput {
@@ -190,20 +176,20 @@ pub fn positivity(s: &sim::Simulated) -> Vec<f64> {
     .unwrap();
     let mut out = Vec::new();
     let arm = |out: &mut Vec<f64>, a: &ArmOverlap| {
-        out.extend([a.n as f64, a.weight, a.min, a.max]);
-        out.extend(&a.quantiles);
+        out.extend([a.n() as f64, a.weight(), a.min(), a.max()]);
+        out.extend(a.quantiles());
         out.extend([
-            a.n_below as f64,
-            a.weight_below,
-            a.n_above as f64,
-            a.weight_above,
-            a.n_outside_support as f64,
-            a.weight_outside_support,
+            a.n_below() as f64,
+            a.weight_below(),
+            a.n_above() as f64,
+            a.weight_above(),
+            a.n_outside_support() as f64,
+            a.weight_outside_support(),
         ]);
     };
-    arm(&mut out, &o.treated);
-    arm(&mut out, &o.controls);
-    let (lo, hi) = o.common_support.unwrap_or((f64::NAN, f64::NAN));
+    arm(&mut out, o.treated());
+    arm(&mut out, o.controls());
+    let (lo, hi) = o.common_support().copied().unwrap_or((f64::NAN, f64::NAN));
     out.extend([lo, hi]);
     let codes: [Vec<u32>; 2] = [1, 2].map(|j| {
         (0..s.a.len())
@@ -220,14 +206,14 @@ pub fn positivity(s: &sim::Simulated) -> Vec<f64> {
         weight,
     })
     .unwrap();
-    out.extend([cells.n_cells as f64, cells.n_persons as f64, cells.weight]);
-    for c in &cells.empty {
-        out.extend(c.codes.iter().map(|&k| f64::from(k)));
+    out.extend([cells.n_cells() as f64, cells.n_persons() as f64, cells.weight()]);
+    for c in cells.empty() {
+        out.extend(c.codes().iter().map(|&k| f64::from(k)));
         out.extend([
-            c.n_treated as f64,
-            c.n_controls as f64,
-            c.weight_treated,
-            c.weight_controls,
+            c.n_treated() as f64,
+            c.n_controls() as f64,
+            c.weight_treated(),
+            c.weight_controls(),
         ]);
     }
     out
