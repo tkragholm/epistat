@@ -3,8 +3,22 @@ use epistat_core::Day;
 use std::collections::{HashMap, HashSet};
 
 /// An episode of one person on one index date.
-/// ///
-/// /// An exposed episode is a case and an unexposed one a control.
+///
+/// An exposed episode is a case and an unexposed one a control. Sex,
+/// municipality, region, family and birth date are unknown until set.
+///
+/// ```
+/// use epistat_core::Day;
+/// use epistat_matching::engine::ReconstructedEpisode;
+///
+/// let day = Day::civil(2021, 1, 1)?;
+/// let episode = ReconstructedEpisode::new("p1", day, true)
+///     .with_sex(Some(1))
+///     .with_municipality(Some("0101".to_string()));
+/// assert_eq!(episode.municipality(), Some("0101"));
+/// assert_eq!(episode.region(), None);
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct ReconstructedEpisode {
     person_id: String,
@@ -18,6 +32,57 @@ pub struct ReconstructedEpisode {
 }
 
 impl ReconstructedEpisode {
+    /// The episode of `person_id` on `index_date`, exposed or not, with
+    /// the other facts unknown.
+    #[must_use]
+    pub fn new(person_id: impl Into<String>, index_date: Day, exposed: bool) -> Self {
+        Self {
+            person_id: person_id.into(),
+            index_date,
+            exposed,
+            sex: None,
+            municipality: None,
+            region: None,
+            family_id: None,
+            birth_date: None,
+        }
+    }
+
+    /// Set the sex code.
+    #[must_use]
+    pub const fn with_sex(mut self, sex: Option<i32>) -> Self {
+        self.sex = sex;
+        self
+    }
+
+    /// Set the municipality.
+    #[must_use]
+    pub fn with_municipality(mut self, municipality: Option<String>) -> Self {
+        self.municipality = municipality;
+        self
+    }
+
+    /// Set the region.
+    #[must_use]
+    pub fn with_region(mut self, region: Option<String>) -> Self {
+        self.region = region;
+        self
+    }
+
+    /// Set the family.
+    #[must_use]
+    pub fn with_family_id(mut self, family_id: Option<String>) -> Self {
+        self.family_id = family_id;
+        self
+    }
+
+    /// Set the birth date.
+    #[must_use]
+    pub const fn with_birth_date(mut self, birth_date: Option<Day>) -> Self {
+        self.birth_date = birth_date;
+        self
+    }
+
     /// The person.
     #[must_use]
     pub fn person_id(&self) -> &str {
@@ -463,7 +528,7 @@ mod tests {
     use epistat_core::Day;
 
     fn d(year: i64, month: i64, day: i64) -> Day {
-        Day::from_civil(year, month, day).expect("hardcoded valid date")
+        Day::civil(year, month, day).expect("hardcoded valid date")
     }
 
     #[test]
