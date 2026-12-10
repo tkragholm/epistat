@@ -594,7 +594,7 @@ mod tests {
             assert_eq!(error.origin(), ORIGIN, "{error:?}");
         }
         let errors: Vec<Error> = own.into_iter().map(|(error, _)| error).collect();
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &errors);
+        epistat_testkit::assert_concepts_documented(include_str!("error.rs"), &errors);
         assert_eq!(Error::Bins.kind(), epistat_core::ErrorKind::Input);
         assert_eq!(
             Error::Unsupported { what: "weights" }.kind(),

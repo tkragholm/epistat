@@ -121,7 +121,7 @@ fn bad_columns_are_input_errors() {
     };
     let options = MissingDid::new();
     let code = |bad: BadInput| match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => epistat_core::Concept::Length,
         other => other.code(),
     };
     let run = |post: &[f64], p: &MissingPredictions<'_>| {
@@ -158,7 +158,7 @@ fn bad_columns_are_input_errors() {
     let data = MissingData::builder(&treated, &pre[..], &post)
         .build()
         .unwrap();
-    epistat_testkit::assert_input_error_code("gamma_floor", "input.domain", || {
+    epistat_testkit::assert_input_error_code("gamma_floor", epistat_core::Concept::Domain, || {
         from_predictions(&data, &p, &invalid).map(|fit| fit.estimate.estimate)
     });
 }
