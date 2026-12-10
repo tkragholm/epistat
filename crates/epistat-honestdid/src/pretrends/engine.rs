@@ -91,6 +91,7 @@
 //!    multi-normal distribution. J R Stat Soc B 1961;23(1):223-9.
 
 use epistat_core::{InputError, Level, Seed};
+use epistat_kernels::math;
 use epistat_linalg::cholesky::{self, Pivot};
 use epistat_linalg::small;
 use epistat_rng::Stream;
@@ -308,7 +309,7 @@ pub fn analyse_pretest(
     let r_alt: Vec<f64> = x.iter().zip(delta_pre).map(|(a, b)| a - b).collect();
     let q_alt = quad_form(&chol, p, &r_alt)?;
     let q_null = quad_form(&chol, p, x)?;
-    let likelihood_ratio = (-0.5 * (q_alt - q_null)).exp();
+    let likelihood_ratio = math::exp(-0.5 * (q_alt - q_null));
 
     let bf_value = pass.value / pass0.value;
     let bf_error = bf_value * (pass.error / pass.value + pass0.error / pass0.value);
