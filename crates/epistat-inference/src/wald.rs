@@ -101,6 +101,7 @@ pub fn test(estimates: &[f64], covariance: impl CovarianceInput) -> Result<Test,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
     use epistat_linalg::mat;
 
     #[test]
@@ -110,7 +111,7 @@ mod tests {
         assert!((test.statistic().unwrap() - 5.0).abs() < 1e-14);
         assert_eq!(test.df(), Some(2.0));
         // P(chi-square(2) > 5) = exp(-5 / 2).
-        assert!((test.p_value().unwrap() - (-2.5f64).exp()).abs() < 1e-15);
+        assert!((test.p_value().unwrap() - math::exp(-2.5f64)).abs() < 1e-15);
     }
 
     #[test]

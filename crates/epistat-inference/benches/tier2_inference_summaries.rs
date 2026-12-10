@@ -10,6 +10,8 @@
 //! five rows. The method `simsum` takes `m` as estimates of 1, `pi` as their
 //! standard errors, and gives their performance measures.
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -27,7 +29,7 @@ fn generate(n: usize) {
     for _ in 0..n {
         let x = rng.normal();
         let m = 1.0 + x;
-        let pi = 1.0 / (1.0 + (-0.5 - 0.8 * x).exp());
+        let pi = math::expit(0.5 + 0.8 * x);
         let r = rng.bernoulli(pi);
         let y = if r { m + rng.normal() } else { 0.0 };
         out.row(&[y, f64::from(u8::from(r)), m, pi]);

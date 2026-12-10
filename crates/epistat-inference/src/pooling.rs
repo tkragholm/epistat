@@ -174,6 +174,7 @@
 use epistat_core::{
     Covariance, Estimate, InputError, Interval, Level, NullDistribution, Scale, Test, check,
 };
+use epistat_kernels::math;
 use epistat_linalg::{Attempt, Mat, MatRef, Method, solve};
 use epistat_stats::dist::f::sf as f_sf;
 use epistat_stats::dist::t::quantile as t_quantile;
@@ -469,10 +470,10 @@ impl Pooled {
         let p_value = self.p_value(0.0).ok().flatten();
         let (estimate, interval) = match self.scale {
             Scale::Log => (
-                self.estimate.exp(),
+                math::exp(self.estimate),
                 Interval::new(
-                    interval.lower.map(f64::exp),
-                    interval.upper.map(f64::exp),
+                    interval.lower.map(math::exp),
+                    interval.upper.map(math::exp),
                     level,
                 ),
             ),
@@ -536,7 +537,7 @@ pub fn rubin(estimates: &[Estimate], dfcom: Dfcom) -> Result<Pooled, Error> {
             .into());
         };
         values.push(match scale {
-            Scale::Log if estimate.estimate > 0.0 => estimate.estimate.ln(),
+            Scale::Log if estimate.estimate > 0.0 => math::ln(estimate.estimate),
             Scale::Log => {
                 return Err(InputError::Domain {
                     what: "estimate on the log scale",
@@ -1162,14 +1163,14 @@ impl Transform {
     /// $g(q)$ and $g^{\prime}(q)$, `None` outside the domain.
     fn forward(self, q: f64) -> Option<(f64, f64)> {
         match self {
-            Self::Log => (q > 0.0).then(|| (q.ln(), 1.0 / q)),
+            Self::Log => (q > 0.0).then(|| (math::ln(q), 1.0 / q)),
             Self::Logit => {
-                (q > 0.0 && q < 1.0).then(|| ((q / (1.0 - q)).ln(), 1.0 / (q * (1.0 - q))))
+                (q > 0.0 && q < 1.0).then(|| (math::ln(q / (1.0 - q)), 1.0 / (q * (1.0 - q))))
             }
             Self::FisherZ => (q > -1.0 && q < 1.0).then(|| (q.atanh(), 1.0 / (1.0 - q * q))),
             Self::Cloglog => (q > 0.0 && q < 1.0).then(|| {
-                let l = -(-q).ln_1p();
-                (l.ln(), 1.0 / ((1.0 - q) * l))
+                let l = -math::ln_1p(-q);
+                (math::ln(l), 1.0 / ((1.0 - q) * l))
             }),
             Self::Sqrt => (q > 0.0).then(|| (q.sqrt(), 0.5 / q.sqrt())),
         }
@@ -1177,10 +1178,10 @@ impl Transform {
 
     fn inverse(self, x: f64) -> f64 {
         match self {
-            Self::Log => x.exp(),
+            Self::Log => math::exp(x),
             Self::Logit => epistat_stats::logistic::expit(x),
             Self::FisherZ => x.tanh(),
-            Self::Cloglog => -(-x.exp()).exp_m1(),
+            Self::Cloglog => -math::exp_m1(-math::exp(x)),
             Self::Sqrt => x * x,
         }
     }
