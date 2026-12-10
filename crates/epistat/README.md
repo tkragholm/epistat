@@ -3,25 +3,19 @@
 ```rust
 use epistat::prelude::*;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Events and person-years in two groups, as epitools::rateratio.
-    let table = PersonTime2 {
-        exposed_events: 30.0,
-        exposed_time: 1_200.0,
-        unexposed_events: 12.0,
-        unexposed_time: 1_500.0,
-    };
-    let rr = rates::rate_ratio(&table, Level::P95)?.expect("events in both groups");
-    println!("rate ratio {}", rr.estimate);
+fn main() -> Result<(), epistat::Error> {
+    let data = Table::builder()
+        .col("time", [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0])
+        .col("status", [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0])
+        .col("arm", ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "b", "a"])
+        .build()?;
 
-    // coxph(Surv(time, event) ~ arm)
-    let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0];
-    let event = [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0];
-    let arm = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0];
-    let x = from_columns(&[&arm], false)?;
-    let data = SurvData::builder(&time, &event).build()?;
-    let fit = cox::fit(&data, x.as_ref(), &CoxOptions::default())?;
-    println!("{:?}", fit.tidy()?.exp().expect("log hazard ratios").get("x0"));
+    // coxph(Surv(time, status) ~ arm)
+    let cox = Cox::new(Surv::right("time", "status"))
+        .terms(Terms::new().factor("arm"))
+        .fit(&data)?;
+    println!("{cox}");
+    println!("hazard ratio {}", cox.ratio("arm[b]")?);
     Ok(())
 }
 ```
@@ -40,19 +34,20 @@ The default features are `survival`, `glm` and `epi`. The others are
 
 ```toml
 [dependencies]
-epistat = { version = "0.1", features = ["matching", "did"] }
+epistat = { version = "0.5", features = ["matching", "did"] }
 ```
 
-The features `arrow`, `serde`, `denmark` and `rand` pass on the features of
-the same name to the crates that are on. The default feature `parallel` turns
+The feature `arrow` turns on `epistat-arrow`, which reads Arrow record
+batches as tables. The features `serde`, `denmark` and `rand` pass on the
+features of the same name to the crates that are on. The default feature `parallel` turns
 on faer's threads in the numerical crates that are on. With
 `default-features = false` faer runs on one thread and the crates build for
 WebAssembly.
 
-A name that two crates' preludes give to different items, such as `Method`,
-is left out of `epistat::prelude` and reached through its module, so that
-turning on a feature never changes what a name means. Each crate's error
-type is named through its module, `epistat::survival::Error`.
+No two crates' preludes give one name to different items, so turning on a
+feature never changes what a name means. Each crate's error type is named
+through its module, `epistat::survival::Error`, and converts into
+`epistat::Error`, which keeps the crate and the code of the failure.
 
 The minimum supported Rust version is 1.100. Licensed under either of MIT or
 Apache-2.0, at your option.

@@ -16,21 +16,25 @@ features are `survival`, `glm` and `epi`; name the others you need, or `all`:
 
 ```toml
 [dependencies]
-epistat = { version = "0.1", features = ["matching", "did"] }
+epistat = { version = "0.5", features = ["matching", "did"] }
 ```
 
 ```rust
 use epistat::prelude::*;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // coxph(Surv(time, event) ~ arm)
-    let time = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0];
-    let event = [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0];
-    let arm = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0];
-    let x = from_columns(&[&arm], false)?;
-    let data = SurvData::builder(&time, &event).build()?;
-    let fit = cox::fit(&data, x.as_ref(), &CoxOptions::default())?;
-    println!("{}", fit.tidy()?.exp().expect("log hazard ratios"));
+fn main() -> Result<(), epistat::Error> {
+    let data = Table::builder()
+        .col("time", [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0])
+        .col("status", [1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 0])
+        .col("arm", ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "b", "a"])
+        .build()?;
+
+    // coxph(Surv(time, status) ~ arm)
+    let cox = Cox::new(Surv::right("time", "status"))
+        .terms(Terms::new().factor("arm"))
+        .fit(&data)?;
+    println!("{cox}");
+    println!("hazard ratio {}", cox.ratio("arm[b]")?);
     Ok(())
 }
 ```
