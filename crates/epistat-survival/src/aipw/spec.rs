@@ -55,14 +55,16 @@ epistat_core::spec! {
     /// [module documentation](super) for the estimators and their standard
     /// errors.
     ///
-    /// The standard errors account for the estimation of the propensity and
-    /// censoring models by default, as `ate` with `known.nuisance = FALSE`:
-    /// for the weighting estimator through their influence
-    /// ([`Nuisance::Estimated`]), and for the augmented estimator through its
-    /// efficient influence function, whose terms of those models vanish when
-    /// the models are right. A model of the event, the treatment or the
-    /// censoring that does not converge fails the fit: there is no estimate
-    /// to accept.
+    /// By default the standard errors of the weighting estimator add the
+    /// estimation of the propensity and censoring models, as `ate` with
+    /// `known.nuisance = FALSE` ([`Nuisance::Estimated`]). Those of the
+    /// augmented estimator are from its efficient influence function with
+    /// the three models fixed at their estimates, as `ate` with
+    /// `known.nuisance = TRUE`. That is the asymptotic variance when all three
+    /// models are right. `ate` with `known.nuisance = FALSE` gives standard
+    /// errors that differ from it by a few percent. A model of the event, the
+    /// treatment or the censoring that does not converge fails the fit: there
+    /// is no estimate to accept.
     #[derive(Clone, Debug, PartialEq)]
     pub struct AipwSurvival {
         required {
@@ -108,11 +110,10 @@ epistat_core::spec! {
             /// set.
             censoring_terms / get_censoring_terms: Terms as into, r "censor";
             /// Whether the standard errors take the propensity and censoring
-            /// models as known or add their estimation. Unset, they add it:
-            /// [`Nuisance::Estimated`] for [`AipwEstimator::Iptw`], and for
-            /// [`AipwEstimator::Aiptw`] the efficient influence function,
-            /// which is [`Nuisance::Known`]; [`Nuisance::Estimated`] is
-            /// refused there.
+            /// models as known or add their estimation. Unset, it is
+            /// [`Nuisance::Estimated`] for [`AipwEstimator::Iptw`] and
+            /// [`Nuisance::Known`] for [`AipwEstimator::Aiptw`], which refuses
+            /// [`Nuisance::Estimated`].
             nuisance / get_nuisance: Nuisance, r "known.nuisance";
             /// The number of cells the censoring times are pooled into for
             /// the integral of the augmentation; the exact sum over every

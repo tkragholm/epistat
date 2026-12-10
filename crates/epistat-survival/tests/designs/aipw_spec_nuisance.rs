@@ -1,6 +1,7 @@
 //! The standard errors the `AipwSurvival` specification reports by default,
-//! checked against `riskRegression::ate` with `known.nuisance = FALSE`, and
-//! with the models fixed, `known.nuisance = TRUE`, when that is asked for.
+//! checked against `riskRegression::ate`: `known.nuisance = FALSE` for the
+//! weighting estimator and `known.nuisance = TRUE` for the augmented one, and
+//! `known.nuisance = TRUE` for the weighting estimator when that is asked for.
 //! The scenarios are those of `data/aipw_surv.R` with a Kaplan-Meier
 //! censoring curve in each arm, where `ate` adds the terms of the estimated
 //! propensity and censoring models as this crate does.
@@ -115,12 +116,11 @@ fn scenarios() -> Vec<Scenario> {
 
 /// Left unset, the variance of the weighting estimator is that of
 /// `known.nuisance = FALSE`. That of the augmented estimator is its
-/// efficient influence function, `ate`'s `known.nuisance = TRUE`: the terms
-/// of the propensity and censoring models vanish from it when the models
-/// are right, and `ate`'s `known.nuisance = FALSE` adds their estimates,
-/// which move its standard errors here by a few percent.
+/// efficient influence function, `ate`'s `known.nuisance = TRUE`. `ate`'s
+/// `known.nuisance = FALSE` moves those standard errors by up to 4 percent
+/// on these data.
 #[test]
-fn the_default_variance_is_that_of_estimated_models() {
+fn the_default_variance_estimates_the_models_for_iptw_only() {
     let scenarios = scenarios();
     assert_eq!(scenarios.len(), 2);
     for s in &scenarios {
