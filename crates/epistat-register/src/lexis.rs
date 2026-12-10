@@ -431,9 +431,11 @@ mod tests {
         clippy::cast_possible_wrap,
         reason = "small whole numbers in test data"
     )]
+    #[allow(unused_imports)]
+    use crate::test_days::*;
 
     use super::*;
-    use crate::age::{LeapBirthday, age_in_years};
+    use crate::age::{LeapBirthday, age_in_days};
 
     const MARCH1: AgeRule = AgeRule::CivilYears(LeapBirthday::March1);
     const FEB28: AgeRule = AgeRule::CivilYears(LeapBirthday::February28);
@@ -444,13 +446,27 @@ mod tests {
 
     fn pieces(s: &Split) -> Vec<(u32, i64, i64)> {
         (0..s.start.len())
-            .map(|i| (s.source_row[i], s.start[i], s.end[i]))
+            .map(|i| (s.source_row[i], s.start[i].unix_days(), s.end[i].unix_days()))
             .collect()
+    }
+
+    fn numbers(labels: &Labels) -> &[Option<i64>] {
+        match labels {
+            Labels::Number(numbers) => numbers,
+            Labels::Day(_) => panic!("labels of days"),
+        }
+    }
+
+    fn days(labels: &Labels) -> Vec<Option<i64>> {
+        match labels {
+            Labels::Day(days) => days.iter().map(|d| d.map(Day::unix_days)).collect(),
+            Labels::Number(_) => panic!("labels of numbers"),
+        }
     }
 
     #[test]
     fn calendar_years_cut_at_new_year() {
-        let s = split_at(&[d(2019, 11, 1)], &[d(2022, 2, 1)], &[Cuts::CalendarYears]).unwrap();
+        let s = split_at(&ucol(&[d(2019, 11, 1)]), &ucol(&[d(2022, 2, 1)]), &[Cuts::CalendarYears]).unwrap();
         assert_eq!(
             pieces(&s),
             [
@@ -465,11 +481,11 @@ mod tests {
     #[test]
     fn a_cut_at_start_or_end_adds_no_piece() {
         let s = split_at(
-            &[d(2020, 1, 1)],
-            &[d(2021, 1, 1)],
+            &ucol(&[d(2020, 1, 1)]),
+            &ucol(&[d(2021, 1, 1)]),
             &[
                 Cuts::CalendarYears,
-                Cuts::CalendarPeriods(&[d(2020, 1, 1), d(2021, 1, 1)]),
+                Cuts::CalendarPeriods(&[uday(d(2020, 1, 1)), uday(d(2021, 1, 1))]),
             ],
         )
         .unwrap();
@@ -480,10 +496,10 @@ mod tests {
     fn follow_up_that_starts_on_a_birthday() {
         let birth = [d(2000, 3, 5)];
         let s = split_at(
-            &[d(2018, 3, 5)],
-            &[d(2020, 3, 5)],
+            &ucol(&[d(2018, 3, 5)]),
+            &ucol(&[d(2020, 3, 5)]),
             &[Cuts::AgeYears {
-                birth: &birth,
+                birth: &ucol(&birth),
                 ages: &[18, 19, 20],
                 rule: MARCH1,
             }],
@@ -505,45 +521,45 @@ mod tests {
         let cuts = [
             Cuts::CalendarYears,
             Cuts::AgeYears {
-                birth: &birth,
+                birth: &ucol(&birth),
                 ages: &[17, 18, 19, 20],
                 rule: MARCH1,
             },
-            Cuts::CalendarPeriods(&[d(2019, 1, 1)]),
+            Cuts::CalendarPeriods(&[uday(d(2019, 1, 1))]),
             Cuts::TimeSinceEntry {
-                entry: &[d(2017, 6, 1)],
+                entry: &ucol(&[d(2017, 6, 1)]),
                 offsets: &[0, 365],
             },
         ];
-        let s = split_at(&[d(2017, 6, 1)], &[d(2020, 6, 1)], &cuts).unwrap();
+        let s = split_at(&ucol(&[d(2017, 6, 1)]), &ucol(&[d(2020, 6, 1)]), &cuts).unwrap();
         let l = labels(&s, &cuts).unwrap();
         assert_eq!(s.start.len(), 8);
-        let years: Vec<i64> = l[0].iter().map(|y| y.unwrap()).collect();
+        let years: Vec<i64> = numbers(&l[0]).iter().map(|y| y.unwrap()).collect();
         assert_eq!(years, [2017, 2018, 2018, 2018, 2019, 2019, 2020, 2020]);
-        let ages: Vec<i64> = l[1].iter().map(|a| a.unwrap()).collect();
+        let ages: Vec<i64> = numbers(&l[1]).iter().map(|a| a.unwrap()).collect();
         assert_eq!(ages, [17, 17, 18, 18, 18, 19, 19, 20]);
         // The age label is the completed age on the first day of each piece.
         for (i, &age) in ages.iter().enumerate() {
             assert_eq!(
-                age_in_years(birth[0], s.start[i], MARCH1).map(i64::from),
+                age_in_days(birth[0], s.start[i].unix_days(), MARCH1).map(i64::from),
                 Some(age)
             );
         }
-        assert_eq!(l[2][..4], [None, None, None, None]);
-        assert_eq!(l[2][4..], [Some(d(2019, 1, 1)); 4]);
-        assert_eq!(l[3][..3], [Some(0); 3]);
-        assert_eq!(l[3][3..], [Some(365); 5]);
+        assert_eq!(days(&l[2])[..4], [None, None, None, None]);
+        assert_eq!(days(&l[2])[4..], [Some(d(2019, 1, 1)); 4]);
+        assert_eq!(numbers(&l[3])[..3], [Some(0); 3]);
+        assert_eq!(numbers(&l[3])[3..], [Some(365); 5]);
         // Ages that start above the follow-up leave the first pieces unlabelled.
         let late = [Cuts::AgeYears {
-            birth: &birth,
+            birth: &ucol(&birth),
             ages: &[19],
             rule: MARCH1,
         }];
-        let s = split_at(&[d(2017, 6, 1)], &[d(2020, 6, 1)], &late).unwrap();
-        assert_eq!(labels(&s, &late).unwrap()[0], [None, Some(19)]);
+        let s = split_at(&ucol(&[d(2017, 6, 1)]), &ucol(&[d(2020, 6, 1)]), &late).unwrap();
+        assert_eq!(numbers(&labels(&s, &late).unwrap()[0]), [None, Some(19)]);
         let short: [i64; 0] = [];
         let bad = [Cuts::AgeYears {
-            birth: &short,
+            birth: &ucol(&short),
             ages: &[19],
             rule: MARCH1,
         }];
@@ -555,16 +571,16 @@ mod tests {
         let birth = [d(2000, 2, 29)];
         let cut = |rule| {
             let s = split_at(
-                &[d(2017, 1, 1)],
-                &[d(2020, 1, 1)],
+                &ucol(&[d(2017, 1, 1)]),
+                &ucol(&[d(2020, 1, 1)]),
                 &[Cuts::AgeYears {
-                    birth: &birth,
+                    birth: &ucol(&birth),
                     ages: &[17, 18, 19, 20],
                     rule,
                 }],
             )
             .unwrap();
-            s.start[1..].to_vec()
+            s.start[1..].iter().map(|d| d.unix_days()).collect::<Vec<_>>()
         };
         // 17 on 1 March 2017, 18 on 1 March 2018, 19 on 1 March 2019.
         assert_eq!(cut(MARCH1), [d(2017, 3, 1), d(2018, 3, 1), d(2019, 3, 1)]);
@@ -578,9 +594,9 @@ mod tests {
             for birth in d(1996, 1, 1)..d(2005, 1, 1) {
                 for age in 0..=105_u32 {
                     let day = crate::age::birthday_days(birth, age, rule).unwrap();
-                    assert_eq!(age_in_years(birth, day, rule), Some(age));
+                    assert_eq!(age_in_days(birth, day, rule), Some(age));
                     if age > 0 {
-                        assert_eq!(age_in_years(birth, day - 1, rule), Some(age - 1));
+                        assert_eq!(age_in_days(birth, day - 1, rule), Some(age - 1));
                     }
                 }
             }
@@ -606,17 +622,17 @@ mod tests {
         let cuts = [
             Cuts::CalendarYears,
             Cuts::AgeYears {
-                birth: &birth,
+                birth: &ucol(&birth),
                 ages: &[5, 18, 40, 65],
                 rule: MARCH1,
             },
-            Cuts::CalendarPeriods(&periods),
+            Cuts::CalendarPeriods(&udays(&periods)),
             Cuts::TimeSinceEntry {
-                entry: &start,
+                entry: &ucol(&start),
                 offsets: &[30, 365],
             },
         ];
-        let s = split_at(&start, &end, &cuts).unwrap();
+        let s = split_at(&ucol(&start), &ucol(&end), &cuts).unwrap();
         let mut length = vec![0_i64; n];
         let mut last_end = start.clone();
         for (row, a, b) in pieces(&s) {
@@ -647,23 +663,23 @@ mod tests {
     #[test]
     fn per_row_cuts_and_refusals() {
         let s = split_at(
-            &[0, 0],
-            &[10, 10],
+            &ucol(&[0, 0]),
+            &ucol(&[10, 10]),
             &[Cuts::PerRow {
                 offsets: &[0, 2, 2],
-                at: &[3, 3],
+                at: &ucol(&[3, 3]),
             }],
         )
         .unwrap();
         assert_eq!(pieces(&s), [(0, 0, 3), (0, 3, 10), (1, 0, 10)]);
-        assert!(split_at(&[5], &[4], &[]).is_err());
-        assert!(split_at(&[5], &[5, 6], &[]).is_err());
+        assert!(split_at(&ucol(&[5]), &ucol(&[4]), &[]).is_err());
+        assert!(split_at(&ucol(&[5]), &ucol(&[5, 6]), &[]).is_err());
         assert!(
             split_at(
-                &[0],
-                &[9],
+                &ucol(&[0]),
+                &ucol(&[9]),
                 &[Cuts::AgeYears {
-                    birth: &[],
+                    birth: &ucol(&[]),
                     ages: &[1],
                     rule: MARCH1
                 }]
@@ -672,18 +688,18 @@ mod tests {
         );
         assert!(
             split_at(
-                &[0],
-                &[9],
+                &ucol(&[0]),
+                &ucol(&[9]),
                 &[Cuts::PerRow {
                     offsets: &[0, 3],
-                    at: &[1]
+                    at: &ucol(&[1])
                 }]
             )
             .is_err()
         );
         assert_eq!(
-            split_at(&[3], &[3], &[Cuts::CalendarYears]).unwrap().start,
-            Vec::<i64>::new()
+            split_at(&ucol(&[3]), &ucol(&[3]), &[Cuts::CalendarYears]).unwrap().start,
+            Vec::<Day>::new()
         );
     }
 }
