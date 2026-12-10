@@ -569,9 +569,6 @@ impl SurvfitFit {
 
     fn read_at(&self, horizon: Horizon, extend: bool) -> Result<Vec<Point<'_>>> {
         let time = crate::check::horizon_time(horizon, self.curve.unit())?;
-        let Some(template) = self.point_template()? else {
-            return Ok(Vec::new());
-        };
         let options = ReadOptions {
             extend,
             ..ReadOptions::default()
@@ -599,29 +596,12 @@ impl SurvfitFit {
                     }
                     _ => None,
                 };
-                let mut point = template.clone();
-                point.group = label;
-                point.time = time;
-                point.estimate = Estimate::point(surv)
+                let estimate = Estimate::point(surv)
                     .with_se(read.se.first().copied().flatten())
                     .with_interval(interval);
-                point.n_at_risk = Some(n_risk);
-                Ok(point)
+                Ok(Point::new(label, "event-free", time, estimate).with_n_at_risk(Some(n_risk)))
             })
             .collect()
-    }
-
-    /// A point of the curve, whose fields [`read_at`](Self::read_at) sets:
-    /// core's `Point` is made by reading a curve. Every series starts at
-    /// its group's origin, so the latest origin lies in each series unless
-    /// a group ends before another starts. `None` for a curve without
-    /// series.
-    fn point_template(&self) -> Result<Option<Point<'_>>> {
-        let Some(start) = self.curve.follow_up().map(|(_, _, start, _)| start).reduce(f64::max)
-        else {
-            return Ok(None);
-        };
-        Ok(self.curve.at(Horizon::new(start))?.into_iter().next())
     }
 
     /// The group labels and their curves with every count, in the order of

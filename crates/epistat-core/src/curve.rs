@@ -152,6 +152,29 @@ pub struct Point<'a> {
     pub n_at_risk: Option<f64>,
 }
 
+impl<'a> Point<'a> {
+    /// The point of the series of `group` and `state` read at `time`, with
+    /// its estimate and no number at risk, for a result that reads its own
+    /// series.
+    #[must_use]
+    pub const fn new(group: &'a str, state: &'a str, time: f64, estimate: Estimate) -> Self {
+        Self {
+            group,
+            state,
+            time,
+            estimate,
+            n_at_risk: None,
+        }
+    }
+
+    /// The same point with the number at risk.
+    #[must_use]
+    pub const fn with_n_at_risk(mut self, n_at_risk: Option<f64>) -> Self {
+        self.n_at_risk = n_at_risk;
+        self
+    }
+}
+
 /// The error of building or reading a curve.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
