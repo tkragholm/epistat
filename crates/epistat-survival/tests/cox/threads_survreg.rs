@@ -1,15 +1,15 @@
 //! `survreg::fit`, `predict` and `residuals` give identical bits in rayon pools
 //! of 1, 2, 3, 4 and 8 threads.
 
+use crate::common::survreg_fit;
 use epistat_core::Fitted;
 use epistat_core::StandardErrors;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use crate::common::survreg_fit;
-use epistat_survival::survreg::{Distribution, SurvregPredictType, SurvregResidualKind};
 use epistat_survival::engine::survreg::SurvregPredictOptions;
+use epistat_survival::survreg::{Distribution, SurvregPredictType, SurvregResidualKind};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 /// Interval-censored times with strata, case weights and a duplicated column.
@@ -78,7 +78,9 @@ fn survreg_fit_predict_residuals() {
             out.extend([
                 f.log_likelihood(),
                 f.null_log_likelihood(),
-                f64::from(u32::try_from(f.diagnostics().convergence().unwrap().iterations).unwrap()),
+                f64::from(
+                    u32::try_from(f.diagnostics().convergence().unwrap().iterations).unwrap(),
+                ),
             ]);
             out.extend(f.linear_predictors());
             let p = f

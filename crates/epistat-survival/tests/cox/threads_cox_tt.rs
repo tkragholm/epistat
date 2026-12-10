@@ -6,12 +6,12 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
 use epistat_survival::cox::{TimeTransform, TtColumn};
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::{TtOptions, fit_tt};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -75,7 +75,6 @@ fn fit_tt_is_the_same_on_every_pool() {
         let opts = TtOptions {
             cox: crate::common::cox().ties(ties),
             max_expanded_rows: None,
-            ..Default::default()
         };
         assert_same_on_pools(&POOLS, || {
             let r = fit_tt(&data, x.as_ref(), &transforms, &opts).unwrap();

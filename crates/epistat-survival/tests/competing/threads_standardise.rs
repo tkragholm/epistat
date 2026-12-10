@@ -8,21 +8,24 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
-use epistat_survival::absrisk::EventFree;
 use epistat_core::StandardErrors;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
+use epistat_survival::Seed;
 use epistat_survival::absrisk::CauseSpecificCox;
+use epistat_survival::absrisk::EventFree;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::absrisk::CscOptions;
-use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm, Standardised};
 use epistat_survival::engine::standardise::StandardiseOptions;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm, Standardised};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn flat(out: &Standardised) -> Vec<f64> {
     let mut all: Vec<f64> = out.risk().iter().map(|v| v.unwrap_or(-1.0)).collect();
-    for table in [&out.se(), &out.lower(), &out.upper()].into_iter().flatten() {
+    for table in [&out.se(), &out.lower(), &out.upper()]
+        .into_iter()
+        .flatten()
+    {
         all.extend(table.iter().map(|v| v.unwrap_or(-1.0)));
     }
     for matrix in out.covariance().into_iter().flatten() {
@@ -115,7 +118,11 @@ fn standardised_risks_are_the_same_on_every_pool() {
                 &times,
                 &StandardiseOptions {
                     se: StandardErrors::Compute,
-                    product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
+                    product_limit: if product_limit {
+                        EventFree::ProductLimit
+                    } else {
+                        EventFree::Exponential
+                    },
                     influence,
                     ..StandardiseOptions::default()
                 },

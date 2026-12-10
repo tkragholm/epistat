@@ -28,19 +28,19 @@
     reason = "the inputs are a few hundred rows"
 )]
 
-use epistat_survival::absrisk::EventFree;
-use epistat_survival::Seed;
 use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use epistat_survival::absrisk::{CauseSpecificCox, NewRows};
-use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
-use epistat_survival::CoxTies;
-use epistat_survival::cox::CoxModelFit;
 use epistat_survival::Cox;
-use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm};
+use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::absrisk::EventFree;
+use epistat_survival::absrisk::{CauseSpecificCox, NewRows};
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
 use epistat_survival::engine::standardise::StandardiseOptions;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm};
 
 struct Sim {
     stop: Vec<f64>,
@@ -260,8 +260,16 @@ fn csc_run(
         &levels,
         times,
         &StandardiseOptions {
-            se: if std_err { StandardErrors::Compute } else { StandardErrors::None },
-            product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
+            se: if std_err {
+                StandardErrors::Compute
+            } else {
+                StandardErrors::None
+            },
+            product_limit: if product_limit {
+                EventFree::ProductLimit
+            } else {
+                EventFree::Exponential
+            },
             influence,
             ..StandardiseOptions::default()
         },
@@ -343,12 +351,7 @@ fn first_order_form_differs_from_exact_under_the_product_limit() {
                 true,
                 cause,
             );
-            for (a, b) in exact
-                .se()
-                .unwrap()
-                .iter()
-                .zip(first.se().unwrap())
-            {
+            for (a, b) in exact.se().unwrap().iter().zip(first.se().unwrap()) {
                 let (a, b) = (a.unwrap(), b.unwrap());
                 gap = gap.max((a - b).abs() / a);
             }
@@ -424,8 +427,16 @@ fn absrisk_standard_error_is_the_derivative() {
                         &times,
                         cause,
                         &RiskOptions {
-                            product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
-                            se: if se { StandardErrors::Compute } else { StandardErrors::None },
+                            product_limit: if product_limit {
+                                EventFree::ProductLimit
+                            } else {
+                                EventFree::Exponential
+                            },
+                            se: if se {
+                                StandardErrors::Compute
+                            } else {
+                                StandardErrors::None
+                            },
                             influence: form,
                             ..RiskOptions::default()
                         },
@@ -454,7 +465,8 @@ fn absrisk_standard_error_is_the_derivative() {
                     .map(|c| {
                         (0..times.len())
                             .map(|t| {
-                                (up[c].risk()[t].unwrap() - down[c].risk()[t].unwrap()) / (2.0 * step)
+                                (up[c].risk()[t].unwrap() - down[c].risk()[t].unwrap())
+                                    / (2.0 * step)
                             })
                             .collect::<Vec<f64>>()
                     })
@@ -541,7 +553,11 @@ fn one_profile_is_one_prediction() {
                     &times,
                     cause,
                     &RiskOptions {
-                        product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
+                        product_limit: if product_limit {
+                            EventFree::ProductLimit
+                        } else {
+                            EventFree::Exponential
+                        },
                         se: StandardErrors::Compute,
                         ..RiskOptions::default()
                     },
@@ -557,7 +573,11 @@ fn one_profile_is_one_prediction() {
                 &times,
                 &StandardiseOptions {
                     se: StandardErrors::Compute,
-                    product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
+                    product_limit: if product_limit {
+                        EventFree::ProductLimit
+                    } else {
+                        EventFree::Exponential
+                    },
                     ..StandardiseOptions::default()
                 },
             )

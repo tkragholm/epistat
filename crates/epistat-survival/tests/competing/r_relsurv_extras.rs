@@ -25,9 +25,12 @@
 
 use epistat_survival::Level;
 use epistat_survival::engine::SurvData;
+use epistat_survival::engine::relsurv::{
+    ExpectedMethod, NetOptions, crude_mortality, expected_survival, net_survival,
+    net_survival_test, standardise_net,
+};
 use epistat_survival::ratetable::{LongDim, RateDim, RateTable};
 use epistat_survival::relsurv::{ExpectedHazard, ICSS, NetMethod, NetTransform};
-use epistat_survival::engine::relsurv::{ExpectedMethod, NetOptions, crude_mortality, expected_survival, net_survival, net_survival_test, standardise_net};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -246,8 +249,9 @@ fn expected_survival_against_survexp() {
     let mut worst = Worst::default();
     let ederer = expected_survival(&data, &expected, asked, ExpectedMethod::EdererI).unwrap();
     for (got, want) in ederer.iter().zip(&r.survexp.ederer) {
-        for k in 0..asked.len() {
-            worst.rel("Ederer I", got.survival()[k].unwrap(), want[k], 1e-12);
+        let n = asked.len();
+        for (g, w) in got.survival()[..n].iter().zip(&want[..n]) {
+            worst.rel("Ederer I", g.unwrap(), *w, 1e-12);
         }
     }
     for (method, refs, name) in [
@@ -519,8 +523,9 @@ fn test_of_equal_net_survival_against_rs_diff() {
         for a in 0..r {
             worst.rel(&format!("{name} z"), got.z()[a], want.z[a], 1e-10);
             for b in 0..r {
-                let diag =
-                    (got.covariance().get(a, a).unwrap() * got.covariance().get(b, b).unwrap()).sqrt();
+                let diag = (got.covariance().get(a, a).unwrap()
+                    * got.covariance().get(b, b).unwrap())
+                .sqrt();
                 worst.abs(
                     &format!("{name} covariance"),
                     got.covariance().get(a, b).unwrap(),

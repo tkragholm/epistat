@@ -8,15 +8,15 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
-use epistat_survival::absrisk::EventFree;
 use epistat_core::StandardErrors;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use epistat_survival::absrisk::{CauseSpecificCox, NewRows, RiskLimits, SurvType};
-use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::absrisk::EventFree;
+use epistat_survival::absrisk::{CauseSpecificCox, NewRows, RiskLimits, SurvType};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
 
 struct Sim {
     stop: Vec<f64>,
@@ -63,7 +63,11 @@ fn sim(n: usize, seed: u64) -> Sim {
 
 fn risk_opts(std_err: bool) -> RiskOptions {
     RiskOptions {
-        se: if std_err { StandardErrors::Compute } else { StandardErrors::None },
+        se: if std_err {
+            StandardErrors::Compute
+        } else {
+            StandardErrors::None
+        },
         ..RiskOptions::default()
     }
 }

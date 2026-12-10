@@ -3,8 +3,8 @@
 
 #![allow(dead_code, reason = "each test file uses part of the cohort")]
 
-use epistat_survival::Seed;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
 use epistat_survival::ratetable::{RateDim, RateTable};
 use epistat_survival::relsurv::ExpectedHazard;

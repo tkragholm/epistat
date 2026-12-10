@@ -28,12 +28,12 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_core::FitPolicy;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
-use epistat_core::FitPolicy;
+use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
 use epistat_survival::flexpar::{FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying};
 use epistat_survival::{Flexpar, Surv};
-use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
 
 const SEED: u64 = 20_261_208;
 const DF: usize = 4;
@@ -89,7 +89,11 @@ fn main() {
         } else {
             Vec::new()
         })
-        .policy(FitPolicy::strict().accept_non_convergence().accept_separation());
+        .policy(
+            FitPolicy::strict()
+                .accept_non_convergence()
+                .accept_separation(),
+        );
     let (times, f) = common::timed(common::reps(), || {
         options.fit_data(&data, x.as_ref(), None).expect("flexpar")
     });

@@ -1,10 +1,10 @@
 //! Interval-censored input, the refusals of `survreg::fit` and the handling of
 //! rows of weight zero.
 
-use epistat_linalg::Mat;
 use crate::common::survreg_fit;
-use epistat_survival::survreg::{Distribution, Survreg};
+use epistat_linalg::Mat;
 use epistat_survival::engine::{IntervalKind, Outcome, SurvBuf, SurvData};
+use epistat_survival::survreg::{Distribution, Survreg};
 
 const INF: f64 = f64::INFINITY;
 
@@ -133,7 +133,10 @@ fn bad_input_is_refused() {
     assert!(go(&base, &bad).contains("not finite"));
     let fixed = |scale| base.clone().scale(scale);
     assert!(go(&fixed(-1.0), &x).contains("positive"));
-    let exponential = base.clone().distribution(Distribution::Exponential).scale(2.0);
+    let exponential = base
+        .clone()
+        .distribution(Distribution::Exponential)
+        .scale(2.0);
     assert!(go(&exponential, &x).contains("fixed scale"));
     let none = base.clone().max_iterations(0);
     assert!(go(&none, &x).contains("max_iterations"));

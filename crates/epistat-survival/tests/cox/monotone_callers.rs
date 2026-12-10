@@ -2,13 +2,13 @@
 //! the other columns, and the uses that need the whole linear predictor
 //! refuse it rather than read the diverging coefficient as zero.
 
-use epistat_core::Fitted;
 use epistat_linalg::Mat;
 use epistat_survival::casecohort::CaseCohortMethod;
 use epistat_survival::cox::CoxResidualKind;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::{
-    BaselineOptions, CoxPredictOptions, FittedModel, ResidualOptions, ZphOptions, basehaz, predict, residuals, zph,
+    BaselineOptions, CoxPredictOptions, FittedModel, ResidualOptions, ZphOptions, basehaz, predict,
+    residuals, zph,
 };
 use epistat_survival::{CaseCohort, Surv};
 
@@ -27,8 +27,8 @@ fn rows() -> Rows {
     let stop: Vec<f64> = (1..=20).map(f64::from).collect();
     let status = (0..20).map(|i| i32::from(i < 10 || i % 3 == 0)).collect();
     let noise = [
-        0.3, -1.0, 0.7, 1.2, -0.4, 0.1, 0.9, -0.8, 0.5, -0.2, 0.6, -0.3, 1.1, -0.9, 0.2, 0.8,
-        -0.6, 0.4, -1.1, 0.0,
+        0.3, -1.0, 0.7, 1.2, -0.4, 0.1, 0.9, -0.8, 0.5, -0.2, 0.6, -0.3, 1.1, -0.9, 0.2, 0.8, -0.6,
+        0.4, -1.1, 0.0,
     ];
     let x = Mat::from_fn(20, 2, |i, j| {
         if j == 0 {

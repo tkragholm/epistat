@@ -1,9 +1,9 @@
 //! Edge cases of `metrics::royston` that do not need R.
 
 use epistat_survival::engine::SurvData;
-use epistat_survival::metrics::royston::{GonenHeller, RankTies, RoystonAdjustment};
 use epistat_survival::engine::metrics::royston::RoystonOptions;
 use epistat_survival::engine::metrics::royston::estimate;
+use epistat_survival::metrics::royston::{GonenHeller, RankTies, RoystonAdjustment};
 
 fn sample() -> (Vec<f64>, Vec<i32>, Vec<f64>) {
     let stop: Vec<f64> = (0..40).map(|i| f64::from((i * 7) % 19) + 1.0).collect();
@@ -47,7 +47,10 @@ fn ties_options_differ_only_with_ties_in_the_predictor() {
     let (stop, status, eta) = sample();
     let data = SurvData::builder(&stop, &status).build().unwrap();
     let on = RoystonOptions::default();
-    let off = RoystonOptions { ties: RankTies::MeanRank, ..on };
+    let off = RoystonOptions {
+        ties: RankTies::MeanRank,
+        ..on
+    };
     assert_ne!(
         estimate(&data, &eta, &on).unwrap().d(),
         estimate(&data, &eta, &off).unwrap().d()
@@ -84,7 +87,10 @@ fn undefined_values_are_none() {
     let data = SurvData::builder(&stop, &status).build().unwrap();
     // A predictor that does not vary: no slope to estimate, no variance.
     let r = estimate(&data, &[0.5; 40], &RoystonOptions::default()).unwrap();
-    assert_eq!((r.d(), r.se_d(), r.r_d(), r.beta()), (None, None, None, None));
+    assert_eq!(
+        (r.d(), r.se_d(), r.r_d(), r.beta()),
+        (None, None, None, None)
+    );
     assert_eq!(r.r_ko(), Some(0.0));
     assert_eq!(r.c_gh(), Some(0.5));
     // No events.

@@ -9,14 +9,16 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
-use epistat_linalg::Mat;
-use epistat_survival::cox::predict::{CoxHazardType, CurveType};
-use epistat_survival::engine::cox::{CoxSurvfitOptions, FittedModel, NewData, PathData, survfit, survfit_paths};
-use epistat_survival::cox::CoxModelFit;
 use crate::common::fit;
-use epistat_survival::CoxTies;
+use epistat_linalg::Mat;
 use epistat_survival::Covariance;
+use epistat_survival::CoxTies;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::cox::predict::{CoxHazardType, CurveType};
 use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{
+    CoxSurvfitOptions, FittedModel, NewData, PathData, survfit, survfit_paths,
+};
 
 fn with_coefficients(model: CoxModelFit, beta: &[f64], variance: &[f64]) -> CoxModelFit {
     model
@@ -184,7 +186,10 @@ fn constant_path_equals_the_curve() {
             assert_eq!(got.n_censor(), c.times_of(0).unwrap().n_censor());
             for k in 0..got.time().len() {
                 let close = |a: f64, b: f64| (a - b).abs() <= 1e-13 * b.abs().max(1e-3);
-                assert!(close(got.cumulative_hazard()[k], curve.cumulative_hazard()[k]));
+                assert!(close(
+                    got.cumulative_hazard()[k],
+                    curve.cumulative_hazard()[k]
+                ));
                 assert!(close(got.survival()[k], curve.survival()[k]));
                 assert!(close(
                     got.se().as_ref().unwrap()[k],

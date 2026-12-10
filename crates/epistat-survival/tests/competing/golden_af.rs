@@ -9,17 +9,17 @@
 //! it computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
+use crate::common::fit;
 use epistat_core::StandardErrors;
-use epistat_survival::Seed;
 use epistat_glm::attributable::IntervalScale;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_survival::engine::standardise::af_from_standardised;
 use epistat_survival::standardise::{Counterfactual, ExposureLevel};
-use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_testkit::{Fingerprint, absent_all};
 
 /// `(name, length, digest)` of each recorded field.

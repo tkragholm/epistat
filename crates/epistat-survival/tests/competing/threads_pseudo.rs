@@ -12,16 +12,16 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
-use epistat_survival::pseudo::regression::TimeEffects;
-use epistat_survival::Seed;
 use epistat_core::Fitted;
 use epistat_glm::Link;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use epistat_survival::pseudo::{PseudoMethod, Target};
 use epistat_survival::PseudoValues;
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::pseudo::PseudoOptions;
+use epistat_survival::pseudo::regression::TimeEffects;
+use epistat_survival::pseudo::{PseudoMethod, Target};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 struct Sample {
@@ -110,7 +110,8 @@ fn pseudo_does_not_depend_on_the_number_of_threads() {
                 let mut opts = PseudoOptions::new(target);
                 opts.method = method;
                 assert_same_on_pools(&POOLS, || {
-                    let p = epistat_survival::engine::pseudo::estimate(&data, &times, &opts).unwrap();
+                    let p =
+                        epistat_survival::engine::pseudo::estimate(&data, &times, &opts).unwrap();
                     let mut out = Vec::new();
                     flatten(&p, &mut out);
                     assert!(out.len() > 5000);
@@ -150,11 +151,16 @@ fn regression_does_not_depend_on_the_number_of_threads() {
             });
             let mut gee = crate::common::pseudo_glm(link);
             gee = gee.max_iterations(200);
-            let fit = p.regress(Some(covariate.as_ref()), TimeEffects::Factor, &gee).unwrap();
+            let fit = p
+                .regress(Some(covariate.as_ref()), TimeEffects::Factor, &gee)
+                .unwrap();
             let mut out = fit.estimates().to_vec();
             out.extend(fit.covariance().as_slice().iter().map(|v| v.unwrap()));
-            out.extend_from_slice(&fit.fitted());
-            out.extend([fit.information_condition(), fit.diagnostics().convergence().unwrap().iterations as f64]);
+            out.extend_from_slice(fit.fitted());
+            out.extend([
+                fit.information_condition(),
+                fit.diagnostics().convergence().unwrap().iterations as f64,
+            ]);
             out
         });
     }

@@ -1,17 +1,17 @@
 //! `af_from_standardised` of `standardise_cox` output gives identical bits in
 //! rayon pools of 1, 2, 3, 4 and 8 threads.
 
+use crate::common::fit;
 use epistat_core::StandardErrors;
-use epistat_survival::Seed;
 use epistat_glm::attributable::IntervalScale;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_survival::engine::standardise::af_from_standardised;
 use epistat_survival::standardise::{Counterfactual, ExposureLevel};
-use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_testkit::{POOLS, absent_all, assert_same_on_pools};
 
 #[test]

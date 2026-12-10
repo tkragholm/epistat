@@ -15,15 +15,15 @@
     reason = "counts and grid values are far below the limits of the casts"
 )]
 
-use epistat_survival::engine::SurvBuf;
-use epistat_survival::pseudo::regression::TimeEffects;
-use epistat_survival::Seed;
 use epistat_glm::Link;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvBuf;
 use epistat_survival::engine::SurvData;
-use epistat_survival::pseudo::{PseudoMethod, Target};
 use epistat_survival::engine::pseudo::PseudoOptions;
+use epistat_survival::pseudo::regression::TimeEffects;
+use epistat_survival::pseudo::{PseudoMethod, Target};
 
 const EPS: f64 = f64::EPSILON;
 
@@ -79,7 +79,7 @@ fn the_infinitesimal_pseudo_values_average_to_the_estimate() {
     let s = sample(600, 7);
     let times = [0.5, 2.0, 4.0, 8.0];
     // The number of exit times of a group is at most that of the sample.
-    let mut distinct = s.stop.to_vec();
+    let mut distinct = s.stop.clone();
     distinct.sort_by(f64::total_cmp);
     distinct.dedup();
     let m = distinct.len() as f64;
@@ -94,8 +94,12 @@ fn the_infinitesimal_pseudo_values_average_to_the_estimate() {
         }
         let data = builder.build().unwrap();
         for target in TARGETS {
-            let p = epistat_survival::engine::pseudo::estimate(&data, &times, &PseudoOptions::new(target))
-                .unwrap();
+            let p = epistat_survival::engine::pseudo::estimate(
+                &data,
+                &times,
+                &PseudoOptions::new(target),
+            )
+            .unwrap();
             let k = times.len();
             let mut start = 0;
             for g in p.groups() {
@@ -186,8 +190,12 @@ fn refusals() {
             Target::RestrictedTimeLost { cause },
         ] {
             assert!(
-                epistat_survival::engine::pseudo::estimate(&data, &[2.0], &PseudoOptions::new(target))
-                    .is_err()
+                epistat_survival::engine::pseudo::estimate(
+                    &data,
+                    &[2.0],
+                    &PseudoOptions::new(target)
+                )
+                .is_err()
             );
         }
     }
@@ -241,7 +249,11 @@ fn refusals() {
     for limit in [18, 36, 54, 72] {
         let chunked = lost(Some(limit)).unwrap();
         assert_eq!(
-            whole.values().iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            whole
+                .values()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
             chunked
                 .values()
                 .iter()
@@ -251,9 +263,11 @@ fn refusals() {
         );
     }
     let mut o = PseudoOptions::new(Target::CumulativeIncidence { cause: 2 });
-    let unbounded = epistat_survival::engine::pseudo::estimate(&data, &[1.0, 2.0, 3.0, 4.0], &o).unwrap();
+    let unbounded =
+        epistat_survival::engine::pseudo::estimate(&data, &[1.0, 2.0, 3.0, 4.0], &o).unwrap();
     o.max_influence_values = Some(18);
-    let bounded = epistat_survival::engine::pseudo::estimate(&data, &[1.0, 2.0, 3.0, 4.0], &o).unwrap();
+    let bounded =
+        epistat_survival::engine::pseudo::estimate(&data, &[1.0, 2.0, 3.0, 4.0], &o).unwrap();
     assert_eq!(
         unbounded
             .values()

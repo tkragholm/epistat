@@ -69,7 +69,14 @@ fn main() {
     let (times, fit) = common::timed(common::reps(), || {
         let model = ResponseModel::fit(&complete, z.as_ref(), None, &ResponseOptions::default())
             .expect("response model");
-        epistat_survival::engine::weighting::response::cox_fit(&data, x.as_ref(), &model, None, &Cox::new(Surv::engine())).expect("fit")
+        epistat_survival::engine::weighting::response::cox_fit(
+            &data,
+            x.as_ref(),
+            &model,
+            None,
+            &Cox::new(Surv::engine()),
+        )
+        .expect("fit")
     });
     let mut lines = Lines::default();
     let coefficients: Vec<f64> = fit

@@ -53,12 +53,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use epistat_linalg::{Mat, Side};
-use epistat_survival::engine::SurvData;
-use epistat_survival::cox::predict::{ConfType, CurveType};
-use epistat_survival::engine::cox::{CoxSurvfitOptions, FittedModel, NewData, PathData, survfit, survfit_paths};
 use crate::common::fit;
+use epistat_linalg::{Mat, Side};
 use epistat_survival::CoxTies;
+use epistat_survival::cox::predict::{ConfType, CurveType};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{
+    CoxSurvfitOptions, FittedModel, NewData, PathData, survfit, survfit_paths,
+};
 use epistat_testkit::{NanRule, load_json, worst_deviation, worst_deviation_defined_each};
 use serde::Deserialize;
 
@@ -493,11 +495,14 @@ fn from_curves(
         n_censor: t.n_censor().to_vec(),
         cumhaz: curve.cumulative_hazard().to_vec(),
         surv: curve.survival().to_vec(),
-        std_err: curve.se().clone().unwrap().to_vec(),
-        log: (curve.lower().clone().unwrap().to_vec(), curve.upper().clone().unwrap().to_vec()),
+        std_err: curve.se().unwrap().to_vec(),
+        log: (
+            curve.lower().unwrap().to_vec(),
+            curve.upper().unwrap().to_vec(),
+        ),
         loglog: (
-            ll.curves()[i].lower().clone().unwrap().to_vec(),
-            ll.curves()[i].upper().clone().unwrap().to_vec(),
+            ll.curves()[i].lower().unwrap().to_vec(),
+            ll.curves()[i].upper().unwrap().to_vec(),
         ),
     }
 }
@@ -539,10 +544,10 @@ fn curves_match_r() {
         }
         let data = builder.build().unwrap();
         let opts = crate::common::cox().ties(if r.ties == "efron" {
-                CoxTies::Efron
-            } else {
-                CoxTies::Breslow
-            });
+            CoxTies::Efron
+        } else {
+            CoxTies::Breslow
+        });
         let mut model = fit(&data, x.as_ref(), &opts).unwrap();
         let new_coefficients: Vec<Option<f64>> = r.coefficients.iter().copied().map(Some).collect();
         model = model
@@ -733,7 +738,9 @@ fn curves_match_r() {
                 let c = &log.curves()[k];
                 assert_eq!(c.id(), rc.id);
                 // The interval of each point, for its relative risk.
-                let rows: Vec<usize> = (0..path.id.len()).filter(|&i| path.id[i] == c.id()).collect();
+                let rows: Vec<usize> = (0..path.id.len())
+                    .filter(|&i| path.id[i] == c.id())
+                    .collect();
                 let thetas: Vec<f64> = c
                     .time()
                     .iter()
@@ -782,11 +789,11 @@ fn curves_match_r() {
                     n_censor: c.n_censor().to_vec(),
                     cumhaz: c.cumulative_hazard().to_vec(),
                     surv: c.survival().to_vec(),
-                    std_err: c.se().clone().unwrap().to_vec(),
-                    log: (c.lower().clone().unwrap().to_vec(), c.upper().clone().unwrap().to_vec()),
+                    std_err: c.se().unwrap().to_vec(),
+                    log: (c.lower().unwrap().to_vec(), c.upper().unwrap().to_vec()),
                     loglog: (
-                        ll.curves()[k].lower().clone().unwrap().to_vec(),
-                        ll.curves()[k].upper().clone().unwrap().to_vec(),
+                        ll.curves()[k].lower().unwrap().to_vec(),
+                        ll.curves()[k].upper().unwrap().to_vec(),
                     ),
                 };
                 let tag = format!(

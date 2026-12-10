@@ -11,12 +11,12 @@
     reason = "the counts and grid values are far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use epistat_survival::msreg::{MsBaseline, MsModel, MsTerms};
 use epistat_survival::engine::msreg::{MsFitOptions, MsOptions, ProbTransOptions, fit, probtrans};
+use epistat_survival::msreg::{MsBaseline, MsModel, MsTerms};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn push(out: &mut Vec<f64>, values: &[Option<f64>]) {
@@ -45,7 +45,7 @@ fn bits_of(model: &MsModel, profile: &[f64]) -> Vec<f64> {
     );
     out.push(model.fit().log_likelihood().unwrap());
     let h = model.msfit(profile, &MsFitOptions::default()).unwrap();
-    out.extend_from_slice(&h.time());
+    out.extend_from_slice(h.time());
     for c in h.cumulative_hazard() {
         out.extend_from_slice(c);
     }
@@ -54,7 +54,7 @@ fn bits_of(model: &MsModel, profile: &[f64]) -> Vec<f64> {
     }
     for predt in [0.0, 5.0] {
         let pt = probtrans(&h, predt, &ProbTransOptions::default()).unwrap();
-        out.extend_from_slice(&pt.probability());
+        out.extend_from_slice(pt.probability());
         push(&mut out, pt.se().unwrap());
     }
     out

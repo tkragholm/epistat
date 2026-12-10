@@ -10,12 +10,14 @@
     reason = "statuses and clusters are small whole numbers written by R as doubles"
 )]
 
+use crate::common::flexpar_fit as fit;
 use epistat_core::Fitted;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
-use crate::common::flexpar_fit as fit;
-use epistat_survival::flexpar::{FlexParFit, FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying};
 use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
+use epistat_survival::flexpar::{
+    FlexParFit, FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying,
+};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
@@ -195,7 +197,11 @@ fn run(reference: &Reference, r: &RFit) -> Run {
         options = options.knots(knots);
     }
     let f = fit(&data, x.as_ref(), None, &options).unwrap();
-    assert!(f.diagnostics().converged().unwrap(), "{} did not converge", r.name);
+    assert!(
+        f.diagnostics().converged().unwrap(),
+        "{} did not converge",
+        r.name
+    );
     Run { fit: f, x }
 }
 
@@ -293,7 +299,8 @@ fn flexpar_against_r() {
         for p in 0..2 {
             let x = profile_matrix(profiles, p);
             if let Some(c) = &r.surv {
-                let got = predict(f, x.as_ref(), times, FlexparPredictType::Survival, &options).unwrap();
+                let got =
+                    predict(f, x.as_ref(), times, FlexparPredictType::Survival, &options).unwrap();
                 for (i, pr) in got[0].iter().enumerate() {
                     worst.note(
                         &format!("{} survival", r.source),

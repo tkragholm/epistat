@@ -1,8 +1,8 @@
 //! The Aalen-Johansen step gives identical bits in rayon pools of 1, 2, 3, 4
 //! and 8 threads.
 
-use epistat_survival::Seed;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::lowlevel::advance;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 

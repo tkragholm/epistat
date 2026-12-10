@@ -3,12 +3,14 @@
 //! other end, several profiles that are the profiles one by one, and the input
 //! checks.
 
-use epistat_survival::msreg::TransitionCovariance;
 use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
-use epistat_survival::msreg::{MsBaseline, MsProfile, MsTerm, MsTerms, MsVarType, ProbTransDirection, ProbTransMethod};
 use epistat_survival::engine::msreg::{MsFitOptions, MsOptions, ProbTransOptions, fit, probtrans};
+use epistat_survival::msreg::TransitionCovariance;
+use epistat_survival::msreg::{
+    MsBaseline, MsProfile, MsTerm, MsTerms, MsVarType, ProbTransDirection, ProbTransMethod,
+};
 use epistat_testkit::{Tolerance, assert_close};
 
 /// Five subjects in state 1: a move to state 2 at 1, to 3 at 1, to 3 at 2, a

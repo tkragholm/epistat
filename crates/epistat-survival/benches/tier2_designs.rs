@@ -31,16 +31,18 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_glm::attributable::IntervalScale;
 use epistat_linalg::Mat;
-use epistat_survival::{Cox, CoxTies, Surv};
-use epistat_survival::crossover::{Measure, Referent, StratumUnit};
-use epistat_survival::engine::crossover::{ExposureIntervals, Observation, build_windows, exposure_in_windows};
+use epistat_survival::Day;
 use epistat_survival::Sccs;
+use epistat_survival::crossover::{Measure, Referent, StratumUnit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::crossover::{
+    ExposureIntervals, Observation, build_windows, exposure_in_windows,
+};
 use epistat_survival::engine::sccs::{ExposureSeries, PieceSpec, WindowSpec};
+use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_survival::engine::standardise::af_from_standardised;
 use epistat_survival::standardise::{Counterfactual, ExposureLevel};
-use epistat_survival::engine::standardise::{StandardiseOptions};
-use epistat_survival::Day;
-use epistat_survival::engine::SurvData;
+use epistat_survival::{Cox, CoxTies, Surv};
 
 const SEED: u64 = 20_261_207;
 
@@ -171,7 +173,9 @@ fn main() {
                 let pieces = epistat_survival::engine::sccs::build(&spec).expect("pieces");
                 let length = pieces.length();
                 let x = pieces.design();
-                let f = opts.fit_data(&pieces.data(&length), x.as_ref()).expect("sccs");
+                let f = opts
+                    .fit_data(&pieces.data(&length), x.as_ref())
+                    .expect("sccs");
                 (pieces.id().len(), f)
             });
             lines.push("pieces", result.0 as f64);

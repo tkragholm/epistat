@@ -9,10 +9,10 @@
 //! `1e-9` on the coefficients.
 
 use epistat_linalg::Mat;
-use epistat_survival::engine::clogit::MatchedSets;
-use epistat_survival::informative::InformativeSets;
-use epistat_survival::engine::informative::{informative_sets, informative_strata};
 use epistat_survival::engine::SurvData;
+use epistat_survival::engine::clogit::MatchedSets;
+use epistat_survival::engine::informative::{informative_sets, informative_strata};
+use epistat_survival::informative::InformativeSets;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -102,10 +102,16 @@ fn strata_with_weights_agree_with_the_count_in_r() {
     let from_data = informative_strata(&data, x.as_ref()).unwrap();
     assert_eq!(from_data.sets().len(), got.sets().len());
     for (a, b) in from_data.sets().iter().zip(got.sets()) {
-        assert_eq!((a.rows(), a.cases(), a.varies()), (b.rows(), b.cases(), b.varies()));
+        assert_eq!(
+            (a.rows(), a.cases(), a.varies()),
+            (b.rows(), b.cases(), b.varies())
+        );
     }
     assert_eq!(from_data.n_informative_sets(), got.n_informative_sets());
-    assert_eq!(from_data.informative_by_column(), got.informative_by_column());
+    assert_eq!(
+        from_data.informative_by_column(),
+        got.informative_by_column()
+    );
     assert!(got.n_rows() < d.set.len(), "rows of weight 0 are left out");
 }
 

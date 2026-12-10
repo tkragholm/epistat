@@ -35,14 +35,19 @@
 //! The bounds are not changed after a run. The worst deviation in units of
 //! its bound is printed for each output.
 
+use crate::common::fit;
 use epistat_core::StandardErrors;
 use epistat_linalg::{Mat, Side};
-use epistat_survival::Level;
-use epistat_survival::engine::SurvData;
-use epistat_survival::engine::cox::{BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict, predict_terms, reference_means, reference_offset, survfit};
-use epistat_survival::cox::predict::{Centring, ConfType, CoxHazardType, CoxPredictType, PredictReference};
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::Level;
+use epistat_survival::cox::predict::{
+    Centring, ConfType, CoxHazardType, CoxPredictType, PredictReference,
+};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{
+    BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict,
+    predict_terms, reference_means, reference_offset, survfit,
+};
 use epistat_testkit::{NanRule, load_json, worst_deviation, worst_deviation_defined};
 use serde::Deserialize;
 
@@ -249,10 +254,10 @@ fn predictions_match_r() {
         }
         let data = builder.build().unwrap();
         let opts = crate::common::cox().ties(if r.ties == "efron" {
-                CoxTies::Efron
-            } else {
-                CoxTies::Breslow
-            });
+            CoxTies::Efron
+        } else {
+            CoxTies::Breslow
+        });
         // The fit is R's, so what is compared is the prediction.
         let model = fit(&data, x.as_ref(), &opts)
             .unwrap()
@@ -391,8 +396,8 @@ fn predictions_match_r() {
                 };
                 note(
                     &format!("{key} {label}"),
-                    worst_deviation(&on.fit(), &rp.fit, bound, floor, NanRule::Finite).max(
-                        worst_deviation(&off.fit(), &rp.new_fit, bound, floor, NanRule::Finite),
+                    worst_deviation(on.fit(), &rp.fit, bound, floor, NanRule::Finite).max(
+                        worst_deviation(off.fit(), &rp.new_fit, bound, floor, NanRule::Finite),
                     ),
                 );
                 let lp_se = &r.predict[&format!("lp_{label}")];
@@ -476,7 +481,7 @@ fn predictions_match_r() {
         note(
             "expected",
             worst_deviation(
-                &ex.fit(),
+                ex.fit(),
                 &r.expected.fit_definition,
                 b_sum,
                 0.0,
@@ -505,7 +510,7 @@ fn predictions_match_r() {
                 .collect()
         };
         let compared = unshared.iter().filter(|&&u| u).count();
-        let (got, want) = (pick(&ex.fit()), pick(&r.expected.fit));
+        let (got, want) = (pick(ex.fit()), pick(&r.expected.fit));
         assert!(
             compared >= 30,
             "{name}: too few rows compared with survival"
@@ -577,7 +582,7 @@ fn predictions_match_r() {
             .collect();
         note(
             "survival",
-            worst_deviation(&sv.fit(), &from_definition, b_sum, 1.0, NanRule::Finite),
+            worst_deviation(sv.fit(), &from_definition, b_sum, 1.0, NanRule::Finite),
         );
         note(
             "survival se",
@@ -593,7 +598,7 @@ fn predictions_match_r() {
             note(
                 "survival (survival's fitted form)",
                 worst_deviation(
-                    &pick(&sv.fit()),
+                    &pick(sv.fit()),
                     &pick(&r.expected.survival),
                     b_sum,
                     1.0,
@@ -619,7 +624,7 @@ fn predictions_match_r() {
             note(
                 "expected new",
                 worst_deviation(
-                    &en.fit(),
+                    en.fit(),
                     r.expected.new_fit.as_ref().unwrap(),
                     b_sum,
                     0.0,
@@ -657,9 +662,9 @@ fn predictions_match_r() {
         let flat = |m: &[Vec<f64>]| m.iter().flatten().copied().collect::<Vec<f64>>();
         note(
             "terms",
-            worst_deviation(&tm.fit(), &flat(&r.terms.fit), b_lin, 1.0, NanRule::Finite).max(
+            worst_deviation(tm.fit(), &flat(&r.terms.fit), b_lin, 1.0, NanRule::Finite).max(
                 worst_deviation(
-                    &tn.fit(),
+                    tn.fit(),
                     &flat(&r.terms.new_fit),
                     b_lin,
                     1.0,
@@ -712,7 +717,7 @@ fn predictions_match_r() {
             note(
                 "curve n_risk",
                 worst_deviation(
-                    &times.n_risk(),
+                    times.n_risk(),
                     &rc.n_risk,
                     8.0 * eps * n as f64,
                     0.0,
@@ -721,12 +726,12 @@ fn predictions_match_r() {
             );
             note(
                 "curve n_event",
-                worst_deviation(&times.n_event(), &rc.n_event, b_sum, 0.0, NanRule::Finite),
+                worst_deviation(times.n_event(), &rc.n_event, b_sum, 0.0, NanRule::Finite),
             );
             note(
                 "curve cumhaz",
                 worst_deviation(
-                    &c.cumulative_hazard(),
+                    c.cumulative_hazard(),
                     &rc.cumhaz,
                     b_sum,
                     0.0,
@@ -735,7 +740,7 @@ fn predictions_match_r() {
             );
             note(
                 "curve surv",
-                worst_deviation(&c.survival(), &rc.surv, b_sum, 1.0, NanRule::Finite),
+                worst_deviation(c.survival(), &rc.surv, b_sum, 1.0, NanRule::Finite),
             );
             note(
                 "curve std_err",
@@ -756,12 +761,16 @@ fn predictions_match_r() {
                 let rl = &rc.ci[key];
                 note(
                     &format!("limits {key}"),
-                    worst_deviation_defined(cc.curves()[i].lower().as_ref().unwrap(), &rl.lower, b_se)
-                        .max(worst_deviation_defined(
-                            cc.curves()[i].upper().as_ref().unwrap(),
-                            &rl.upper,
-                            b_se,
-                        )),
+                    worst_deviation_defined(
+                        cc.curves()[i].lower().as_ref().unwrap(),
+                        &rl.lower,
+                        b_se,
+                    )
+                    .max(worst_deviation_defined(
+                        cc.curves()[i].upper().as_ref().unwrap(),
+                        &rl.upper,
+                        b_se,
+                    )),
                 );
             }
             let o90 = CoxSurvfitOptions {
@@ -804,7 +813,7 @@ fn predictions_match_r() {
             note(
                 "alt cumhaz",
                 worst_deviation(
-                    &c.cumulative_hazard(),
+                    c.cumulative_hazard(),
                     &rc.cumhaz,
                     b_sum,
                     0.0,
@@ -813,7 +822,7 @@ fn predictions_match_r() {
             );
             note(
                 "alt surv",
-                worst_deviation(&c.survival(), &rc.surv, b_sum, 1.0, NanRule::Finite),
+                worst_deviation(c.survival(), &rc.surv, b_sum, 1.0, NanRule::Finite),
             );
             note(
                 "alt std_err",
@@ -878,7 +887,7 @@ fn predictions_match_r() {
             note(
                 "means curve cumhaz",
                 worst_deviation(
-                    &c.cumulative_hazard(),
+                    c.cumulative_hazard(),
                     &r.survfit_means.cumhaz[sl.clone()],
                     b_sum,
                     0.0,
@@ -888,7 +897,7 @@ fn predictions_match_r() {
             note(
                 "means curve surv",
                 worst_deviation(
-                    &c.survival(),
+                    c.survival(),
                     &r.survfit_means.surv[sl.clone()],
                     b_sum,
                     1.0,

@@ -47,17 +47,21 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::{FitPolicy, Panel};
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_survival::aipw::{AipwCensoring, AipwEstimator, Nuisance};
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::aipw::{AipwSurvOptions, AipwSurvSpec, aipw_cox};
-use epistat_survival::{Cox, CoxTies, Surv};
-use epistat_survival::standardise::{Counterfactual, ExposureLevel};
 use epistat_survival::engine::standardise::{StandardiseOptions, cox_rmst};
-use epistat_survival::weighting::clone::{Adherence, CloneDesign, DeviationDesign, DeviationModel, Strategy};
 use epistat_survival::engine::weighting::clone::{CloneInput, clone_censor, deviation_weights};
 use epistat_survival::engine::weighting::trials::WeightRows;
+use epistat_survival::engine::weighting::trials::{
+    MsmInput, PersonPeriod, TrialRows, WeightModel, fit_msm, switch_weights, trial_weights,
+};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel};
+use epistat_survival::weighting::clone::{
+    Adherence, CloneDesign, DeviationDesign, DeviationModel, Strategy,
+};
 use epistat_survival::weighting::trials::{TrialDesign, TrialSpans};
-use epistat_survival::engine::weighting::trials::{MsmInput, PersonPeriod, TrialRows, WeightModel, fit_msm, switch_weights, trial_weights};
+use epistat_survival::{Cox, CoxTies, Surv};
 
 const SEED: u64 = 20_261_207;
 const PERIODS: usize = 8;
@@ -269,7 +273,7 @@ fn main() {
                     switch_weights(&data, &model, &WeightRows::default()).expect("switch weights");
                 let tw = trial_weights(
                     &data,
-                    &w.weight(),
+                    w.weight(),
                     &TrialRows {
                         unit: &tid,
                         trial_period: &tstart,
@@ -277,12 +281,13 @@ fn main() {
                     },
                 )
                 .expect("trial weights");
-                fit_msm(MsmInput {
-                    design: design.as_ref(),
-                    outcome: &y,
-                    weight: &tw,
-                    unit: &tid,
-                },
+                fit_msm(
+                    MsmInput {
+                        design: design.as_ref(),
+                        outcome: &y,
+                        weight: &tw,
+                        unit: &tid,
+                    },
                     FitPolicy::strict(),
                 )
                 .expect("msm")
@@ -331,7 +336,8 @@ fn main() {
                     denominator: den.as_ref().into(),
                     numerator: Some(num.as_ref().into()),
                 };
-                let w = deviation_weights(&c, &[model, model], None, FitPolicy::strict()).expect("weights");
+                let w = deviation_weights(&c, &[model, model], None, FitPolicy::strict())
+                    .expect("weights");
                 let keep: Vec<usize> = (0..m).filter(|&i| !c.deviation()[i]).collect();
                 let design = Mat::from_fn(keep.len(), 5, |k, j| {
                     let i = keep[k];
@@ -342,12 +348,13 @@ fn main() {
                 let y: Vec<bool> = keep.iter().map(|&i| c.outcome()[i]).collect();
                 let wt: Vec<f64> = keep.iter().map(|&i| w.weight()[i]).collect();
                 let person: Vec<u32> = keep.iter().map(|&i| c.person()[i]).collect();
-                fit_msm(MsmInput {
-                    design: design.as_ref(),
-                    outcome: &y,
-                    weight: &wt,
-                    unit: &person,
-                },
+                fit_msm(
+                    MsmInput {
+                        design: design.as_ref(),
+                        outcome: &y,
+                        weight: &wt,
+                        unit: &person,
+                    },
                     FitPolicy::strict(),
                 )
                 .expect("msm")
@@ -401,20 +408,21 @@ fn main() {
             let (times, msm) = common::timed(common::reps(), || {
                 let w =
                     switch_weights(&data, &model, &WeightRows::default()).expect("switch weights");
-                fit_msm(TrialDesign {
-                    data,
-                    row_weight: &w.weight(),
-                    trials: TrialSpans {
-                        start: &start,
-                        end: &end,
+                fit_msm(
+                    TrialDesign {
+                        data,
+                        row_weight: w.weight(),
+                        trials: TrialSpans {
+                            start: &start,
+                            end: &end,
+                        },
+                        outcome: &outcome,
+                        columns: 5,
+                        design: &|s, r, out| {
+                            let f = (period[r] - period[s]) as f64;
+                            out.copy_from_slice(&[1.0, f64::from(u8::from(a[s])), f, f * f, x1[s]]);
+                        },
                     },
-                    outcome: &outcome,
-                    columns: 5,
-                    design: &|s, r, out| {
-                        let f = (period[r] - period[s]) as f64;
-                        out.copy_from_slice(&[1.0, f64::from(u8::from(a[s])), f, f * f, x1[s]]);
-                    },
-                },
                     FitPolicy::strict(),
                 )
                 .expect("msm")
@@ -478,17 +486,19 @@ fn main() {
                         fill: &num,
                     }),
                 };
-                let w = deviation_weights(&c, &[model, model], None, FitPolicy::strict()).expect("weights");
-                fit_msm(CloneDesign {
-                    cloned: &c,
-                    weight: &w.weight(),
-                    columns: 5,
-                    design: &|i, out| {
-                        let p = period[c.row()[i] as usize] as f64;
-                        let arm = c.arm()[i] as f64;
-                        out.copy_from_slice(&[1.0, arm, p, p * p, arm * p]);
+                let w = deviation_weights(&c, &[model, model], None, FitPolicy::strict())
+                    .expect("weights");
+                fit_msm(
+                    CloneDesign {
+                        cloned: &c,
+                        weight: w.weight(),
+                        columns: 5,
+                        design: &|i, out| {
+                            let p = period[c.row()[i] as usize] as f64;
+                            let arm = c.arm()[i] as f64;
+                            out.copy_from_slice(&[1.0, arm, p, p * p, arm * p]);
+                        },
                     },
-                },
                     FitPolicy::strict(),
                 )
                 .expect("msm")

@@ -6,12 +6,12 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
+use crate::common::fit;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::score_residuals;
 use epistat_testkit::{POOLS, absent, absent_all, assert_same_on_pools};
 
@@ -66,10 +66,7 @@ fn cox_fit_and_residuals() {
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &options).unwrap();
             assert!(model.converged() && model.estimates()[0].is_some());
-            assert!(
-                model.estimates()[3].is_none(),
-                "the duplicate is aliased"
-            );
+            assert!(model.estimates()[3].is_none(), "the duplicate is aliased");
             let mut out = absent_all(model.estimates());
             out.extend(absent_all(
                 model.se(epistat_core::VarianceKind::ModelBased).unwrap(),

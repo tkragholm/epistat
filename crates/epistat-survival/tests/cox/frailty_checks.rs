@@ -3,21 +3,21 @@
 //! model, the end states of the searches, and the profile score with the
 //! estimate, interval and standard error it gives for Breslow ties.
 
+use crate::common::frailty_fit as fit;
 use epistat_core::Fitted;
-use epistat_survival::Seed;
 use epistat_core::{Classify, Concept, ErrorKind};
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
-use epistat_survival::cox::{Collapse, CoxResidualKind};
-use epistat_survival::frailty::ThetaInterval;
-use epistat_survival::engine::cox::residuals;
-use epistat_survival::engine::cox::ResidualOptions;
-use epistat_survival::frailty::{FrailtyMethod, Theta, ThetaStatus};
-use epistat_survival::Frailty;
-use crate::common::frailty_fit as fit;
 use epistat_survival::Error;
+use epistat_survival::Frailty;
+use epistat_survival::Seed;
+use epistat_survival::cox::{Collapse, CoxResidualKind};
+use epistat_survival::engine::cox::ResidualOptions;
+use epistat_survival::engine::cox::residuals;
 use epistat_survival::engine::{SurvBuf, SurvData};
+use epistat_survival::frailty::ThetaInterval;
+use epistat_survival::frailty::{FrailtyMethod, Theta, ThetaStatus};
 
 struct Sim {
     time: Vec<f64>,
@@ -65,7 +65,9 @@ fn data(s: &Sim) -> SurvBuf {
 }
 
 fn fixed(theta: f64, ties: CoxTies) -> Frailty {
-    crate::common::frailty().ties(ties).theta(Theta::Fixed(theta))
+    crate::common::frailty()
+        .ties(ties)
+        .theta(Theta::Fixed(theta))
 }
 
 #[test]
@@ -79,9 +81,9 @@ fn refuses_what_is_not_defined() {
     assert!(fit(&d, s.x.as_ref(), &fixed(-0.1, CoxTies::Efron)).is_err());
     assert!(fit(&d, s.x.as_ref(), &fixed(f64::NAN, CoxTies::Efron)).is_err());
     let em_efron = fixed(0.5, CoxTies::Efron).method(FrailtyMethod::Em {
-            max_iterations: 10,
-            tolerance: 1e-10,
-        });
+        max_iterations: 10,
+        tolerance: 1e-10,
+    });
     assert!(fit(&d, s.x.as_ref(), &em_efron).is_err());
     let mut w = s.weight.clone();
     w[0] = 2.0;
@@ -92,7 +94,12 @@ fn refuses_what_is_not_defined() {
         .unwrap();
     let profile = crate::common::frailty();
     assert!(fit(&weighted.as_data(), s.x.as_ref(), &profile).is_err());
-    let at_fixed = fit(&weighted.as_data(), s.x.as_ref(), &fixed(0.5, CoxTies::Efron)).unwrap();
+    let at_fixed = fit(
+        &weighted.as_data(),
+        s.x.as_ref(),
+        &fixed(0.5, CoxTies::Efron),
+    )
+    .unwrap();
     assert!(at_fixed.marginal_log_likelihood().is_none());
     assert!(at_fixed.cox_log_likelihood().is_none());
     let short = Mat::<f64>::zeros(3, 2);
@@ -198,7 +205,10 @@ fn search_end_states() {
         .iter()
         .map(|h| h.marginal_log_likelihood().unwrap())
         .fold(f64::NEG_INFINITY, f64::max);
-    assert_eq!(p.marginal_log_likelihood().unwrap().to_bits(), best.to_bits());
+    assert_eq!(
+        p.marginal_log_likelihood().unwrap().to_bits(),
+        best.to_bits()
+    );
     assert!(p.likelihood_ratio().unwrap().p_value() < 0.5);
 }
 
@@ -330,9 +340,9 @@ fn em_and_newton_reach_the_same_profile_maximum() {
     let d = buf.as_data();
     let a = fit(&d, s.x.as_ref(), &breslow_profile()).unwrap();
     let em = breslow_profile().method(FrailtyMethod::Em {
-            max_iterations: 20_000,
-            tolerance: 1e-14,
-        });
+        max_iterations: 20_000,
+        tolerance: 1e-14,
+    });
     let b = fit(&d, s.x.as_ref(), &em).unwrap();
     assert_eq!(a.theta_status(), ThetaStatus::Interior);
     assert_eq!(b.theta_status(), ThetaStatus::Interior);
@@ -480,7 +490,10 @@ fn a_failed_fit_inside_the_brent_search_is_a_frailty_error() {
         .cluster(cluster)
         .build()
         .unwrap();
-    let opts = crate::common::frailty().ties(CoxTies::Efron).theta(Theta::Profile).max_iterations(2);
+    let opts = crate::common::frailty()
+        .ties(CoxTies::Efron)
+        .theta(Theta::Profile)
+        .max_iterations(2);
     let error = fit(&data.as_data(), x.as_ref(), &opts).unwrap_err();
     assert_eq!(error.code(), Concept::Numerical);
     assert_eq!(error.kind(), ErrorKind::Numerical);

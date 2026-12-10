@@ -15,12 +15,14 @@
 //! `max(|value|, 1)`, where `xb` is the largest `sum_a 2 |x_a beta_a|` plus the
 //! largest offset. It is not changed after a run.
 
-use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
-use epistat_survival::engine::cox::{CoxPredictOptions, FittedModel, predict, predict_expected_martingale};
-use epistat_survival::cox::predict::CoxPredictType;
 use crate::common::fit;
+use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
+use epistat_survival::cox::predict::CoxPredictType;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{
+    CoxPredictOptions, FittedModel, predict, predict_expected_martingale,
+};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -85,10 +87,10 @@ fn martingale_form_matches_r() {
         }
         let data = builder.build().unwrap();
         let opts = crate::common::cox().ties(if r.ties == "efron" {
-                CoxTies::Efron
-            } else {
-                CoxTies::Breslow
-            });
+            CoxTies::Efron
+        } else {
+            CoxTies::Breslow
+        });
         let mut model = fit(&data, x.as_ref(), &opts).unwrap();
         let new_coefficients: Vec<Option<f64>> = r.coefficients.iter().copied().map(Some).collect();
         model = model

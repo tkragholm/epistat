@@ -197,8 +197,11 @@ fn rmst2_agrees_with_survrm2() {
         let data = SurvData::builder(stop, &status).build().unwrap();
         for (i, fit) in case.fits.iter().enumerate() {
             let label = format!("{} fit {i} (tau {:?})", case.name, fit.tau_given);
-            let tau = fit.tau_given.map_or(RmstHorizon::Largest, RmstHorizon::from);
-            let opts = crate::common::rmst().horizon(tau)
+            let tau = fit
+                .tau_given
+                .map_or(RmstHorizon::Largest, RmstHorizon::from);
+            let opts = crate::common::rmst()
+                .horizon(tau)
                 .level(Level::confidence(1.0 - fit.alpha).unwrap());
             let got = opts.fit_data(&data, &arm);
             if fit.error {
@@ -216,7 +219,7 @@ fn rmst2_agrees_with_survrm2() {
             check_arm(
                 &mut worst,
                 &format!("{label} arm 0"),
-                &got.group0(),
+                got.group0(),
                 r0,
                 r_tau,
                 n0,
@@ -225,7 +228,7 @@ fn rmst2_agrees_with_survrm2() {
             check_arm(
                 &mut worst,
                 &format!("{label} arm 1"),
-                &got.group1(),
+                got.group1(),
                 r1,
                 r_tau,
                 n1,

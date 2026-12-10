@@ -6,14 +6,14 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
+use crate::common::fit;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use epistat_survival::clogit::ClogitMethod;
-use epistat_survival::engine::clogit::MatchedSets;
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::clogit::ClogitMethod;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::clogit::MatchedSets;
 use epistat_testkit::{POOLS, absent, absent_all, assert_same_on_pools};
 
 fn summary(model: &epistat_survival::cox::CoxModelFit) -> Vec<f64> {
@@ -80,10 +80,7 @@ fn cox_exact() {
         assert_same_on_pools(&POOLS, || {
             let model = fit(&data, x.as_ref(), &options).unwrap();
             assert!(model.converged() && model.estimates()[0].is_some());
-            assert!(
-                model.estimates()[2].is_none(),
-                "the duplicate is aliased"
-            );
+            assert!(model.estimates()[2].is_none(), "the duplicate is aliased");
             summary(&model)
         });
     }

@@ -221,7 +221,7 @@ fn occupation_and_restricted_time_match_r() {
             let bound =
                 length * cumulated[last.max(1) - 1] + 2.0 * (times as f64 + 1.0) * eps * length;
             let mine = integrate(
-                &got.probabilities(),
+                got.probabilities(),
                 &case.time,
                 &case.p0,
                 STATES,
@@ -238,7 +238,7 @@ fn occupation_and_restricted_time_match_r() {
         let length = tau - case.t0;
         let bound = length * cumulated[times - 1] + 2.0 * (times as f64 + 1.0) * eps * length;
         let mine = integrate(
-            &got.probabilities(),
+            got.probabilities(),
             &case.time,
             &case.p0,
             STATES,

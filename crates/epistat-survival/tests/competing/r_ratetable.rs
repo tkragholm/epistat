@@ -52,9 +52,9 @@ fn reference() -> Reference {
 }
 
 fn table(r: &Reference) -> RateTable {
-    let mut age = r.age_cuts.to_vec();
+    let mut age = r.age_cuts.clone();
     age.push(1e6);
-    let mut year = r.year_cuts.to_vec();
+    let mut year = r.year_cuts.clone();
     year[0] = -1e6;
     year.push(1e6);
     RateTable::new(
@@ -100,9 +100,9 @@ fn follow_up_before_the_first_cut_is_reported() {
     let r = reference();
     // The table as given, with its own outer cuts: calendar years from 1940 and
     // ages to 110 years, with an end for the last year.
-    let mut age = r.age_cuts.to_vec();
+    let mut age = r.age_cuts.clone();
     age.push(120.0 * 365.25);
-    let mut year = r.year_cuts.to_vec();
+    let mut year = r.year_cuts.clone();
     year.push(year[80] + 366.0);
     let t = RateTable::new(
         vec![
@@ -148,9 +148,9 @@ fn cells_from_a_split_agree_on_any_number_of_threads() {
         .unwrap();
     let age_entry: Vec<f64> = c.age0.iter().zip(&c.start).map(|(a, s)| a + s).collect();
     let year_entry: Vec<f64> = c.date0.iter().zip(&c.start).map(|(a, s)| a + s).collect();
-    let mut age_breaks = r.age_cuts.to_vec();
+    let mut age_breaks = r.age_cuts.clone();
     age_breaks.push(1e6);
-    let mut year_breaks = r.year_cuts.to_vec();
+    let mut year_breaks = r.year_cuts.clone();
     year_breaks[0] = -1e6;
     year_breaks.push(1e6);
     let run = || {
@@ -176,7 +176,7 @@ fn cells_from_a_split_agree_on_any_number_of_threads() {
         .unwrap();
         t.expected_keyed(
             &[&cells.codes()[0], &cells.codes()[2], &cells.codes()[1]],
-            &cells.length(),
+            cells.length(),
         )
         .unwrap()
     };
@@ -194,7 +194,7 @@ fn cells_from_a_split_agree_on_any_number_of_threads() {
         let k = run();
         let mut v = k.per_cell().to_vec();
         v.push(k.total());
-        v.to_vec()
+        v.clone()
     });
 }
 
@@ -212,7 +212,7 @@ fn fingerprint_of_the_expected_counts() {
     let hash = Fingerprint::new()
         .f64(e.total())
         .f64s(&e.cells()[..500])
-        .f64s(&e.per_row())
+        .f64s(e.per_row())
         .finish();
     eprintln!("ratetable fingerprint {hash:#018x}");
     assert_eq!(hash, 0x6ead_1275_33cd_2924);

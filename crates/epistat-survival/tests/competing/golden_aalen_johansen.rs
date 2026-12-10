@@ -23,11 +23,13 @@
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
-use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, BootstrapOptions, RowWindows, bootstrap};
 use epistat_survival::aalen_johansen::Draw;
+use epistat_survival::engine::SurvBuf;
 use epistat_survival::engine::aalen_johansen::estimate;
+use epistat_survival::engine::aalen_johansen::{
+    AalenJohansenOptions, BootstrapOptions, RowWindows, bootstrap,
+};
 use epistat_survival::timefix::TimeFix;
-use epistat_survival::engine::{SurvBuf, SurvData};
 use epistat_testkit::bits;
 
 use crate::golden_values;

@@ -35,10 +35,10 @@
 //! The worst deviation in units of its bound is printed for each output.
 
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_survival::CoxTies;
-use epistat_survival::msreg::{MsBaseline, MsTerm, MsTerms};
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::msreg::{MsOptions, ProbTransOptions, fit, probtrans};
+use epistat_survival::msreg::{MsBaseline, MsTerm, MsTerms};
 use epistat_testkit::{NanRule, load_json, worst_deviation};
 use serde::Deserialize;
 
@@ -199,19 +199,18 @@ fn fits_match_coxph() {
         assert_eq!(model.fit().n_rows(), d.stop.len());
         assert_eq!(model.n_ids(), 700);
         assert_eq!(
-            model.transitions().iter().map(|t| t.n_events()).sum::<usize>(),
+            model
+                .transitions()
+                .iter()
+                .map(epistat_survival::msreg::MsTransition::n_events)
+                .sum::<usize>(),
             r.n_events,
             "{}",
             r.name
         );
         let p = r.coefficients.len() as f64;
         let bound = 8.0 * r.information_condition * f64::EPSILON;
-        let coefficients: Vec<f64> = model
-            .fit()
-            .estimates()
-            .iter()
-            .map(|c| c.unwrap())
-            .collect();
+        let coefficients: Vec<f64> = model.fit().estimates().iter().map(|c| c.unwrap()).collect();
         let coefficient = worst_deviation(
             &coefficients,
             &r.coefficients,
@@ -333,8 +332,8 @@ fn predictions_match_mstate() {
                 / values.iter().copied().fold(f64::MAX, f64::min)
         };
         let mut worst = [0.0f64; 5];
-        for k in 0..3 {
-            for (g, e) in h.cumulative_hazard()[k].iter().zip(&r.haz[k]) {
+        for (got, want) in h.cumulative_hazard()[..3].iter().zip(&r.haz[..3]) {
+            for (g, e) in got.iter().zip(want) {
                 worst[0] =
                     worst[0].max((g - e).abs() / (hazard_bound * e.abs().max(f64::MIN_POSITIVE)));
             }

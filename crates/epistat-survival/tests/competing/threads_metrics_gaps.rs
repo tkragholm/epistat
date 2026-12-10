@@ -7,16 +7,22 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use epistat_survival::engine::metrics::contrast::{ContrastOptions, auc_difference, brier_difference};
-use epistat_survival::metrics::recalibration::{Bandwidth, RecalibrationScale};
-use epistat_survival::engine::metrics::recalibration::{RecalibrationOptions, SmoothOptions, slope_intercept, smoothed_curve};
+use epistat_survival::engine::metrics::contrast::{
+    ContrastOptions, auc_difference, brier_difference,
+};
+use epistat_survival::engine::metrics::recalibration::{
+    RecalibrationOptions, SmoothOptions, slope_intercept, smoothed_curve,
+};
 use epistat_survival::engine::metrics::rttright::RttrightOptions;
+use epistat_survival::engine::metrics::score::{
+    ScoreCensoring, ScoreOptions, auc, brier, null_brier,
+};
+use epistat_survival::metrics::recalibration::{Bandwidth, RecalibrationScale};
 use epistat_survival::metrics::score::CoxCensoring;
-use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, auc, brier, null_brier};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 /// Times, status, censoring covariates and the predictions of two models.
@@ -95,7 +101,13 @@ fn cox_censoring_contrasts_and_calibration() {
             brier_difference(&sa, &s0, &level).unwrap(),
             auc_difference(&ab, &aa, &level).unwrap(),
         ] {
-            for column in [&c.difference(), &c.se(), &c.lower(), &c.upper(), &c.p_value()] {
+            for column in [
+                &c.difference(),
+                &c.se(),
+                &c.lower(),
+                &c.upper(),
+                &c.p_value(),
+            ] {
                 out.extend(column.iter().map(|&v| absent(v)));
             }
         }
@@ -191,7 +203,12 @@ fn rttright_with_a_start() {
     assert_same_on_pools(&POOLS, || {
         let mut out = Vec::new();
         for given in [None, Some(times.as_slice())] {
-            let w = epistat_survival::engine::metrics::rttright::estimate(&data, given, &RttrightOptions::default()).unwrap();
+            let w = epistat_survival::engine::metrics::rttright::estimate(
+                &data,
+                given,
+                &RttrightOptions::default(),
+            )
+            .unwrap();
             out.extend(
                 (0..w.weights().n_rows())
                     .flat_map(|i| (0..w.weights().n_columns()).map(move |j| (i, j)))

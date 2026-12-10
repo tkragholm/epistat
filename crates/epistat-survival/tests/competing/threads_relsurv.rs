@@ -4,9 +4,9 @@
 
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
+use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
 use epistat_survival::flexpar::FlexparScale;
 use epistat_survival::relsurv::{ExcessFit, Grid, NetMethod, NetSurvival};
-use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 use crate::relsurv_sim;
@@ -82,7 +82,8 @@ fn excess_hazard_on_threads() {
             flat_excess(
                 &excess_hazard(
                     &data,
-                    epistat_survival::engine::Mat::from_fn(x[0].len(), x.len(), |i, j| x[j][i]).as_ref(),
+                    epistat_survival::engine::Mat::from_fn(x[0].len(), x.len(), |i, j| x[j][i])
+                        .as_ref(),
                     &expected,
                     &opts,
                 )
@@ -121,6 +122,6 @@ fn flexible_excess_model_on_threads() {
                 .map(|v| v.unwrap_or(f64::NAN)),
         );
         out.push(f.log_likelihood());
-        out.to_vec()
+        out.clone()
     });
 }

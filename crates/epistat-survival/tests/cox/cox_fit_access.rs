@@ -3,14 +3,14 @@
 //! and default variance, and the refusal of a fit passed back with data or a
 //! design it was not made on.
 
+use crate::common::fit;
 use epistat_core::{EffectScale, Fitted, Level, Scale, Tidy, VarianceKind};
 use epistat_linalg::Mat;
+use epistat_survival::cox::CoxModel;
+use epistat_survival::cox::residuals::CoxResidualKind;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::FittedModel;
-use epistat_survival::cox::residuals::CoxResidualKind;
 use epistat_survival::engine::cox::{ResidualOptions, residuals};
-use epistat_survival::cox::CoxModel;
-use crate::common::fit;
 
 const STOP: [f64; 12] = [1.0, 2.0, 2.5, 3.0, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
 const STATUS: [i32; 12] = [1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1];

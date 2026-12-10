@@ -9,14 +9,14 @@
     reason = "small counts"
 )]
 
-use epistat_survival::Seed;
-use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_core::StandardErrors;
-use epistat_survival::standardise::yates::{InverseLink, YatesLevel, YatesTest};
-use epistat_survival::engine::standardise::{YatesOptions, wald_tests, yates};
-use epistat_survival::standardise::{Counterfactual, ExposureLevel};
+use epistat_linalg::Mat;
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::standardise::StandardiseOptions;
+use epistat_survival::engine::standardise::{YatesOptions, wald_tests, yates};
+use epistat_survival::standardise::yates::{InverseLink, YatesLevel, YatesTest};
+use epistat_survival::standardise::{Counterfactual, ExposureLevel};
 
 fn design() -> Mat<f64> {
     Mat::from_fn(6, 3, |i, j| match j {
@@ -154,7 +154,8 @@ fn weights_columns_and_matrices_agree() {
     let bound = 8.0 * (8.0 + 3.0 + 4.0) * f64::EPSILON;
     for l in 0..2 {
         assert!(
-            (weighted.estimate()[l] - repeated.estimate()[l]).abs() <= bound * repeated.estimate()[l]
+            (weighted.estimate()[l] - repeated.estimate()[l]).abs()
+                <= bound * repeated.estimate()[l]
         );
         let (a, b) = (weighted.se()[l].unwrap(), repeated.se()[l].unwrap());
         assert!((a - b).abs() <= bound * b);
@@ -184,7 +185,10 @@ fn global_test_of_two_levels_is_the_squared_contrast_over_its_variance() {
     // three levels give three pairs and three tests against the mean.
     let pair = wald_tests(&estimate, &cov, YatesTest::Pairwise).unwrap();
     assert_eq!(pair[0].label(), "global");
-    assert_eq!(pair[0].chi_square().to_bits(), tests[0].chi_square().to_bits());
+    assert_eq!(
+        pair[0].chi_square().to_bits(),
+        tests[0].chi_square().to_bits()
+    );
     let e3 = [1.0, 2.0, 4.0];
     let c3 = [0.3, 0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.3];
     let labels: Vec<String> = wald_tests(&e3, &c3, YatesTest::Pairwise)

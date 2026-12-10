@@ -20,10 +20,10 @@ use std::collections::BTreeMap;
 use epistat_linalg::Mat;
 use epistat_survival::Level;
 use epistat_survival::engine::SurvData;
-use epistat_survival::flexpar::{FlexparPredictType, FlexparScale};
 use epistat_survival::engine::flexpar::FlexparPredictOptions;
-use epistat_survival::ratetable::{RateDim, RateTable};
 use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
+use epistat_survival::flexpar::{FlexparPredictType, FlexparScale};
+use epistat_survival::ratetable::{RateDim, RateTable};
 use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod, NetTransform};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -171,9 +171,9 @@ fn reference() -> Reference {
 /// The table of the script, with the last cell of each time dimension
 /// reaching far out, as the last cell of an R rate table does.
 fn table(r: &Reference) -> RateTable {
-    let mut age = r.age_cuts.to_vec();
+    let mut age = r.age_cuts.clone();
     age.push(1e9);
-    let mut year = r.year_cuts.to_vec();
+    let mut year = r.year_cuts.clone();
     year.push(1e9);
     RateTable::new(
         vec![
@@ -324,7 +324,6 @@ fn net_survival_matches_relsurv() {
             grid: Grid::EventTimes,
             level: Level::default(),
             transform,
-            ..Default::default()
         };
         let curves = net_survival(&data, &expected, &opts).unwrap();
         assert_eq!(curves.len(), run.strata.len());
@@ -344,7 +343,13 @@ fn net_survival_matches_relsurv() {
                 } else {
                     1e-11
                 };
-                worst.rel(&kind("survival"), got.survival()[k], want.surv[k], 1.0, bound);
+                worst.rel(
+                    &kind("survival"),
+                    got.survival()[k],
+                    want.surv[k],
+                    1.0,
+                    bound,
+                );
                 // The variance has no integral, only rounding.
                 worst.rel(
                     &kind("std.err"),
@@ -360,7 +365,10 @@ fn net_survival_matches_relsurv() {
                 let se = got.variance()[k].sqrt();
                 let lambda = got.cumulative_excess_hazard()[k].abs();
                 let limit_bound = bound * (1.0 + 2.0 * Z95 * se / lambda.max(1e-3)) + 1e-11;
-                for (a, b) in [(got.lower()[k], want.lower[k]), (got.upper()[k], want.upper[k])] {
+                for (a, b) in [
+                    (got.lower()[k], want.lower[k]),
+                    (got.upper()[k], want.upper[k]),
+                ] {
                     if let (Some(a), Some(b)) = (a, b) {
                         worst.rel(
                             &kind(&format!("{} limits", run.conf)),
@@ -488,7 +496,13 @@ fn interval_estimators_match_their_definition() {
                 1e-300,
                 1e-12,
             );
-            worst.rel(&kind("at risk"), got.n_at_risk()[k], run.res.n[k], 1.0, 1e-12);
+            worst.rel(
+                &kind("at risk"),
+                got.n_at_risk()[k],
+                run.res.n[k],
+                1.0,
+                1e-12,
+            );
         }
     }
     worst.finish();

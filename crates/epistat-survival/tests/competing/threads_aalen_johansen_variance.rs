@@ -14,10 +14,12 @@
 )]
 
 use epistat_core::Horizon;
-use epistat_survival::Seed;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, AalenJohansenVarianceOptions, variance};
+use epistat_survival::engine::aalen_johansen::{
+    AalenJohansenOptions, AalenJohansenVarianceOptions, variance,
+};
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -54,12 +56,10 @@ fn variance_does_not_depend_on_the_number_of_threads() {
         .unwrap();
     let opts = AalenJohansenOptions {
         timefix: TimeFix::Exact,
-        ..Default::default()
     };
     let v = AalenJohansenVarianceOptions {
         horizons: [0.5, 3.0, 20.0, 40.0].map(Horizon::from).to_vec(),
         influence_times: vec![0.5, 4.0, 9.0, 30.0],
-        ..Default::default()
     };
     assert_same_on_pools(&POOLS, || {
         let got = variance(&data, Some(&stratum), &opts, &v).unwrap();
@@ -80,6 +80,6 @@ fn variance_does_not_depend_on_the_number_of_threads() {
             let inf = g.influence().unwrap();
             out.extend((0..inf.n_columns()).flat_map(|j| inf.column(j).to_vec()));
         }
-        out.to_vec()
+        out.clone()
     });
 }

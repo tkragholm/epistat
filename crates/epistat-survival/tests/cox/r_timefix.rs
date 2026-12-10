@@ -1,8 +1,8 @@
 //! The tie policy checked against `survival::aeqSurv`, bit for bit. The
 //! outputs are values taken from the input, so the two must agree exactly.
 
-use epistat_survival::timefix::TimeFix;
 use epistat_survival::engine::timefix::fix_times;
+use epistat_survival::timefix::TimeFix;
 use epistat_testkit::{assert_same_on_pools, bits, load_json};
 use serde::Deserialize;
 
@@ -68,7 +68,7 @@ fn every_case_matches_aeqsurv_bit_for_bit() {
         let fixed = got
             .unwrap()
             .unwrap_or_else(|| panic!("{}: no tie", case.name));
-        assert_eq!(bits(&fixed.stop()), bits(expected_stop), "{}", case.name);
+        assert_eq!(bits(fixed.stop()), bits(expected_stop), "{}", case.name);
         match (&fixed.start(), &case.out_start) {
             (Some(got), Some(expected)) => {
                 assert_eq!(bits(got), bits(expected), "{}", case.name);

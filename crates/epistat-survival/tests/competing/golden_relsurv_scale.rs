@@ -16,8 +16,8 @@
 //! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
-use epistat_core::Fitted;
 use crate::relsurv_sim;
+use epistat_core::Fitted;
 
 use epistat_survival::Level;
 use epistat_survival::engine::SurvData;
@@ -93,7 +93,6 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
                 grid,
                 level: Level::default(),
                 transform: NetTransform::Log,
-                ..Default::default()
             };
             let mut v = Vec::new();
             for s in net_survival(&data, &expected, &opts).unwrap() {

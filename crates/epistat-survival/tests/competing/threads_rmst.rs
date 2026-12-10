@@ -7,14 +7,19 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
 use epistat_survival::rmst::{Rmst2, RmstHorizon};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 fn flatten(r: &Rmst2, out: &mut Vec<f64>) {
-    out.extend([r.tau(), r.tau_largest(), r.n_rows() as f64, r.n_used() as f64]);
+    out.extend([
+        r.tau(),
+        r.tau_largest(),
+        r.n_rows() as f64,
+        r.n_used() as f64,
+    ]);
     for g in [&r.group0(), &r.group1()] {
         out.extend([
             g.group().parse::<f64>().unwrap(),
@@ -30,7 +35,11 @@ fn flatten(r: &Rmst2, out: &mut Vec<f64>) {
             f64::from(u8::from(g.ends_in_event())),
         ]);
     }
-    for c in [&crate::common::parts(Some(&r.contrast().difference)), &crate::common::parts(r.contrast().ratio.as_ref()), &crate::common::parts(r.loss_ratio())] {
+    for c in [
+        &crate::common::parts(Some(&r.contrast().difference)),
+        &crate::common::parts(r.contrast().ratio.as_ref()),
+        &crate::common::parts(r.loss_ratio()),
+    ] {
         let crate::common::ContrastParts {
             estimate,
             se,
@@ -90,7 +99,9 @@ fn rmst2_does_not_depend_on_the_number_of_threads() {
                 out
             });
         }
-        let r = crate::common::rmst().horizon(RmstHorizon::from(2.0)).fit_data(&data, &arm)
+        let r = crate::common::rmst()
+            .horizon(RmstHorizon::from(2.0))
+            .fit_data(&data, &arm)
             .unwrap();
         assert_eq!((r.group0().group(), r.group1().group()), ("2", "7"));
     }

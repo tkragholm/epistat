@@ -6,6 +6,10 @@
 //! helper modules shared by the targets are folders directly under `tests/`.
 
 #[path = "../engine/mod.rs"]
+#[expect(
+    dead_code,
+    reason = "the shared specifications serve several targets, and none uses all of them"
+)]
 mod common;
 mod cox_anova_checks;
 mod cox_control;

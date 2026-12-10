@@ -86,8 +86,8 @@ fn the_bound_changes_no_value() {
             o.max_influence_values = Some(limit);
             let chunked = pseudo_states(&d, &times, &o).unwrap();
             assert_eq!(
-                bits(&whole.values()),
-                bits(&chunked.values()),
+                bits(whole.values()),
+                bits(chunked.values()),
                 "{target:?} {limit}"
             );
         }

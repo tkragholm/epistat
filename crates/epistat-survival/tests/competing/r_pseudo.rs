@@ -39,12 +39,16 @@
     clippy::too_many_lines,
     reason = "labels and counts are whole numbers"
 )]
+#![expect(
+    clippy::float_cmp,
+    reason = "the times of the risk sets are copied from the data and compared exactly"
+)]
 
 use std::collections::HashMap;
 
 use epistat_survival::engine::SurvData;
-use epistat_survival::pseudo::{PseudoMethod, Target};
 use epistat_survival::engine::pseudo::PseudoOptions;
+use epistat_survival::pseudo::{PseudoMethod, Target};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -401,7 +405,7 @@ fn jackknife_agrees_with_the_pseudo_package() {
     ));
     let (time, pkg) = (&reference.plain.time, &reference.pkg);
     let n = time.len();
-    let mut distinct = time.to_vec();
+    let mut distinct = time.clone();
     distinct.sort_by(f64::total_cmp);
     distinct.dedup();
     let m = distinct.len() as f64;

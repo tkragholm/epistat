@@ -6,19 +6,21 @@
 //! checked everywhere by `threads_flexpar`. Elsewhere it computes the hashes
 //! and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 
+use crate::common::flexpar_fit as fit;
 use epistat_core::Fitted;
 use epistat_core::Vcov;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvBuf;
-use crate::common::flexpar_fit as fit;
-use epistat_survival::flexpar::{FlexParFit, FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying};
 use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
+use epistat_survival::flexpar::{
+    FlexParFit, FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying,
+};
 use epistat_testkit::Fingerprint;
 
 fn hash_fit(f: &FlexParFit) -> Fingerprint {
-    let mut h = Fingerprint::new().f64s(&f.gamma());
+    let mut h = Fingerprint::new().f64s(f.gamma());
     for b in f.beta() {
         h = h.option_f64(*b);
     }
@@ -33,7 +35,7 @@ fn hash_fit(f: &FlexParFit) -> Fingerprint {
     }
     h.f64(f.log_likelihood())
         .option_f64(f.null_log_likelihood())
-        .f64s(&f.knots())
+        .f64s(f.knots())
         .u64(u64::try_from(f.diagnostics().convergence().unwrap().iterations).unwrap())
         .u64(u64::from(f.diagnostics().converged().unwrap()))
         .u64(u64::from(f.diverging()))
@@ -94,7 +96,8 @@ fn run(scale: FlexparScale, case: &Case) -> (u64, u64) {
     let data = buf.as_data();
     let xs = Mat::from_fn(n, case.columns, |i, j| x[(i, j)]);
     let tvc = [TimeVarying::new("x1", 2)];
-    let options = crate::common::flexpar(scale, 3).tvc(if case.tvc { tvc.to_vec() } else { Vec::new() });
+    let options =
+        crate::common::flexpar(scale, 3).tvc(if case.tvc { tvc.to_vec() } else { Vec::new() });
     let f = fit(&data, xs.as_ref(), None, &options).unwrap();
     assert!(f.diagnostics().converged().unwrap(), "{}", case.name);
     let new = Mat::from_fn(2, case.columns, |i, j| {
@@ -102,7 +105,11 @@ fn run(scale: FlexparScale, case: &Case) -> (u64, u64) {
     });
     let reference = Mat::from_fn(1, case.columns, |_, j| [-0.3, 0.0, 0.0][j]);
     let o = FlexparPredictOptions {
-        vcov: if case.clusters { Vcov::Robust } else { Vcov::ModelBased },
+        vcov: if case.clusters {
+            Vcov::Robust
+        } else {
+            Vcov::ModelBased
+        },
         ..FlexparPredictOptions::default()
     };
     let times = [0.2, 0.7, 1.5, 3.0];

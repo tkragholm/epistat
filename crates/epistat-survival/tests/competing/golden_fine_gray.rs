@@ -27,17 +27,17 @@
     reason = "the table holds recorded bit patterns, and the counts are a few hundred"
 )]
 
-use epistat_survival::Seed;
+use crate::common::fine_gray_fit as fit;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use epistat_survival::cox::CoxModelFit;
 use epistat_survival::CoxTies;
-use epistat_survival::fine_gray::{CensoringStrata, FineGrayRows};
-use crate::common::fine_gray_fit as fit;
 use epistat_survival::FineGray;
+use epistat_survival::Seed;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::fine_gray::{RowsOptions, risk_rows, rows};
 use epistat_survival::engine::lowlevel::float_codes;
+use epistat_survival::fine_gray::{CensoringStrata, FineGrayRows};
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::Fingerprint;
 
@@ -134,15 +134,15 @@ fn rows_record(rows: &FineGrayRows) -> Vec<u64> {
             .fold(Fingerprint::new(), |hash, &r| hash.u64(u64::from(r)))
             .finish(),
     );
-    out.push(bits(&rows.start()));
-    out.push(bits(&rows.stop()));
+    out.push(bits(rows.start()));
+    out.push(bits(rows.stop()));
     out.push(
         rows.status()
             .iter()
             .fold(Fingerprint::new(), |hash, &e| hash.u64(e as u64))
             .finish(),
     );
-    out.push(bits(&rows.weight()));
+    out.push(bits(rows.weight()));
     out
 }
 
@@ -184,7 +184,9 @@ const ROWS: RowsOptions = RowsOptions {
 };
 
 fn options(cause: u32, ties: CoxTies) -> FineGray {
-    crate::common::fine_gray(cause).ties(ties).timefix(TimeFix::Exact)
+    crate::common::fine_gray(cause)
+        .ties(ties)
+        .timefix(TimeFix::Exact)
 }
 
 /// One line per (sample, cause, output), each a vector of recorded bits.

@@ -14,11 +14,11 @@
 )]
 
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
-use epistat_survival::engine::cox::{BaselineOptions, FittedModel, basehaz};
-use epistat_survival::cox::predict::Centring;
 use epistat_survival::cox::CoxModelFit;
+use epistat_survival::cox::predict::Centring;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::score_residuals;
+use epistat_survival::engine::cox::{BaselineOptions, FittedModel, basehaz};
 use epistat_survival::{Cox, CoxTies};
 
 /// One cause-specific model as the influence function needs it.

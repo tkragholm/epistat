@@ -2,14 +2,14 @@
 //! determinant give identical bits in rayon pools of 1, 2, 3, 4 and 8
 //! threads, with the profile search, strata, entry times and Efron ties.
 
-use epistat_survival::Seed;
+use crate::common::frailty_fit as fit;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::frailty::ThetaInterval;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvBuf;
-use epistat_survival::frailty::lognormal::{LogNormalFit};
-use epistat_survival::frailty::{FrailtyFit};
-use crate::common::frailty_fit as fit;
+use epistat_survival::frailty::FrailtyFit;
+use epistat_survival::frailty::ThetaInterval;
+use epistat_survival::frailty::lognormal::LogNormalFit;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn flat(f: &FrailtyFit) -> Vec<f64> {
@@ -34,7 +34,11 @@ fn flat(f: &FrailtyFit) -> Vec<f64> {
         f.penalised_log_likelihood(),
     ]);
     out.push(f.marginal_log_likelihood().unwrap_or(f64::NAN));
-    out.extend(f.history().iter().map(|h| h.marginal_log_likelihood().unwrap_or(f64::NAN)));
+    out.extend(
+        f.history()
+            .iter()
+            .map(|h| h.marginal_log_likelihood().unwrap_or(f64::NAN)),
+    );
     out
 }
 
@@ -57,7 +61,11 @@ fn flat_lognormal(f: &LogNormalFit) -> Vec<f64> {
         f.integrated_log_likelihood(),
         f.cox_log_likelihood(),
     ]);
-    out.extend(f.history().iter().map(|h| h.integrated_log_likelihood().unwrap_or(f64::NAN)));
+    out.extend(
+        f.history()
+            .iter()
+            .map(|h| h.integrated_log_likelihood().unwrap_or(f64::NAN)),
+    );
     out
 }
 

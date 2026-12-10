@@ -22,14 +22,14 @@
 //! the sums that enter that matrix and its inverse, and the tolerance of a
 //! fit counts them once.
 
-use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
-use epistat_survival::clogit::ClogitMethod;
-use epistat_survival::engine::clogit::MatchedSets;
-use epistat_core::Test;
-use epistat_survival::cox::CoxModelFit;
 use crate::common::fit;
+use epistat_core::Test;
+use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
+use epistat_survival::clogit::ClogitMethod;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::clogit::MatchedSets;
 use epistat_testkit::{NanRule, load_json, na_f64_vec, none_as_nan, worst_deviation};
 use serde::Deserialize;
 
@@ -123,13 +123,7 @@ fn covariance_deviation(got: &[Option<f64>], expected: &[Vec<Option<f64>>], boun
     worst
 }
 
-fn test_value(
-    name: &str,
-    got: Option<Test>,
-    expected: f64,
-    rank: usize,
-    bound: f64,
-) -> f64 {
+fn test_value(name: &str, got: Option<Test>, expected: f64, rank: usize, bound: f64) -> f64 {
     let got = got.unwrap_or_else(|| panic!("{name}: the test is missing"));
     assert_eq!(got.df(), Some(rank as f64), "{name}");
     (got.statistic().unwrap() - expected).abs() / (bound * expected.abs().max(1.0))
@@ -304,7 +298,8 @@ fn fits_match_r() {
                 + 2.0 * (n * eps + recursion) * r.loglik_init.abs().max(1.0);
             let lr = model.tests().likelihood_ratio().expect("likelihood ratio");
             assert_eq!(lr.df(), Some(r.rank as f64), "{name}");
-            let lr_value = (lr.statistic().unwrap() - 2.0 * (r.loglik - r.loglik_init)).abs() / lr_tolerance;
+            let lr_value =
+                (lr.statistic().unwrap() - 2.0 * (r.loglik - r.loglik_init)).abs() / lr_tolerance;
             let wald = test_value(
                 name,
                 model.tests().wald(),

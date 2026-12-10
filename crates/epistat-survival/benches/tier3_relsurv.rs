@@ -40,11 +40,11 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
+use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
 use epistat_survival::flexpar::FlexparScale;
-use epistat_survival::{Flexpar, Surv};
 use epistat_survival::ratetable::{RateDim, RateTable};
 use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod};
-use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
+use epistat_survival::{Flexpar, Surv};
 
 const SEED: u64 = 20_261_123;
 const DAY0: f64 = 3652.0;
@@ -170,7 +170,8 @@ fn main() {
                     .expect("expected");
                 excess_hazard(
                     &data,
-                    epistat_survival::engine::Mat::from_fn(x1.len(), 2, |i, j| [x1, x2][j][i]).as_ref(),
+                    epistat_survival::engine::Mat::from_fn(x1.len(), 2, |i, j| [x1, x2][j][i])
+                        .as_ref(),
                     &e,
                     &ExcessOptions::new(&cuts),
                 )

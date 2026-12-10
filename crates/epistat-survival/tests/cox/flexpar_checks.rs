@@ -2,15 +2,15 @@
 //! delayed entry, the hazard ratio of a proportional hazards model and the
 //! flags of a fit.
 
+use crate::common::flexpar_fit as fit;
 use epistat_core::Fitted;
 use epistat_core::Vcov;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use crate::common::flexpar_fit as fit;
-use epistat_survival::flexpar::{FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying};
 use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
+use epistat_survival::flexpar::{FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying};
 
 struct Sim {
     time: Vec<f64>,
@@ -86,10 +86,7 @@ fn refusals() {
     // a time-varying column out of range, a repeated one, df 0
     for tvc in [
         vec![TimeVarying::new("x2", 1)],
-        vec![
-            TimeVarying::new("x0", 1),
-            TimeVarying::new("x0", 2),
-        ],
+        vec![TimeVarying::new("x0", 1), TimeVarying::new("x0", 2)],
         vec![TimeVarying::new("x0", 0)],
     ] {
         let o = opts.clone().tvc(tvc.clone());
@@ -170,13 +167,34 @@ fn prediction_refusals() {
     let ok = FlexparPredictOptions::default();
     assert!(predict(&f, x.as_ref(), &[1.0], FlexparPredictType::Survival, &ok).is_ok());
     assert!(predict(&f, x.as_ref(), &[0.0], FlexparPredictType::Survival, &ok).is_err());
-    assert!(predict(&f, x.as_ref(), &[f64::INFINITY], FlexparPredictType::Survival, &ok).is_err());
+    assert!(
+        predict(
+            &f,
+            x.as_ref(),
+            &[f64::INFINITY],
+            FlexparPredictType::Survival,
+            &ok
+        )
+        .is_err()
+    );
     let wide = Mat::<f64>::zeros(1, 3);
     assert!(predict(&f, wide.as_ref(), &[1.0], FlexparPredictType::Survival, &ok).is_err());
     // no clusters, so no robust covariance
-    let robust = FlexparPredictOptions { vcov: Vcov::Robust, ..ok };
+    let robust = FlexparPredictOptions {
+        vcov: Vcov::Robust,
+        ..ok
+    };
     assert!(f.robust_covariance().is_none());
-    assert!(predict(&f, x.as_ref(), &[1.0], FlexparPredictType::Survival, &robust).is_err());
+    assert!(
+        predict(
+            &f,
+            x.as_ref(),
+            &[1.0],
+            FlexparPredictType::Survival,
+            &robust
+        )
+        .is_err()
+    );
     let two = Mat::<f64>::zeros(2, 2);
     assert!(
         contrast(
@@ -219,20 +237,26 @@ fn an_aliased_column_has_no_coefficient_and_changes_nothing_else() {
     let x = Mat::from_fn(1, 4, |_, j| [0.2, 1.0, 5.0, -7.0][j]);
     let xb = Mat::from_fn(1, 2, |_, j| [0.2, 1.0][j]);
     let o = FlexparPredictOptions::default();
-    let a = predict(&full, x.as_ref(), &[1.0, 2.0], FlexparPredictType::Survival, &o).unwrap();
-    let b = predict(&base, xb.as_ref(), &[1.0, 2.0], FlexparPredictType::Survival, &o).unwrap();
+    let a = predict(
+        &full,
+        x.as_ref(),
+        &[1.0, 2.0],
+        FlexparPredictType::Survival,
+        &o,
+    )
+    .unwrap();
+    let b = predict(
+        &base,
+        xb.as_ref(),
+        &[1.0, 2.0],
+        FlexparPredictType::Survival,
+        &o,
+    )
+    .unwrap();
     assert!((a[0][1].estimate().unwrap() - b[0][1].estimate().unwrap()).abs() < 1e-7);
     // a time-varying term on an aliased column is refused
     let tvc = [TimeVarying::new("x3", 1)];
-    assert!(
-        fit(
-            &d,
-            wide.as_ref(),
-            None,
-            &opts.clone().tvc(tvc.to_vec())
-        )
-        .is_err()
-    );
+    assert!(fit(&d, wide.as_ref(), None, &opts.clone().tvc(tvc.to_vec())).is_err());
 }
 
 #[test]
@@ -257,13 +281,7 @@ fn integer_weights_are_repeated_rows_and_zero_weights_are_absent_rows() {
     let x = Mat::from_fn(rows.len(), 2, |r, j| s.x[(rows[r], j)]);
     let repeated = SurvData::builder(&time, &status).build().unwrap();
     // the knots are placed on the rows of positive weight, once each, so give them
-    let b = fit(
-        &repeated,
-        x.as_ref(),
-        None,
-        &opts.clone().knots(a.knots()),
-    )
-    .unwrap();
+    let b = fit(&repeated, x.as_ref(), None, &opts.clone().knots(a.knots())).unwrap();
     let a = fit(
         &weighted,
         s.x.as_ref(),
@@ -332,7 +350,10 @@ fn the_hazard_ratio_is_constant_without_time_varying_effects_and_is_not_with_the
     let expected = f.beta()[1].unwrap().exp();
     for p in &hr[0] {
         assert!((p.estimate().unwrap() - expected).abs() < 1e-9 * expected);
-        assert!(p.lower().unwrap() < p.estimate().unwrap() && p.estimate().unwrap() < p.upper().unwrap());
+        assert!(
+            p.lower().unwrap() < p.estimate().unwrap()
+                && p.estimate().unwrap() < p.upper().unwrap()
+        );
     }
     let tvc = [TimeVarying::new("x1", 2)];
     let g = fit(
@@ -367,7 +388,8 @@ fn the_hazard_ratio_is_constant_without_time_varying_effects_and_is_not_with_the
     assert!(
         sd[0]
             .iter()
-            .all(|p| p.lower().unwrap() <= p.estimate().unwrap() && p.estimate().unwrap() <= p.upper().unwrap())
+            .all(|p| p.lower().unwrap() <= p.estimate().unwrap()
+                && p.estimate().unwrap() <= p.upper().unwrap())
     );
     let hd = contrast(
         &g,
@@ -419,7 +441,10 @@ fn survival_is_a_decreasing_function_within_its_limits() {
         )
         .unwrap()[0];
         for (a, b) in h.iter().zip(curve) {
-            assert!((a.estimate().unwrap() + b.estimate().unwrap().ln()).abs() < 1e-10 * (1.0 + a.estimate().unwrap()));
+            assert!(
+                (a.estimate().unwrap() + b.estimate().unwrap().ln()).abs()
+                    < 1e-10 * (1.0 + a.estimate().unwrap())
+            );
         }
     }
 }
@@ -457,7 +482,16 @@ fn a_fit_that_is_not_monotone_is_flagged_and_refused() {
             allow_non_monotone: true,
             ..FlexparPredictOptions::default()
         };
-        assert!(predict(&f, x.as_ref(), &[1.0], FlexparPredictType::Survival, &allowed).is_ok());
+        assert!(
+            predict(
+                &f,
+                x.as_ref(),
+                &[1.0],
+                FlexparPredictType::Survival,
+                &allowed
+            )
+            .is_ok()
+        );
         return;
     }
     panic!("no simulated fit was non-monotone");
@@ -477,7 +511,11 @@ fn the_bfgs_fallback_reaches_the_same_maximum() {
         let opts = crate::common::flexpar(scale, 4).max_iterations(1);
         let f = fit(&d, s.x.as_ref(), None, &opts).unwrap();
         let g = fit(&d, s.x.as_ref(), None, &crate::common::flexpar(scale, 4)).unwrap();
-        assert!(g.diagnostics().converged().unwrap() && f.diagnostics().convergence().unwrap().iterations > 1, "{scale:?}");
+        assert!(
+            g.diagnostics().converged().unwrap()
+                && f.diagnostics().convergence().unwrap().iterations > 1,
+            "{scale:?}"
+        );
         assert!((f.log_likelihood() - g.log_likelihood()).abs() < 1e-8 * g.log_likelihood().abs());
         assert!(!f.diverging());
     }

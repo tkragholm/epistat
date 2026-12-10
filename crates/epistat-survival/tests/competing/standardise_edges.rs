@@ -8,13 +8,13 @@
 )]
 
 use epistat_core::StandardErrors;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
 use epistat_survival::CoxTies;
-use epistat_survival::standardise::{Counterfactual, ExposureLevel};
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::standardise::StandardiseOptions;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel};
 
 fn sim(n: usize) -> (Vec<f64>, Vec<i32>, Mat<f64>) {
     let mut rng = Stream::seeded(Seed(3));
@@ -43,7 +43,15 @@ fn refused_input_and_undefined_times() {
     let fit = crate::common::fit(&data, x.as_ref(), &options).unwrap();
     let level = ExposureLevel::single(Counterfactual::Columns(&SET));
     let run = |levels: &[ExposureLevel<'_>], times: &[f64], opts: &StandardiseOptions| {
-        epistat_survival::engine::standardise::cox(&data, x.as_ref(), &fit, &options, levels, times, opts)
+        epistat_survival::engine::standardise::cox(
+            &data,
+            x.as_ref(),
+            &fit,
+            &options,
+            levels,
+            times,
+            opts,
+        )
     };
     let plain = StandardiseOptions::default();
     assert!(run(&[], &[1.0], &plain).is_err());
@@ -65,7 +73,10 @@ fn refused_input_and_undefined_times() {
     let out = run(
         std::slice::from_ref(&level),
         &[0.0, 1.0, last, last + 1.0],
-        &StandardiseOptions { se: StandardErrors::Compute, ..plain },
+        &StandardiseOptions {
+            se: StandardErrors::Compute,
+            ..plain
+        },
     )
     .unwrap();
     assert_eq!(out.risk()[0], Some(0.0));
@@ -87,7 +98,10 @@ fn case_weights_act_as_repeated_rows() {
     let weight: Vec<f64> = (0..60)
         .map(|i| if i % 3 == 0 { 2.0 } else { 1.0 })
         .collect();
-    let options = crate::common::cox().ties(CoxTies::Breslow).tolerance(1e-14).max_iterations(100);
+    let options = crate::common::cox()
+        .ties(CoxTies::Breslow)
+        .tolerance(1e-14)
+        .max_iterations(100);
     let weighted = SurvData::builder(&stop, &status)
         .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()

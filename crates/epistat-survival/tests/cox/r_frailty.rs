@@ -33,12 +33,12 @@
 //! parameters, plus `nu G` times twice the machine epsilon for R's
 //! `log(nu / (nu + d))` near 1, plus rounding.
 
+use crate::common::frailty_fit as fit;
 use epistat_core::Fitted;
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvBuf;
 use epistat_survival::CoxTies;
+use epistat_survival::engine::SurvBuf;
 use epistat_survival::frailty::{FrailtyFit, FrailtyMethod, Theta, ThetaStatus};
-use crate::common::frailty_fit as fit;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -139,7 +139,11 @@ fn run(d: &Dataset, ties: CoxTies, theta: Theta, method: FrailtyMethod) -> Frail
     }
     let buf = b.build().unwrap();
     let x = Mat::from_fn(n, 2, |i, j| [d.x1[i], d.x2[i]][j]);
-    let opts = crate::common::frailty().ties(ties).theta(theta).method(method).theta_tolerance(1e-9);
+    let opts = crate::common::frailty()
+        .ties(ties)
+        .theta(theta)
+        .method(method)
+        .theta_tolerance(1e-9);
     fit(&buf.as_data(), x.as_ref(), &opts).unwrap()
 }
 
@@ -199,7 +203,10 @@ fn compare_fit(f: &RFit, got: &FrailtyFit) -> Worst {
     }
     let weighted = got.marginal_log_likelihood().is_none();
     let (cov, cov2) = if f.sparse {
-        (&got.diagonal_covariance(), &got.diagonal_covariance_sandwich())
+        (
+            &got.diagonal_covariance(),
+            &got.diagonal_covariance_sandwich(),
+        )
     } else {
         (&got.covariance(), &got.covariance_sandwich())
     };
@@ -303,7 +310,12 @@ fn profile_equals_optimize() {
 fn profile_on_the_boundary() {
     let r = reference();
     let d = &r.datasets["sim50_none"];
-    let got = run(d, CoxTies::Breslow, Theta::Profile, FrailtyMethod::Penalised);
+    let got = run(
+        d,
+        CoxTies::Breslow,
+        Theta::Profile,
+        FrailtyMethod::Penalised,
+    );
     assert_eq!(got.theta_status(), ThetaStatus::Boundary);
     assert_eq!(got.theta().to_bits(), 0.0_f64.to_bits());
     assert!(got.frailties().iter().all(|w| w == &Some(0.0)));
@@ -340,7 +352,11 @@ fn em_equals_penalised() {
             FrailtyMethod::Penalised,
         );
         let b = run(d, CoxTies::Breslow, Theta::Fixed(theta), em);
-        assert!(b.diagnostics().converged().unwrap(), "{dataset}: EM in {} steps", b.diagnostics().convergence().unwrap().iterations);
+        assert!(
+            b.diagnostics().converged().unwrap(),
+            "{dataset}: EM in {} steps",
+            b.diagnostics().convergence().unwrap().iterations
+        );
         let bound = (2e-14 * a.marginal_log_likelihood().unwrap().abs() / 1e-3).sqrt();
         let mut worst: f64 = 0.0;
         for k in 0..2 {

@@ -11,9 +11,9 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
-use epistat_survival::engine::SurvBuf;
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
+use epistat_survival::engine::SurvBuf;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::multistate::{MultistateOptions, bootstrap, estimate};
 use epistat_survival::timefix::TimeFix;
@@ -100,7 +100,7 @@ fn process(people: usize, seed: u64, integer: bool, zeros: bool) -> Process {
 }
 
 fn event_times(p: &Process) -> Vec<f64> {
-    let mut times = p.stop.to_vec();
+    let mut times = p.stop.clone();
     times.sort_by(f64::total_cmp);
     times.dedup();
     times
@@ -152,7 +152,7 @@ fn estimate_reports_its_rows_and_takes_the_distribution_it_formed() {
         let c = columns(&p);
         let data = data(&p, &c, weighted);
         let mut times = event_times(&p);
-        let mut descending = times.to_vec();
+        let mut descending = times.clone();
         descending.reverse();
         times.insert(0, 0.0);
         for times in [&times, &descending] {
@@ -186,8 +186,8 @@ fn estimate_reports_its_rows_and_takes_the_distribution_it_formed() {
                 ..MultistateOptions::default()
             };
             let again = estimate(&data, times, &given).unwrap();
-            assert_eq!(bits(&derived.probabilities()), bits(&again.probabilities()));
-            assert_eq!(bits(&derived.at_risk()), bits(&again.at_risk()));
+            assert_eq!(bits(derived.probabilities()), bits(again.probabilities()));
+            assert_eq!(bits(derived.at_risk()), bits(again.at_risk()));
         }
     }
 }
@@ -219,7 +219,7 @@ fn bootstrap_reports_its_shape() {
         let c = columns(&p);
         let data = data(&p, &c, weighted);
         let ascending = event_times(&p);
-        let mut descending = ascending.to_vec();
+        let mut descending = ascending.clone();
         descending.reverse();
         let seeds = Bootstrap::new(6, Seed(500));
         let options = MultistateOptions {
@@ -280,9 +280,9 @@ fn rows_of_weight_zero_are_not_used_and_change_nothing() {
     let got = estimate(&padded, &times, &MultistateOptions::default()).unwrap();
     assert_eq!(got.n_rows(), 2 * n);
     assert_eq!(got.n_used(), n);
-    assert_eq!(bits(&got.probabilities()), bits(&base.probabilities()));
-    assert_eq!(bits(&got.at_risk()), bits(&base.at_risk()));
-    assert_eq!(bits(&got.initial()), bits(&base.initial()));
+    assert_eq!(bits(got.probabilities()), bits(base.probabilities()));
+    assert_eq!(bits(got.at_risk()), bits(base.at_risk()));
+    assert_eq!(bits(got.initial()), bits(base.initial()));
 }
 
 struct Cols<'a> {

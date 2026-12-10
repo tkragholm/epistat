@@ -26,10 +26,10 @@
 //! value `z2` took, at most `W^3`, so its error is at most `2 n eps W^3` per
 //! event time, divided by the risk-set weight `T`, and doubled for R.
 
-use epistat_survival::engine::concordance::{ConcordanceOptions, estimate};
 use epistat_core::StandardErrors;
 use epistat_survival::concordance::{RowInfluence, ScoreDirection, TimeWeight};
 use epistat_survival::engine::SurvData;
+use epistat_survival::engine::concordance::{ConcordanceOptions, estimate};
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -273,7 +273,6 @@ fn every_case_matches_survival_concordance() {
             ymax: case.ymax,
             se: StandardErrors::Compute,
             influence: RowInfluence::Keep,
-            ..Default::default()
         };
         let got = estimate(&data, x, &opts).unwrap();
         let name = case.name.as_str();

@@ -12,16 +12,16 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
+use crate::common::fine_gray_fit as fit;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use epistat_survival::cox::CoxModelFit;
 use epistat_survival::CoxTies;
-use epistat_survival::fine_gray::{FineGrayRows};
-use crate::common::fine_gray_fit as fit;
+use epistat_survival::Seed;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::fine_gray::{RowsOptions, risk_rows, rows};
 use epistat_survival::engine::lowlevel::float_codes;
+use epistat_survival::fine_gray::FineGrayRows;
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
@@ -138,7 +138,7 @@ fn fit_bits(fit: &CoxModelFit) -> Vec<f64> {
         fit.vcov(epistat_core::VarianceKind::Robust)
             .ok()
             .into_iter()
-            .flat_map(|c| c.as_slice())
+            .flat_map(epistat_stats::Covariance::as_slice)
             .copied()
             .map(absent),
     );
@@ -182,12 +182,7 @@ fn fine_gray_fit_all_options() {
         for clustered in [false, true] {
             let d = data(&s, clustered);
             assert_same_on_pools(&POOLS, || {
-                let fit = fit(
-                    &d,
-                    x.as_ref(),
-                    &crate::common::fine_gray(1).ties(ties),
-                )
-                .unwrap();
+                let fit = fit(&d, x.as_ref(), &crate::common::fine_gray(1).ties(ties)).unwrap();
                 assert!(fit.converged() && fit.rank() == 4);
                 fit_bits(&fit)
             });

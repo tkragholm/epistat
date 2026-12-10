@@ -11,17 +11,19 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
-use epistat_survival::metrics::brier::CensoringTies;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::metrics::brier::BrierOptions;
 use epistat_survival::engine::metrics::calibration::CalibrationOptions;
-use epistat_survival::metrics::calibration::Groups;
 use epistat_survival::engine::metrics::rttright::RttrightOptions;
+use epistat_survival::engine::metrics::score::{
+    ScoreCensoring, ScoreOptions, auc, brier as score_brier, ipa, null_brier,
+};
+use epistat_survival::metrics::brier::CensoringTies;
+use epistat_survival::metrics::calibration::Groups;
 use epistat_survival::metrics::score::{ControlSet, HorizonRule};
-use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, auc, brier as score_brier, ipa, null_brier};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 struct Sample {
@@ -134,7 +136,7 @@ fn score_metrics_and_calibration() {
                 absent(g.observed()),
             ]);
         }
-        out.to_vec()
+        out.clone()
     });
 }
 
@@ -157,15 +159,28 @@ fn rttright_and_brier() {
         .unwrap();
     for ties in [true, false] {
         assert_same_on_pools(&POOLS, || {
-            let w =
-                epistat_survival::engine::metrics::rttright::estimate(&competing, Some(&times), &RttrightOptions::default()).unwrap();
-            let end = epistat_survival::engine::metrics::rttright::estimate(&competing, None, &RttrightOptions::default()).unwrap();
+            let w = epistat_survival::engine::metrics::rttright::estimate(
+                &competing,
+                Some(&times),
+                &RttrightOptions::default(),
+            )
+            .unwrap();
+            let end = epistat_survival::engine::metrics::rttright::estimate(
+                &competing,
+                None,
+                &RttrightOptions::default(),
+            )
+            .unwrap();
             let b = epistat_survival::engine::metrics::brier::estimate(
                 &binary,
                 probability.as_ref(),
                 &times,
                 &BrierOptions {
-                    ties: if ties { CensoringTies::Shift } else { CensoringTies::Keep },
+                    ties: if ties {
+                        CensoringTies::Shift
+                    } else {
+                        CensoringTies::Keep
+                    },
                     ..BrierOptions::default()
                 },
             )

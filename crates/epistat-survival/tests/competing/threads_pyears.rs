@@ -7,11 +7,11 @@
     reason = "the draws and counts are far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use epistat_survival::pyears::Dimension;
 use epistat_survival::engine::pyears::PyearsOptions;
+use epistat_survival::pyears::Dimension;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -66,6 +66,6 @@ fn pyears_does_not_depend_on_the_number_of_threads() {
         out.extend(table.n().iter().map(|&c| c as f64));
         out.extend(table.events());
         out.push(table.offtable());
-        out.to_vec()
+        out.clone()
     });
 }

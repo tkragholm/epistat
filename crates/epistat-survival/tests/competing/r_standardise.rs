@@ -31,15 +31,15 @@
     reason = "row counts and codes are small"
 )]
 
-use epistat_survival::absrisk::EventFree;
 use epistat_core::StandardErrors;
 use epistat_linalg::{Mat, Side};
+use epistat_survival::CoxTies;
+use epistat_survival::absrisk::EventFree;
+use epistat_survival::cox::CoxModelFit;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::absrisk::CscOptions;
-use epistat_survival::CoxTies;
-use epistat_survival::cox::CoxModelFit;
-use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm, Standardised};
 use epistat_survival::engine::standardise::StandardiseOptions;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm, Standardised};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -206,8 +206,16 @@ fn run_case(
         })
         .collect();
     let opts = StandardiseOptions {
-        se: if std_err { StandardErrors::Compute } else { StandardErrors::None },
-        product_limit: if case.product_limit.unwrap_or(true) { EventFree::ProductLimit } else { EventFree::Exponential },
+        se: if std_err {
+            StandardErrors::Compute
+        } else {
+            StandardErrors::None
+        },
+        product_limit: if case.product_limit.unwrap_or(true) {
+            EventFree::ProductLimit
+        } else {
+            EventFree::Exponential
+        },
         influence,
         ..StandardiseOptions::default()
     };
@@ -276,12 +284,7 @@ fn standardised_risks_match_r() {
         {
             let exact = run_case(case, CoxTies::Efron, true, InfluenceForm::Exact, &mut worst);
             let (mut gap, mut gap_cov) = (0.0f64, 0.0f64);
-            for (a, b) in out
-                .se()
-                .unwrap()
-                .iter()
-                .zip(exact.se().unwrap())
-            {
+            for (a, b) in out.se().unwrap().iter().zip(exact.se().unwrap()) {
                 let (a, b) = (a.unwrap(), b.unwrap());
                 if a > 0.0 {
                     gap = gap.max((a - b).abs() / a);
@@ -292,14 +295,14 @@ fn standardised_risks_match_r() {
                 .as_ref()
                 .unwrap()
                 .iter()
-                .flat_map(|c| c.as_slice())
+                .flat_map(epistat_stats::Covariance::as_slice)
                 .zip(
                     exact
                         .covariance()
                         .as_ref()
                         .unwrap()
                         .iter()
-                        .flat_map(|c| c.as_slice()),
+                        .flat_map(epistat_stats::Covariance::as_slice),
                 )
             {
                 let (a, b) = (a.unwrap(), b.unwrap());
@@ -308,7 +311,8 @@ fn standardised_risks_match_r() {
                 }
             }
             assert_eq!(
-                out.risk(), exact.risk(),
+                out.risk(),
+                exact.risk(),
                 "{name}: the form does not move the risk"
             );
             eprintln!(
@@ -395,7 +399,10 @@ fn standardised_risks_match_r() {
                 let (estimate, inference) = if ratio {
                     (c.ratio()[k].unwrap(), c.ratio_inference().unwrap())
                 } else {
-                    (c.difference()[k].unwrap(), c.difference_inference().unwrap())
+                    (
+                        c.difference()[k].unwrap(),
+                        c.difference_inference().unwrap(),
+                    )
                 };
                 let label = if ratio { "ratio" } else { "diff" };
                 let fa = out.risk()[a * t + k].unwrap();
@@ -490,10 +497,10 @@ fn stdreg_check(reference: &StdReg, case: &Case, b_se: f64) {
     let t = reference.times.len();
     let mut worst_risk = 0.0f64;
     let mut worst_var = 0.0f64;
-    for k in 0..t {
-        for l in 0..2 {
+    for (k, survival) in reference.survival[..t].iter().enumerate() {
+        for (l, s) in survival[..2].iter().enumerate() {
             let r = out.risk()[l * t + k].unwrap();
-            worst_risk = worst_risk.max((1.0 - r - reference.survival[k][l]).abs());
+            worst_risk = worst_risk.max((1.0 - r - s).abs());
         }
         let cov = &out.covariance().as_ref().unwrap()[k];
         for (a, row) in reference.vcov[k].iter().enumerate().take(2) {

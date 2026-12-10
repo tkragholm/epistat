@@ -2,17 +2,17 @@
 //! column, a variance of 0 as the Cox model, the boundary and singleton ends
 //! of the search, the profile-likelihood interval, and the coefficient table.
 
-use epistat_survival::Seed;
+use crate::common::lognormal_fit as fit;
 use epistat_core::{Classify, ErrorKind, Tidy};
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_stats::dist::chi_square::quantile as chi_square_quantile;
 use epistat_survival::CoxTies;
+use epistat_survival::LogNormalFrailty;
+use epistat_survival::Seed;
+use epistat_survival::engine::{SurvBuf, SurvData};
 use epistat_survival::frailty::ThetaStatus;
 use epistat_survival::frailty::lognormal::{LogDeterminant, Variance};
-use epistat_survival::LogNormalFrailty;
-use crate::common::lognormal_fit as fit;
-use epistat_survival::engine::{SurvBuf, SurvData};
 
 struct Sim {
     time: Vec<f64>,
@@ -184,7 +184,11 @@ fn the_interval_is_where_the_likelihood_drops_by_half_the_quantile() {
     let lr = got.likelihood_ratio().unwrap();
     assert!(lr.statistic() > 0.0 && lr.p_value() < 0.5);
     assert!(got.history().len() > 3);
-    assert!(got.history().iter().all(|h| h.converged()));
+    assert!(
+        got.history()
+            .iter()
+            .all(epistat_survival::frailty::lognormal::VarianceStep::converged)
+    );
 }
 
 /// The diagonal form of the log determinant is at least the exact one at the

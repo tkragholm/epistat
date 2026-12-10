@@ -7,8 +7,8 @@
 use epistat_core::Fitted;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
-use epistat_survival::flexpar::FlexparScale;
 use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
+use epistat_survival::flexpar::FlexparScale;
 use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod};
 
 use crate::relsurv_sim;
@@ -285,15 +285,18 @@ fn rows_of_weight_zero_are_left_out() {
     let cuts = [0.0, 365.0, 1000.0, 2700.0];
     let a = excess_hazard(
         &weighted,
-        epistat_survival::engine::Mat::from_fn([&c.x2][0].len(), [&c.x2].len(), |i, j| [&c.x2][j][i])
-            .as_ref(),
+        epistat_survival::engine::Mat::from_fn([&c.x2][0].len(), [&c.x2].len(), |i, j| {
+            [&c.x2][j][i]
+        })
+        .as_ref(),
         &e_w,
         &ExcessOptions::new(&cuts),
     )
     .unwrap();
     let b = excess_hazard(
         &subset,
-        epistat_survival::engine::Mat::from_fn([&x2][0].len(), [&x2].len(), |i, j| [&x2][j][i]).as_ref(),
+        epistat_survival::engine::Mat::from_fn([&x2][0].len(), [&x2].len(), |i, j| [&x2][j][i])
+            .as_ref(),
         &e_s,
         &ExcessOptions::new(&cuts),
     )

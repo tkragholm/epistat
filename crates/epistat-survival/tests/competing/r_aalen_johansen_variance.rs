@@ -12,11 +12,13 @@
     reason = "the times in the data are exact integers and the sizes are far below the limits of the casts"
 )]
 
-use epistat_core::Horizon;
 use crate::influence_bound;
+use epistat_core::Horizon;
 
 use epistat_survival::engine::SurvData;
-use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, AalenJohansenVarianceOptions, variance};
+use epistat_survival::engine::aalen_johansen::{
+    AalenJohansenOptions, AalenJohansenVarianceOptions, variance,
+};
 use epistat_testkit::load_json;
 use influence_bound::{Row, influence_bound, kappa};
 use serde::Deserialize;
@@ -126,8 +128,7 @@ fn matches_r_survfit() {
             _ => {}
         }
         if case.weight.iter().any(|&w| w != 1.0) {
-            builder =
-                builder.weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
         }
         let data = builder.build().unwrap();
 
@@ -141,7 +142,6 @@ fn matches_r_survfit() {
         let opts = AalenJohansenVarianceOptions {
             horizons: case.tau.iter().map(|&t| Horizon::from(t)).collect(),
             influence_times: all_times.clone(),
-            ..Default::default()
         };
         let groups = case.use_group.then_some(case.group.as_slice());
         let got = variance(&data, groups, &AalenJohansenOptions::default(), &opts).unwrap();

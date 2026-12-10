@@ -20,13 +20,24 @@ fn two_arms() -> (Vec<f64>, Vec<i32>, Vec<u32>) {
 fn a_horizon_of_zero_leaves_every_ratio_undefined() {
     let (stop, status, arm) = two_arms();
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let r =
-        crate::common::rmst().horizon(RmstHorizon::from(0.0)).fit_data(&data, &arm).unwrap();
+    let r = crate::common::rmst()
+        .horizon(RmstHorizon::from(0.0))
+        .fit_data(&data, &arm)
+        .unwrap();
     assert_eq!(r.group0().rmst().to_bits(), 0.0f64.to_bits());
-    assert_eq!(crate::common::parts(Some(&r.contrast().difference)).estimate, Some(0.0));
+    assert_eq!(
+        crate::common::parts(Some(&r.contrast().difference)).estimate,
+        Some(0.0)
+    );
     // 0 / 0: no statistic and so no p-value.
-    assert_eq!(crate::common::parts(Some(&r.contrast().difference)).p_value, None);
-    for c in [crate::common::parts(r.contrast().ratio.as_ref()), crate::common::parts(r.loss_ratio())] {
+    assert_eq!(
+        crate::common::parts(Some(&r.contrast().difference)).p_value,
+        None
+    );
+    for c in [
+        crate::common::parts(r.contrast().ratio.as_ref()),
+        crate::common::parts(r.loss_ratio()),
+    ] {
         assert_eq!(c.estimate, None);
         assert_eq!(c.lower, None);
         assert_eq!(c.p_value, None);
@@ -61,8 +72,12 @@ fn whole_number_weights_act_as_counts() {
         (a.group0().se().unwrap(), b.group0().se().unwrap()),
         (a.group1().se().unwrap(), b.group1().se().unwrap()),
         (
-            crate::common::parts(Some(&a.contrast().difference)).estimate.unwrap(),
-            crate::common::parts(Some(&b.contrast().difference)).estimate.unwrap(),
+            crate::common::parts(Some(&a.contrast().difference))
+                .estimate
+                .unwrap(),
+            crate::common::parts(Some(&b.contrast().difference))
+                .estimate
+                .unwrap(),
         ),
     ] {
         assert!((x - y).abs() <= 1e-13 * y.abs().max(1.0), "{x} against {y}");
@@ -78,8 +93,10 @@ fn the_rows_of_weight_zero_are_not_used() {
         .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
-    let r =
-        crate::common::rmst().horizon(RmstHorizon::from(3.0)).fit_data(&data, &arm).unwrap();
+    let r = crate::common::rmst()
+        .horizon(RmstHorizon::from(3.0))
+        .fit_data(&data, &arm)
+        .unwrap();
     assert_eq!((r.n_rows(), r.n_used()), (12, 11));
     assert_eq!(r.group0().n(), 5);
 }
@@ -90,30 +107,45 @@ fn refusals() {
     let ok = SurvData::builder(&stop, &status).build().unwrap();
     // Both arms end in an event, at 5 and at 7, so both curves are determined
     // beyond their last time and the horizon is limited by the later of them.
-    let r = crate::common::rmst().horizon(RmstHorizon::Largest).fit_data(&ok, &arm).unwrap();
+    let r = crate::common::rmst()
+        .horizon(RmstHorizon::Largest)
+        .fit_data(&ok, &arm)
+        .unwrap();
     assert_eq!(r.tau().to_bits(), 7.0f64.to_bits());
     assert!(r.group0().ends_in_event() && r.group1().ends_in_event());
     assert!(
-        crate::common::rmst().horizon(RmstHorizon::from(7.5)).fit_data(&ok, &arm).is_err()
-    );
-    assert!(
-        crate::common::rmst().horizon(RmstHorizon::from(f64::NAN)).fit_data(&ok, &arm)
+        crate::common::rmst()
+            .horizon(RmstHorizon::from(7.5))
+            .fit_data(&ok, &arm)
             .is_err()
     );
     assert!(
-        (crate::common::rmst().horizon(RmstHorizon::from(-1.0))).fit_data(&ok, &arm).is_err()
+        crate::common::rmst()
+            .horizon(RmstHorizon::from(f64::NAN))
+            .fit_data(&ok, &arm)
+            .is_err()
+    );
+    assert!(
+        (crate::common::rmst().horizon(RmstHorizon::from(-1.0)))
+            .fit_data(&ok, &arm)
+            .is_err()
     );
     // One group, three groups, a group with only rows of weight 0, and two
     // event codes.
     let one = SurvData::builder(&stop, &status).build().unwrap();
     assert!(
-        crate::common::rmst().horizon(RmstHorizon::Largest).fit_data(&one, &[0u32; 12])
+        crate::common::rmst()
+            .horizon(RmstHorizon::Largest)
+            .fit_data(&one, &[0u32; 12])
             .is_err()
     );
     let three: Vec<u32> = (0..12).map(|i| i % 3).collect();
     let many = SurvData::builder(&stop, &status).build().unwrap();
     assert!(
-        crate::common::rmst().horizon(RmstHorizon::Largest).fit_data(&many, &three).is_err()
+        crate::common::rmst()
+            .horizon(RmstHorizon::Largest)
+            .fit_data(&many, &three)
+            .is_err()
     );
     let weight: Vec<f64> = arm
         .iter()
@@ -124,7 +156,10 @@ fn refusals() {
         .build()
         .unwrap();
     assert!(
-        crate::common::rmst().horizon(RmstHorizon::Largest).fit_data(&empty, &arm).is_err()
+        crate::common::rmst()
+            .horizon(RmstHorizon::Largest)
+            .fit_data(&empty, &arm)
+            .is_err()
     );
     let causes = vec![1, 2, 0, 1, 2, 1, 1, 0, 2, 1, 0, 1];
     let competing = SurvData::builder(&stop, &causes)
@@ -132,7 +167,9 @@ fn refusals() {
         .build()
         .unwrap();
     assert!(
-        crate::common::rmst().horizon(RmstHorizon::Largest).fit_data(&competing, &arm)
+        crate::common::rmst()
+            .horizon(RmstHorizon::Largest)
+            .fit_data(&competing, &arm)
             .is_err()
     );
 }
@@ -144,12 +181,18 @@ fn a_curve_ending_in_censoring_limits_the_horizon() {
     let status = vec![1, 1, 1, 0, 1, 0, 1, 1];
     let arm = vec![0, 0, 0, 0, 1, 1, 1, 1];
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let r = crate::common::rmst().horizon(RmstHorizon::Largest).fit_data(&data, &arm).unwrap();
+    let r = crate::common::rmst()
+        .horizon(RmstHorizon::Largest)
+        .fit_data(&data, &arm)
+        .unwrap();
     // Arm 0 is censored at 4, arm 1 ends in an event at 6.
     assert_eq!(r.tau().to_bits(), 4.0f64.to_bits());
     assert!(!r.group0().ends_in_event() && r.group1().ends_in_event());
     assert!(
-        crate::common::rmst().horizon(RmstHorizon::from(4.5)).fit_data(&data, &arm).is_err()
+        crate::common::rmst()
+            .horizon(RmstHorizon::from(4.5))
+            .fit_data(&data, &arm)
+            .is_err()
     );
 }
 

@@ -40,11 +40,13 @@
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_survival::aalen_johansen::Draw;
-use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, BootstrapOptions, RowWindows};
-use epistat_survival::{Cox, CoxTies, FineGray, Surv, Survfit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{
+    AalenJohansenOptions, BootstrapOptions, RowWindows,
+};
 use epistat_survival::engine::split::SplitOptions;
+use epistat_survival::{Cox, CoxTies, FineGray, Surv, Survfit};
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, Write as _};
@@ -280,7 +282,12 @@ fn run_aj(f: &Frame, c: &Cohort, reps: usize) -> Timed {
         .build()
         .expect("data");
     let (times, curves) = timed(reps, || {
-        epistat_survival::engine::aalen_johansen::estimate(&data, Some(&arm), &AalenJohansenOptions::default()).expect("aj")
+        epistat_survival::engine::aalen_johansen::estimate(
+            &data,
+            Some(&arm),
+            &AalenJohansenOptions::default(),
+        )
+        .expect("aj")
     });
     let mut lines = String::new();
     for g in [0u32, 1] {
@@ -358,9 +365,7 @@ fn run_finegray(c: &Cohort, reps: usize) -> Timed {
         .build()
         .expect("data");
     let opts = FineGray::new(Surv::engine(), 1);
-    let (times, fit) = timed(reps, || {
-        opts.fit_data(&data, x.as_ref()).expect("fg")
-    });
+    let (times, fit) = timed(reps, || opts.fit_data(&data, x.as_ref()).expect("fg"));
     let mut lines = String::new();
     for (k, name) in ["x1", "x2"].iter().enumerate() {
         let _ = writeln!(

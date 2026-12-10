@@ -47,18 +47,18 @@
     reason = "status codes are small positive integers"
 )]
 
-use epistat_survival::absrisk::EventFree;
-use epistat_core::StandardErrors;
 use crate::absrisk_naive;
+use epistat_core::StandardErrors;
+use epistat_survival::absrisk::EventFree;
 
 use absrisk_naive::{NCase, NModel, model_pieces, naive_se};
 use epistat_linalg::{Mat, Side};
 use epistat_stats::dist::normal;
+use epistat_survival::Cox;
+use epistat_survival::CoxTies;
 use epistat_survival::Level;
 use epistat_survival::absrisk::{CauseSpecificCox, InfluenceForm, NewRows, RiskLimits, SurvType};
 use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
-use epistat_survival::Cox;
-use epistat_survival::CoxTies;
 use epistat_survival::engine::{SurvBuf, SurvData};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -324,7 +324,7 @@ fn absolute_risk_matches_r() {
         let stratum_dense: Vec<usize> = case.stratum.as_ref().map_or_else(
             || vec![0; n],
             |s| {
-                let mut levels = s.to_vec();
+                let mut levels = s.clone();
                 levels.sort_unstable();
                 levels.dedup();
                 s.iter().map(|c| levels.binary_search(c).unwrap()).collect()
@@ -414,13 +414,16 @@ fn absolute_risk_matches_r() {
 
         for res in &case.results {
             let ropts = RiskOptions {
-                product_limit: if res.product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
+                product_limit: if res.product_limit {
+                    EventFree::ProductLimit
+                } else {
+                    EventFree::Exponential
+                },
                 se: StandardErrors::Compute,
                 // riskRegression's first-order form, which the reference has.
                 influence: InfluenceForm::Exponential,
                 limits: RiskLimits::LogLog,
                 level: Level::default(),
-                ..Default::default()
             };
             let got = model
                 .predict(&new, &case.times, case.cause, &ropts)
@@ -437,7 +440,8 @@ fn absolute_risk_matches_r() {
                 )
                 .unwrap();
             assert_eq!(
-                exact.risk(), got.risk(),
+                exact.risk(),
+                got.risk(),
                 "{name}: the form does not move the risk"
             );
             let plain = model
@@ -445,10 +449,17 @@ fn absolute_risk_matches_r() {
                     &new,
                     &case.times,
                     case.cause,
-                    &RiskOptions { se: StandardErrors::None, ..ropts },
+                    &RiskOptions {
+                        se: StandardErrors::None,
+                        ..ropts
+                    },
                 )
                 .unwrap();
-            assert_eq!(plain.risk(), got.risk(), "{name}: se does not move the risk");
+            assert_eq!(
+                plain.risk(),
+                got.risk(),
+                "{name}: se does not move the risk"
+            );
             assert!(plain.se().is_none() && plain.lower().is_none());
             let n_times = case.times.len();
             let z = normal::quantile(0.975);
@@ -665,13 +676,8 @@ fn absolute_risk_matches_r() {
 fn opts_for(opts: &CscOptions, n_codes: u32, hazard_type: bool, cause: u32) -> Vec<Cox> {
     let base = crate::common::cox().ties(opts.ties).timefix(opts.timefix);
     if hazard_type {
-        (1..=n_codes)
-            .map(|code| base.clone().cause(code))
-            .collect()
+        (1..=n_codes).map(|code| base.clone().cause(code)).collect()
     } else {
-        vec![
-            base.clone().cause(cause),
-            base,
-        ]
+        vec![base.clone().cause(cause), base]
     }
 }

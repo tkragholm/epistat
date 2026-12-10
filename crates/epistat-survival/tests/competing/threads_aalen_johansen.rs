@@ -13,10 +13,12 @@
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, BootstrapOptions, RowWindows, bootstrap};
 use epistat_survival::aalen_johansen::Draw;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::aalen_johansen::estimate;
+use epistat_survival::engine::aalen_johansen::{
+    AalenJohansenOptions, BootstrapOptions, RowWindows, bootstrap,
+};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 struct Sample {
@@ -80,7 +82,13 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
             let mut out: Vec<f64> = c.causes().iter().map(|&k| f64::from(k)).collect();
             out.extend(c.group().iter().map(|&g| f64::from(g)));
             out.extend([c.n_rows() as f64, c.n_used() as f64]);
-            for column in [&c.time(), &c.n_risk(), &c.n_at_risk(), &c.n_event(), &c.event_free()] {
+            for column in [
+                &c.time(),
+                &c.n_risk(),
+                &c.n_at_risk(),
+                &c.n_event(),
+                &c.event_free(),
+            ] {
                 push(&mut out, column);
             }
             for column in c.cif() {

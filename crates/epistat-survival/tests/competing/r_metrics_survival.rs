@@ -44,12 +44,12 @@ use epistat_core::StandardErrors;
 use epistat_survival::metrics::brier::CensoringTies;
 use std::collections::BTreeMap;
 
-use epistat_linalg::Mat;
-use epistat_survival::engine::cox::{CoxSurvfitOptions, FittedModel, NewData, survfit};
 use crate::common::fit;
+use epistat_linalg::Mat;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{CoxSurvfitOptions, FittedModel, NewData, survfit};
 use epistat_survival::engine::metrics::brier::BrierOptions;
 use epistat_survival::engine::metrics::rttright::RttrightOptions;
-use epistat_survival::engine::SurvData;
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -178,9 +178,13 @@ fn rttright_against_survival() {
         let opts = RttrightOptions {
             timefix: timefix_of(case.timefix.unwrap_or(true)),
             renorm: case.renorm.unwrap_or(true),
-            ..Default::default()
         };
-        let got = epistat_survival::engine::metrics::rttright::estimate(&data, case.times.as_deref(), &opts).unwrap();
+        let got = epistat_survival::engine::metrics::rttright::estimate(
+            &data,
+            case.times.as_deref(),
+            &opts,
+        )
+        .unwrap();
         let want: Vec<Vec<f64>> = match &case.w {
             Weights::Vector(v) => v.iter().map(|&x| vec![x]).collect(),
             Weights::Matrix(m) => m.clone(),
@@ -276,8 +280,11 @@ fn brier_against_survival() {
         let data = builder.build().unwrap();
         let opts = BrierOptions {
             timefix: timefix_of(case.timefix),
-            ties: if case.ties { CensoringTies::Shift } else { CensoringTies::Keep },
-            ..Default::default()
+            ties: if case.ties {
+                CensoringTies::Shift
+            } else {
+                CensoringTies::Keep
+            },
         };
         let times = if case.times_given {
             case.times.clone()
@@ -286,7 +293,9 @@ fn brier_against_survival() {
         };
         assert_eq!(times, case.times, "{}: the default times", case.name);
         let phat = Mat::from_fn(n, times.len(), |i, j| case.phat[j][i]);
-        let got = epistat_survival::engine::metrics::brier::estimate(&data, phat.as_ref(), &times, &opts).unwrap();
+        let got =
+            epistat_survival::engine::metrics::brier::estimate(&data, phat.as_ref(), &times, &opts)
+                .unwrap();
 
         let b_scale = 4.0 * (3.0 * nf + 3.0) * eps;
         let p_err = 4.0 * (2.0 * nf + 3.0) * eps;
@@ -356,7 +365,9 @@ fn brier_against_survival() {
                 dp = dp.max((p1[(i, j)] - case.phat[j][i]).abs());
             }
         }
-        let piped = epistat_survival::engine::metrics::brier::estimate(&data, p1.as_ref(), &times, &opts).unwrap();
+        let piped =
+            epistat_survival::engine::metrics::brier::estimate(&data, p1.as_ref(), &times, &opts)
+                .unwrap();
         for (j, &t) in times.iter().enumerate() {
             let bound = b_scale * case.brier[j] + 2.0 * dp;
             let dev = (piped.brier()[j] - case.brier[j]).abs() / bound;

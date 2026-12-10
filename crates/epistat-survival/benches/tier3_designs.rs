@@ -35,10 +35,10 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_survival::casecohort::CaseCohortMethod;
-use epistat_survival::{CaseCohort, Cox, Surv};
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::ncc::{NccDesign, inclusion_probabilities, weights};
+use epistat_survival::{CaseCohort, Cox, Surv};
 
 const SEED: u64 = 20_261_209;
 const CONTROLS: usize = 3;
@@ -203,8 +203,13 @@ fn main() {
                     let inc = inclusion_probabilities(&design).expect("probabilities");
                     let w_all = weights(&inc, &sampled, &case).expect("weights");
                     let w: Vec<f64> = rows.iter().map(|&i| w_all[i]).collect();
-                    epistat_survival::engine::ncc::fit(&data, x.as_ref(), &w, &Cox::new(Surv::engine()))
-                        .expect("fit")
+                    epistat_survival::engine::ncc::fit(
+                        &data,
+                        x.as_ref(),
+                        &w,
+                        &Cox::new(Surv::engine()),
+                    )
+                    .expect("fit")
                 });
                 let robust = model
                     .vcov(epistat_core::VarianceKind::Robust)

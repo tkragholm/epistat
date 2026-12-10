@@ -6,13 +6,13 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
+use crate::common::fit;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::CoxTies;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::{FittedModel, predict_expected_martingale};
-use crate::common::fit;
-use epistat_survival::CoxTies;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]

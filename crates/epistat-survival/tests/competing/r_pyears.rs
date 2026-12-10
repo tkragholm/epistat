@@ -3,8 +3,8 @@
 //! person-time and weighted events within a bound derived from rounding.
 
 use epistat_survival::engine::SurvData;
-use epistat_survival::pyears::Dimension;
 use epistat_survival::engine::pyears::PyearsOptions;
+use epistat_survival::pyears::Dimension;
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -80,7 +80,6 @@ fn pyears_matches_survival() {
             scale: case.scale,
             cause: None,
             timefix: TimeFix::Exact,
-            ..Default::default()
         };
         let got = epistat_survival::engine::pyears::estimate(&data, &dims, &opts).unwrap();
         let name = &case.name;

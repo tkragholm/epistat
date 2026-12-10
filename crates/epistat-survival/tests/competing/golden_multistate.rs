@@ -28,8 +28,8 @@ use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
 use epistat_survival::engine::lowlevel::integrate;
 use epistat_survival::engine::multistate::{MultistateOptions, bootstrap, estimate};
-use epistat_survival::timefix::TimeFix;
 use epistat_survival::engine::{SurvBuf, SurvData};
+use epistat_survival::timefix::TimeFix;
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded field.
@@ -261,7 +261,7 @@ impl Process {
 }
 
 fn event_times(p: &Process) -> Vec<f64> {
-    let mut times = p.stops.to_vec();
+    let mut times = p.stops.clone();
     times.sort_by(f64::total_cmp);
     times.dedup();
     times
@@ -309,7 +309,6 @@ fn options(initial: Option<&[f64]>) -> MultistateOptions {
         timefix: TimeFix::Exact,
         rate_tolerance: Some(1e-9),
         initial: initial.map(<[f64]>::to_vec),
-        ..Default::default()
     }
 }
 
@@ -323,12 +322,12 @@ fn curve_case(
 ) {
     let buf = p.buf(weights, None, states).unwrap();
     let occupation = estimate(&buf.as_data(), times, &options(Some(initial))).unwrap();
-    check(&format!("{name}/probabilities"), &occupation.probabilities());
-    check(&format!("{name}/at_risk"), &occupation.at_risk());
+    check(&format!("{name}/probabilities"), occupation.probabilities());
+    check(&format!("{name}/at_risk"), occupation.at_risk());
     let mut totals = Vec::new();
     for (horizon, origin) in HORIZONS {
         let integral = integrate(
-            &occupation.probabilities(),
+            occupation.probabilities(),
             times,
             initial,
             states as usize,
@@ -456,7 +455,7 @@ fn occupation_refusals() {
         .entry(&[0.0])
         .build();
     check_text("refuse/interval lengths", &message(lengths));
-    let mut broken = p.starts.to_vec();
+    let mut broken = p.starts.clone();
     broken[3] = f64::NAN;
     let nan = SurvData::builder(&p.stops, &p.status)
         .entry(&broken)
@@ -503,7 +502,7 @@ fn bootstrap_case(
     let seeds = Bootstrap::new(6, Seed(500));
     for (label, horizons) in [("curves", vec![]), ("restricted", vec![2.0, 7.5, 30.0])] {
         let out = bootstrap(&data, times, &horizons, 0.5, seeds, &options(None)).unwrap();
-        check(&format!("{name}/{label}"), &out.values());
+        check(&format!("{name}/{label}"), out.values());
     }
     // One seed, and no seeds.
     let single = bootstrap(
@@ -515,7 +514,7 @@ fn bootstrap_case(
         &options(None),
     )
     .unwrap();
-    check(&format!("{name}/single seed"), &single.values());
+    check(&format!("{name}/single seed"), single.values());
     let none = bootstrap(
         &data,
         times,
@@ -525,7 +524,7 @@ fn bootstrap_case(
         &options(None),
     )
     .unwrap();
-    check(&format!("{name}/no seeds"), &none.values());
+    check(&format!("{name}/no seeds"), none.values());
 }
 
 #[test]

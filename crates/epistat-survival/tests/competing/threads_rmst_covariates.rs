@@ -8,12 +8,12 @@
     reason = "the grid values are far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use epistat_survival::rmst::RmstHorizon;
 use epistat_survival::engine::rmst::rmst2_adjusted;
+use epistat_survival::rmst::RmstHorizon;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -40,7 +40,7 @@ fn adjusted_rmst_does_not_depend_on_the_number_of_threads() {
         let r = rmst2_adjusted(&data, &arm, Some(x.as_ref()), &opts).unwrap();
         let mut out = Vec::new();
         for f in [&r.difference(), &r.ratio(), &r.loss_ratio()] {
-            out.extend_from_slice(&f.estimates());
+            out.extend_from_slice(f.estimates());
             out.extend_from_slice(
                 &f.se()
                     .iter()

@@ -14,12 +14,12 @@
 //! p-value has the absolute bound `0.5` times the statistic's. Neither bound
 //! is changed after a run. The worst deviation in units of its bound is printed.
 
-use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
-use epistat_survival::cox::anova::AnovaTable;
-use epistat_survival::engine::cox::{anova, anova_terms};
 use crate::common::fit;
+use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
+use epistat_survival::cox::anova::AnovaTable;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{anova, anova_terms};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -127,10 +127,10 @@ fn anova_matches_r() {
         }
         let data = builder.build().unwrap();
         let opts = crate::common::cox().ties(if c.ties == "efron" {
-                CoxTies::Efron
-            } else {
-                CoxTies::Breslow
-            });
+            CoxTies::Efron
+        } else {
+            CoxTies::Breslow
+        });
         let groups: Vec<&[usize]> = c.groups.iter().map(Vec::as_slice).collect();
 
         // anova(fit1, ..., fitm) on the nested prefixes.

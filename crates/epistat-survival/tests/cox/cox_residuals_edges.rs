@@ -2,12 +2,12 @@
 //! counterpart for: rows of weight zero, invalid options, and fits without an
 //! estimate.
 
-use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
-use epistat_survival::cox::{Collapse, CoxModelFit, CoxResidualKind, ZphTransform};
-use epistat_survival::engine::cox::{residuals, zph};
 use crate::common::fit;
+use epistat_linalg::Mat;
+use epistat_survival::cox::{Collapse, CoxModelFit, CoxResidualKind, ZphTransform};
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::{ResidualOptions, ZphOptions};
+use epistat_survival::engine::cox::{residuals, zph};
 
 const STOP: [f64; 12] = [1., 2., 2., 3., 4., 4., 5., 6., 7., 7., 8., 9.];
 const STATUS: [i32; 12] = [1, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1];
@@ -76,7 +76,10 @@ fn rows_of_weight_zero_are_dropped() {
     assert_eq!(a.time(), b.time());
     assert_eq!(a.n_used(), b.n_used());
     let (ta, tb) = (a.global().unwrap(), b.global().unwrap());
-    assert!((ta.statistic().unwrap() - tb.statistic().unwrap()).abs() <= 1e-10 * ta.statistic().unwrap().max(1.0));
+    assert!(
+        (ta.statistic().unwrap() - tb.statistic().unwrap()).abs()
+            <= 1e-10 * ta.statistic().unwrap().max(1.0)
+    );
 }
 
 #[test]

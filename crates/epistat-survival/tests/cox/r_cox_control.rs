@@ -2,13 +2,13 @@
 //! score and likelihood-ratio tests, checked against R 4.6.2's
 //! `survival::coxph` and `summary.coxph`.
 
+use crate::common::fit;
+use epistat_core::Test;
 use epistat_linalg::Mat;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
-use epistat_survival::engine::SurvData;
-use epistat_core::Test;
-use epistat_survival::cox::CoxModelFit;
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvData;
 use epistat_testkit::{NanRule, load_json, na_f64_vec, none_as_nan, worst_deviation};
 use serde::Deserialize;
 
@@ -97,13 +97,7 @@ fn covariance_deviation(got: &[Option<f64>], expected: &[Vec<Option<f64>>], boun
 /// A test against R's statistic, in units of `bound * max(statistic, 1)`. The
 /// degrees of freedom are the rank, and the p-value is the upper tail of the
 /// chi-square distribution at R's statistic, to compare like with like.
-fn test_deviation(
-    name: &str,
-    got: Option<Test>,
-    expected: f64,
-    rank: usize,
-    bound: f64,
-) -> f64 {
+fn test_deviation(name: &str, got: Option<Test>, expected: f64, rank: usize, bound: f64) -> f64 {
     let got = got.unwrap_or_else(|| panic!("{name}: the test is missing"));
     assert_eq!(got.df(), Some(rank as f64), "{name}");
     let value = (got.statistic().unwrap() - expected).abs() / (bound * expected.abs().max(1.0));
@@ -145,8 +139,8 @@ fn fits_match_r() {
             builder = builder.strata(&reference.stratum);
         }
         if r.use_weights {
-            builder = builder
-                .weights(epistat_survival::CaseWeights::new(&reference.weight).unwrap());
+            builder =
+                builder.weights(epistat_survival::CaseWeights::new(&reference.weight).unwrap());
         }
         if r.use_cluster {
             builder = builder.cluster(&reference.id);

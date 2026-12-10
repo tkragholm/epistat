@@ -53,9 +53,11 @@ use std::collections::BTreeMap;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::metrics::calibration::CalibrationOptions;
+use epistat_survival::engine::metrics::score::{
+    ScoreCensoring, ScoreOptions, SuppliedCensoring, auc, brier, ipa, null_brier,
+};
 use epistat_survival::metrics::calibration::Groups;
 use epistat_survival::metrics::score::{ControlSet, HorizonRule};
-use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, SuppliedCensoring, auc, brier, ipa, null_brier};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -262,7 +264,11 @@ fn score_against_riskregression() {
             }
             let opts = ScoreOptions {
                 influence: epistat_survival::concordance::RowInfluence::Keep,
-                conservative: if run.conservative { CensoringUncertainty::Ignored } else { CensoringUncertainty::Included },
+                conservative: if run.conservative {
+                    CensoringUncertainty::Ignored
+                } else {
+                    CensoringUncertainty::Included
+                },
                 cause: Some(1),
                 ..ScoreOptions::default()
             };
@@ -309,7 +315,13 @@ fn score_against_riskregression() {
                     run.ipa[j],
                     (b_b + (bj / zj) * b_b0) / zj,
                 );
-                check("brier se", j, b.se()[j].unwrap(), run.brier_se[j], base * u_b);
+                check(
+                    "brier se",
+                    j,
+                    b.se()[j].unwrap(),
+                    run.brier_se[j],
+                    base * u_b,
+                );
                 let mut inf: f64 = 0.0;
                 for i in 0..n {
                     inf = inf.max(b.influence().as_ref().unwrap().column(j)[i].abs());

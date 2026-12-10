@@ -61,15 +61,15 @@
 
 use std::collections::HashMap;
 
+use crate::common::fit;
 use epistat_linalg::Mat;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
-use epistat_survival::engine::SurvData;
-use epistat_survival::cox::{Collapse, CoxModelFit, CoxResidualKind, CoxResiduals, ZphTransform};
-use epistat_survival::engine::cox::{residuals, zph};
-use crate::common::fit;
 use epistat_survival::Cox;
-use epistat_survival::engine::cox::{ResidualOptions, ZphOptions};
 use epistat_survival::CoxTies;
+use epistat_survival::cox::{Collapse, CoxModelFit, CoxResidualKind, CoxResiduals, ZphTransform};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{ResidualOptions, ZphOptions};
+use epistat_survival::engine::cox::{residuals, zph};
 use epistat_testkit::{load_json, na_f64_vec};
 use serde::Deserialize;
 
@@ -343,8 +343,7 @@ impl Setup<'_> {
             builder = builder.strata(&self.ds.stratum);
         }
         if self.r.use_weights {
-            builder =
-                builder.weights(epistat_survival::CaseWeights::new(&self.ds.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&self.ds.weight).unwrap());
         }
         let grouped = builder.cluster(&self.ds.grp).build().unwrap();
         self.residuals_on(&grouped, kind, weighted, Collapse::Cluster)
@@ -487,7 +486,10 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
     // Martingale, unweighted and weighted.
     for (weighted, expected) in [(false, &r.martingale), (true, &r.martingale_weighted)] {
         let got = s.residuals(CoxResidualKind::Martingale, Some(weighted), Collapse::None);
-        assert_eq!(got.rows(), rows.iter().map(|&i| i as u32).collect::<Vec<_>>());
+        assert_eq!(
+            got.rows(),
+            rows.iter().map(|&i| i as u32).collect::<Vec<_>>()
+        );
         let w = |i: usize| if weighted { s.weight(i) } else { 1.0 };
         let value = worst_column(
             got.columns()[0].as_ref(),
@@ -580,7 +582,8 @@ fn check_residuals(s: &Setup<'_>, worst: &mut Worst) {
         assert_eq!(got.time(), r.schoenfeld_time, "{name}: event times");
         assert_eq!(got.rows(), r.schoenfeld_row, "{name}: rows of the events");
         assert_eq!(
-            got.stratum(), r.schoenfeld_stratum,
+            got.stratum(),
+            r.schoenfeld_stratum,
             "{name}: strata of the events"
         );
         let mut value = 0.0f64;
@@ -882,7 +885,6 @@ fn check_zph(s: &Setup<'_>, worst: &mut Worst) {
             transform: zph_transform(&z.transform),
             groups: groups.clone(),
             singledf: z.singledf,
-            ..Default::default()
         };
         let got = zph(&s.data(), s.x.as_ref(), &s.fit, &opts).unwrap();
         let label = format!("{name} zph {} singledf {}", z.transform, z.singledf);
@@ -897,10 +899,14 @@ fn check_zph(s: &Setup<'_>, worst: &mut Worst) {
         let kz = 4.0 * z.kappa * s.rel;
         // Table: statistic, df, p, for each term and then the model.
         let mut value = 0.0f64;
-        for i in 0..=nterm {
-            let test = if i < nterm { got.tests()[i] } else { got.global() };
+        for (i, row) in z.table[..=nterm].iter().enumerate() {
+            let test = if i < nterm {
+                got.tests()[i]
+            } else {
+                got.global()
+            };
             let test = test.unwrap_or_else(|| panic!("{label}: test {i} is None"));
-            let (stat, df, p_value) = (z.table[i][0], z.table[i][1], z.table[i][2]);
+            let (stat, df, p_value) = (row[0], row[1], row[2]);
             assert!((test.df().unwrap() - df).abs() < 0.5, "{label}: df {i}");
             let tol = kz * stat.max(1.0);
             let ratio = (test.statistic().unwrap() - stat).abs() / tol;
@@ -939,7 +945,11 @@ fn check_zph(s: &Setup<'_>, worst: &mut Worst) {
             let r = *by_row
                 .get(&row)
                 .unwrap_or_else(|| panic!("{label}: row {row} is not an event of R"));
-            assert_eq!(got.time()[e].to_bits(), z.time[r].to_bits(), "{label}: time");
+            assert_eq!(
+                got.time()[e].to_bits(),
+                z.time[r].to_bits(),
+                "{label}: time"
+            );
             if s.r.use_strata {
                 assert_eq!(
                     got.stratum()[e],

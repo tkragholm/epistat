@@ -27,14 +27,19 @@
 //!   cumulative hazards and their covariances only through sums of at most `T`
 //!   terms, as in `r_msreg.rs`, in both directions.
 
-use epistat_core::Vcov;
-use epistat_survival::msreg::TransitionCovariance;
 use epistat_core::StandardErrors;
+use epistat_core::Vcov;
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_survival::CoxTies;
-use epistat_survival::msreg::{CumulativeHazards, MsBaseline, MsModel, MsProfile, MsTerm, MsTerms, MsVarType, ProbTransDirection, ProbTransMethod};
-use epistat_survival::engine::msreg::{MsFitOptions, MsOptions, ProbTransOptions, fit, probtrans, probtrans_many};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::msreg::{
+    MsFitOptions, MsOptions, ProbTransOptions, fit, probtrans, probtrans_many,
+};
+use epistat_survival::msreg::TransitionCovariance;
+use epistat_survival::msreg::{
+    CumulativeHazards, MsBaseline, MsModel, MsProfile, MsTerm, MsTerms, MsVarType,
+    ProbTransDirection, ProbTransMethod,
+};
 use epistat_testkit::{NanRule, load_json, worst_deviation};
 use serde::Deserialize;
 
@@ -292,8 +297,8 @@ fn check_profile(
     let kappa_v = if null { 1.0 } else { kappa_of(&built.vcov) };
     let cov_bound = hazard_bound * p * kappa_v;
     let absolute = if null { 2.0 * f64::EPSILON } else { 0.0 };
-    for k in 0..3 {
-        for (g, e) in h.cumulative_hazard()[k].iter().zip(&profile.haz[k]) {
+    for (got, want) in h.cumulative_hazard()[..3].iter().zip(&profile.haz[..3]) {
+        for (g, e) in got.iter().zip(want) {
             worst.hazard = worst
                 .hazard
                 .max((g - e).abs() / (hazard_bound * e.abs() + absolute).max(f64::MIN_POSITIVE));
@@ -344,8 +349,11 @@ fn check_profile(
                 se: StandardErrors::Compute,
                 method,
                 direction,
-                covariance: if pt.covariance { TransitionCovariance::Keep } else { TransitionCovariance::Omit },
-                ..Default::default()
+                covariance: if pt.covariance {
+                    TransitionCovariance::Keep
+                } else {
+                    TransitionCovariance::Omit
+                },
             },
         )
         .unwrap();
@@ -536,19 +544,18 @@ fn time_varying_fits_match_coxph() {
             case.name
         );
         assert_eq!(
-            model.transitions().iter().map(|t| t.n_events()).sum::<usize>(),
+            model
+                .transitions()
+                .iter()
+                .map(epistat_survival::msreg::MsTransition::n_events)
+                .sum::<usize>(),
             case.n_events.unwrap()
         );
         let coefficients = case.coefficients.as_ref().unwrap();
         let vcov = case.vcov.as_ref().unwrap();
         let kappa = case.information_condition.unwrap();
         let bound = 8.0 * kappa * f64::EPSILON;
-        let got: Vec<f64> = model
-            .fit()
-            .estimates()
-            .iter()
-            .map(|c| c.unwrap())
-            .collect();
+        let got: Vec<f64> = model.fit().estimates().iter().map(|c| c.unwrap()).collect();
         let coefficient = worst_deviation(&got, coefficients, bound, 1.0, NanRule::Coincide);
         let p = coefficients.len();
         let mut covariance = 0.0f64;

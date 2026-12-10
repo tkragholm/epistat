@@ -10,6 +10,10 @@
 #[path = "../absrisk_naive/mod.rs"]
 mod absrisk_naive;
 #[path = "../engine/mod.rs"]
+#[expect(
+    dead_code,
+    reason = "the shared specifications serve several targets, and none uses all of them"
+)]
 mod common;
 #[path = "../golden_values/mod.rs"]
 mod golden_values;

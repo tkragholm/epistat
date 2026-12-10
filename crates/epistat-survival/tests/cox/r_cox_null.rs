@@ -19,13 +19,16 @@
 //! The bounds are not changed after a run. The worst deviation in units of its
 //! bound is printed for each output.
 
+use crate::common::fit;
 use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
-use epistat_survival::engine::cox::{BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict, survfit};
-use epistat_survival::cox::predict::{CoxHazardType, CoxPredictType};
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::cox::predict::{CoxHazardType, CoxPredictType};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{
+    BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict,
+    survfit,
+};
 use epistat_testkit::{NanRule, load_json, worst_deviation, worst_deviation_defined};
 use serde::Deserialize;
 
@@ -140,10 +143,10 @@ fn null_cox_matches_r() {
         }
         let data = builder.build().unwrap();
         let opts = crate::common::cox().ties(if r.ties == "efron" {
-                CoxTies::Efron
-            } else {
-                CoxTies::Breslow
-            });
+            CoxTies::Efron
+        } else {
+            CoxTies::Breslow
+        });
         let model = fit(&data, x.as_ref(), &opts).unwrap();
         let xb = if r.offset {
             r.offset_values.iter().fold(0.0f64, |m, v| m.max(v.abs()))
@@ -187,7 +190,9 @@ fn null_cox_matches_r() {
         assert_eq!(model.iterations(), 0);
         assert!(model.converged());
         assert!(model.tests().wald().is_none() && model.tests().score().is_none());
-        assert!(model.tests().likelihood_ratio().is_none() && model.tests().robust_wald().is_none());
+        assert!(
+            model.tests().likelihood_ratio().is_none() && model.tests().robust_wald().is_none()
+        );
         assert_eq!(model.n_rows(), r.n, "{name}: n");
         // R counts the events, the fit sums their case weights.
         let counted = r.event.iter().filter(|&&e| e == 1).count() as f64;
@@ -254,7 +259,7 @@ fn null_cox_matches_r() {
             note(
                 "lp",
                 worst_deviation(
-                    &rel(&lp.fit()),
+                    &rel(lp.fit()),
                     &rel(&r.lp),
                     b_sum * 2.0,
                     1.0,
@@ -265,7 +270,7 @@ fn null_cox_matches_r() {
             note(
                 "risk",
                 worst_deviation(
-                    &ratio(&risk.fit()),
+                    &ratio(risk.fit()),
                     &ratio(&r.risk),
                     b_sum * 2.0,
                     0.0,
@@ -275,11 +280,11 @@ fn null_cox_matches_r() {
         } else {
             note(
                 "lp",
-                worst_deviation(&lp.fit(), &r.lp, b_sum, 1.0, NanRule::Finite),
+                worst_deviation(lp.fit(), &r.lp, b_sum, 1.0, NanRule::Finite),
             );
             note(
                 "risk",
-                worst_deviation(&risk.fit(), &r.risk, b_sum, 0.0, NanRule::Finite),
+                worst_deviation(risk.fit(), &r.risk, b_sum, 0.0, NanRule::Finite),
             );
         }
         for kind in [CoxPredictType::LinearPredictor, CoxPredictType::Risk] {
@@ -390,7 +395,7 @@ fn null_cox_matches_r() {
             note(
                 "n_risk",
                 worst_deviation(
-                    &times.n_risk(),
+                    times.n_risk(),
                     &rs.n_risk[sl.clone()],
                     8.0 * eps * n as f64,
                     0.0,
@@ -400,7 +405,7 @@ fn null_cox_matches_r() {
             note(
                 "n_event",
                 worst_deviation(
-                    &times.n_event(),
+                    times.n_event(),
                     &rs.n_event[sl.clone()],
                     b_sum,
                     0.0,
@@ -410,7 +415,7 @@ fn null_cox_matches_r() {
             note(
                 "cumhaz",
                 worst_deviation(
-                    &c.cumulative_hazard(),
+                    c.cumulative_hazard(),
                     &rs.cumhaz[sl.clone()],
                     b_sum,
                     0.0,
@@ -420,7 +425,7 @@ fn null_cox_matches_r() {
             note(
                 "surv",
                 worst_deviation(
-                    &c.survival(),
+                    c.survival(),
                     &rs.surv[sl.clone()],
                     b_sum,
                     1.0,
@@ -450,7 +455,7 @@ fn null_cox_matches_r() {
             note(
                 "alt cumhaz",
                 worst_deviation(
-                    &a.cumulative_hazard(),
+                    a.cumulative_hazard(),
                     &ra.cumhaz[sl.clone()],
                     b_sum,
                     0.0,
@@ -460,7 +465,7 @@ fn null_cox_matches_r() {
             note(
                 "alt surv",
                 worst_deviation(
-                    &a.survival(),
+                    a.survival(),
                     &ra.surv[sl.clone()],
                     b_sum,
                     1.0,

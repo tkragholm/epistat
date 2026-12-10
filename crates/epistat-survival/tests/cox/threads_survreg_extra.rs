@@ -2,16 +2,16 @@
 //! and the term predictions of `survreg` give identical bits in rayon pools of
 //! 1, 2, 3, 4 and 8 threads.
 
+use crate::common::survreg_fit;
 use epistat_core::Fitted;
 use epistat_core::StandardErrors;
 use epistat_core::Vcov;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
+use epistat_survival::Seed;
 use epistat_survival::cox::Collapse;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::survreg::{DfbetaOptions, SurvregPredictOptions};
-use crate::common::survreg_fit;
 use epistat_survival::survreg::{Distribution, SurvregPredictType, TermsReference};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -63,7 +63,9 @@ fn survreg_extra_options() {
         .offset(&offset)
         .build()
         .unwrap();
-    let options = crate::common::survreg().distribution(Distribution::StudentT).df(5.0);
+    let options = crate::common::survreg()
+        .distribution(Distribution::StudentT)
+        .df(5.0);
     assert_same_on_pools(&POOLS, || {
         let f = survreg_fit(&data, design.as_ref(), &options).unwrap();
         assert!(f.diagnostics().converged().unwrap());
@@ -108,7 +110,6 @@ fn survreg_extra_options() {
                         strata: Some(stratum.clone()),
                         offset: Some(offset.clone()),
                         vcov: Vcov::Robust,
-                        ..Default::default()
                     },
                 )
                 .unwrap();
@@ -121,7 +122,6 @@ fn survreg_extra_options() {
                 standardise: true,
                 weighted: true,
                 collapse: Collapse::Cluster,
-                ..Default::default()
             },
         ] {
             out.extend(

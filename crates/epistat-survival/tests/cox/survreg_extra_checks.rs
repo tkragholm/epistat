@@ -2,13 +2,13 @@
 //! dfbeta residuals and the term predictions of `survreg`, and the cases the
 //! reference comparison does not reach.
 
+use crate::common::survreg_fit;
 use epistat_core::StandardErrors;
 use epistat_core::Vcov;
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_survival::cox::Collapse;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::survreg::{DfbetaOptions, SurvregPredictOptions};
-use crate::common::survreg_fit;
 use epistat_survival::survreg::{Distribution, SurvregPredictType, TermsReference};
 
 fn message<T>(result: epistat_survival::Result<T>) -> String {
@@ -111,7 +111,11 @@ fn the_robust_variance_takes_each_row_as_a_cluster_without_clusters() {
             &SurvregPredictOptions {
                 kind: SurvregPredictType::LinearPredictor,
                 se: StandardErrors::Compute,
-                vcov: if robust { Vcov::Robust } else { Vcov::ModelBased },
+                vcov: if robust {
+                    Vcov::Robust
+                } else {
+                    Vcov::ModelBased
+                },
                 ..SurvregPredictOptions::default()
             },
         )
@@ -150,7 +154,8 @@ fn dfbeta_collapsed_by_the_cluster_of_the_fit_sums_to_the_robust_meat() {
         for b in 0..q {
             let mut sum = 0.0;
             for g in 0..collapsed.n_rows() {
-                sum += collapsed.values()[g * q + a].unwrap() * collapsed.values()[g * q + b].unwrap();
+                sum +=
+                    collapsed.values()[g * q + a].unwrap() * collapsed.values()[g * q + b].unwrap();
             }
             let want = robust.get(a, b).unwrap();
             assert!(

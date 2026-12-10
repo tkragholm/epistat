@@ -1,10 +1,10 @@
 //! Cox fits on a design matrix checked against R 4.6.2's `survival::coxph`.
 
-use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
-use epistat_survival::cox::CoxModelFit;
 use crate::common::fit;
+use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::score_residuals;
 use epistat_testkit::{NanRule, load_json, na_f64_vec, none_as_nan, worst_deviation};
 use serde::Deserialize;
@@ -86,18 +86,17 @@ fn fit_of(reference: &Reference, r: &RFit) -> (CoxModelFit, Vec<Option<Vec<f64>>
         builder = builder.strata(&reference.stratum);
     }
     if r.use_weights {
-        builder =
-            builder.weights(epistat_survival::CaseWeights::new(&reference.weight).unwrap());
+        builder = builder.weights(epistat_survival::CaseWeights::new(&reference.weight).unwrap());
     }
     if r.use_cluster {
         builder = builder.cluster(&reference.id);
     }
     let data = builder.build().unwrap();
     let opts = crate::common::cox().ties(if r.ties == "efron" {
-            CoxTies::Efron
-        } else {
-            CoxTies::Breslow
-        });
+        CoxTies::Efron
+    } else {
+        CoxTies::Breslow
+    });
     let model = fit(&data, x.as_ref(), &opts).unwrap();
     assert_eq!(model.n_rows(), rows, "{}", r.name);
     let residuals = score_residuals(&data, x.as_ref(), model.estimates(), &opts).unwrap();

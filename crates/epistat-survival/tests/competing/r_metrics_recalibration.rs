@@ -29,8 +29,10 @@
 //! The bounds are not changed after a run.
 
 use epistat_survival::engine::SurvData;
+use epistat_survival::engine::metrics::recalibration::{
+    RecalibrationOptions, SmoothOptions, slope_intercept, smoothed_curve,
+};
 use epistat_survival::metrics::recalibration::{Bandwidth, RecalibrationScale};
-use epistat_survival::engine::metrics::recalibration::{RecalibrationOptions, SmoothOptions, slope_intercept, smoothed_curve};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -117,7 +119,12 @@ fn recalibration_against_r() {
             got.bandwidth(),
             case.r_bandwidth
         );
-        assert_eq!(got.points().len(), case.pred.len(), "{}: points", case.label);
+        assert_eq!(
+            got.points().len(),
+            case.pred.len(),
+            "{}: points",
+            case.label
+        );
         for (k, point) in got.points().iter().enumerate() {
             // The rounded predictions are equal exactly; the mean of all of
             // them, for a bandwidth of 1, is a sum of n terms in [0, 1].

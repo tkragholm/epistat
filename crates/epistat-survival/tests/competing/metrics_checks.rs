@@ -8,14 +8,17 @@
 //! definition. The sums have at most `n` terms, so the tolerance is
 //! `4 n eps` times the largest term, which is at most 1.
 
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::metrics::brier::BrierOptions;
 use epistat_survival::engine::metrics::calibration::CalibrationOptions;
-use epistat_survival::metrics::calibration::Groups;
 use epistat_survival::engine::metrics::rttright::RttrightOptions;
-use epistat_survival::engine::metrics::score::{Predictions, ScoreCensoring, ScoreOptions, SuppliedCensoring, auc, brier as score_brier, ipa, null_brier};
+use epistat_survival::engine::metrics::score::{
+    Predictions, ScoreCensoring, ScoreOptions, SuppliedCensoring, auc, brier as score_brier, ipa,
+    null_brier,
+};
+use epistat_survival::metrics::calibration::Groups;
 
 const EPS: f64 = f64::EPSILON;
 
@@ -422,18 +425,47 @@ fn calibration_by_hand_and_its_refusals() {
     assert!(late.groups().iter().all(|g| g.observed().is_none()));
 
     let o = |g| CalibrationOptions::new(g);
-    let e = epistat_survival::engine::metrics::calibration::estimate(&data, &risk, 5.0, &o(Groups::Quantiles(0))).unwrap_err();
+    let e = epistat_survival::engine::metrics::calibration::estimate(
+        &data,
+        &risk,
+        5.0,
+        &o(Groups::Quantiles(0)),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("at least 1"));
-    let e =
-        epistat_survival::engine::metrics::calibration::estimate(&data, &risk, 5.0, &o(Groups::Breaks(vec![0.2, 1.0]))).unwrap_err();
+    let e = epistat_survival::engine::metrics::calibration::estimate(
+        &data,
+        &risk,
+        5.0,
+        &o(Groups::Breaks(vec![0.2, 1.0])),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("cover every predicted risk"));
-    let e = epistat_survival::engine::metrics::calibration::estimate(&data, &risk[..3], 5.0, &o(Groups::Quantiles(2))).unwrap_err();
+    let e = epistat_survival::engine::metrics::calibration::estimate(
+        &data,
+        &risk[..3],
+        5.0,
+        &o(Groups::Quantiles(2)),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("risk has length 3, expected 11"));
-    let mut off = risk.to_vec();
+    let mut off = risk.clone();
     off[4] = 1.5;
-    let e = epistat_survival::engine::metrics::calibration::estimate(&data, &off, 5.0, &o(Groups::Quantiles(2))).unwrap_err();
+    let e = epistat_survival::engine::metrics::calibration::estimate(
+        &data,
+        &off,
+        5.0,
+        &o(Groups::Quantiles(2)),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("not a probability"));
-    let e = epistat_survival::engine::metrics::calibration::estimate(&data, &risk, f64::NAN, &o(Groups::Quantiles(2))).unwrap_err();
+    let e = epistat_survival::engine::metrics::calibration::estimate(
+        &data,
+        &risk,
+        f64::NAN,
+        &o(Groups::Quantiles(2)),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("horizon is not finite"), "{e}");
 }
 
@@ -450,7 +482,12 @@ fn rttright_weights_reproduce_kaplan_meier() {
         .build()
         .unwrap();
     let times = [3.0, 8.0, 12.0, 20.0, 26.0];
-    let w = epistat_survival::engine::metrics::rttright::estimate(&data, Some(&times), &RttrightOptions::default()).unwrap();
+    let w = epistat_survival::engine::metrics::rttright::estimate(
+        &data,
+        Some(&times),
+        &RttrightOptions::default(),
+    )
+    .unwrap();
     let curve = epistat_survival::Survfit::new(epistat_survival::Surv::engine())
         .fit_data(&data, None)
         .unwrap()
@@ -488,35 +525,80 @@ fn rttright_and_brier_refuse_what_they_do_not_support() {
         .entry(&start)
         .build()
         .unwrap();
-    let e = epistat_survival::engine::metrics::rttright::estimate(&delayed, None, &RttrightOptions::default()).unwrap_err();
+    let e = epistat_survival::engine::metrics::rttright::estimate(
+        &delayed,
+        None,
+        &RttrightOptions::default(),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("delayed entry"));
     let data = SurvData::builder(&time, &status).build().unwrap();
-    let e = epistat_survival::engine::metrics::rttright::estimate(&data, Some(&[f64::NAN]), &RttrightOptions::default()).unwrap_err();
+    let e = epistat_survival::engine::metrics::rttright::estimate(
+        &data,
+        Some(&[f64::NAN]),
+        &RttrightOptions::default(),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("not finite"));
-    let e = epistat_survival::engine::metrics::rttright::estimate(&data, Some(&[]), &RttrightOptions::default()).unwrap_err();
+    let e = epistat_survival::engine::metrics::rttright::estimate(
+        &data,
+        Some(&[]),
+        &RttrightOptions::default(),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("times is empty"));
 
     let m = Mat::from_fn(n, 1, |i, _| risk[i]);
-    let e = epistat_survival::engine::metrics::brier::estimate(&delayed, m.as_ref(), &[5.0], &BrierOptions::default()).unwrap_err();
+    let e = epistat_survival::engine::metrics::brier::estimate(
+        &delayed,
+        m.as_ref(),
+        &[5.0],
+        &BrierOptions::default(),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("delayed entry"));
     let competing = SurvData::builder(&time, &status)
         .n_codes(2)
         .build()
         .unwrap();
-    let e = epistat_survival::engine::metrics::brier::estimate(&competing, m.as_ref(), &[5.0], &BrierOptions::default()).unwrap_err();
+    let e = epistat_survival::engine::metrics::brier::estimate(
+        &competing,
+        m.as_ref(),
+        &[5.0],
+        &BrierOptions::default(),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("event codes"));
-    let e = epistat_survival::engine::metrics::brier::estimate(&data, m.as_ref(), &[5.0, 6.0], &BrierOptions::default()).unwrap_err();
+    let e = epistat_survival::engine::metrics::brier::estimate(
+        &data,
+        m.as_ref(),
+        &[5.0, 6.0],
+        &BrierOptions::default(),
+    )
+    .unwrap_err();
     assert!(
         e.to_string()
             .contains("is 11 by 1, but there are 11 rows and 2 times")
     );
     let bad = Mat::from_fn(n, 1, |_, _| 2.0);
-    let e = epistat_survival::engine::metrics::brier::estimate(&data, bad.as_ref(), &[5.0], &BrierOptions::default()).unwrap_err();
+    let e = epistat_survival::engine::metrics::brier::estimate(
+        &data,
+        bad.as_ref(),
+        &[5.0],
+        &BrierOptions::default(),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("not a probability"));
     let one_time = [4.0; 3];
     let one_status = [1, 0, 1];
     let single = SurvData::builder(&one_time, &one_status).build().unwrap();
     let m3 = Mat::from_fn(3, 1, |_, _| 0.5);
-    let e = epistat_survival::engine::metrics::brier::estimate(&single, m3.as_ref(), &[4.0], &BrierOptions::default()).unwrap_err();
+    let e = epistat_survival::engine::metrics::brier::estimate(
+        &single,
+        m3.as_ref(),
+        &[4.0],
+        &BrierOptions::default(),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("no gap between them"));
 }

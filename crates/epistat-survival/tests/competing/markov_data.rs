@@ -9,9 +9,9 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
-use epistat_survival::engine::SurvBuf;
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
+use epistat_survival::engine::SurvBuf;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::markov::{MarkovOptions, test};
 
@@ -86,7 +86,6 @@ fn test_reports_its_rows_and_leaves_a_state_without_variance_untested() {
     let seeds = Bootstrap::new(25, Seed(77));
     let opts = MarkovOptions {
         timefix: epistat_survival::timefix::TimeFix::Exact,
-        ..Default::default()
     };
     let mut undefined = 0;
     // (qualifying codes, target code)
@@ -188,15 +187,7 @@ fn the_arguments_and_data_are_checked() {
         )
         .is_err()
     );
-    assert!(
-        run(
-            &zero_weights(cols, &istate).as_data(),
-            &[1, 2],
-            2,
-            &[1.0]
-        )
-        .is_err()
-    );
+    assert!(run(&zero_weights(cols, &istate).as_data(), &[1, 2], 2, &[1.0]).is_err());
     assert!(
         run(
             &build(cols, Some(&[1.0, 1.0, 0.0]), Some(&istate)),

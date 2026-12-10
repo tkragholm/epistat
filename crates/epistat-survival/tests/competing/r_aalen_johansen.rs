@@ -227,7 +227,7 @@ fn curves_match_r() {
                 .filter(|&i| got.group()[i] == r.group)
                 .collect();
             let pick = |column: &[f64]| -> Vec<f64> { rows.iter().map(|&i| column[i]).collect() };
-            let times = pick(&got.time());
+            let times = pick(got.time());
             assert_eq!(times, r.time, "{name}: exit times");
             let (rows_in_group, total): (f64, f64) = (0..n)
                 .filter(|&i| group[i] == r.group)
@@ -238,8 +238,8 @@ fn curves_match_r() {
                 0.0
             };
 
-            let risk = pick(&got.n_risk());
-            let events = pick(&got.n_event());
+            let risk = pick(got.n_risk());
+            let events = pick(got.n_event());
             for (ours, theirs, index) in [(&risk, &r.n_risk, 1), (&events, &r.n_event, 3)] {
                 let mut dev = 0.0f64;
                 for (a, b) in ours.iter().zip(theirs) {
@@ -270,12 +270,12 @@ fn curves_match_r() {
                 }
                 worst[10].1.see(&name, dev, weight_bound);
             }
-            let people = pick(&got.n_at_risk());
+            let people = pick(got.n_at_risk());
             assert_eq!(people, r.n_at_risk, "{name}: individuals at risk");
             worst[2].1.see(&name, 0.0, 0.0);
 
             let (s_tol, f_tol) = tolerances(r, weight_bound);
-            let event_free = pick(&got.event_free());
+            let event_free = pick(got.event_free());
             let cif: Vec<Vec<f64>> = got.cif().iter().map(|c| pick(c)).collect();
             for (i, (a, b)) in event_free.iter().zip(&r.event_free).enumerate() {
                 worst[4].1.see(&name, (a - b).abs(), s_tol[i]);

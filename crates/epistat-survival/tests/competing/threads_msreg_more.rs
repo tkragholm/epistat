@@ -10,17 +10,21 @@
     reason = "the counts and grid values are far below the limits of the casts"
 )]
 
-use epistat_survival::msreg::TransitionCovariance;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use epistat_survival::msreg::{CumulativeHazards, MsProfile, MsVarType, ProbTrans, ProbTransDirection, ProbTransMethod};
-use epistat_survival::engine::msreg::{MsFitOptions, MsOptions, ProbTransOptions, fit, probtrans_many};
+use epistat_survival::engine::msreg::{
+    MsFitOptions, MsOptions, ProbTransOptions, fit, probtrans_many,
+};
+use epistat_survival::msreg::TransitionCovariance;
+use epistat_survival::msreg::{
+    CumulativeHazards, MsProfile, MsVarType, ProbTrans, ProbTransDirection, ProbTransMethod,
+};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn push_hazards(out: &mut Vec<f64>, h: &CumulativeHazards) {
-    out.extend_from_slice(&h.time());
+    out.extend_from_slice(h.time());
     for c in h.cumulative_hazard() {
         out.extend_from_slice(c);
     }
@@ -30,8 +34,8 @@ fn push_hazards(out: &mut Vec<f64>, h: &CumulativeHazards) {
 }
 
 fn push_probabilities(out: &mut Vec<f64>, pt: &ProbTrans) {
-    out.extend_from_slice(&pt.time());
-    out.extend_from_slice(&pt.probability());
+    out.extend_from_slice(pt.time());
+    out.extend_from_slice(pt.probability());
     out.extend(
         pt.se()
             .as_ref()

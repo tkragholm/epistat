@@ -7,14 +7,14 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
+use crate::common::fit;
 use epistat_core::{Classify, ErrorKind};
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use crate::common::fit;
 use epistat_survival::Cox;
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::score_residuals;
 use epistat_survival::timefix::TimeFix;
 
@@ -89,8 +89,8 @@ fn every_combination_of_columns_fits() {
                         builder = builder.entry(&s.start);
                     }
                     if weighted {
-                        builder = builder
-                            .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
+                        builder =
+                            builder.weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
                     }
                     if grouped {
                         builder = builder.strata(&s.stratum).cluster(&s.cluster);

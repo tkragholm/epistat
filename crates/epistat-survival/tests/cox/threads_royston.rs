@@ -13,14 +13,14 @@
     reason = "the grid values are far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
+use crate::common::fit;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use crate::common::fit;
+use epistat_survival::engine::metrics::royston::estimate;
 use epistat_survival::engine::metrics::royston::{FitOptions, RoystonOptions, from_fit};
 use epistat_survival::metrics::royston::{RankTies, RoystonAdjustment};
-use epistat_survival::engine::metrics::royston::estimate;
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]
@@ -56,9 +56,17 @@ fn royston_does_not_depend_on_the_number_of_threads() {
     let model = fit(&data, x.as_ref(), &cox).unwrap();
     let eta: Vec<f64> = (0..n).map(|i| 0.4 * x[(i, 0)] + 0.3 * x[(i, 1)]).collect();
     let pack = |r: &epistat_survival::metrics::royston::RoystonFit| {
-        [r.d(), r.se_d(), r.r_d(), r.r_ko(), r.r_n(), r.c_gh(), r.beta()]
-            .map(absent)
-            .to_vec()
+        [
+            r.d(),
+            r.se_d(),
+            r.r_d(),
+            r.r_ko(),
+            r.r_n(),
+            r.c_gh(),
+            r.beta(),
+        ]
+        .map(absent)
+        .to_vec()
     };
     assert_same_on_pools(&POOLS, || {
         let mut out = Vec::new();

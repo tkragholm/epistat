@@ -14,10 +14,12 @@
 )]
 
 use epistat_core::Horizon;
-use epistat_survival::Seed;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use epistat_survival::engine::multistate::{MultistateOptions, OccupationVarianceOptions, variance};
+use epistat_survival::engine::multistate::{
+    MultistateOptions, OccupationVarianceOptions, variance,
+};
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -92,7 +94,7 @@ fn data(p: &Process) -> SurvData<'_> {
 }
 
 fn event_times(p: &Process) -> Vec<f64> {
-    let mut times = p.stop.to_vec();
+    let mut times = p.stop.clone();
     times.sort_by(f64::total_cmp);
     times.dedup();
     times
@@ -125,6 +127,6 @@ fn variance_does_not_depend_on_the_number_of_threads() {
         out.extend(got.se_rmean());
         let inf = got.influence().unwrap();
         out.extend((0..inf.n_columns()).flat_map(|j| inf.column(j).to_vec()));
-        out.to_vec()
+        out.clone()
     });
 }

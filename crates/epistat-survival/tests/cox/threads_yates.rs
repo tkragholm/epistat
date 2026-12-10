@@ -7,12 +7,12 @@
     reason = "the inputs are a few thousand rows"
 )]
 
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
+use epistat_survival::engine::standardise::{YatesOptions, yates};
 use epistat_survival::standardise::Counterfactual;
 use epistat_survival::standardise::yates::{InverseLink, YatesLevel, YatesTest};
-use epistat_survival::engine::standardise::{YatesOptions, yates};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -41,7 +41,11 @@ fn population_means_are_the_same_on_every_pool() {
             assert_same_on_pools(&POOLS, || {
                 let levels: Vec<YatesLevel<'_>> = [&set_a[..], &set_b[..], &set_c[..]]
                     .into_iter()
-                    .map(|set| YatesLevel::new(Counterfactual::Columns(set)).with_base(base.as_ref()).with_weights(&weights))
+                    .map(|set| {
+                        YatesLevel::new(Counterfactual::Columns(set))
+                            .with_base(base.as_ref())
+                            .with_weights(&weights)
+                    })
                     .collect();
                 let out = yates(
                     &beta,
@@ -51,7 +55,6 @@ fn population_means_are_the_same_on_every_pool() {
                         link,
                         centre: None,
                         test,
-                        ..Default::default()
                     },
                 )
                 .unwrap();

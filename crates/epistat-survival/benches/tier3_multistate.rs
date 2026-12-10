@@ -40,10 +40,12 @@ mod common;
 
 use common::{Lines, Rng};
 use epistat_core::{Bootstrap, Seed};
-use epistat_survival::engine::SurvData;
 use epistat_survival::aalen_johansen::Draw;
-use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, AalenJohansenVarianceOptions, BootstrapOptions, RowWindows};
-use epistat_survival::engine::markov::{MarkovOptions};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{
+    AalenJohansenOptions, AalenJohansenVarianceOptions, BootstrapOptions, RowWindows,
+};
+use epistat_survival::engine::markov::MarkovOptions;
 use epistat_survival::engine::multistate::{MultistateOptions, OccupationVarianceOptions};
 
 const SEED: u64 = 20_261_205;
@@ -163,7 +165,13 @@ fn ms_variance(l: &Legs, lines: &mut Lines) -> Vec<f64> {
     let mut v = OccupationVarianceOptions::new(0.0);
     v.horizons = vec![epistat_core::Horizon::from(1826.0)];
     let (times_s, out) = common::timed(common::reps(), || {
-        epistat_survival::engine::multistate::variance(&data, &times, &MultistateOptions::default(), &v).expect("variance")
+        epistat_survival::engine::multistate::variance(
+            &data,
+            &times,
+            &MultistateOptions::default(),
+            &v,
+        )
+        .expect("variance")
     });
     let s = out.n_states();
     for at in YEARS {
@@ -174,10 +182,10 @@ fn ms_variance(l: &Legs, lines: &mut Lines) -> Vec<f64> {
             lines.push(&format!("se_time{}_t{at}", j + 1), out.se_time()[k * s + j]);
         }
     }
-    lines.push("checksum_se", checksum(&out.se()));
-    lines.push("checksum_se_cumhaz", checksum(&out.se_cumhaz()));
-    lines.push("checksum_se_time", checksum(&out.se_time()));
-    lines.push_all("se_rmean", &out.se_rmean());
+    lines.push("checksum_se", checksum(out.se()));
+    lines.push("checksum_se_cumhaz", checksum(out.se_cumhaz()));
+    lines.push("checksum_se_time", checksum(out.se_time()));
+    lines.push_all("se_rmean", out.se_rmean());
     times_s
 }
 
@@ -193,12 +201,20 @@ fn aj_variance(l: &Legs, lines: &mut Lines) -> Vec<f64> {
         ..AalenJohansenVarianceOptions::default()
     };
     let (times_s, out) = common::timed(common::reps(), || {
-        epistat_survival::engine::aalen_johansen::variance(&data, None, &AalenJohansenOptions::default(), &v)
-            .expect("variance")
+        epistat_survival::engine::aalen_johansen::variance(
+            &data,
+            None,
+            &AalenJohansenOptions::default(),
+            &v,
+        )
+        .expect("variance")
     });
     for (k, cause) in out.causes().iter().enumerate() {
         lines.push(&format!("checksum_cif{cause}"), checksum(&out.cif()[k]));
-        lines.push(&format!("checksum_se_cif{cause}"), checksum(&out.se_cif()[k]));
+        lines.push(
+            &format!("checksum_se_cif{cause}"),
+            checksum(&out.se_cif()[k]),
+        );
         lines.push(
             &format!("checksum_se_cumhaz{cause}"),
             checksum(&out.se_cumhaz()[k]),
@@ -211,7 +227,7 @@ fn aj_variance(l: &Legs, lines: &mut Lines) -> Vec<f64> {
         lines.push(&format!("se_cif{cause}_last"), out.se_cif()[k][last]);
     }
     for g in out.groups() {
-        lines.push_all("se_rmean", &g.se_rmean());
+        lines.push_all("se_rmean", g.se_rmean());
     }
     times_s
 }
@@ -227,7 +243,15 @@ fn markov_test(l: &Legs, lines: &mut Lines) -> Vec<f64> {
     let grid: Vec<f64> = (1..=20).map(|k| f64::from(k) * 150.0).collect();
     let boot = Bootstrap::new(replicates(200), Seed(SEED));
     let (times_s, out) = common::timed(common::reps(), || {
-        epistat_survival::engine::markov::test(&data, &[2, 1], 3, &grid, boot, &MarkovOptions::default()).expect("test")
+        epistat_survival::engine::markov::test(
+            &data,
+            &[2, 1],
+            3,
+            &grid,
+            boot,
+            &MarkovOptions::default(),
+        )
+        .expect("test")
     });
     for (j, (statistic, p)) in out.statistic().iter().zip(out.p_value()).enumerate() {
         lines.push_opt(&format!("statistic_{j}"), *statistic);

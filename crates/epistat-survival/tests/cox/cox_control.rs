@@ -1,9 +1,9 @@
 //! Offsets, starting values, iteration limits and tests of `cox::fit`: input
 //! checks, undefined cases and identities that need no reference.
 
+use crate::common::fit;
 use epistat_core::{Classify, ErrorKind};
 use epistat_linalg::Mat;
-use crate::common::fit;
 use epistat_survival::Cox;
 use epistat_survival::Error;
 use epistat_survival::engine::SurvData;
@@ -55,9 +55,13 @@ fn invalid_control_is_an_error() {
         assert!(is_input_error(&run(crate::common::cox().tolerance(eps))));
     }
     assert!(is_input_error(&run(crate::common::cox().start(vec![0.0]))));
-    assert!(is_input_error(&run(crate::common::cox().start(vec![0.0, f64::NAN]))));
+    assert!(is_input_error(&run(
+        crate::common::cox().start(vec![0.0, f64::NAN])
+    )));
     // A starting value whose risk score overflows.
-    assert!(is_input_error(&run(crate::common::cox().start(vec![1e4, 0.0]))));
+    assert!(is_input_error(&run(
+        crate::common::cox().start(vec![1e4, 0.0])
+    )));
 }
 
 #[test]
@@ -106,12 +110,7 @@ fn iteration_limit_zero_is_the_model_at_the_starting_values() {
     assert_eq!((wald.p_value(), wald.df()), (Some(1.0), Some(2.0)));
     // The score test is that of the fit from zero when the start is zero.
     let from_zero = fit(&d, x.as_ref(), &crate::common::cox()).unwrap();
-    let at_zero = fit(
-        &d,
-        x.as_ref(),
-        &crate::common::cox().max_iterations(0),
-    )
-    .unwrap();
+    let at_zero = fit(&d, x.as_ref(), &crate::common::cox().max_iterations(0)).unwrap();
     assert_eq!(from_zero.tests().score(), at_zero.tests().score());
     assert_eq!(from_zero.null_log_likelihood(), at_zero.log_likelihood());
 }
@@ -120,12 +119,7 @@ fn iteration_limit_zero_is_the_model_at_the_starting_values() {
 fn the_null_likelihood_stays_at_zero_when_the_start_is_not() {
     let (x, d) = (design(), data());
     let plain = fit(&d, x.as_ref(), &crate::common::cox()).unwrap();
-    let started = fit(
-        &d,
-        x.as_ref(),
-        &crate::common::cox().start(vec![1.0, 1.0]),
-    )
-    .unwrap();
+    let started = fit(&d, x.as_ref(), &crate::common::cox().start(vec![1.0, 1.0])).unwrap();
     assert_eq!(started.null_log_likelihood(), plain.null_log_likelihood());
 }
 

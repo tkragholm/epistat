@@ -6,12 +6,12 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::CoxTies;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::anova_terms;
-use epistat_survival::CoxTies;
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]

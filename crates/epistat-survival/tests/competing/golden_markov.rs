@@ -25,9 +25,9 @@
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
 use epistat_survival::engine::markov::{MarkovOptions, test};
+use epistat_survival::engine::{SurvBuf, SurvData};
 use epistat_survival::markov::MarkovTest;
 use epistat_survival::timefix::TimeFix;
-use epistat_survival::engine::{SurvBuf, SurvData};
 use epistat_testkit::{Fingerprint, absent_all};
 
 /// `(name, length, digest)` of each recorded field.
@@ -185,12 +185,12 @@ fn check_text(name: &str, text: &str) {
 }
 
 fn check_test(name: &str, t: &MarkovTest) {
-    check(&format!("{name}/trace"), &t.trace());
-    check(&format!("{name}/variance"), &t.variance());
-    check(&format!("{name}/n_occupied"), &t.n_occupied());
-    check(&format!("{name}/n_events_after"), &t.n_events_after());
-    check(&format!("{name}/statistic"), &absent_all(&t.statistic()));
-    check(&format!("{name}/p_value"), &absent_all(&t.p_value()));
+    check(&format!("{name}/trace"), t.trace());
+    check(&format!("{name}/variance"), t.variance());
+    check(&format!("{name}/n_occupied"), t.n_occupied());
+    check(&format!("{name}/n_events_after"), t.n_events_after());
+    check(&format!("{name}/statistic"), &absent_all(t.statistic()));
+    check(&format!("{name}/p_value"), &absent_all(t.p_value()));
 }
 
 /// The stays of a process as the columns of a `SurvData`: the state occupied
@@ -466,7 +466,7 @@ fn refusals() {
         .n_codes(3)
         .build();
     check_text("refuse/lengths", &message(short));
-    let mut bad = c.start.to_vec();
+    let mut bad = c.start.clone();
     bad[2] = f64::NAN;
     let nan = SurvData::builder(&c.stop, &c.status)
         .entry(&bad)
@@ -475,7 +475,7 @@ fn refusals() {
         .n_codes(3)
         .build();
     check_text("refuse/nan start", &message(nan));
-    let mut bad = c.stop.to_vec();
+    let mut bad = c.stop.clone();
     bad[1] = f64::INFINITY;
     let infinite = SurvData::builder(&bad, &c.status)
         .entry(&c.start)

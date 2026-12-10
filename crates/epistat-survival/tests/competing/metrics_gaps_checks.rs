@@ -1,17 +1,21 @@
 //! What the Cox censoring model, the contrasts, the recalibration and the
 //! counting-process forms of `metrics` refuse.
 
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_survival::Cox;
 use epistat_survival::CoxTies;
-use epistat_survival::engine::metrics::contrast::{ContrastOptions, auc_difference, brier_difference};
-use epistat_survival::metrics::recalibration::{Bandwidth, RecalibrationScale};
-use epistat_survival::engine::metrics::recalibration::{RecalibrationOptions, SmoothOptions, slope_intercept, smoothed_curve};
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::metrics::contrast::{
+    ContrastOptions, auc_difference, brier_difference,
+};
+use epistat_survival::engine::metrics::recalibration::{
+    RecalibrationOptions, SmoothOptions, slope_intercept, smoothed_curve,
+};
 use epistat_survival::engine::metrics::rttright::RttrightOptions;
-use epistat_survival::metrics::score::CoxCensoring;
 use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, auc, brier};
+use epistat_survival::metrics::recalibration::{Bandwidth, RecalibrationScale};
+use epistat_survival::metrics::score::CoxCensoring;
 
 fn make(x: &Mat<f64>, options: Cox) -> ScoreCensoring<'_> {
     ScoreCensoring::Cox(CoxCensoring {
@@ -186,14 +190,14 @@ fn recalibration_refuses_what_it_cannot_use() {
     );
     let e = curve(&risk[..n - 1], 1.0, Bandwidth::Smooth).unwrap_err();
     assert!(e.to_string().contains("has length"), "{e}");
-    let mut bad = risk.to_vec();
+    let mut bad = risk.clone();
     bad[2] = 1.5;
     assert!(curve(&bad, 1.0, Bandwidth::Smooth).is_err());
     let opts = RecalibrationOptions::new(RecalibrationScale::Logit);
     let fit = slope_intercept(&data, &risk, 1.0, &opts).unwrap();
     assert!(fit.converged() && fit.se_slope().unwrap() > 0.0 && fit.se_intercept().unwrap() > 0.0);
     // The link is infinite at 0 and 1.
-    let mut edge = risk.to_vec();
+    let mut edge = risk.clone();
     edge[0] = 0.0;
     let e = slope_intercept(&data, &edge, 1.0, &opts).unwrap_err();
     assert!(e.to_string().contains("strictly between"), "{e}");
@@ -236,7 +240,8 @@ fn rttright_with_a_start_refuses_inconsistent_follow_up() {
     );
     // At 3 the first subject is still at risk on its second row, subject 3 on its
     // third row, and the weights sum to one.
-    let w = epistat_survival::engine::metrics::rttright::estimate(&good, Some(&[3.0]), &opts).unwrap();
+    let w =
+        epistat_survival::engine::metrics::rttright::estimate(&good, Some(&[3.0]), &opts).unwrap();
     let total: f64 = (0..6).map(|i| w.weights().get(i, 0).unwrap()).sum();
     assert!((total - 1.0).abs() < 1e-12, "{total}");
     assert!(
@@ -250,7 +255,8 @@ fn rttright_with_a_start_refuses_inconsistent_follow_up() {
             && w.weights().get(5, 0).unwrap() == 0.0
     );
 
-    let e = epistat_survival::engine::metrics::rttright::estimate(&good, Some(&[0.0]), &opts).unwrap_err();
+    let e = epistat_survival::engine::metrics::rttright::estimate(&good, Some(&[0.0]), &opts)
+        .unwrap_err();
     assert!(e.to_string().contains("not after the common start"), "{e}");
     let no_id = SurvData::builder(&stop, &status)
         .entry(&start)
@@ -258,21 +264,41 @@ fn rttright_with_a_start_refuses_inconsistent_follow_up() {
         .unwrap();
     let e = epistat_survival::engine::metrics::rttright::estimate(&no_id, None, &opts).unwrap_err();
     assert!(e.to_string().contains("delayed entry"), "{e}");
-    let mut gap = start.to_vec();
+    let mut gap = start.clone();
     gap[1] = 2.5;
-    let e = epistat_survival::engine::metrics::rttright::estimate(&build(&id, &gap, &stop, &status), None, &opts).unwrap_err();
+    let e = epistat_survival::engine::metrics::rttright::estimate(
+        &build(&id, &gap, &stop, &status),
+        None,
+        &opts,
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("gap"), "{e}");
-    let mut overlap = start.to_vec();
+    let mut overlap = start.clone();
     overlap[1] = 1.5;
-    let e = epistat_survival::engine::metrics::rttright::estimate(&build(&id, &overlap, &stop, &status), None, &opts).unwrap_err();
+    let e = epistat_survival::engine::metrics::rttright::estimate(
+        &build(&id, &overlap, &stop, &status),
+        None,
+        &opts,
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("overlap"), "{e}");
-    let mut early = status.to_vec();
+    let mut early = status.clone();
     early[0] = 1;
-    let e = epistat_survival::engine::metrics::rttright::estimate(&build(&id, &start, &stop, &early), None, &opts).unwrap_err();
+    let e = epistat_survival::engine::metrics::rttright::estimate(
+        &build(&id, &start, &stop, &early),
+        None,
+        &opts,
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("not the last of its subject"), "{e}");
-    let mut late = start.to_vec();
+    let mut late = start.clone();
     late[2] = 0.5;
-    let e = epistat_survival::engine::metrics::rttright::estimate(&build(&id, &late, &stop, &status), None, &opts).unwrap_err();
+    let e = epistat_survival::engine::metrics::rttright::estimate(
+        &build(&id, &late, &stop, &status),
+        None,
+        &opts,
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("different times"), "{e}");
     let weight = [1.0, 2.0, 1.0, 1.0, 1.0, 1.0];
     let weighted = SurvData::builder(&stop, &status)
@@ -281,6 +307,7 @@ fn rttright_with_a_start_refuses_inconsistent_follow_up() {
         .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
-    let e = epistat_survival::engine::metrics::rttright::estimate(&weighted, None, &opts).unwrap_err();
+    let e =
+        epistat_survival::engine::metrics::rttright::estimate(&weighted, None, &opts).unwrap_err();
     assert!(e.to_string().contains("several case weights"), "{e}");
 }

@@ -30,14 +30,14 @@
 //! frailty block by as much, so the integrated likelihood may differ by
 //! `G b` more. Each value also carries rounding of `1e-12 (1 + |l|)`.
 
+use crate::common::lognormal_fit as fit;
 use epistat_core::Fitted;
 use epistat_linalg::Mat;
-use epistat_survival::frailty::ThetaInterval;
-use epistat_survival::engine::SurvBuf;
 use epistat_survival::CoxTies;
+use epistat_survival::engine::SurvBuf;
+use epistat_survival::frailty::ThetaInterval;
 use epistat_survival::frailty::ThetaStatus;
 use epistat_survival::frailty::lognormal::{Criterion, LogDeterminant, LogNormalFit, Variance};
-use crate::common::lognormal_fit as fit;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -154,11 +154,17 @@ fn run(
     }
     let buf = b.build().unwrap();
     let x = Mat::from_fn(n, 2, |i, j| [d.x1[i], d.x2[i]][j]);
-    let opts = crate::common::lognormal().ties(ties).variance(variance).criterion(criterion).log_determinant(if sparse {
+    let opts = crate::common::lognormal()
+        .ties(ties)
+        .variance(variance)
+        .criterion(criterion)
+        .log_determinant(if sparse {
             LogDeterminant::Diagonal
         } else {
             LogDeterminant::Exact
-        }).variance_tolerance(1e-9).variance_interval(ThetaInterval::None);
+        })
+        .variance_tolerance(1e-9)
+        .variance_interval(ThetaInterval::None);
     fit(&buf.as_data(), x.as_ref(), &opts).unwrap()
 }
 

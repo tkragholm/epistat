@@ -7,15 +7,18 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use crate::common::fit;
 use epistat_core::StandardErrors;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use epistat_survival::engine::cox::{BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict, survfit};
-use epistat_survival::cox::predict::{ConfType, CoxPredictType};
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::cox::predict::{ConfType, CoxPredictType};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{
+    BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict,
+    survfit,
+};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -97,7 +100,7 @@ fn model_without_covariates() {
                 for curve in c.curves() {
                     out.extend(curve.cumulative_hazard());
                     out.extend(curve.survival());
-                    out.extend(curve.se().clone().unwrap());
+                    out.extend(curve.se().unwrap());
                 }
             }
             out

@@ -10,11 +10,13 @@
     reason = "the times in the data are exact integers and the sizes are far below the limits of the casts"
 )]
 
-use epistat_core::Horizon;
 use crate::influence_bound;
+use epistat_core::Horizon;
 
 use epistat_survival::engine::SurvData;
-use epistat_survival::engine::multistate::{MultistateOptions, OccupationVarianceOptions, estimate, variance};
+use epistat_survival::engine::multistate::{
+    MultistateOptions, OccupationVarianceOptions, estimate, variance,
+};
 use epistat_testkit::load_json;
 use influence_bound::{Row, influence_bound, kappa};
 use serde::Deserialize;
@@ -123,8 +125,7 @@ fn matches_r_survfit() {
             builder = builder.cluster(&case.cluster);
         }
         if case.weights != "none" {
-            builder =
-                builder.weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
         }
         let data = builder.build().unwrap();
         let opts = MultistateOptions {

@@ -1,15 +1,17 @@
 //! `flexpar::fit`, `predict` and `contrast` give identical bits in rayon pools
 //! of 1, 2, 3, 4 and 8 threads, for rows that span several blocks.
 
+use crate::common::flexpar_fit as fit;
 use epistat_core::Fitted;
 use epistat_core::Vcov;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use crate::common::flexpar_fit as fit;
-use epistat_survival::flexpar::{FlexParFit, FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying};
 use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
+use epistat_survival::flexpar::{
+    FlexParFit, FlexparContrast, FlexparPredictType, FlexparScale, TimeVarying,
+};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn flat(f: &FlexParFit) -> Vec<f64> {

@@ -16,16 +16,17 @@
 
 #![expect(
     clippy::cast_possible_truncation,
-    reason = "the inputs are tens of thousands of rows, far below the limits of the casts"
+    clippy::cast_sign_loss,
+    reason = "the inputs are tens of thousands of rows, far below the limits of the casts, and a test's degrees of freedom are a small positive whole number"
 )]
 
-use epistat_survival::Seed;
+use crate::common::fit;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvBuf;
-use epistat_survival::cox::CoxModelFit;
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvBuf;
 use epistat_survival::engine::cox::score_residuals;
 use epistat_testkit::{Fingerprint, on_threads};
 
@@ -167,7 +168,10 @@ fn run(s: &Sample, case: Case) -> u64 {
     let buf = builder.build().unwrap();
     let data = buf.as_data();
     let init: Vec<f64> = (0..s.x.ncols()).map(|j| 0.05 * j as f64).collect();
-    let opts = crate::common::with_start(crate::common::cox().ties(case.ties), case.init.then_some(init));
+    let opts = crate::common::with_start(
+        crate::common::cox().ties(case.ties),
+        case.init.then_some(init),
+    );
     let fitted = fit(&data, s.x.as_ref(), &opts).unwrap();
     assert!(fitted.converged());
     let mut h = hash_fit(&fitted);

@@ -10,8 +10,8 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::pseudo::{StateOptions, pseudo_states};
 use epistat_survival::pseudo::{StatePseudo, StateTarget};
@@ -86,10 +86,10 @@ fn flatten(p: &StatePseudo, out: &mut Vec<f64>) {
     );
     out.extend(p.group().iter().map(|&g| f64::from(g)));
     out.extend(p.subject().iter().map(|&g| f64::from(g)));
-    out.extend_from_slice(&p.values());
+    out.extend_from_slice(p.values());
     for g in p.groups() {
         out.push(f64::from(g.group()));
-        out.extend_from_slice(&g.estimate());
+        out.extend_from_slice(g.estimate());
         out.extend(g.beyond().iter().map(|&b| f64::from(u8::from(b))));
     }
 }

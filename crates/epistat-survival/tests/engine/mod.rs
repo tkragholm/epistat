@@ -20,19 +20,16 @@ pub fn accept_all() -> FitPolicy {
 
 /// A Cox model of bound data with the defaults of `coxph`, every result
 /// accepted.
-#[allow(dead_code, reason = "not every test target uses every specification")]
 pub fn cox() -> Cox {
     Cox::new(Surv::engine()).policy(accept_all())
 }
 
 /// The fit of `x` on `data` under `opts`, with a refusal as its error.
-#[allow(dead_code, reason = "not every test target uses every specification")]
 pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Cox) -> Result<CoxModelFit, Error> {
     opts.fit_data(data, x).map_err(Error::from)
 }
 
 /// `opts` with the starting coefficients `start`, if any.
-#[allow(dead_code, reason = "not every test target uses every specification")]
 pub fn with_start(opts: Cox, start: Option<Vec<f64>>) -> Cox {
     match start {
         Some(start) => opts.start(start),
@@ -41,7 +38,6 @@ pub fn with_start(opts: Cox, start: Option<Vec<f64>>) -> Cox {
 }
 
 /// `opts` with the event code `cause`, if any.
-#[allow(dead_code, reason = "not every test target uses every specification")]
 pub fn with_cause(opts: Cox, cause: Option<u32>) -> Cox {
     match cause {
         Some(cause) => opts.cause(cause),
@@ -51,14 +47,12 @@ pub fn with_cause(opts: Cox, cause: Option<u32>) -> Cox {
 
 /// A conditional logistic regression with the defaults of `clogit`, every
 /// result accepted.
-#[allow(dead_code, reason = "not every test target uses every specification")]
 pub fn clogit() -> Clogit {
     Clogit::new().policy(accept_all())
 }
 
 /// The conditional logistic fit of `x` on the matched sets `sets` under
 /// `opts`, with a refusal as its error.
-#[allow(dead_code, reason = "not every test target uses every specification")]
 pub fn clogit_fit(
     sets: &MatchedSets<'_>,
     x: MatRef<'_, f64>,
@@ -69,14 +63,12 @@ pub fn clogit_fit(
 
 /// A Fine-Gray model of `cause` with the defaults of `crr`, every result
 /// accepted.
-#[allow(dead_code, reason = "not every test target uses every specification")]
 pub fn fine_gray(cause: u32) -> FineGray {
     FineGray::new(Surv::engine(), cause).policy(accept_all())
 }
 
 /// The Fine-Gray fit of `x` on `data` under `opts`, with a refusal as its
 /// error.
-#[allow(dead_code, reason = "not every test target uses every specification")]
 pub fn fine_gray_fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
@@ -87,14 +79,12 @@ pub fn fine_gray_fit(
 
 /// An accelerated failure time model with the defaults of `survreg`, every
 /// result accepted.
-#[allow(dead_code, reason = "not every test target uses every specification")]
 pub fn survreg() -> Survreg {
     Survreg::new(Surv::<Followup>::engine()).policy(accept_all())
 }
 
 /// The accelerated failure time fit of `x` on `data`, right or interval
 /// censored, under `opts`, with a refusal as its error.
-#[allow(dead_code, reason = "not every test target uses every specification")]
 pub fn survreg_fit<K: OutcomeKind>(
     data: &SurvData<'_, K>,
     x: MatRef<'_, f64>,
@@ -105,24 +95,24 @@ pub fn survreg_fit<K: OutcomeKind>(
 
 /// A shared gamma frailty fitted to the data's clusters, accepting what the
 /// engine accepted.
-#[allow(dead_code, reason = "not every test target fits a frailty")]
 pub fn frailty() -> Frailty {
     Frailty::new(Surv::engine(), "cluster").policy(accept_all())
 }
 
-#[allow(dead_code, reason = "not every test target fits a frailty")]
-pub fn frailty_fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Frailty) -> Result<FrailtyFit, Error> {
+pub fn frailty_fit(
+    data: &SurvData<'_>,
+    x: MatRef<'_, f64>,
+    opts: &Frailty,
+) -> Result<FrailtyFit, Error> {
     opts.fit_data(data, x).map_err(Error::from)
 }
 
 /// A log-normal frailty fitted to the data's clusters, accepting what the
 /// engine accepted.
-#[allow(dead_code, reason = "not every test target fits a frailty")]
 pub fn lognormal() -> LogNormalFrailty {
     LogNormalFrailty::new(Surv::engine(), "cluster").policy(accept_all())
 }
 
-#[allow(dead_code, reason = "not every test target fits a frailty")]
 pub fn lognormal_fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
@@ -133,12 +123,13 @@ pub fn lognormal_fit(
 
 /// A flexible parametric model on `scale` with `df` degrees of freedom,
 /// accepting what the engine accepted.
-#[allow(dead_code, reason = "not every test target fits a flexible model")]
 pub fn flexpar(scale: epistat_survival::flexpar::FlexparScale, df: usize) -> Flexpar {
-    Flexpar::new(Surv::engine()).scale(scale).df(df).policy(accept_all())
+    Flexpar::new(Surv::engine())
+        .scale(scale)
+        .df(df)
+        .policy(accept_all())
 }
 
-#[allow(dead_code, reason = "not every test target fits a flexible model")]
 pub fn flexpar_fit(
     data: &SurvData<'_>,
     x: MatRef<'_, f64>,
@@ -150,14 +141,12 @@ pub fn flexpar_fit(
 
 /// The restricted mean survival time of two arms of bound data up to the
 /// largest horizon both curves determine.
-#[allow(dead_code, reason = "not every test target compares restricted means")]
 pub fn rmst() -> epistat_survival::Rmst {
     epistat_survival::Rmst::new(Surv::engine())
 }
 
 /// A contrast as optional parts, every part `None` for a contrast that is
 /// undefined.
-#[allow(dead_code, reason = "not every test target compares restricted means")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ContrastParts {
     pub estimate: Option<f64>,
@@ -168,7 +157,6 @@ pub struct ContrastParts {
 }
 
 /// The parts of `estimate`, or `None` throughout when there is none.
-#[allow(dead_code, reason = "not every test target compares restricted means")]
 pub fn parts(estimate: Option<&epistat_core::Estimate>) -> ContrastParts {
     ContrastParts {
         estimate: estimate.map(|e| e.estimate),
@@ -181,7 +169,6 @@ pub fn parts(estimate: Option<&epistat_core::Estimate>) -> ContrastParts {
 
 /// A regression on pseudo-observations with `link`, for data stacked by the
 /// caller, every result accepted.
-#[allow(dead_code, reason = "not every test target regresses pseudo-observations")]
 pub fn pseudo_glm(link: epistat_survival::Link) -> epistat_survival::PseudoGlm {
     epistat_survival::PseudoGlm::new(
         Surv::engine(),
@@ -192,7 +179,6 @@ pub fn pseudo_glm(link: epistat_survival::Link) -> epistat_survival::PseudoGlm {
     .policy(accept_all())
 }
 
-#[allow(dead_code, reason = "not every test target regresses pseudo-observations")]
 pub fn pseudo_glm_fit(
     data: &epistat_survival::pseudo::PseudoData<'_>,
     opts: &epistat_survival::PseudoGlm,

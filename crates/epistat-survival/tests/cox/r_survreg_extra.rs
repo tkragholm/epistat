@@ -46,15 +46,17 @@
     reason = "the fields are the flags the R script writes for each fit"
 )]
 
+use crate::common::survreg_fit;
 use epistat_core::Fitted;
 use epistat_core::StandardErrors;
 use epistat_core::Vcov;
 use epistat_linalg::Mat;
 use epistat_survival::cox::Collapse;
 use epistat_survival::engine::survreg::{DfbetaOptions, SurvregPredictOptions};
-use crate::common::survreg_fit;
-use epistat_survival::survreg::{Distribution, SurvregPredictType, SurvregResidualKind, TermsReference};
 use epistat_survival::engine::{AnyOutcome, SurvData};
+use epistat_survival::survreg::{
+    Distribution, SurvregPredictType, SurvregResidualKind, TermsReference,
+};
 use epistat_testkit::{NanRule, load_json, na_f64_vec, none_as_nan, worst_deviation};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -344,7 +346,8 @@ fn extra_options_match_r() {
         }
         let data = build(&r.dataset, &c, r, false);
         let grouped = build(&r.dataset, &c, r, true);
-        let f = survreg_fit(&data, x.as_ref(), &options).unwrap_or_else(|e| panic!("{}: {e}", r.name));
+        let f =
+            survreg_fit(&data, x.as_ref(), &options).unwrap_or_else(|e| panic!("{}: {e}", r.name));
         if r.dataset == "interval" {
             // The same data as bounds and as a status give the same fit.
             let mut b = SurvData::interval_status_builder(&c.time, &d.time2, &c.status);
@@ -371,7 +374,12 @@ fn extra_options_match_r() {
         let count = 8.0 + n;
         let bound = count * r.information_condition * f64::EPSILON;
         assert!(f.diagnostics().converged().unwrap(), "{}", r.name);
-        assert_eq!(f.diagnostics().convergence().unwrap().iterations, r.iterations, "{}", r.name);
+        assert_eq!(
+            f.diagnostics().convergence().unwrap().iterations,
+            r.iterations,
+            "{}",
+            r.name
+        );
         assert_eq!(f.df() + (p - f.rank()), r.df, "{}", r.name);
         for (a, b) in r.coefficients.iter().zip(f.estimates()) {
             assert_eq!(a.is_none(), b.is_none(), "{} aliased", r.name);
@@ -383,7 +391,7 @@ fn extra_options_match_r() {
         note(
             "coefficient",
             worst_deviation(
-                &none_as_nan(&f.estimates()),
+                &none_as_nan(f.estimates()),
                 &none_as_nan(&r.coefficients),
                 bound,
                 1.0,
@@ -392,7 +400,7 @@ fn extra_options_match_r() {
         );
         note(
             "log scale",
-            worst_deviation(&f.log_scale(), &r.log_scale, bound, 1.0, NanRule::Coincide),
+            worst_deviation(f.log_scale(), &r.log_scale, bound, 1.0, NanRule::Coincide),
         );
         let variance_units = |got: &[Option<f64>], want: &[Vec<f64>], factor: f64| -> f64 {
             assert_eq!(want.len(), q, "{}", r.name);
@@ -440,7 +448,7 @@ fn extra_options_match_r() {
         note(
             "linear predictor",
             worst_deviation(
-                &f.linear_predictors(),
+                f.linear_predictors(),
                 &r.linear_predictors,
                 bound * p as f64,
                 1.0,
@@ -501,8 +509,11 @@ fn extra_options_match_r() {
                         se: StandardErrors::Compute,
                         strata: r.use_strata.then(|| strata.clone()),
                         offset: (r.use_offset && with_offset).then(|| offset.clone()),
-                        vcov: if r.robust != "none" { Vcov::Robust } else { Vcov::ModelBased },
-                        ..Default::default()
+                        vcov: if r.robust == "none" {
+                            Vcov::ModelBased
+                        } else {
+                            Vcov::Robust
+                        },
                     },
                 )
                 .unwrap()
@@ -557,8 +568,8 @@ fn extra_options_match_r() {
                     false,
                 );
                 let flat_q: Vec<f64> = quantile_new.iter().flatten().copied().collect();
-                let u1 = worst_deviation(&lp0.fit(), &lp_new, pb, 1.0, NanRule::Coincide);
-                let u2 = worst_deviation(&q0.fit(), &flat_q, qb, 1.0, NanRule::Coincide);
+                let u1 = worst_deviation(lp0.fit(), &lp_new, pb, 1.0, NanRule::Coincide);
+                let u2 = worst_deviation(q0.fit(), &flat_q, qb, 1.0, NanRule::Coincide);
                 assert!(u1 <= 1.0 && u2 <= 1.0, "{}: no-offset predictions", r.name);
                 let gap = lp_new
                     .iter()
@@ -767,7 +778,7 @@ fn extra_options_match_r() {
         ];
         for (what, got, corrected, native) in tables {
             let (corrected, native) = (dense(corrected), dense(native));
-            let (g, w) = pairs(&got.values(), &corrected, q, &aliased);
+            let (g, w) = pairs(got.values(), &corrected, q, &aliased);
             // The error of a sum of rows is relative to the sum of their
             // absolute values.
             let collapsing = what.contains("collapsed");
@@ -793,7 +804,7 @@ fn extra_options_match_r() {
             assert!(u <= 1.0, "{} {what}: {u} of the bound", r.name);
             note(what, u * rb);
             if r.interval_scale_defect {
-                let (_, nat) = pairs(&got.values(), &native, q, &aliased);
+                let (_, nat) = pairs(got.values(), &native, q, &aliased);
                 let gap = nat
                     .iter()
                     .zip(&w)
@@ -801,7 +812,7 @@ fn extra_options_match_r() {
                     .fold(0.0, f64::max);
                 assert!(gap > 1e-3, "{} {what}: R's value agrees, {gap}", r.name);
             } else {
-                let (_, nat) = pairs(&got.values(), &native, q, &aliased);
+                let (_, nat) = pairs(got.values(), &native, q, &aliased);
                 let u = deviation_with(&g, &nat, rb, scale);
                 assert!(
                     u <= 1.0,
@@ -824,7 +835,11 @@ fn extra_options_match_r() {
                             reference: TermsReference::Sample,
                         },
                         se: StandardErrors::Compute,
-                        vcov: if r.robust != "none" { Vcov::Robust } else { Vcov::ModelBased },
+                        vcov: if r.robust == "none" {
+                            Vcov::ModelBased
+                        } else {
+                            Vcov::Robust
+                        },
                         ..SurvregPredictOptions::default()
                     },
                 )
@@ -835,14 +850,14 @@ fn extra_options_match_r() {
             let se_delta: Vec<f64> = dense(&t.se_delta).into_iter().flatten().collect();
             let se_r: Vec<f64> = dense(&t.se_r).into_iter().flatten().collect();
             let means = worst_deviation(
-                &f.column_means(),
+                f.column_means(),
                 &t.means,
                 f64::EPSILON * n,
                 1.0,
                 NanRule::Coincide,
             );
             note("column means", means * f64::EPSILON * n);
-            let u = worst_deviation(&pred.fit(), &want, pb, 1.0, NanRule::Coincide);
+            let u = worst_deviation(pred.fit(), &want, pb, 1.0, NanRule::Coincide);
             let us = worst_deviation(
                 pred.se().as_ref().unwrap(),
                 &se_delta,

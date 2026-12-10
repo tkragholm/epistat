@@ -54,6 +54,18 @@
 //! The `rmap` of each call is written with `rmap = list(age = age0, sex =
 //! sex, year = dt)` in full in R.
 
+#![expect(
+    clippy::unreadable_literal,
+    clippy::excessive_precision,
+    reason = "the values are R's, printed with 17 significant digits"
+)]
+#![expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::float_cmp,
+    reason = "statuses, groups, sexes and counts are small whole numbers written by R as doubles, and times are copied from R and compared exactly"
+)]
+
 use epistat_core::{Per, Table, TimeUnit};
 use epistat_survival::ratetable::RateTable;
 use epistat_survival::relsurv::{NetMethod, SurvexpMethod};
@@ -586,7 +598,7 @@ fn all_close(what: &str, got: &[f64], want: &[f64]) {
     }
 }
 
-pub fn check_rs_surv() {
+fn check_rs_surv() {
     let fit = RsSurv::new(surv(), RMAP)
         .method(NetMethod::EdererII)
         .strata("grp")
@@ -632,7 +644,7 @@ pub fn check_rs_surv() {
     }
 }
 
-pub fn check_survexp() {
+fn check_survexp() {
     let runs = [
         (
             SurvexpMethod::EdererI,
@@ -660,7 +672,7 @@ pub fn check_survexp() {
     }
 }
 
-pub fn check_cmp_rel() {
+fn check_cmp_rel() {
     let fit = CmpRel::new(surv(), RMAP)
         .strata("grp")
         .fit(&cohort(), &rate_table())
@@ -735,7 +747,11 @@ fn starts_at_zero(what: &str, curve: &epistat_core::Curve, start: f64, rest: &[V
     for ((key, rows), want) in series.iter().zip(rest) {
         assert_eq!(rows[0], (0.0, start), "{what} {key}: first row");
         let skip = usize::from(want.first().is_some_and(|w| w.0 == 0.0));
-        assert_eq!(&rows[1..], &want[skip..], "{what} {key}: rows after the start");
+        assert_eq!(
+            &rows[1..],
+            &want[skip..],
+            "{what} {key}: rows after the start"
+        );
     }
 }
 
@@ -748,7 +764,13 @@ fn the_curves_start_at_time_zero() {
         .unwrap();
     let rest: Vec<Vec<(f64, f64)>> = rs
         .groups()
-        .map(|(_, g)| g.times().iter().copied().zip(g.survival().iter().copied()).collect())
+        .map(|(_, g)| {
+            g.times()
+                .iter()
+                .copied()
+                .zip(g.survival().iter().copied())
+                .collect()
+        })
         .collect();
     assert!(rest.iter().all(|r| r[0].0 > 0.0));
     starts_at_zero("rs.surv", rs.curve(), 1.0, &rest);

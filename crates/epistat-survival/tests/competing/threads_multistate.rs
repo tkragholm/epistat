@@ -94,7 +94,7 @@ fn data(p: &Process) -> SurvData<'_> {
 }
 
 fn event_times(p: &Process) -> Vec<f64> {
-    let mut times = p.stop.to_vec();
+    let mut times = p.stop.clone();
     times.sort_by(f64::total_cmp);
     times.dedup();
     times
@@ -114,7 +114,7 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
     let p = process(500, 21);
     let data = data(&p);
     let ascending = event_times(&p);
-    let mut descending = ascending.to_vec();
+    let mut descending = ascending.clone();
     descending.reverse();
     for times in [&ascending, &descending] {
         assert_same_on_pools(&POOLS, || {
@@ -126,10 +126,18 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
             out.extend([got.n_rows() as f64, got.n_used() as f64]);
             for (horizon, origin) in [(5.0, 0.0), (20.0, 1.3), (0.5, 0.0)] {
                 out.extend(
-                    integrate(&got.probabilities(), times, &got.initial(), 3, horizon, origin).unwrap(),
+                    integrate(
+                        got.probabilities(),
+                        times,
+                        got.initial(),
+                        3,
+                        horizon,
+                        origin,
+                    )
+                    .unwrap(),
                 );
             }
-            out.to_vec()
+            out.clone()
         });
     }
 }
@@ -139,7 +147,7 @@ fn bootstrap_does_not_depend_on_the_number_of_threads() {
     let p = process(400, 22);
     let data = data(&p);
     let ascending = event_times(&p);
-    let mut descending = ascending.to_vec();
+    let mut descending = ascending.clone();
     descending.reverse();
     let seeds = Bootstrap::new(41, Seed(500));
     for times in [&ascending, &descending] {
@@ -149,7 +157,7 @@ fn bootstrap_does_not_depend_on_the_number_of_threads() {
                 assert_eq!(got.n_replicates(), 41);
                 let mut out = got.values().to_vec();
                 out.extend([got.n_rows() as f64, got.n_used() as f64]);
-                out.to_vec()
+                out.clone()
             });
         }
     }

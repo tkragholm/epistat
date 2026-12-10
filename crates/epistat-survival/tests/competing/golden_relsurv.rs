@@ -11,14 +11,14 @@
 //! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
-use epistat_core::Fitted;
 use crate::relsurv_sim;
+use epistat_core::Fitted;
 
 use epistat_linalg::Mat;
 use epistat_survival::Level;
 use epistat_survival::engine::SurvData;
-use epistat_survival::flexpar::FlexparScale;
 use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
+use epistat_survival::flexpar::FlexparScale;
 use epistat_survival::relsurv::{Grid, NetMethod, NetTransform};
 use epistat_testkit::Fingerprint;
 use relsurv_sim::{cohort, table};
@@ -53,7 +53,6 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
                 grid,
                 level: Level::confidence(0.9).unwrap(),
                 transform: NetTransform::LogLog,
-                ..Default::default()
             };
             let mut v = Vec::new();
             for s in net_survival(&data, &expected, &opts).unwrap() {
@@ -142,7 +141,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         f.log_likelihood(),
         f64::from(u32::try_from(f.diagnostics().convergence().unwrap().iterations).unwrap()),
     ]);
-    out.push(("flexpar bhazard".to_string(), v.to_vec()));
+    out.push(("flexpar bhazard".to_string(), v.clone()));
     out
 }
 

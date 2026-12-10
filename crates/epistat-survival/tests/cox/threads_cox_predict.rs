@@ -6,15 +6,18 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use crate::common::fit;
 use epistat_core::StandardErrors;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use epistat_survival::engine::cox::{BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict, predict_terms, survfit};
-use epistat_survival::cox::predict::{ConfType, CoxPredictType, PredictReference};
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::cox::predict::{ConfType, CoxPredictType, PredictReference};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{
+    BaselineOptions, CoxPredictOptions, CoxSurvfitOptions, FittedModel, NewData, basehaz, predict,
+    predict_terms, survfit,
+};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn options(value: Option<&[Option<f64>]>) -> Vec<f64> {
@@ -89,7 +92,11 @@ fn predictions_and_curves() {
                 CoxPredictType::Survival,
             ] {
                 for newdata in [None, Some(&new)] {
-                    for reference in [PredictReference::Strata, PredictReference::Sample, PredictReference::Zero] {
+                    for reference in [
+                        PredictReference::Strata,
+                        PredictReference::Sample,
+                        PredictReference::Zero,
+                    ] {
                         let o = CoxPredictOptions {
                             reference: Some(reference),
                             ..popts.clone()
@@ -117,7 +124,7 @@ fn predictions_and_curves() {
                 for curve in c.curves() {
                     out.extend(curve.cumulative_hazard());
                     out.extend(curve.survival());
-                    out.extend(curve.se().clone().unwrap());
+                    out.extend(curve.se().unwrap());
                     out.extend(options(curve.lower()));
                     out.extend(options(curve.upper()));
                 }

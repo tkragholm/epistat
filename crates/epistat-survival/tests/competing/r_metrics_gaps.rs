@@ -43,13 +43,17 @@
 use epistat_survival::metrics::score::CensoringUncertainty;
 use std::collections::BTreeMap;
 
+use crate::common::fit;
 use epistat_inference::Influence;
 use epistat_linalg::{Attempt, Mat, inverse};
 use epistat_survival::engine::SurvData;
-use crate::common::fit;
-use epistat_survival::engine::metrics::contrast::{ContrastOptions, auc_difference, brier_difference};
+use epistat_survival::engine::metrics::contrast::{
+    ContrastOptions, auc_difference, brier_difference,
+};
+use epistat_survival::engine::metrics::score::{
+    ScoreCensoring, ScoreOptions, auc, brier, ipa, null_brier,
+};
 use epistat_survival::metrics::score::CoxCensoring;
-use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, auc, brier, ipa, null_brier};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -137,12 +141,7 @@ fn condition(x: &Mat<f64>, data: &SurvData<'_>) -> f64 {
     if p == 0 {
         return 1.0;
     }
-    let model = fit(
-        data,
-        x.as_ref(),
-        &crate::common::cox().tolerance(1e-6),
-    )
-    .unwrap();
+    let model = fit(data, x.as_ref(), &crate::common::cox().tolerance(1e-6)).unwrap();
     let v = Mat::from_fn(p, p, |i, j| {
         model
             .vcov(epistat_core::VarianceKind::ModelBased)
@@ -202,7 +201,11 @@ fn cox_censoring_and_contrasts_against_riskregression() {
             let tag = format!("{} / conservative {}", case.name, run.conservative);
             let opts = ScoreOptions {
                 influence: epistat_survival::concordance::RowInfluence::Keep,
-                conservative: if run.conservative { CensoringUncertainty::Ignored } else { CensoringUncertainty::Included },
+                conservative: if run.conservative {
+                    CensoringUncertainty::Ignored
+                } else {
+                    CensoringUncertainty::Included
+                },
                 cause: Some(1),
                 ..ScoreOptions::default()
             };
@@ -236,24 +239,30 @@ fn cox_censoring_and_contrasts_against_riskregression() {
             let s0 = null_brier(&data, &d.times, &censoring, &opts).unwrap();
             let aa = auc(&data, ma.as_ref(), &d.times, &censoring, &opts).unwrap();
             let ab = auc(&data, mb.as_ref(), &d.times, &censoring, &opts).unwrap();
-            let big = |m: &Option<&Influence>| {
+            let big = |m: Option<&Influence>| {
                 let m = m.unwrap();
                 (0..t)
                     .flat_map(|j| m.column(j).iter().map(|v| v.abs()))
                     .fold(0.0f64, f64::max)
             };
-            let u = big(&sa.influence())
-                .max(big(&sb.influence()))
-                .max(big(&s0.influence()))
-                .max(big(&aa.influence()))
-                .max(big(&ab.influence()));
+            let u = big(sa.influence())
+                .max(big(sb.influence()))
+                .max(big(s0.influence()))
+                .max(big(aa.influence()))
+                .max(big(ab.influence()));
             let b_se = 8.0 * (nf + m + 3.0) * eps * u * ka;
             let ipa_a = ipa(&sa, &s0).unwrap();
             for (name, score, area) in [("a", &sa, &aa), ("b", &sb, &ab)] {
                 let rm = &run.models[name];
                 for j in 0..t {
                     worst.check(&tag, "brier", score.brier()[j], rm.brier[j], b_b);
-                    worst.check(&tag, "brier se", score.se()[j].unwrap(), rm.brier_se[j], b_se);
+                    worst.check(
+                        &tag,
+                        "brier se",
+                        score.se()[j].unwrap(),
+                        rm.brier_se[j],
+                        b_se,
+                    );
                     worst.check(
                         &tag,
                         "auc",
@@ -272,8 +281,7 @@ fn cox_censoring_and_contrasts_against_riskregression() {
             }
             let rz = &run.models["Null model"];
             let ra_model = &run.models["a"];
-            for j in 0..t {
-                let (bj, zj) = (sa.brier()[j], s0.brier()[j]);
+            for (j, (&bj, &zj)) in sa.brier()[..t].iter().zip(&s0.brier()[..t]).enumerate() {
                 worst.check(
                     &tag,
                     "null brier se",
@@ -365,7 +373,13 @@ fn check_contrast(
         delta,
         b_delta,
     );
-    worst.check(tag, &name("difference se"), c.se()[j].unwrap(), row.se, b_se);
+    worst.check(
+        tag,
+        &name("difference se"),
+        c.se()[j].unwrap(),
+        row.se,
+        b_se,
+    );
     worst.check(
         tag,
         &name("lower"),

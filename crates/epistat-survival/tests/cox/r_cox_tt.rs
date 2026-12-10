@@ -11,9 +11,9 @@
 use std::collections::HashMap;
 
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_survival::CoxTies;
 use epistat_survival::cox::{TimeTransform, TtColumn};
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::{TtOptions, fit_tt};
 use epistat_testkit::{NanRule, load_json, worst_deviation};
 use serde::Deserialize;
@@ -125,12 +125,11 @@ fn fits_match_r() {
             .collect();
         let opts = TtOptions {
             cox: crate::common::cox().ties(if r.ties == "efron" {
-                    CoxTies::Efron
-                } else {
-                    CoxTies::Breslow
-                }),
+                CoxTies::Efron
+            } else {
+                CoxTies::Breslow
+            }),
             max_expanded_rows: None,
-            ..Default::default()
         };
         let got = fit_tt(&data, x.as_ref(), &transforms, &opts).unwrap();
         let model = &got.fit();

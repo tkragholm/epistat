@@ -34,14 +34,14 @@
 
 use std::collections::BTreeMap;
 
-use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
-use epistat_survival::cox::CoxModelFit;
-use epistat_survival::CoxTies;
-use epistat_survival::fine_gray::FineGrayRows;
 use crate::common::fine_gray_fit as fit;
+use epistat_linalg::Mat;
+use epistat_survival::CoxTies;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::fine_gray::{RowsOptions, risk_rows, rows};
 use epistat_survival::engine::lowlevel::float_codes;
+use epistat_survival::fine_gray::FineGrayRows;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -291,7 +291,8 @@ fn compare_rows(
             let first = own[next];
             assert_eq!(ours.start()[first], theirs.start[p], "{label} start");
             assert_eq!(
-                ours.status()[first], theirs.status[p],
+                ours.status()[first],
+                theirs.status[p],
                 "{label} status of individual {individual}"
             );
             let ours_weight = ours.weight()[first] * scale[individual];
@@ -439,7 +440,7 @@ fn collapsed_rows_carry_the_risk_sets_of_finegray() {
                 let theirs = &result.rows;
                 let their_levels: Vec<u32> = theirs.orig.iter().map(|&o| levels[o - 1]).collect();
                 let ours_sums = risk_sums(
-                    (&ours.start(), &ours.stop(), &ours.status(), &ours.weight()),
+                    (ours.start(), ours.stop(), ours.status(), ours.weight()),
                     &our_levels,
                     &events,
                 );
@@ -600,7 +601,9 @@ fn coefficients_match_crr_when_no_failure_ties_with_a_censoring() {
                 let fit = fit(
                     &surv(data, &data.weight, None),
                     column.as_ref(),
-                    &crate::common::fine_gray(cause_code(result)).ties(CoxTies::Breslow).tolerance(1e-13),
+                    &crate::common::fine_gray(cause_code(result))
+                        .ties(CoxTies::Breslow)
+                        .tolerance(1e-13),
                 )
                 .unwrap();
                 let beta = fit.estimates()[0].unwrap();
@@ -924,7 +927,11 @@ fn check_multi(
         let robust_wald = model.tests().robust_wald().unwrap();
         record(
             "robust wald",
-            units(robust_wald.statistic().unwrap(), r.wald, relative * r.wald.max(1.0)),
+            units(
+                robust_wald.statistic().unwrap(),
+                r.wald,
+                relative * r.wald.max(1.0),
+            ),
             label,
         );
     }
@@ -972,7 +979,9 @@ fn several_coefficients_match_crr_when_no_failure_ties_with_a_censoring() {
             let model = fit(
                 &surv(data, &data.weight, None),
                 x.as_ref(),
-                &crate::common::fine_gray(cause_code(result)).ties(CoxTies::Breslow).tolerance(1e-13),
+                &crate::common::fine_gray(cause_code(result))
+                    .ties(CoxTies::Breslow)
+                    .tolerance(1e-13),
             )
             .unwrap();
             // The inverse of the 4 by 4 information, by Gauss-Jordan.
@@ -1002,7 +1011,7 @@ fn invert(a: &[Vec<f64>]) -> Vec<Vec<f64>> {
     let n = a.len();
     let mut m: Vec<Vec<f64>> = (0..n)
         .map(|i| {
-            let mut row = a[i].to_vec();
+            let mut row = a[i].clone();
             row.extend((0..n).map(|j| f64::from(u8::from(i == j))));
             row
         })
@@ -1178,7 +1187,9 @@ fn censoring_strata_match_crr_with_censoring_groups() {
             let model = fit(
                 &data.surv(false),
                 x.as_ref(),
-                &crate::common::fine_gray(cause_code_of(result.cause)).ties(CoxTies::Breslow).tolerance(1e-13),
+                &crate::common::fine_gray(cause_code_of(result.cause))
+                    .ties(CoxTies::Breslow)
+                    .tolerance(1e-13),
             )
             .unwrap();
             let inverse = invert(&crr.information);

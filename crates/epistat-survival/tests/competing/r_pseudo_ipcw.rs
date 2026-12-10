@@ -46,8 +46,8 @@ use std::collections::HashMap;
 
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
-use epistat_survival::pseudo::{IpcwMethod, PseudoMethod, Target};
 use epistat_survival::engine::pseudo::{PseudoIpcwOptions, PseudoOptions, pseudo_ipcw};
+use epistat_survival::pseudo::{IpcwMethod, PseudoMethod, Target};
 use epistat_testkit::{load_json, na_f64_vec};
 use serde::Deserialize;
 
@@ -138,7 +138,7 @@ fn eventglm_pseudo_observations_agree() {
     let competing: Vec<i32> = d.status.iter().map(|&s| s as i32).collect();
     let single: Vec<i32> = d.status.iter().map(|&s| i32::from(s > 0.0)).collect();
     let stratum: Vec<u32> = d.x1.iter().map(|&x| x as u32).collect();
-    let mut distinct = d.time.to_vec();
+    let mut distinct = d.time.clone();
     distinct.sort_by(f64::total_cmp);
     distinct.dedup();
     let t_count = distinct.len() as f64;

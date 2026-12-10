@@ -6,13 +6,13 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
-use epistat_survival::absrisk::EventFree;
 use epistat_core::StandardErrors;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
+use epistat_survival::Seed;
+use epistat_survival::absrisk::EventFree;
 use epistat_survival::absrisk::{CauseSpecificCox, InfluenceForm, NewRows, SurvType};
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -90,14 +90,18 @@ fn risk_standard_error_and_limits() {
                         &times,
                         1,
                         &RiskOptions {
-                            product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
+                            product_limit: if product_limit {
+                                EventFree::ProductLimit
+                            } else {
+                                EventFree::Exponential
+                            },
                             influence,
                             se: StandardErrors::Compute,
                             ..RiskOptions::default()
                         },
                     )
                     .unwrap();
-                let mut all: Vec<f64> = flat(&out.risk()).collect();
+                let mut all: Vec<f64> = flat(out.risk()).collect();
                 all.extend(flat(out.se().as_ref().unwrap()));
                 all.extend(flat(out.lower().as_ref().unwrap()));
                 all.extend(flat(out.upper().as_ref().unwrap()));

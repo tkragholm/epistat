@@ -6,11 +6,11 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
+use epistat_survival::concordance::{RowInfluence, ScoreDirection, TimeWeight};
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::concordance::{ConcordanceOptions, estimate};
-use epistat_survival::concordance::{RowInfluence, ScoreDirection, TimeWeight};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 /// Strata, a cluster, case weights with zeros, fractional and tied times,

@@ -1,10 +1,10 @@
 //! What `cox::anova` accepts and refuses, and the cases R has no counterpart for.
 
+use crate::common::fit;
 use epistat_linalg::Mat;
+use epistat_survival::cox::CoxModelFit;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::{anova, anova_terms};
-use epistat_survival::cox::CoxModelFit;
-use crate::common::fit;
 
 fn data() -> (Vec<f64>, Vec<i32>, Mat<f64>) {
     let stop: Vec<f64> = (0..40).map(|i| 1.0 + f64::from(i) * 0.37).collect();

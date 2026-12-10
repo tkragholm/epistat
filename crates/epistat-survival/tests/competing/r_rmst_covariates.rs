@@ -47,8 +47,8 @@ use std::collections::HashMap;
 use epistat_linalg::Mat;
 use epistat_survival::Level;
 use epistat_survival::engine::SurvData;
-use epistat_survival::rmst::{RmstHorizon, RmstRegression};
 use epistat_survival::engine::rmst::rmst2_adjusted;
+use epistat_survival::rmst::{RmstHorizon, RmstRegression};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -219,7 +219,11 @@ fn rmst_covariates_agree_with_r() {
                 .flat_map(|i| (0..cols.len()).map(move |j| (i, j)))
                 .map(|(i, j)| x[(i, j)].abs())
                 .fold(1.0f64, f64::max);
-            let opts = crate::common::rmst().horizon(fit.tau_given.map_or(RmstHorizon::Largest, RmstHorizon::from))
+            let opts = crate::common::rmst()
+                .horizon(
+                    fit.tau_given
+                        .map_or(RmstHorizon::Largest, RmstHorizon::from),
+                )
                 .level(Level::confidence(1.0 - fit.alpha).unwrap());
             let label = format!(
                 "{} {:?} tau {:?} alpha {}",
@@ -232,13 +236,14 @@ fn rmst_covariates_agree_with_r() {
                 fit.tau.to_bits(),
                 "{label}: tau"
             );
-            let z_alpha = epistat_stats::dist::normal::quantile(opts.get_level().upper_probability());
+            let z_alpha =
+                epistat_stats::dist::normal::quantile(opts.get_level().upper_probability());
             // The arm is the stratum, with `xmax` at least 1 for it.
             let (nf, xm) = (n as f64, xmax);
             check(
                 &mut worst,
                 &format!("{label} difference"),
-                &got.difference(),
+                got.difference(),
                 &fit.difference,
                 false,
                 nf,
@@ -248,7 +253,7 @@ fn rmst_covariates_agree_with_r() {
             check(
                 &mut worst,
                 &format!("{label} ratio"),
-                &got.ratio(),
+                got.ratio(),
                 &fit.ratio,
                 true,
                 nf,
@@ -258,7 +263,7 @@ fn rmst_covariates_agree_with_r() {
             check(
                 &mut worst,
                 &format!("{label} loss ratio"),
-                &got.loss_ratio(),
+                got.loss_ratio(),
                 &fit.loss_ratio,
                 true,
                 nf,
@@ -276,8 +281,8 @@ fn rmst_covariates_agree_with_r() {
 
 #[test]
 fn rmst_regression_refuses_what_rmst2_does_not_take() {
-    use epistat_survival::rmst::{RmstEffect};
-use epistat_survival::engine::rmst::{rmst2_regression};
+    use epistat_survival::engine::rmst::rmst2_regression;
+    use epistat_survival::rmst::RmstEffect;
     let time = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
     let status = [1, 0, 1, 1, 0, 1, 1, 1];
     let arm = [0u32, 0, 0, 0, 1, 1, 1, 1];

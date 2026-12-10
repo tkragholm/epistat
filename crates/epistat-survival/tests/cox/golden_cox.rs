@@ -15,17 +15,17 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
+use crate::common::fit;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::cox::CoxModelFit;
-use crate::common::fit;
 use epistat_survival::Cox;
 use epistat_survival::CoxTies;
+use epistat_survival::Error;
+use epistat_survival::Seed;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvBuf;
 use epistat_survival::engine::cox::score_residuals;
 use epistat_survival::timefix::TimeFix;
-use epistat_survival::Error;
-use epistat_survival::engine::SurvBuf;
 use epistat_testkit::Fingerprint;
 
 fn opts(hash: Fingerprint, values: &[Option<f64>]) -> Fingerprint {

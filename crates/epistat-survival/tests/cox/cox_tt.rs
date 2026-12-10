@@ -2,10 +2,10 @@
 //! identity transform leaves the model unchanged, the forms of a transform
 //! agree, and the refusals.
 
-use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use crate::common::fit;
+use epistat_linalg::Mat;
 use epistat_survival::cox::{TimeTransform, TtColumn};
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::cox::{TtOptions, fit_tt};
 
 struct Rows {

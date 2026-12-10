@@ -13,13 +13,15 @@
 )]
 #![expect(clippy::type_complexity, reason = "a local table of names and numbers")]
 
+use crate::common::survreg_fit;
 use epistat_core::Fitted;
 use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
-use crate::common::survreg_fit;
-use epistat_survival::survreg::{Distribution, SurvregFit, SurvregPredictType, SurvregResidualKind};
 use epistat_survival::engine::survreg::SurvregPredictOptions;
 use epistat_survival::engine::{AnyOutcome, SurvData};
+use epistat_survival::survreg::{
+    Distribution, SurvregFit, SurvregPredictType, SurvregResidualKind,
+};
 use epistat_testkit::{NanRule, load_json, na_f64_vec, none_as_nan, worst_deviation};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -241,7 +243,8 @@ fn fits_match_r() {
         for route in &routes {
             let data = build(&c, *route, r);
             fits.push(
-                survreg_fit(&data, x.as_ref(), &options).unwrap_or_else(|e| panic!("{}: {e}", r.name)),
+                survreg_fit(&data, x.as_ref(), &options)
+                    .unwrap_or_else(|e| panic!("{}: {e}", r.name)),
             );
         }
         if fits.len() == 2 {
@@ -264,20 +267,25 @@ fn fits_match_r() {
         // R's by (8 + n) kappa eps relative to its size or to 1.
         let bound = (8.0 + n) * r.information_condition * f64::EPSILON;
         assert!(f.diagnostics().converged().unwrap(), "{}", r.name);
-        assert_eq!(f.diagnostics().convergence().unwrap().iterations, r.iterations, "{}", r.name);
+        assert_eq!(
+            f.diagnostics().convergence().unwrap().iterations,
+            r.iterations,
+            "{}",
+            r.name
+        );
         assert_eq!(f.n_rows(), r.x.len());
         assert_eq!(f.df() + (p - f.rank()), r.df, "{}", r.name);
         for (a, b) in r.coefficients.iter().zip(f.estimates()) {
             assert_eq!(a.is_none(), b.is_none(), "{} aliased", r.name);
         }
         let coefficient = worst_deviation(
-            &none_as_nan(&f.estimates()),
+            &none_as_nan(f.estimates()),
             &none_as_nan(&r.coefficients),
             bound,
             1.0,
             NanRule::Coincide,
         );
-        let log_scale = worst_deviation(&f.log_scale(), &r.log_scale, bound, 1.0, NanRule::Coincide);
+        let log_scale = worst_deviation(f.log_scale(), &r.log_scale, bound, 1.0, NanRule::Coincide);
         let variance_r: Vec<Vec<f64>> = r.variance.clone();
         assert_eq!(variance_r.len(), q, "{}", r.name);
         let mut variance = 0.0f64;
@@ -312,7 +320,7 @@ fn fits_match_r() {
             NanRule::Coincide,
         );
         let lp = worst_deviation(
-            &f.linear_predictors(),
+            f.linear_predictors(),
             &r.linear_predictors,
             bound * p as f64,
             1.0,

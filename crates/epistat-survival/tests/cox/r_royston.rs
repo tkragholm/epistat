@@ -50,14 +50,14 @@
 
 use std::collections::BTreeMap;
 
-use epistat_linalg::Mat;
-use epistat_survival::engine::cox::{CoxPredictOptions, FittedModel, predict};
-use epistat_survival::cox::predict::CoxPredictType;
 use crate::common::fit;
+use epistat_linalg::Mat;
+use epistat_survival::cox::predict::CoxPredictType;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{CoxPredictOptions, FittedModel, predict};
+use epistat_survival::engine::metrics::royston::estimate;
 use epistat_survival::engine::metrics::royston::{FitOptions, RoystonOptions, from_fit};
 use epistat_survival::metrics::royston::{GonenHeller, Overfitting, RankTies, RoystonAdjustment};
-use epistat_survival::engine::metrics::royston::estimate;
-use epistat_survival::engine::SurvData;
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -171,8 +171,14 @@ fn estimate_matches_r() {
                 &data,
                 &c.eta,
                 &RoystonOptions {
-                    ties: if res.ties { RankTies::MeanScore } else { RankTies::MeanRank },
-                    adjust: res.adjust.then_some(RoystonAdjustment::new(c.nevent, c.coefficients.len())),
+                    ties: if res.ties {
+                        RankTies::MeanScore
+                    } else {
+                        RankTies::MeanRank
+                    },
+                    adjust: res
+                        .adjust
+                        .then_some(RoystonAdjustment::new(c.nevent, c.coefficients.len())),
                     ..RoystonOptions::default()
                 },
             )
@@ -280,10 +286,17 @@ fn from_fit_matches_r() {
                 &model,
                 &cox,
                 &FitOptions {
-                    ties: if res.ties { RankTies::MeanScore } else { RankTies::MeanRank },
-                    adjust: if res.adjust { Overfitting::Correct } else { Overfitting::None },
+                    ties: if res.ties {
+                        RankTies::MeanScore
+                    } else {
+                        RankTies::MeanRank
+                    },
+                    adjust: if res.adjust {
+                        Overfitting::Correct
+                    } else {
+                        Overfitting::None
+                    },
                     gonen_heller: GonenHeller::Compute,
-                    ..Default::default()
                 },
             )
             .unwrap();

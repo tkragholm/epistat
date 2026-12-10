@@ -42,9 +42,9 @@
 #![expect(clippy::cast_precision_loss, reason = "counts are small")]
 
 use epistat_linalg::Mat;
+use epistat_survival::engine::standardise::{YatesOptions, yates};
 use epistat_survival::standardise::Counterfactual;
 use epistat_survival::standardise::yates::{InverseLink, YatesLevel, YatesTest};
-use epistat_survival::engine::standardise::{YatesOptions, yates};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -163,7 +163,6 @@ fn population_means_match_r() {
                 link,
                 centre: case.centre.clone(),
                 test,
-                ..Default::default()
             },
         )
         .unwrap();
@@ -274,7 +273,11 @@ fn population_means_match_r() {
         }
 
         // The tests.
-        assert_eq!(out.tests().len(), want_tests.len(), "{name}: number of tests");
+        assert_eq!(
+            out.tests().len(),
+            want_tests.len(),
+            "{name}: number of tests"
+        );
         let kappa = condition(want_var);
         let b_c: f64 = b_est.iter().sum::<f64>() * 2.0;
         let norm_s: f64 = want_var
@@ -300,8 +303,8 @@ fn population_means_match_r() {
         }
         if !identity {
             let mut gap = 0.0f64;
-            for a in 0..n_levels {
-                gap = gap.max((out.se()[a].unwrap() - case.std[a]).abs() / case.std[a]);
+            for (se, std) in out.se()[..n_levels].iter().zip(&case.std[..n_levels]) {
+                gap = gap.max((se.unwrap() - std).abs() / std);
             }
             let mc = 1.0 / (2.0 * (case.nsim.unwrap() - 1.0)).sqrt();
             eprintln!(

@@ -50,9 +50,9 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_core::FitPolicy;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
-use epistat_core::FitPolicy;
 use epistat_survival::frailty::lognormal::{LogDeterminant, Variance};
 use epistat_survival::frailty::{Theta, ThetaInterval};
 use epistat_survival::{CoxTies, Frailty, LogNormalFrailty, Surv};
@@ -123,7 +123,11 @@ fn main() {
     let options = Frailty::new(Surv::engine(), "cluster")
         .ties(CoxTies::Efron)
         .theta(theta)
-        .policy(FitPolicy::strict().accept_non_convergence().accept_separation());
+        .policy(
+            FitPolicy::strict()
+                .accept_non_convergence()
+                .accept_separation(),
+        );
     let (times, f) = common::timed(common::reps(), || {
         options.fit_data(&data, x.as_ref()).expect("frailty")
     });
@@ -166,7 +170,11 @@ fn lognormal_main(method: &str, n: usize, data: &SurvData<'_>, x: epistat_linalg
         .variance(variance)
         .log_determinant(log_determinant)
         .variance_interval(ThetaInterval::None)
-        .policy(FitPolicy::strict().accept_non_convergence().accept_separation());
+        .policy(
+            FitPolicy::strict()
+                .accept_non_convergence()
+                .accept_separation(),
+        );
     let (times, f) = common::timed(common::reps(), || {
         options.fit_data(data, x).expect("log-normal frailty")
     });

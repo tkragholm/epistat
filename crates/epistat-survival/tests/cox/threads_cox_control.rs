@@ -6,13 +6,13 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
-use epistat_survival::Seed;
+use crate::common::fit;
+use epistat_core::Test;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvData;
-use epistat_core::Test;
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvData;
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 fn test(value: Option<Test>) -> [f64; 3] {
@@ -70,8 +70,11 @@ fn cox_control_and_tests() {
         (2, None),
     ] {
         for ties in [CoxTies::Breslow, CoxTies::Efron] {
-            let options = crate::common::with_start(crate::common::cox().ties(ties), init.map(<[f64]>::to_vec))
-                .max_iterations(iter_max);
+            let options = crate::common::with_start(
+                crate::common::cox().ties(ties),
+                init.map(<[f64]>::to_vec),
+            )
+            .max_iterations(iter_max);
             assert_same_on_pools(&POOLS, || {
                 let model = fit(&data, x.as_ref(), &options).unwrap();
                 assert!(model.tests().score().is_some() && model.tests().wald().is_some());

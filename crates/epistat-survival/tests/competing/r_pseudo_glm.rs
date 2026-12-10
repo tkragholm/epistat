@@ -35,11 +35,11 @@
 //! `(32 kappa (n + p) eps + 8 tc) sqrt(V_ii V_jj)`, with `tc` the allowance
 //! of the coefficients.
 
+use crate::common::pseudo_glm_fit as fit;
 use epistat_core::Fitted;
 use epistat_glm::Link;
 use epistat_glm::robust::SandwichType;
 use epistat_linalg::Mat;
-use crate::common::pseudo_glm_fit as fit;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -99,7 +99,11 @@ fn run(case: &Case, worst: &mut (f64, f64, String, f64)) {
         &opts,
     )
     .unwrap_or_else(|e| panic!("{}: {e}", case.name));
-    assert!(got.diagnostics().converged().unwrap(), "{}: converged", case.name);
+    assert!(
+        got.diagnostics().converged().unwrap(),
+        "{}: converged",
+        case.name
+    );
     let kappa = got.information_condition();
     let big = case.coef.iter().fold(1.0f64, |m, b| m.max(b.abs()));
     let mut tc = 2e-12 * big + 16.0 * kappa * (n + p) as f64 * EPS * big;

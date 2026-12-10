@@ -21,21 +21,21 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::Estimand;
 use epistat_core::Level;
+use epistat_core::{Per, Stabilisation, TimeUnit};
 use epistat_epi::PersonTime2;
 use epistat_epi::rates::{Strata, direct_standardised, rate_ratio};
-use epistat_epi::sir::{SirInterval, sir};
-use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
-use epistat_survival::pyears::{Dimension};
-use epistat_survival::engine::pyears::{PyearsOptions};
-use epistat_survival::ratetable::{RateDim, RateTable};
-use epistat_survival::engine::weighting::pooled::PooledOptions;
-use epistat_survival::engine::weighting::pooled::{PooledEvent, TreatmentHistory};
-use epistat_core::{Per, Stabilisation, TimeUnit};
 use epistat_epi::sir::ObservedExpected;
+use epistat_epi::sir::{SirInterval, sir};
 use epistat_glm::ConvergenceRule;
 use epistat_glm::engine::GlmData;
 use epistat_glm::propensity::Propensity;
+use epistat_linalg::Mat;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::pyears::PyearsOptions;
+use epistat_survival::engine::weighting::pooled::PooledOptions;
+use epistat_survival::engine::weighting::pooled::{PooledEvent, TreatmentHistory};
+use epistat_survival::pyears::Dimension;
+use epistat_survival::ratetable::{RateDim, RateTable};
 
 const SEED: u64 = 20_261_206;
 const YEAR_DAYS: f64 = 365.25;
@@ -175,9 +175,12 @@ fn main() {
                 ];
                 let weights: Vec<f64> = (1..=AGE_BANDS).map(|a| a as f64).collect();
                 let (times, out) = common::timed(common::reps(), || {
-                    let table =
-                        epistat_survival::engine::pyears::estimate(&data, &dims, &PyearsOptions::default())
-                            .expect("pyears");
+                    let table = epistat_survival::engine::pyears::estimate(
+                        &data,
+                        &dims,
+                        &PyearsOptions::default(),
+                    )
+                    .expect("pyears");
                     let mut by_sex = Vec::new();
                     for s in 0..2 {
                         let mut events = vec![0.0; AGE_BANDS];
@@ -246,8 +249,14 @@ fn main() {
                 lines.push("expected", result.0.total());
                 lines.push("offtable", result.0.offtable());
                 lines.push_opt("sir", result.1.as_ref().map(|r| r.estimate));
-                lines.push_opt("lower", result.1.as_ref().and_then(|r| r.lower()));
-                lines.push_opt("upper", result.1.as_ref().and_then(|r| r.upper()));
+                lines.push_opt(
+                    "lower",
+                    result.1.as_ref().and_then(epistat_core::Estimate::lower),
+                );
+                lines.push_opt(
+                    "upper",
+                    result.1.as_ref().and_then(epistat_core::Estimate::upper),
+                );
                 times
             }
         }
@@ -323,21 +332,18 @@ fn main() {
                     },
                     z.as_ref(),
                     Some(zn.as_ref()),
-                    &PooledOptions {
-                        truncation: None,
-                        ..Default::default()
-                    },
+                    &PooledOptions { truncation: None },
                 )
                 .expect("ipwtm")
             });
             lines.push_all("coef_den", fit.estimates());
-            lines.push_all(
-                "coef_num",
-                fit.numerator_coefficients().unwrap_or(&[]),
-            );
+            lines.push_all("coef_num", fit.numerator_coefficients().unwrap_or(&[]));
             lines.push("sum_w", fit.weight().iter().sum());
             lines.push("sum_w_square", fit.weight().iter().map(|w| w * w).sum());
-            lines.push("max_w", fit.weight().iter().copied().fold(f64::MIN, f64::max));
+            lines.push(
+                "max_w",
+                fit.weight().iter().copied().fold(f64::MIN, f64::max),
+            );
             for i in [0, 7, 8, rows / 2, rows - 1] {
                 lines.push(&format!("w{i}"), fit.weight()[i]);
             }

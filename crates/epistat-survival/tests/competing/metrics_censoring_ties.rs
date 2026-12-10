@@ -21,10 +21,10 @@
 //! largest risk score. The Rust fit is run at the same tight convergence as R's.
 
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_survival::CoxTies;
-use epistat_survival::metrics::score::CoxCensoring;
+use epistat_survival::engine::SurvData;
 use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, brier};
+use epistat_survival::metrics::score::CoxCensoring;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 

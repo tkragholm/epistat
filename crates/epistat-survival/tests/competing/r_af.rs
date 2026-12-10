@@ -24,15 +24,15 @@
 //! 800 persons and a baseline of up to 800 jumps the bound is 3% relative, and
 //! the largest deviation seen is about 2%. The observed deviation is reported.
 
+use crate::common::fit;
 use epistat_core::StandardErrors;
 use epistat_glm::attributable::IntervalScale;
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
-use crate::common::fit;
 use epistat_survival::CoxTies;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_survival::engine::standardise::af_from_standardised;
 use epistat_survival::standardise::{Counterfactual, ExposureLevel};
-use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -83,7 +83,10 @@ fn the_attributable_fraction_function_matches_afcoxph() {
         let data = SurvData::builder(&c.time, &c.status).build().unwrap();
         let x = matrix(&c.design);
         let x0 = matrix(&c.design0);
-        let options = crate::common::cox().ties(CoxTies::Breslow).tolerance(1e-12).max_iterations(100);
+        let options = crate::common::cox()
+            .ties(CoxTies::Breslow)
+            .tolerance(1e-12)
+            .max_iterations(100);
         let model = fit(&data, x.as_ref(), &options).unwrap();
         for (j, b) in c.coef.iter().enumerate() {
             let got = model.estimates()[j].unwrap();

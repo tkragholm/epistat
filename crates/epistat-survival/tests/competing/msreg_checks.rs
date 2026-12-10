@@ -3,14 +3,16 @@
 //! weight 0 change nothing, an offset is a change of reference, and the input
 //! checks.
 
-use epistat_core::Vcov;
 use epistat_core::StandardErrors;
+use epistat_core::Vcov;
 use epistat_linalg::Mat;
-use epistat_survival::engine::SurvData;
 use epistat_survival::cox::predict::CoxHazardType;
-use epistat_survival::msreg::{MsBaseline, MsTerm, MsTerms};
-use epistat_survival::engine::msreg::{MsFitOptions, MsOptions, ProbTransOptions, fit, observed_transitions, probtrans};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::msreg::{
+    MsFitOptions, MsOptions, ProbTransOptions, fit, observed_transitions, probtrans,
+};
 use epistat_survival::engine::multistate::{MultistateOptions, estimate};
+use epistat_survival::msreg::{MsBaseline, MsTerm, MsTerms};
 use epistat_survival::timefix::TimeFix;
 
 /// Illness-death data for `n` subjects with two covariates: rows with `start`,
@@ -134,7 +136,7 @@ fn the_model_without_covariates_is_the_aalen_johansen_estimate() {
     .unwrap();
     let aj = estimate(
         &data,
-        &h.time(),
+        h.time(),
         &MultistateOptions {
             initial: Some(vec![1.0, 0.0, 0.0]),
             ..MultistateOptions::default()
@@ -364,7 +366,7 @@ fn bad_input_is_refused_with_the_reason() {
     let msg = err(fit(&no_id, x.as_ref(), &MsOptions::default()));
     assert!(msg.contains("id"), "{msg}");
     // A row that ends in the state it starts in.
-    let mut same = d.status.to_vec();
+    let mut same = d.status.clone();
     let first = (0..n)
         .find(|&i| d.istate[i] == 2 && d.status[i] == 3)
         .unwrap();
@@ -379,7 +381,7 @@ fn bad_input_is_refused_with_the_reason() {
     let msg = err(fit(&data_same, x.as_ref(), &MsOptions::default()));
     assert!(msg.contains("the state it starts in"), "{msg}");
     // A row that overlaps the one before it.
-    let mut start = d.start.to_vec();
+    let mut start = d.start.clone();
     let second = (0..n).find(|&i| d.istate[i] == 2).unwrap();
     start[second] -= 1.0;
     let data_overlap = SurvData::builder(&d.stop, &d.status)

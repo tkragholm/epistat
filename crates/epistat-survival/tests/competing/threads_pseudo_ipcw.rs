@@ -10,15 +10,15 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
-use epistat_survival::pseudo::regression::TimeEffects;
-use epistat_survival::Seed;
 use epistat_glm::Link;
 use epistat_glm::robust::SandwichType;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
+use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
-use epistat_survival::pseudo::{IpcwMethod, Target};
 use epistat_survival::engine::pseudo::{PseudoIpcwOptions, pseudo_ipcw};
+use epistat_survival::pseudo::regression::TimeEffects;
+use epistat_survival::pseudo::{IpcwMethod, Target};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -60,8 +60,8 @@ fn ipcw_pseudo_values_do_not_depend_on_the_number_of_threads() {
             assert_same_on_pools(&POOLS, || {
                 let p = pseudo_ipcw(data, z.as_ref(), &times, &opts).unwrap();
                 let mut out = p.values().to_vec();
-                out.extend_from_slice(&p.groups()[0].estimate());
-                out.to_vec()
+                out.extend_from_slice(p.groups()[0].estimate());
+                out.clone()
             });
         }
     }
@@ -71,7 +71,9 @@ fn ipcw_pseudo_values_do_not_depend_on_the_number_of_threads() {
         let p = pseudo_ipcw(&competing, z.as_ref(), &[3.0], &opts).unwrap();
         let mut gee = crate::common::pseudo_glm(Link::Identity);
         gee = gee.sandwich(SandwichType::Hc3);
-        let fit = p.regress(Some(z.as_ref()), TimeEffects::Shared, &gee).unwrap();
+        let fit = p
+            .regress(Some(z.as_ref()), TimeEffects::Shared, &gee)
+            .unwrap();
         let mut out = fit.estimates().to_vec();
         out.extend(fit.covariance().as_slice().iter().map(|v| v.unwrap()));
         out.extend_from_slice(fit.leverage().as_ref().unwrap());

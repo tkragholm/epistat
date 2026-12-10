@@ -155,7 +155,8 @@ fn rttright_with_a_start_against_survival() {
             case.competing, case.renorm, case.strata
         );
         // Without reporting times R is right.
-        let none = epistat_survival::engine::metrics::rttright::estimate(&data, None, &opts).unwrap();
+        let none =
+            epistat_survival::engine::metrics::rttright::estimate(&data, None, &opts).unwrap();
         for (i, (got, &want)) in none.weights().column(0).zip(&case.none_split).enumerate() {
             if want == 0.0 {
                 assert!(got == 0.0, "{tag}: row {i} is {got}, R has 0");
@@ -179,7 +180,9 @@ fn rttright_with_a_start_against_survival() {
             );
         }
 
-        let got = epistat_survival::engine::metrics::rttright::estimate(&data, Some(&r.times), &opts).unwrap();
+        let got =
+            epistat_survival::engine::metrics::rttright::estimate(&data, Some(&r.times), &opts)
+                .unwrap();
         for (j, &t) in r.times.iter().enumerate() {
             assert!(t > r.origin);
             let mut sum_by_id = vec![0.0; r.subjects.id.len()];
@@ -312,7 +315,13 @@ fn brier_with_a_start_against_survival() {
         .build()
         .unwrap();
     let m = Mat::from_fn(s.id.len(), t, |_, _| 0.5);
-    let e = epistat_survival::engine::metrics::brier::estimate(&split, m.as_ref(), &b.times, &BrierOptions::default()).unwrap_err();
+    let e = epistat_survival::engine::metrics::brier::estimate(
+        &split,
+        m.as_ref(),
+        &b.times,
+        &BrierOptions::default(),
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("several rows"), "{e}");
     // A start without an id, and subjects that start at different times.
     let no_id = SurvData::builder(&subj.stop, &status)
@@ -327,7 +336,7 @@ fn brier_with_a_start_against_survival() {
     )
     .unwrap_err();
     assert!(e.to_string().contains("needs an id"), "{e}");
-    let mut uneven = start.to_vec();
+    let mut uneven = start.clone();
     uneven[3] = r.origin - 0.25;
     let different = SurvData::builder(&subj.stop, &status)
         .entry(&uneven)

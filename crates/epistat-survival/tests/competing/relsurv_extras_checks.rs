@@ -4,9 +4,11 @@
 //! the expected part of Ederer II with delayed entry, and the refusals.
 
 use epistat_survival::engine::SurvData;
+use epistat_survival::engine::relsurv::{
+    ExpectedMethod, NetOptions, crude_mortality, expected_survival, net_survival, net_survival_test,
+};
 use epistat_survival::ratetable::{RateDim, RateTable};
 use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod};
-use epistat_survival::engine::relsurv::{ExpectedMethod, NetOptions, crude_mortality, expected_survival, net_survival, net_survival_test};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 use crate::relsurv_sim;
@@ -73,8 +75,18 @@ fn the_new_estimators_on_threads() {
     let plain_expected = late.expected(&t, &plain);
     assert_same_on_pools(&POOLS, || {
         let r = net_survival_test(&plain, &late.group, &plain_expected, Some(1.0)).unwrap();
-        let covariance: Vec<f64> = r.covariance().as_slice().iter().map(|v| v.unwrap()).collect();
-        [vec![r.test().statistic().unwrap()], r.z().to_vec(), covariance].concat()
+        let covariance: Vec<f64> = r
+            .covariance()
+            .as_slice()
+            .iter()
+            .map(|v| v.unwrap())
+            .collect();
+        [
+            vec![r.test().statistic().unwrap()],
+            r.z().to_vec(),
+            covariance,
+        ]
+        .concat()
     });
 }
 
@@ -95,7 +107,8 @@ fn the_conditional_curve_is_the_expected_part_of_ederer_two() {
     .unwrap();
     for curve in &e2 {
         let conditional =
-            expected_survival(&data, &expected, &curve.times(), ExpectedMethod::Conditional).unwrap();
+            expected_survival(&data, &expected, curve.times(), ExpectedMethod::Conditional)
+                .unwrap();
         let mine = conditional
             .iter()
             .find(|e| e.stratum() == curve.stratum())

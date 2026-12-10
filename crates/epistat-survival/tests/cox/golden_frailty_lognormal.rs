@@ -5,15 +5,15 @@
 //! Elsewhere it computes the hashes and, when `EPISTAT_HASH_OUT` is set,
 //! appends them to that file.
 
+use crate::common::lognormal_fit as fit;
 use epistat_core::Fitted;
-use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::engine::SurvBuf;
 use epistat_survival::CoxTies;
-use epistat_survival::frailty::lognormal::{Criterion, LogDeterminant, LogNormalFit, Variance};
 use epistat_survival::LogNormalFrailty;
-use crate::common::lognormal_fit as fit;
+use epistat_survival::Seed;
+use epistat_survival::engine::SurvBuf;
+use epistat_survival::frailty::lognormal::{Criterion, LogDeterminant, LogNormalFit, Variance};
 use epistat_testkit::Fingerprint;
 
 fn hash(f: &LogNormalFit) -> u64 {
@@ -113,9 +113,16 @@ fn run(entry: bool, weights: bool, strata: bool, opts: &LogNormalFrailty) -> u64
 
 #[test]
 fn bits_are_pinned() {
-    let fixed = |ties| crate::common::lognormal().ties(ties).variance(Variance::Fixed(0.5));
+    let fixed = |ties| {
+        crate::common::lognormal()
+            .ties(ties)
+            .variance(Variance::Fixed(0.5))
+    };
     let cases: Vec<(&str, u64)> = vec![
-        ("fixed efron", run(false, false, false, &fixed(CoxTies::Efron))),
+        (
+            "fixed efron",
+            run(false, false, false, &fixed(CoxTies::Efron)),
+        ),
         (
             "fixed breslow entry weights strata",
             run(true, true, true, &fixed(CoxTies::Breslow)),
@@ -130,7 +137,9 @@ fn bits_are_pinned() {
                 false,
                 false,
                 false,
-                &crate::common::lognormal().ties(CoxTies::Breslow).log_determinant(LogDeterminant::Diagonal),
+                &crate::common::lognormal()
+                    .ties(CoxTies::Breslow)
+                    .log_determinant(LogDeterminant::Diagonal),
             ),
         ),
         (
