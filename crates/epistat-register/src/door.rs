@@ -29,7 +29,7 @@ use crate::lexis::{Cuts, Labels, Split, labels, split_at};
 use crate::person_time::{
     EmptyYears, YearOverlap, YearOverlapOptions, calendar_year_overlaps_with,
 };
-use crate::spans::merge_sorted_spans;
+use crate::spans::merge_sorted_day_spans;
 
 /// `Display` through the output's table.
 macro_rules! display_as_table {
@@ -404,7 +404,7 @@ impl MergeSpans {
             DateCol::of_days(order.iter().map(|&r| start_days[r]).collect::<Vec<_>>());
         let sorted_end = DateCol::of_days(order.iter().map(|&r| end_days[r]).collect::<Vec<_>>());
         let merged =
-            merge_sorted_spans(&new_key, &sorted_start, &sorted_end, *self.get_grace_days())?;
+            merge_sorted_day_spans(&new_key, &sorted_start, &sorted_end, *self.get_grace_days())?;
         let (starts, ends) = merged.bounds(&sorted_start, &sorted_end)?;
         #[expect(
             clippy::cast_possible_truncation,

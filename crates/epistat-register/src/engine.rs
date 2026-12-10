@@ -23,5 +23,7 @@ pub use crate::person_time::{
     overlap_weighted_mean,
 };
 pub use crate::pre2dup::engine::{Purchases, drug_use_periods};
-pub use crate::spans::{MergedSpans, merge_sorted_spans};
+pub use crate::spans::{
+    InstantUnit, MergedSpans, merge_sorted_day_spans, merge_sorted_instant_spans, merge_sorted_spans,
+};
 pub use crate::wtd::engine::{fit_waiting_times, waiting_times};
