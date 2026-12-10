@@ -1,5 +1,5 @@
 //! Checks that an entry point meets bad input with an error, not a panic, and
-//! that the error codes a crate declares are unique.
+//! that a crate's errors name the shared concepts they document.
 //!
 //! These helpers are for tests. They have no stability promise: names,
 //! signatures and the set of bad inputs may change in any release.
@@ -74,19 +74,25 @@
 //! });
 //! ```
 //!
-//! # Error codes
+//! # Error concepts
 //!
-//! [`assert_codes_unique`] takes one value of every variant of a crate's error
-//! type and checks that no two share a code, that each code is lower case with
-//! a prefix and a name joined by a dot, and that all start with the crate's
-//! prefix.
+//! Every error names one of core's shared [`Concept`]s, so several variants
+//! of one crate may share a code by design. [`assert_concepts`] takes one
+//! value of every variant of a crate's error type, each with the concept it
+//! must name, and [`assert_concepts_documented`] checks that each concept is
+//! written in the documentation of the file that declares the error.
+//! [`assert_origin`] checks that the crate's own variants name the crate.
 //!
 //! ```
-//! use epistat_core::{Classify, ErrorKind};
-//! use epistat_testkit::assert_codes_unique;
+//! use epistat_core::{Classify, Concept};
+//! use epistat_testkit::{assert_concepts, assert_concepts_documented, assert_origin};
 //!
+//! /// | variant | concept |
+//! /// |---|---|
+//! /// | `Singular` | `fit.singular` |
+//! /// | `Overflow` | `fit.numerical` |
 //! #[derive(Debug)]
-//! enum Error { Singular, NotConverged }
+//! enum Error { Singular, Overflow }
 //!
 //! impl std::fmt::Display for Error {
 //!     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -97,22 +103,26 @@
 //! impl std::error::Error for Error {}
 //!
 //! impl Classify for Error {
-//!     fn kind(&self) -> ErrorKind { ErrorKind::Numerical }
-//!     fn code(&self) -> &'static str {
+//!     fn code(&self) -> Concept {
 //!         match self {
-//!             Self::Singular => "demo.singular",
-//!             Self::NotConverged => "demo.not_converged",
+//!             Self::Singular => Concept::Singular,
+//!             Self::Overflow => Concept::Numerical,
 //!         }
 //!     }
+//!     fn origin(&self) -> &'static str { "epistat-demo" }
 //! }
 //!
-//! assert_codes_unique("demo", &[Error::Singular, Error::NotConverged]);
+//! let all = [Error::Singular, Error::Overflow];
+//! assert_concepts(&[(Error::Singular, Concept::Singular), (Error::Overflow, Concept::Numerical)]);
+//! let source = "/// | `Singular` | `fit.singular` |\n/// | `Overflow` | `fit.numerical` |";
+//! assert_concepts_documented(source, &all);
+//! assert_origin("epistat-demo", &all);
 //! ```
 
 use std::fmt::Debug;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use epistat_core::{Classify, ErrorKind};
+use epistat_core::{Classify, Concept, ErrorKind};
 
 /// A kind of input every entry point must refuse with an `Input` error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -301,55 +311,39 @@ pub fn assert_rejects_bad_input_with_codes<T, E>(
     assert!(checked > 0, "{label}: no kind of bad input was tried");
 }
 
-/// Checks the codes of `errors`, one value of every variant of a crate's
-/// error type.
+/// Checks that each error of `cases`, one value of every variant of a
+/// crate's error type, names the concept paired with it.
 ///
 /// # Panics
 ///
-/// If two values share a code, if a code is not lower case ASCII letters,
-/// digits and underscores in two parts joined by one dot, or if a code does
-/// not start with `prefix` and a dot.
-pub fn assert_codes_unique<E: Classify>(prefix: &str, errors: &[E]) {
-    let mut seen: Vec<&'static str> = Vec::with_capacity(errors.len());
-    for error in errors {
-        let code = error.code().as_str();
-        let part = |s: &str| {
-            !s.is_empty()
-                && s.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-        };
-        let well_formed = code
-            .split_once('.')
-            .is_some_and(|(a, b)| part(a) && part(b));
-        assert!(
-            well_formed,
-            "code {code:?} is not of the form prefix.name in lower case"
+/// When an error's [`code`](Classify::code) is not its concept; the message
+/// shows the error.
+pub fn assert_concepts<E: Classify + Debug>(cases: &[(E, Concept)]) {
+    for (error, concept) in cases {
+        assert_eq!(
+            error.code(),
+            *concept,
+            "{error:?} names {}, expected {concept}",
+            error.code()
         );
-        assert!(
-            code.strip_prefix(prefix)
-                .is_some_and(|rest| rest.starts_with('.')),
-            "code {code:?} does not start with {prefix:?}."
-        );
-        assert!(!seen.contains(&code), "code {code:?} is declared twice");
-        seen.push(code);
     }
 }
 
-/// Checks that every error's code is written in the documentation of its
-/// variant, as `` `prefix.name` `` in backticks, in `source`, the text of the
-/// file that declares the error type (`include_str!` of it).
+/// Checks that the concept of every error is written in the documentation
+/// of `source`, the text of the file that declares the error type
+/// (`include_str!` of it), as `` `fit.singular` `` in backticks.
 ///
-/// The check reads the `///` lines of `source`; a code that none of them
-/// names fails with the code. Writing each code at the start of its
-/// variant's doc keeps the two next to each other.
+/// The check reads the `//!` and `///` lines of `source`, so a concept may
+/// be named in the variant's own documentation or in a table of the
+/// module's.
 ///
 /// ```
-/// use epistat_core::{Classify, ErrorKind};
-/// use epistat_testkit::assert_codes_documented;
+/// use epistat_core::{Classify, Concept};
+/// use epistat_testkit::assert_concepts_documented;
 ///
 /// #[derive(Debug)]
 /// enum Error {
-///     /// `demo.singular`: the design is singular.
+///     /// `fit.singular`: the design is singular.
 ///     Singular,
 /// }
 ///
@@ -362,28 +356,49 @@ pub fn assert_codes_unique<E: Classify>(prefix: &str, errors: &[E]) {
 /// impl std::error::Error for Error {}
 ///
 /// impl Classify for Error {
-///     fn kind(&self) -> ErrorKind { ErrorKind::Numerical }
-///     fn code(&self) -> &'static str { "demo.singular" }
+///     fn code(&self) -> Concept { Concept::Singular }
+///     fn origin(&self) -> &'static str { "epistat-demo" }
 /// }
 ///
-/// let source = "enum Error {\n    /// `demo.singular`: the design is singular.\n    Singular,\n}";
-/// assert_codes_documented(source, &[Error::Singular]);
+/// let source = "enum Error {\n    /// `fit.singular`: the design is singular.\n    Singular,\n}";
+/// assert_concepts_documented(source, &[Error::Singular]);
 /// ```
 ///
 /// # Panics
 ///
-/// When a code is not named in a doc comment of `source`.
-pub fn assert_codes_documented<E: Classify>(source: &str, errors: &[E]) {
+/// When a concept is not named in a doc comment of `source`.
+pub fn assert_concepts_documented<E: Classify>(source: &str, errors: &[E]) {
     let documented: Vec<&str> = source
         .lines()
-        .filter_map(|line| line.trim_start().strip_prefix("///"))
+        .filter_map(|line| {
+            let line = line.trim_start();
+            line.strip_prefix("//!")
+                .or_else(|| line.strip_prefix("///"))
+        })
         .collect();
     for error in errors {
-        let code = error.code();
-        let quoted = format!("`{code}`");
+        let quoted = format!("`{}`", error.code());
         assert!(
             documented.iter().any(|line| line.contains(&quoted)),
-            "code {code:?} is not named in a doc comment"
+            "concept {quoted} is not named in a doc comment"
+        );
+    }
+}
+
+/// Checks that every error of `errors` names `origin` as the crate that
+/// raised it. Pass a crate's own variants, not those that wrap a lower
+/// crate's error, which name that crate.
+///
+/// # Panics
+///
+/// When an error names another origin.
+pub fn assert_origin<E: Classify + Debug>(origin: &str, errors: &[E]) {
+    for error in errors {
+        assert_eq!(
+            error.origin(),
+            origin,
+            "{error:?} names the origin {}, expected {origin}",
+            error.origin()
         );
     }
 }
@@ -393,22 +408,22 @@ mod tests {
     use super::*;
 
     #[derive(Debug)]
-    struct Fail(ErrorKind, &'static str);
+    struct Fail(Concept);
 
     impl std::fmt::Display for Fail {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str(self.1)
+            f.write_str(self.0.as_str())
         }
     }
 
     impl std::error::Error for Fail {}
 
     impl Classify for Fail {
-        fn kind(&self) -> ErrorKind {
+        fn code(&self) -> Concept {
             self.0
         }
-        fn code(&self) -> &'static str {
-            self.1
+        fn origin(&self) -> &'static str {
+            "epistat-testkit"
         }
     }
 
@@ -437,7 +452,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "not of kind Input")]
     fn another_kind_is_reported() {
-        assert_input_error::<(), _>("f", || Err(Fail(ErrorKind::Numerical, "x.y")));
+        assert_input_error::<(), _>("f", || Err(Fail(Concept::Numerical)));
     }
 
     #[test]
@@ -447,7 +462,7 @@ mod tests {
             Some(if bad == BadInput::Nan {
                 Ok(0)
             } else {
-                Err(Fail(ErrorKind::Input, "x.y"))
+                Err(Fail(Concept::Domain))
             })
         });
     }
@@ -468,13 +483,13 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "has code x.y, expected input.not_finite")]
+    #[should_panic(expected = "has code input.domain, expected input.not_finite")]
     fn another_code_is_reported() {
         assert_rejects_bad_input_with_codes("f", BadInput::code, |bad| {
             Some(if bad == BadInput::Nan {
-                Err::<(), _>(Fail(ErrorKind::Input, "x.y"))
+                Err::<(), _>(Fail(Concept::Domain))
             } else {
-                Err(Fail(ErrorKind::Input, bad.code()))
+                Err(Fail(bad.code().parse().expect("a concept")))
             })
         });
     }
@@ -486,22 +501,35 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "declared twice")]
-    fn duplicate_codes_are_reported() {
-        let a = Fail(ErrorKind::Input, "x.a");
-        let b = Fail(ErrorKind::Input, "x.a");
-        assert_codes_unique("x", &[a, b]);
+    fn concepts_documented_and_origin_pass() {
+        let source = "//! | `fit.singular` |\n    /// `input.domain`: out of range.";
+        let all = [Fail(Concept::Singular), Fail(Concept::Domain)];
+        assert_concepts(&[
+            (Fail(Concept::Singular), Concept::Singular),
+            (Fail(Concept::Domain), Concept::Domain),
+        ]);
+        assert_concepts_documented(source, &all);
+        assert_origin("epistat-testkit", &all);
     }
 
     #[test]
-    #[should_panic(expected = "prefix.name")]
-    fn malformed_codes_are_reported() {
-        assert_codes_unique("x", &[Fail(ErrorKind::Input, "x.Bad")]);
+    #[should_panic(expected = "names fit.numerical, expected fit.singular")]
+    fn a_wrong_concept_is_reported() {
+        assert_concepts(&[(Fail(Concept::Numerical), Concept::Singular)]);
     }
 
     #[test]
-    #[should_panic(expected = "does not start with")]
-    fn a_foreign_prefix_is_reported() {
-        assert_codes_unique("x", &[Fail(ErrorKind::Input, "y.a")]);
+    #[should_panic(expected = "`fit.numerical` is not named")]
+    fn an_undocumented_concept_is_reported() {
+        assert_concepts_documented(
+            "// `fit.numerical` in a plain comment",
+            &[Fail(Concept::Numerical)],
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "expected epistat-glm")]
+    fn a_foreign_origin_is_reported() {
+        assert_origin("epistat-glm", &[Fail(Concept::Numerical)]);
     }
 }

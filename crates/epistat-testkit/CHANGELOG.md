@@ -2,7 +2,7 @@
 
 ## [0.5.0] - unreleased
 
-Version 0.5.0 with the other crates. Expected error codes are compared with a concept's code.
+Version 0.5.0 with the other crates. Expected error codes are compared with a concept's code. Codes are core's shared concepts, so `assert_codes_unique` and `assert_codes_documented` are replaced by `assert_concepts` (each error names the concept paired with it), `assert_concepts_documented` (each concept is named in the file's `//!` or `///` documentation) and `assert_origin` (the crate's own variants name the crate).
 
 ## [0.1.2] - unreleased
 
