@@ -646,7 +646,12 @@ impl CurveBuilder {
             .into());
         }
         if series.end_row == series.first {
-            if row.time != series.start {
+            #[expect(
+                clippy::float_cmp,
+                reason = "a series opens at its start time exactly, as given"
+            )]
+            let opens_late = row.time != series.start;
+            if opens_late {
                 return Err(InputError::Domain {
                     what: "first time of a curve series",
                     value: row.time,

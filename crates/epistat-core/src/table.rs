@@ -64,7 +64,6 @@ pub struct Table<'a> {
 
 impl<'a> Table<'a> {
     /// A builder that takes the columns one by one.
-    #[must_use]
     pub fn builder() -> TableBuilder<'a> {
         TableBuilder {
             columns: Vec::new(),
@@ -274,7 +273,11 @@ impl<'a> Table<'a> {
             .iter()
             .map(|(name, column)| (Arc::clone(name), column.take(rows)))
             .collect();
-        let n_rows = if self.columns.is_empty() { 0 } else { rows.len() };
+        let n_rows = if self.columns.is_empty() {
+            0
+        } else {
+            rows.len()
+        };
         Ok(Self { columns, n_rows })
     }
 
@@ -412,7 +415,10 @@ impl fmt::Debug for Table<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut map = f.debug_map();
         for (name, column) in &self.columns {
-            map.entry(&&**name, &format_args!("{} ({} null)", column.kind(), column.null_count()));
+            map.entry(
+                &&**name,
+                &format_args!("{} ({} null)", column.kind(), column.null_count()),
+            );
         }
         map.finish()?;
         write!(f, " with {} rows", self.n_rows)
@@ -463,7 +469,11 @@ impl fmt::Display for Table<'_> {
             .columns
             .iter()
             .map(|(name, column)| {
-                let mut cells = vec![name.to_string(), String::from("---"), column.kind().to_string()];
+                let mut cells = vec![
+                    name.to_string(),
+                    String::from("---"),
+                    column.kind().to_string(),
+                ];
                 cells.extend(rows.iter().map(|row| {
                     row.map_or_else(|| String::from("…"), |row| cell(column, row, precision))
                 }));
@@ -472,18 +482,25 @@ impl fmt::Display for Table<'_> {
             .collect();
         let widths: Vec<usize> = cells
             .iter()
-            .map(|column| column.iter().map(|cell| cell.chars().count()).max().unwrap_or(0))
+            .map(|column| {
+                column
+                    .iter()
+                    .map(|cell| cell.chars().count())
+                    .max()
+                    .unwrap_or(0)
+            })
             .collect();
-        let rule = |f: &mut fmt::Formatter<'_>, left: &str, fill: &str, middle: &str, right: &str| {
-            f.write_str(left)?;
-            for (i, width) in widths.iter().enumerate() {
-                if i > 0 {
-                    f.write_str(middle)?;
+        let rule =
+            |f: &mut fmt::Formatter<'_>, left: &str, fill: &str, middle: &str, right: &str| {
+                f.write_str(left)?;
+                for (i, width) in widths.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(middle)?;
+                    }
+                    f.write_str(&fill.repeat(width + 2))?;
                 }
-                f.write_str(&fill.repeat(width + 2))?;
-            }
-            f.write_str(right)
-        };
+                f.write_str(right)
+            };
         let line = |f: &mut fmt::Formatter<'_>, at: usize| {
             f.write_str("│")?;
             for (i, (column, width)) in cells.iter().zip(&widths).enumerate() {

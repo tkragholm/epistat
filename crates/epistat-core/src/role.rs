@@ -87,7 +87,7 @@ pub enum Nulls {
 /// it, such as `"time"` or `"cluster"`; errors name it with the column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Role<'n> {
-    role: &'static str,
+    name: &'static str,
     column: &'n str,
     nulls: Nulls,
 }
@@ -97,7 +97,7 @@ impl<'n> Role<'n> {
     #[must_use]
     pub const fn new(role: &'static str, column: &'n str) -> Self {
         Self {
-            role,
+            name: role,
             column,
             nulls: Nulls::Error,
         }
@@ -116,7 +116,7 @@ impl<'n> Role<'n> {
     /// The role's name.
     #[must_use]
     pub const fn role(&self) -> &'static str {
-        self.role
+        self.name
     }
 
     /// The column's name.
@@ -139,12 +139,12 @@ impl<'n> Role<'n> {
     /// [`InputError::Missing`] at its first null unless the role keeps
     /// nulls.
     pub fn column<'t, 'a>(&self, table: &'t Table<'a>) -> Result<&'t Column<'a>, InputError> {
-        let column = table.column(self.role, self.column)?;
+        let column = table.column(self.name, self.column)?;
         if self.nulls == Nulls::Error
             && let Some(row) = column.first_null()
         {
             return Err(InputError::Missing {
-                role: self.role,
+                role: self.name,
                 name: self.column.to_owned(),
                 row,
             });
@@ -154,7 +154,7 @@ impl<'n> Role<'n> {
 
     fn wrong_kind(&self, found: ColumnKind, expected: &'static str) -> InputError {
         InputError::ColumnKind {
-            role: self.role,
+            role: self.name,
             name: self.column.to_owned(),
             found,
             expected,
@@ -170,7 +170,7 @@ impl<'n> Role<'n> {
 
     fn domain(&self, value: f64, domain: &'static str, row: usize) -> InputError {
         self.in_column(InputError::Domain {
-            what: self.role,
+            what: self.name,
             value,
             domain,
             row: Some(row),
@@ -193,7 +193,7 @@ impl<'n> Role<'n> {
             Column::F64(col) => {
                 if let Some(row) = col.find_valid(|value| !value.is_finite()) {
                     return Err(self.in_column(InputError::NotFinite {
-                        what: self.role,
+                        what: self.name,
                         row,
                         column: None,
                     }));
@@ -236,6 +236,7 @@ impl<'n> Role<'n> {
     /// Those of [`column`](Self::column); [`InputError::ColumnKind`] for
     /// text, a factor or a date; and [`InputError::Domain`], inside
     /// [`InputError::InColumn`], for a value other than 0 or 1.
+    #[expect(clippy::float_cmp, reason = "a binary value is exactly 0 or 1")]
     pub fn binary<'a>(&self, table: &Table<'a>) -> Result<Col<'a, bool>, InputError> {
         const EXPECTED: &str = "bool, or integers or f64 that are 0 or 1";
         let flag = |row: usize, value: f64| {
@@ -267,6 +268,7 @@ impl<'n> Role<'n> {
     /// # Errors
     ///
     /// As [`binary`](Self::binary).
+    #[expect(clippy::float_cmp, reason = "a binary value is exactly 0 or 1")]
     pub fn binary_f64<'a>(&self, table: &Table<'a>) -> Result<Col<'a, f64>, InputError> {
         if let Column::F64(col) = self.column(table)? {
             if let Some(row) = col.find_valid(|value| value != 0.0 && value != 1.0) {
@@ -274,7 +276,9 @@ impl<'n> Role<'n> {
             }
             return Ok(col.clone());
         }
-        Ok(self.binary(table)?.map_valid(|flag| f64::from(u8::from(flag))))
+        Ok(self
+            .binary(table)?
+            .map_valid(|flag| f64::from(u8::from(flag))))
     }
 
     /// An event role: 0 for censored and 1 to k for the cause, from whole
@@ -323,10 +327,9 @@ impl<'n> Role<'n> {
     pub fn date<'a>(&self, table: &Table<'a>) -> Result<Col<'a, i64>, InputError> {
         match self.column(table)? {
             Column::Date(col) => Ok(col.unix_days()),
-            other => Err(self.wrong_kind(
-                other.kind(),
-                "a date column, made by unix_days or sas_days",
-            )),
+            other => {
+                Err(self.wrong_kind(other.kind(), "a date column, made by unix_days or sas_days"))
+            }
         }
     }
 
@@ -394,7 +397,7 @@ impl<'n> Role<'n> {
     {
         let values = col.values();
         let (codes, labels) = codes::code_by(
-            self.role,
+            self.name,
             col.len(),
             |row| col.is_valid(row),
             |row| values[row],
@@ -412,7 +415,7 @@ impl<'n> Role<'n> {
             order
         };
         let (codes, labels) = codes::code_by(
-            self.role,
+            self.name,
             col.len(),
             |row| col.is_valid(row),
             |row| col.raw_bytes(row),
@@ -463,7 +466,7 @@ impl<'n> Role<'n> {
         if identity && codes.null_count() == 0 {
             return Ok(Coded::new(codes, labels));
         }
-        codes::check_count(self.role, kept.len())?;
+        codes::check_count(self.name, kept.len())?;
         let mut new_code = vec![0_u32; k];
         for (code, &level) in kept.iter().enumerate() {
             new_code[level] = u32::try_from(code).unwrap_or(u32::MAX);
@@ -510,7 +513,9 @@ fn borrowed_codes<'a>(col: &Col<'a, u32>, order: CodeOrder) -> Option<Coded<'a>>
             usize::try_from(next).ok()?
         }
     };
-    let labels = (0..k).map(|code| code as i64).collect();
+    let labels = (0..k)
+        .map(|code| i64::try_from(code).ok())
+        .collect::<Option<_>>()?;
     Some(Coded::new(col.clone(), Labels::Integers(labels)))
 }
 

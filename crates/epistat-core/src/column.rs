@@ -98,7 +98,7 @@ pub enum Column<'a> {
     Date(DateCol<'a>),
 }
 
-impl<'a> Column<'a> {
+impl Column<'_> {
     /// The rows `rows`, in their order, copied into an owned column with
     /// their nulls. A factor's levels are shared, not copied. Every row must
     /// be below the length.
@@ -490,9 +490,18 @@ pub struct TextCol<'a> {
 enum Text<'a> {
     Strings(&'a [String]),
     Strs(&'a [&'a str]),
-    Offsets32 { offsets: &'a [i32], bytes: &'a [u8] },
-    Offsets64 { offsets: &'a [i64], bytes: &'a [u8] },
-    Views { views: &'a [u8], buffers: Arc<[&'a [u8]]> },
+    Offsets32 {
+        offsets: &'a [i32],
+        bytes: &'a [u8],
+    },
+    Offsets64 {
+        offsets: &'a [i64],
+        bytes: &'a [u8],
+    },
+    Views {
+        views: &'a [u8],
+        buffers: Arc<[&'a [u8]]>,
+    },
     Owned(Arc<Vec<String>>),
 }
 
@@ -543,7 +552,10 @@ impl<'a> TextCol<'a> {
     pub fn from_options<S: AsRef<str>>(rows: &[Option<S>]) -> Self {
         let values = rows
             .iter()
-            .map(|row| row.as_ref().map_or_else(String::new, |s| s.as_ref().to_owned()))
+            .map(|row| {
+                row.as_ref()
+                    .map_or_else(String::new, |s| s.as_ref().to_owned())
+            })
             .collect();
         Self {
             text: Text::Owned(Arc::new(values)),
@@ -775,7 +787,10 @@ impl<'a> TextCol<'a> {
     /// The rows `rows`, in their order, copied with their nulls.
     fn take(&self, rows: &[usize]) -> Self {
         let (values, validity) = if self.validity.null_count() == 0 {
-            let values = rows.iter().map(|&row| self.text_of(row).to_owned()).collect();
+            let values = rows
+                .iter()
+                .map(|&row| self.text_of(row).to_owned())
+                .collect();
             (values, Validity::all())
         } else {
             let values = rows
@@ -788,7 +803,8 @@ impl<'a> TextCol<'a> {
                     }
                 })
                 .collect();
-            let validity = Validity::from_flags(rows.iter().map(|&row| self.validity.is_valid(row)));
+            let validity =
+                Validity::from_flags(rows.iter().map(|&row| self.validity.is_valid(row)));
             (values, validity)
         };
         Self {
@@ -836,12 +852,18 @@ where
         last = at;
     }
     // The offsets are now in order and within the bytes.
-    let row_at = |byte: usize| (1..=rows).find(|&row| offset_usize(offsets[row]) > byte).map_or(0, |row| row - 1);
+    let row_at = |byte: usize| {
+        (1..=rows)
+            .find(|&row| offset_usize(offsets[row]) > byte)
+            .map_or(0, |row| row - 1)
+    };
     let text = core::str::from_utf8(&bytes[first..last]).map_err(|error| InputError::NotUtf8 {
         what: WHAT,
         row: row_at(first + error.valid_up_to()),
     })?;
-    if let Some(row) = (1..rows).find(|&row| !text.is_char_boundary(offset_usize(offsets[row]) - first)) {
+    if let Some(row) =
+        (1..rows).find(|&row| !text.is_char_boundary(offset_usize(offsets[row]) - first))
+    {
         return Err(InputError::NotUtf8 { what: WHAT, row });
     }
     Ok(rows)
@@ -1009,7 +1031,12 @@ impl<'a> FactorCol<'a> {
         let levels = levels.into();
         check_levels(&levels)?;
         let mut sorted: Vec<(&[u8], u32)> = (0..levels.len())
-            .map(|level| (levels.raw_bytes(level), u32::try_from(level).unwrap_or(u32::MAX)))
+            .map(|level| {
+                (
+                    levels.raw_bytes(level),
+                    u32::try_from(level).unwrap_or(u32::MAX),
+                )
+            })
             .collect();
         sorted.sort_unstable();
         let mut codes: Vec<Option<u32>> = Vec::with_capacity(values.len());
@@ -1124,7 +1151,7 @@ impl<'a> FactorCol<'a> {
         match &self.codes {
             Codes::U32(codes) => codes.get(row),
             // Checked not negative when the factor was made.
-            Codes::I32(codes) => codes.get(row).map(|code| code.unsigned_abs()),
+            Codes::I32(codes) => codes.get(row).map(i32::unsigned_abs),
         }
     }
 
@@ -1135,7 +1162,8 @@ impl<'a> FactorCol<'a> {
     /// When `row` is not below [`len`](Self::len).
     #[must_use]
     pub fn label(&self, row: usize) -> Option<&str> {
-        self.code(row).and_then(|code| self.levels.get(code as usize))
+        self.code(row)
+            .and_then(|code| self.levels.get(code as usize))
     }
 
     /// The rows `rows`, in their order: the codes copied, the levels shared.
@@ -1391,9 +1419,7 @@ impl<'a> DateCol<'a> {
     pub fn day(&self, row: usize) -> Option<Day> {
         match &self.days {
             Days::I32(days) => days.get(row).map(Day::from_unix_days_i32),
-            Days::I64(days) => days
-                .get(row)
-                .and_then(|d| Day::from_days(d, self.epoch)),
+            Days::I64(days) => days.get(row).and_then(|d| Day::from_days(d, self.epoch)),
             Days::Day(days) => days.get(row),
         }
     }

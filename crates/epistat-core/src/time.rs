@@ -107,7 +107,10 @@ impl fmt::Display for TimeUnit {
 /// `{"time": 5, "unit": "years"}` for a time in a named unit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(try_from = "HorizonForm", into = "HorizonForm"))]
+#[cfg_attr(
+    feature = "serde",
+    serde(try_from = "HorizonForm", into = "HorizonForm")
+)]
 pub struct Horizon {
     time: f64,
     unit: Option<TimeUnit>,
@@ -370,7 +373,12 @@ impl Per {
 impl fmt::Display for Per {
     /// `per 1000 person-years`, `per person-day`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.count == 1.0 {
+        #[expect(
+            clippy::float_cmp,
+            reason = "only a count of exactly one prints without its number"
+        )]
+        let one = self.count == 1.0;
+        if one {
             write!(f, "per person-{}", self.unit.singular())
         } else {
             write!(f, "per {} person-{}", self.count, self.unit)

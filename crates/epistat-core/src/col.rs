@@ -93,7 +93,9 @@ impl<T: Clone> Buf<'_, T> {
     fn into_vec(self) -> Vec<T> {
         match self {
             Self::Borrowed(values) => values.to_vec(),
-            Self::Owned(values) => Arc::try_unwrap(values).unwrap_or_else(|shared| (*shared).clone()),
+            Self::Owned(values) => {
+                Arc::try_unwrap(values).unwrap_or_else(|shared| (*shared).clone())
+            }
         }
     }
 }
@@ -534,7 +536,7 @@ impl<'a, T: Copy> Col<'a, T> {
     }
 }
 
-impl<'a, T: Copy> Col<'a, T> {
+impl<T: Copy> Col<'_, T> {
     /// The rows `rows`, in their order, copied into an owned column with
     /// their nulls. Every row must be below the length.
     pub(crate) fn take(&self, rows: &[usize]) -> Self {

@@ -127,13 +127,13 @@ impl Intervention {
             }
             (ColumnKind::I32, Setting::Bool(_) | Setting::Number(_)) => {
                 let value = whole(number.unwrap_or_default())?;
-                let value = i32::try_from(value as i64)
+                let value = i32::try_from(to_i64(value)?)
                     .map_err(|_| domain("intervention", value, "a 32-bit integer"))?;
                 Col::from_vec(vec![value; n]).into()
             }
             (ColumnKind::I64, Setting::Bool(_) | Setting::Number(_)) => {
-                let value = whole(number.unwrap_or_default())?;
-                Col::from_vec(vec![value as i64; n]).into()
+                let value = to_i64(whole(number.unwrap_or_default())?)?;
+                Col::from_vec(vec![value; n]).into()
             }
             (ColumnKind::Factor, Setting::Level(level)) => {
                 let Column::Factor(factor) = column else {
@@ -143,7 +143,8 @@ impl Intervention {
                 let code = (0..levels.len())
                     .find(|&k| levels.get(k) == Some(level.as_str()))
                     .ok_or_else(|| domain("intervention", f64::NAN, "a level of the factor"))?;
-                let code = u32::try_from(code).expect("a factor has fewer than 2^32 levels");
+                let code = u32::try_from(code)
+                    .map_err(|_| domain("intervention", f64::NAN, "a level of the factor"))?;
                 FactorCol::new(Col::from_vec(vec![code; n]), levels.clone())?.into()
             }
             (ColumnKind::Text, Setting::Level(level)) => {
@@ -157,6 +158,22 @@ impl Intervention {
             _ => return Err(refuse("a bool, a number or a level")),
         };
         data.with_replaced(&self.column, replaced)
+    }
+}
+
+/// A whole, finite `value` as an `i64`, refused outside its range.
+fn to_i64(value: f64) -> Result<i64, InputError> {
+    // 2^63, exactly representable; i64 holds -2^63 up to but not 2^63.
+    const LIMIT: f64 = 9_223_372_036_854_775_808.0;
+    if (-LIMIT..LIMIT).contains(&value) {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a whole number inside i64's range converts exactly"
+        )]
+        let whole = value as i64;
+        Ok(whole)
+    } else {
+        Err(domain("intervention", value, "a 64-bit integer"))
     }
 }
 

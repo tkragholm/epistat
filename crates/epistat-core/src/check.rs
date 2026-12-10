@@ -373,7 +373,7 @@ impl std::error::Error for InputError {}
 impl Classify for InputError {
     fn code(&self) -> Concept {
         match self {
-            Self::Length { .. } => Concept::Length,
+            Self::Length { .. } | Self::ColumnLength { .. } => Concept::Length,
             Self::Empty { .. } | Self::TooFew { .. } => Concept::Empty,
             Self::NotFinite { .. } => Concept::NotFinite,
             Self::Domain { .. }
@@ -387,12 +387,12 @@ impl Classify for InputError {
             Self::NoColumn { .. } => Concept::NoColumn,
             Self::ColumnKind { .. } => Concept::ColumnKind,
             Self::Missing { .. } => Concept::Missing,
-            Self::DuplicateColumn { .. } => Concept::Duplicate,
-            Self::ColumnLength { .. } => Concept::Length,
             Self::InColumn { error, .. } => error.code(),
             Self::RoleNotSet { .. } => Concept::Role,
             Self::Unsorted { .. } => Concept::Unsorted,
-            Self::Duplicate { .. } | Self::DuplicateOf { .. } => Concept::Duplicate,
+            Self::Duplicate { .. } | Self::DuplicateOf { .. } | Self::DuplicateColumn { .. } => {
+                Concept::Duplicate
+            }
             Self::NotConstant { .. } => Concept::NotConstant,
         }
     }
@@ -697,6 +697,7 @@ pub fn fits_u32(what: &'static str, count: usize) -> Result<u32, InputError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ErrorKind;
 
     #[test]
     fn counts_fit_u32_up_to_its_maximum() {
@@ -726,7 +727,7 @@ mod tests {
             }
         );
         assert_eq!(error.to_string(), "weights has length 2, expected 3");
-        assert_eq!(error.code(), "input.length");
+        assert_eq!(error.code(), Concept::Length);
         assert_eq!(error.kind(), ErrorKind::Input);
         assert_eq!(
             non_empty("time", 0),
@@ -775,7 +776,7 @@ mod tests {
             })
         );
         let zero = positive_weights("w", &[1.0, 0.0]).unwrap_err();
-        assert_eq!(zero.code(), "input.domain");
+        assert_eq!(zero.code(), Concept::Domain);
         assert_eq!(zero.to_string(), "w is 0 at row 1, outside (0, inf)");
         assert_eq!(positive_weights("w", &[1e-300]), Ok(()));
     }
@@ -807,16 +808,16 @@ mod tests {
                 w[n - 1] = f64::NAN;
                 let error = weights("w", &w).unwrap_err();
                 let want = if at == n - 1 {
-                    "input.not_finite"
+                    Concept::NotFinite
                 } else {
-                    "input.domain"
+                    Concept::Domain
                 };
                 assert_eq!(error.code(), want, "n = {n}, at = {at}");
             }
             x[n - 1] = 0.0;
             assert_eq!(
                 positive_weights("w", &x).unwrap_err().code(),
-                "input.domain"
+                Concept::Domain
             );
         }
     }
@@ -825,7 +826,7 @@ mod tests {
     fn positive_and_below_refuse_the_boundary_and_nan() {
         assert_eq!(positive("tol", 1e-9), Ok(()));
         for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(positive("tol", bad).unwrap_err().code(), "input.domain");
+            assert_eq!(positive("tol", bad).unwrap_err().code(), Concept::Domain);
         }
         assert_eq!(below("lag", 2.0, 3.0), Ok(()));
         let error = below("lag", 3.0, 3.0).unwrap_err();
@@ -837,7 +838,7 @@ mod tests {
                 limit: 3.0
             }
         );
-        assert_eq!(error.code(), "input.not_below");
+        assert_eq!(error.code(), Concept::Domain);
         assert_eq!(error.to_string(), "lag is 3, not below 3");
         assert!(below("lag", f64::NAN, 3.0).is_err());
     }
@@ -848,7 +849,7 @@ mod tests {
         assert_eq!(probability("p", 1.0), Ok(()));
         assert!(probability("p", f64::NAN).is_err());
         assert!(probability("p", -1e-300).is_err());
-        assert_eq!(probability("p", 1.5).unwrap_err().code(), "input.domain");
+        assert_eq!(probability("p", 1.5).unwrap_err().code(), Concept::Domain);
     }
 
     #[test]
@@ -879,7 +880,7 @@ mod tests {
         );
         assert_eq!(
             csr_offsets("o", &[1, 5], 5).unwrap_err().code(),
-            "input.domain"
+            Concept::Domain
         );
         assert_eq!(
             csr_offsets("o", &[0, 3, 2, 5], 5),
@@ -912,7 +913,7 @@ mod tests {
             constant_within("cluster", &[1, 2], &[1])
                 .unwrap_err()
                 .code(),
-            "input.length"
+            Concept::Length
         );
     }
 
@@ -950,12 +951,9 @@ mod tests {
                 found: 2,
             },
         ];
-        let mut codes: Vec<&str> = errors.iter().map(Classify::code).collect();
-        codes.sort_unstable();
-        codes.dedup();
-        assert_eq!(codes.len(), errors.len());
         for error in &errors {
-            assert!(error.code().starts_with("input."));
+            assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
+            assert!(error.code().as_str().starts_with("input."));
             assert_ne!(error.to_string(), "");
         }
     }
