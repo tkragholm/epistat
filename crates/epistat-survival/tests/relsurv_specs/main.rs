@@ -712,6 +712,83 @@ pub fn check_cmp_rel() {
     }
 }
 
+/// The rows of each series of `curve` as (time, estimate), in the order the
+/// series were added.
+fn series_rows(curve: &epistat_core::Curve) -> Vec<(String, Vec<(f64, f64)>)> {
+    let mut out: Vec<(String, Vec<(f64, f64)>)> = Vec::new();
+    let rows = curve.time().iter().zip(curve.estimate());
+    for ((group, state), (&t, &e)) in curve.keys().zip(rows) {
+        let key = format!("{group}/{state}");
+        match out.last_mut() {
+            Some((k, v)) if *k == key => v.push((t, e)),
+            _ => out.push((key, vec![(t, e)])),
+        }
+    }
+    out
+}
+
+/// Every series of `curve` starts at time 0 at `start`, and the rows after
+/// the start are `rest`, one list per series.
+fn starts_at_zero(what: &str, curve: &epistat_core::Curve, start: f64, rest: &[Vec<(f64, f64)>]) {
+    let series = series_rows(curve);
+    assert_eq!(series.len(), rest.len(), "{what}: series");
+    for ((key, rows), want) in series.iter().zip(rest) {
+        assert_eq!(rows[0], (0.0, start), "{what} {key}: first row");
+        let skip = usize::from(want.first().is_some_and(|w| w.0 == 0.0));
+        assert_eq!(&rows[1..], &want[skip..], "{what} {key}: rows after the start");
+    }
+}
+
+#[test]
+fn the_curves_start_at_time_zero() {
+    let rs = RsSurv::new(surv(), RMAP)
+        .method(NetMethod::EdererII)
+        .strata("grp")
+        .fit(&cohort(), &rate_table())
+        .unwrap();
+    let rest: Vec<Vec<(f64, f64)>> = rs
+        .groups()
+        .map(|(_, g)| g.times().iter().copied().zip(g.survival().iter().copied()).collect())
+        .collect();
+    assert!(rest.iter().all(|r| r[0].0 > 0.0));
+    starts_at_zero("rs.surv", rs.curve(), 1.0, &rest);
+
+    for method in [SurvexpMethod::EdererI, SurvexpMethod::Conditional] {
+        let fit = Survexp::new(surv(), RMAP, ASKED)
+            .method(method)
+            .strata("grp")
+            .fit(&cohort(), &rate_table())
+            .unwrap();
+        let rest: Vec<Vec<(f64, f64)>> = fit
+            .groups()
+            .map(|(_, g)| {
+                g.times()
+                    .iter()
+                    .copied()
+                    .zip(g.survival().iter().map(|s| s.unwrap()))
+                    .collect()
+            })
+            .collect();
+        starts_at_zero(&format!("survexp {method:?}"), fit.curve(), 1.0, &rest);
+    }
+
+    let cm = CmpRel::new(surv(), RMAP)
+        .strata("grp")
+        .fit(&cohort(), &rate_table())
+        .unwrap();
+    let rest: Vec<Vec<(f64, f64)>> = cm
+        .groups()
+        .flat_map(|(_, g)| {
+            let t = g.times();
+            [
+                t.iter().copied().zip(g.disease().iter().copied()).collect(),
+                t.iter().copied().zip(g.other().iter().copied()).collect(),
+            ]
+        })
+        .collect();
+    starts_at_zero("cmp.rel", cm.curve(), 0.0, &rest);
+}
+
 #[test]
 fn rs_surv_matches_relsurv() {
     check_rs_surv();
