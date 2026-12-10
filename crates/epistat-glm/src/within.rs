@@ -368,12 +368,11 @@ impl Within {
     pub fn fit_data(&self, data: &WithinData<'_>) -> Result<WithinFit, Error> {
         let (y, columns, clusters) = (data.y, data.columns, data.clusters);
         let ones;
-        let weight = match data.weights {
-            Some(w) => w,
-            None => {
-                ones = vec![1.0; y.len()];
-                &ones
-            }
+        let weight = if let Some(w) = data.weights {
+            w
+        } else {
+            ones = vec![1.0; y.len()];
+            &ones
         };
         let bootstrap = self
             .bootstrap

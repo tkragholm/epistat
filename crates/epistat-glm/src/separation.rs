@@ -849,6 +849,10 @@ pub(crate) fn certified(fit: &GlmFit, data: &GlmData<'_>, rows: Rows) -> bool {
     clippy::cast_precision_loss,
     reason = "a count of signed rows, far below 2^53"
 )]
+#[expect(
+    clippy::neg_cmp_op_on_partial_ord,
+    reason = "a slack that is NaN is not positive"
+)]
 fn certificate(fit: &GlmFit, data: &GlmData<'_>, rows: Rows) -> Option<bool> {
     let kept: Vec<usize> = fit
         .estimates()
@@ -872,7 +876,13 @@ fn certificate(fit: &GlmFit, data: &GlmData<'_>, rows: Rows) -> Option<bool> {
     }
     let times = |v: &[f64]| -> Vec<f64> {
         (0..k)
-            .map(|a| inverse[a * k..][..k].iter().zip(v).map(|(c, x)| c * x).sum())
+            .map(|a| {
+                inverse[a * k..][..k]
+                    .iter()
+                    .zip(v)
+                    .map(|(c, x)| c * x)
+                    .sum()
+            })
             .collect()
     };
     let (x, y, weights) = (data.x(), data.y(), data.weights());
@@ -901,7 +911,10 @@ fn certificate(fit: &GlmFit, data: &GlmData<'_>, rows: Rows) -> Option<bool> {
         };
         let slope = link.derivative(eta[i]) / family.variance(mu[i]);
         let (a, b) = match rows {
-            Rows::Binomial => (w * slope * y[i] * (1.0 - mu[i]), w * slope * (1.0 - y[i]) * mu[i]),
+            Rows::Binomial => (
+                w * slope * y[i] * (1.0 - mu[i]),
+                w * slope * (1.0 - y[i]) * mu[i],
+            ),
             Rows::Count => (w * slope * y[i], w * slope * mu[i]),
         };
         if (has_plus && !(a > 0.0 && a.is_finite())) || (has_minus && !(b > 0.0 && b.is_finite())) {
@@ -969,11 +982,7 @@ fn certificate(fit: &GlmFit, data: &GlmData<'_>, rows: Rows) -> Option<bool> {
     let z = times(&residual);
     let quadratic: f64 = residual.iter().zip(&z).map(|(r, z)| r * z).sum();
     linear_predictor_into(&columns, &z, None, &mut along);
-    let direct: f64 = along
-        .iter()
-        .zip(working)
-        .map(|(v, w)| w * v * v)
-        .sum();
+    let direct: f64 = along.iter().zip(working).map(|(v, w)| w * v * v).sum();
     if !(quadratic >= 0.0 && direct.is_finite()) || (direct - quadratic).abs() > 0.5 * quadratic {
         return Some(false);
     }

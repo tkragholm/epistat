@@ -964,7 +964,11 @@ impl FirthFit {
     ///
     /// As [`on_table`](Self::on_table), with those of
     /// [`profile_intervals_data`](Self::profile_intervals_data).
-    pub fn profile_intervals(&self, data: &Table<'_>, level: Level) -> Result<Vec<Interval>, Error> {
+    pub fn profile_intervals(
+        &self,
+        data: &Table<'_>,
+        level: Level,
+    ) -> Result<Vec<Interval>, Error> {
         self.on_table(data, |view| self.profile_intervals_data(view, level))
     }
 

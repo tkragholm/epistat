@@ -453,8 +453,7 @@ impl epistat_core::Fitted for GeeFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.fitted.len(), self.fitted.len())
-            .with_iterations(Some(self.iterations))
+        Glance::new(self.fitted.len(), self.fitted.len()).with_iterations(Some(self.iterations))
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {
@@ -543,7 +542,9 @@ impl Tidy for OrdinalFit {
         let threshold = |k: usize| format!("{}|{}", category(k), category(k + 1));
         let mut names: Vec<String> = (0..k1).map(threshold).collect();
         names.extend(self.names.iter().cloned());
-        names.extend((0..k1).flat_map(|k| (0..q).map(move |j| format!("{}:{}", column(j), threshold(k)))));
+        names.extend(
+            (0..k1).flat_map(|k| (0..q).map(move |j| format!("{}:{}", column(j), threshold(k)))),
+        );
         let mut estimates: Vec<Option<f64>> = self.thresholds().iter().map(|&t| Some(t)).collect();
         estimates.extend(self.estimates().iter().copied());
         estimates.extend(self.nominal().iter().map(|&t| Some(t)));
@@ -700,8 +701,10 @@ impl epistat_core::Fitted for MultinomFit {
             };
             parts.push((self.class_name(class), block));
         }
-        let parts: Vec<(&str, &Coefficients)> =
-            parts.iter().map(|(label, block)| (label.as_str(), block)).collect();
+        let parts: Vec<(&str, &Coefficients)> = parts
+            .iter()
+            .map(|(label, block)| (label.as_str(), block))
+            .collect();
         Coefficients::stacked_table("level", &parts)
     }
 }
@@ -847,8 +850,13 @@ mod tests {
         let x = from_columns(&[&X]);
         let y = [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 6.0];
         let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
-        let fit = Glm::new(Family::Poisson, Link::Log).fit_data(&data).unwrap();
-        assert!(fit.sandwich_data(&data, None, SandwichType::Unadjusted).is_ok());
+        let fit = Glm::new(Family::Poisson, Link::Log)
+            .fit_data(&data)
+            .unwrap();
+        assert!(
+            fit.sandwich_data(&data, None, SandwichType::Unadjusted)
+                .is_ok()
+        );
         let mut other_y = y;
         other_y[2] = 4.0;
         let other = GlmData::builder(x.as_ref(), &other_y).build().unwrap();
@@ -875,9 +883,9 @@ mod tests {
         let model = Glm::new(Family::Binomial, Link::Logit);
         let fit = model.fit_data(&data).unwrap();
         let table = Table::builder()
-            .col("y", &y)
-            .col("x1", &X)
-            .col("w", &W)
+            .col("y", y)
+            .col("x1", X)
+            .col("w", W)
             .build()
             .unwrap();
         let spec = model.outcome("y").terms("x1").weights(Weights::prior("w"));

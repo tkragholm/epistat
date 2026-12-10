@@ -71,11 +71,11 @@ use epistat_linalg::{
 };
 use rayon::prelude::*;
 
+use crate::error::ORIGIN;
 use crate::error::weight_error;
 use crate::fit::{covariance, screened_columns};
 use crate::robust::{SandwichType, place};
 use crate::working::{Inputs, Outputs, Summary, rows_at};
-use crate::error::ORIGIN;
 use crate::{Error, Glm};
 
 /// The blocks formed at once.

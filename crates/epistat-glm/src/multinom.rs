@@ -336,8 +336,9 @@ impl Multinom {
         }
         let labels: Vec<String> = (0..classes.n_codes())
             .map(|code| {
+                let code = u32::try_from(code).expect("a class code is a u32");
                 classes
-                    .label(code as u32)
+                    .label(code)
                     .map_or_else(String::new, |label| label.to_string())
             })
             .collect();
@@ -447,10 +448,7 @@ impl Multinom {
             .collect();
         let covariance = crate::fit::covariance(q, values)?;
         let boundary = at_boundary(&probs);
-        let rows_at_boundary = probs
-            .chunks(classes)
-            .filter(|row| at_boundary(row))
-            .count();
+        let rows_at_boundary = probs.chunks(classes).filter(|row| at_boundary(row)).count();
         Ok(MultinomFit {
             classes,
             columns: p,

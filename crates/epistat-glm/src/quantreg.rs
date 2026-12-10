@@ -1042,12 +1042,16 @@ impl QuantReg {
     /// prior weights, [`Error::Undefined`] with fewer rows of positive
     /// weight than columns, and [`Error::Solve`] for a design without full
     /// column rank.
-    pub fn fit_data(&self, data: &GlmData<'_>) -> Result<QuantRegFit, FitError<QuantRegFit, Error>> {
+    pub fn fit_data(
+        &self,
+        data: &GlmData<'_>,
+    ) -> Result<QuantRegFit, FitError<QuantRegFit, Error>> {
         self.fit_tau(data, self.tau.value())
     }
 
     /// [`fit_data`](Self::fit_data) at each of `taus`, in order, the fits
     /// run in parallel; one result per quantile.
+    #[must_use]
     pub fn fit_quantiles_data(
         &self,
         data: &GlmData<'_>,
@@ -1324,8 +1328,7 @@ impl epistat_core::Fitted for QuantRegFit {
     }
 
     fn glance(&self) -> Glance {
-        Glance::new(self.fitted.len(), self.n_used)
-            .with_iterations(Some(self.iterations))
+        Glance::new(self.fitted.len(), self.n_used).with_iterations(Some(self.iterations))
     }
 
     fn to_table(&self) -> epistat_core::Table<'static> {

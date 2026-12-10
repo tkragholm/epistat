@@ -341,6 +341,7 @@ impl Propensity {
     /// outside $[0, 0.5)$; [`Error::Aliased`] for an aliased column;
     /// [`Error::Undefined`] for a fitted propensity within $10\varepsilon$ of
     /// 0 or 1; and the errors of [`Glm::fit_data`].
+    #[expect(clippy::float_cmp, reason = "a treatment indicator is exactly 0 or 1")]
     pub fn fit_data(
         &self,
         data: &GlmData<'_>,
@@ -504,6 +505,10 @@ impl Estimator for Propensity {
 /// The weight of a person in arm `treated` with propensity `e` for the
 /// estimand, and $\kappa$ with $\partial \log w / \partial \gamma = \kappa z$.
 /// The estimand is one of those [`Propensity::check`] lets through.
+#[expect(
+    clippy::match_same_arms,
+    reason = "matching weights equal the ATC weights where e > 0.5 but are another estimand"
+)]
 fn weight(estimand: Estimand, treated: bool, e: f64) -> (f64, f64) {
     match (estimand, treated) {
         (Estimand::Att, true) | (Estimand::Atc, false) => (1.0, 0.0),

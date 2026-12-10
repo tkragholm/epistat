@@ -1877,12 +1877,7 @@ mod tests {
         };
         let domain = |error: Error, name: &str| matches!(error, Error::Input(InputError::Domain { what, .. }) if what == name);
         assert!(matches!(
-            run(
-                &ElasticNet::new(Family::Poisson, 0.1, 0.5),
-                &y,
-                None,
-                None
-            ),
+            run(&ElasticNet::new(Family::Poisson, 0.1, 0.5), &y, None, None),
             Error::Unsupported { .. }
         ));
         assert!(domain(
@@ -1895,12 +1890,7 @@ mod tests {
             "lambda"
         ));
         assert!(domain(
-            run(
-                &ElasticNet::new(Family::Gaussian, 1.0, 1.5),
-                &y,
-                None,
-                None
-            ),
+            run(&ElasticNet::new(Family::Gaussian, 1.0, 1.5), &y, None, None),
             "mixing"
         ));
         assert!(matches!(
@@ -1926,12 +1916,7 @@ mod tests {
             Error::Input(InputError::Empty { .. })
         ));
         assert!(matches!(
-            run(
-                &ElasticNet::new(Family::Binomial, 0.1, 0.5),
-                &y,
-                None,
-                None
-            ),
+            run(&ElasticNet::new(Family::Binomial, 0.1, 0.5), &y, None, None),
             Error::Response { .. }
         ));
         let scaled = ElasticNet {

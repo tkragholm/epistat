@@ -249,7 +249,11 @@ pub(crate) fn offset<'t>(
 ) -> Result<Option<Col<'t, f64>>, Error> {
     fn role<'n>(role: &'static str, name: &'n str, nulls: Nulls) -> Role<'n> {
         let role = Role::new(role, name);
-        if nulls == Nulls::Keep { role.keep_nulls() } else { role }
+        if nulls == Nulls::Keep {
+            role.keep_nulls()
+        } else {
+            role
+        }
     }
     match (offset, exposure) {
         (Some(_), Some(_)) => Err(Error::Invalid(
@@ -258,7 +262,10 @@ pub(crate) fn offset<'t>(
         (Some(name), None) => Ok(Some(role("offset", name, nulls).numeric(table)?)),
         (None, Some(name)) => {
             let column = role("exposure", name, nulls).numeric(table)?;
-            if let Some(row) = column.iter().position(|value| value.is_some_and(|v| v <= 0.0)) {
+            if let Some(row) = column
+                .iter()
+                .position(|value| value.is_some_and(|v| v <= 0.0))
+            {
                 return Err(InputError::InColumn {
                     name: name.to_owned(),
                     error: Box::new(InputError::Domain {

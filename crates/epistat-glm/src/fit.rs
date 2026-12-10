@@ -1029,8 +1029,8 @@ impl GlmFit {
     fn with_separation(mut self, separated: Option<Vec<usize>>) -> Self {
         if let Some(columns) = separated {
             let names = self.names();
-            let named = columns.iter().map(|&j| names[j].clone()).collect();
-            self.diagnostics = self.diagnostics.with_separation(named);
+            let separated = columns.iter().map(|&j| names[j].clone()).collect();
+            self.diagnostics = self.diagnostics.with_separation(separated);
         }
         self
     }
@@ -1097,8 +1097,8 @@ impl Glm {
                 return Err(FitError::Failed(match separated {
                     Some(columns) => {
                         let names = crate::tidy::names_of(data.names(), data.x().ncols());
-                        let named = columns.iter().map(|&j| names[j].clone()).collect();
-                        crate::error::separation_refusal(self.policy, named)
+                        let infinite = columns.iter().map(|&j| names[j].clone()).collect();
+                        crate::error::separation_refusal(self.policy, infinite)
                     }
                     None => error,
                 }));
@@ -1124,9 +1124,7 @@ impl Glm {
         fit: Option<&GlmFit>,
     ) -> Result<Option<Vec<usize>>, Error> {
         if self.ridge != 0.0 {
-            return Ok(
-                crate::separation::constant_at_bound(data, rows).then(|| vec![0]),
-            );
+            return Ok(crate::separation::constant_at_bound(data, rows).then(|| vec![0]));
         }
         if fit.is_some_and(|fit| crate::separation::certified(fit, data, rows)) {
             return Ok(None);
@@ -1149,9 +1147,10 @@ impl Glm {
     pub(crate) fn separation_rows(&self) -> Option<crate::separation::Rows> {
         use crate::separation::Rows;
         match (self.family, self.link) {
-            (Family::Binomial | Family::QuasiBinomial, Link::Logit | Link::Probit | Link::Cloglog) => {
-                Some(Rows::Binomial)
-            }
+            (
+                Family::Binomial | Family::QuasiBinomial,
+                Link::Logit | Link::Probit | Link::Cloglog,
+            ) => Some(Rows::Binomial),
             (
                 Family::Poisson | Family::QuasiPoisson | Family::NegativeBinomial { .. },
                 Link::Log,

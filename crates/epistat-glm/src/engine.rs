@@ -30,12 +30,12 @@
 
 pub use crate::between::between_within;
 pub use crate::conditional_poisson::ConditionalPoissonData;
-pub use crate::robust::RiskData;
 pub use crate::data::{
     GeeData, GeeDataBuilder, GlmData, GlmDataBuilder, MultinomData, MultinomDataBuilder,
     OrdinalData, OrdinalDataBuilder,
 };
 pub use crate::feols::{FeolsData, FeolsDataBuilder};
+pub use crate::robust::RiskData;
 pub use crate::within::{WithinData, WithinDataBuilder};
 
 use crate::nested::{Anova, AnovaTest};

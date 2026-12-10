@@ -343,7 +343,11 @@ fn read_columns<T>(
             what: "a Park test under frequency or sampling weights",
         });
     }
-    call(mu.values(), y.values(), w.as_ref().map(|w| w.values()))
+    call(
+        mu.values(),
+        y.values(),
+        w.as_ref().map(epistat_core::WeightColumn::values),
+    )
 }
 
 impl Park {

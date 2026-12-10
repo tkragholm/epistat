@@ -433,16 +433,18 @@ impl GlmFit {
         level: Level,
         reference: RobustReference,
     ) -> Result<Coefficients, Error> {
-        self.on_bound(data, |view, clusters| match self.engine_vcov(vcov, clusters)? {
-            WaldVcov::Robust(form) => {
-                self.robust_coefficients_with_data(view, None, form, level, reference)
+        self.on_bound(data, |view, clusters| {
+            match self.engine_vcov(vcov, clusters)? {
+                WaldVcov::Robust(form) => {
+                    self.robust_coefficients_with_data(view, None, form, level, reference)
+                }
+                WaldVcov::Cluster(clusters, form) => {
+                    self.robust_coefficients_with_data(view, Some(clusters), form, level, reference)
+                }
+                _ => Err(Error::Unsupported {
+                    what: "a robust table under Vcov::ModelBased",
+                }),
             }
-            WaldVcov::Cluster(clusters, form) => {
-                self.robust_coefficients_with_data(view, Some(clusters), form, level, reference)
-            }
-            _ => Err(Error::Unsupported {
-                what: "a robust table under Vcov::ModelBased",
-            }),
         })
     }
 

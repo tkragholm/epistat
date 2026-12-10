@@ -825,14 +825,15 @@ impl NegBin {
         data: &GlmData<'_>,
     ) -> Result<NegBinFit, FitError<NegBinFit, Error>> {
         if self.link == Link::Log && !self.policy.get_separation().accepts() {
-            let columns = fit
-                .glm
-                .spec()
-                .separated_columns(data, crate::separation::Rows::Count, Some(&fit.glm))?;
+            let columns = fit.glm.spec().separated_columns(
+                data,
+                crate::separation::Rows::Count,
+                Some(&fit.glm),
+            )?;
             if let Some(columns) = columns {
                 let names = fit.glm.names();
-                let named = columns.iter().map(|&j| names[j].clone()).collect();
-                fit.diagnostics = core::mem::take(&mut fit.diagnostics).with_separation(named);
+                let infinite = columns.iter().map(|&j| names[j].clone()).collect();
+                fit.diagnostics = core::mem::take(&mut fit.diagnostics).with_separation(infinite);
             }
         }
         fit.settle(self.policy)

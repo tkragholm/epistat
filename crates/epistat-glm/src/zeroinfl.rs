@@ -149,9 +149,9 @@ use rayon::prelude::*;
 
 use crate::bind::{self, Roles, Settle, settle};
 use crate::columns::{column_slices, contiguous_copy};
-use crate::separation::Rows;
 use crate::maximise::{Derivatives, newton, sum_rounding};
 use crate::negbin::{ln_gamma_difference, psi_difference, trigamma_difference};
+use crate::separation::Rows;
 use crate::{Error, Family, Glm, GlmData, GlmFit, Link};
 
 settle!(ZeroCountFit);
@@ -965,8 +965,8 @@ fn separated_names(
     ] {
         let found = crate::separation::check_rows(data, rows)?;
         if found.separated() {
-            let names = names(design, prefix);
-            named.extend(found.infinite().into_iter().map(|j| names[j].clone()));
+            let columns = names(design, prefix);
+            named.extend(found.infinite().into_iter().map(|j| columns[j].clone()));
         }
     }
     Ok((!named.is_empty()).then_some(named))
@@ -1070,8 +1070,8 @@ impl Hurdle {
         count: &GlmData<'_>,
         zero: &GlmData<'_>,
     ) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
-        crate::error::tolerance("tolerance", self.tolerance).map_err(Error::from)?;
-        crate::error::iterations("max_iterations", self.max_iterations).map_err(Error::from)?;
+        crate::error::tolerance("tolerance", self.tolerance)?;
+        crate::error::iterations("max_iterations", self.max_iterations)?;
         let checked = check_views(count, zero)?;
         let positive: Vec<f64> = checked
             .y
@@ -1253,8 +1253,8 @@ impl ZeroInfl {
         count: &GlmData<'_>,
         zero: &GlmData<'_>,
     ) -> Result<ZeroCountFit, FitError<ZeroCountFit, Error>> {
-        crate::error::tolerance("tolerance", self.tolerance).map_err(Error::from)?;
-        crate::error::iterations("max_iterations", self.max_iterations).map_err(Error::from)?;
+        crate::error::tolerance("tolerance", self.tolerance)?;
+        crate::error::iterations("max_iterations", self.max_iterations)?;
         let checked = check_views(count, zero)?;
         let is_zero: Vec<f64> = checked
             .y

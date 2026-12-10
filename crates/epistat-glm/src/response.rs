@@ -176,7 +176,7 @@ impl ResponseModel {
             .policy(options.policy)
             .fit_data(&data);
         crate::bind::finish(fit, |fit| {
-            Self::weigh(fit, complete, design, &data, &s, pi, total, options)
+            Self::weigh(fit, complete, design, &data, &s, pi, total, *options)
         })
     }
 
@@ -193,7 +193,7 @@ impl ResponseModel {
         s: &[f64],
         pi: f64,
         total: f64,
-        options: &ResponseOptions,
+        options: ResponseOptions,
     ) -> Result<Self, Error> {
         let n = complete.len();
         let r: Vec<f64> = complete.iter().map(|&c| f64::from(u8::from(c))).collect();
@@ -214,7 +214,11 @@ impl ResponseModel {
             }
             .into());
         }
-        let scale = if options.stabilisation == Stabilisation::Marginal { pi } else { 1.0 };
+        let scale = if options.stabilisation == Stabilisation::Marginal {
+            pi
+        } else {
+            1.0
+        };
         let weights: Vec<f64> = (0..n)
             .map(|i| if complete[i] { scale / p[i] } else { 0.0 })
             .collect();

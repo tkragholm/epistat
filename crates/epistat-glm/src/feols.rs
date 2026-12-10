@@ -690,12 +690,7 @@ impl Feols {
     /// # Errors
     ///
     /// As [`Feols::fit_data`], with [`Vcov::Cluster`] refused.
-    pub fn fit_owned(
-        &self,
-        x: Mat<f64>,
-        y: &[f64],
-        fe: &FixedEffects,
-    ) -> Result<FeolsFit, Error> {
+    pub fn fit_owned(&self, x: Mat<f64>, y: &[f64], fe: &FixedEffects) -> Result<FeolsFit, Error> {
         let mut fit = self.solve_owned(x, y, fe)?;
         fit.robust = self.robust(&fit, fe, None)?;
         fit.level = self.level;

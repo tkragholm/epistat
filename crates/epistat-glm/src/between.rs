@@ -101,6 +101,10 @@ impl BetweenWithinSplit {
     /// One row per row of the data kept, with the columns `<name>_between`,
     /// the mean of the row's cluster, and `<name>_within`, the deviation
     /// from it, for each column split.
+    ///
+    /// # Panics
+    ///
+    /// Never: the names are distinct and every column has the rows kept.
     #[must_use]
     pub fn to_table(&self) -> Table<'static> {
         let mut builder = Table::builder();

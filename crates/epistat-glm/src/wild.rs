@@ -364,7 +364,7 @@ impl FeolsFit {
         let model = Model {
             design: self.design(),
             weights: fe.weights(),
-            residuals: &self.residuals(),
+            residuals: self.residuals(),
             bread: self.bread(),
             beta,
             columns: self.kept_columns(),

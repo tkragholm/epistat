@@ -305,15 +305,14 @@ pub use epistat_stats::Error as StatsError;
 /// ```
 pub mod prelude {
     pub use crate::{
-        Absorb, Anova, AnovaTest, Association, BetweenWithin, BetweenWithinSplit, Brant,
-        BrantTest, ClassicPark, ClassicParkTest, ConditionalPoisson, ConditionalPoissonFit,
-        Correlation, CountDist, DispersionTest, ElasticNet, ElasticNetFit, Family, Feols,
-        FeolsFit, FixedEffects, Gee, GeeFit, GeeScale, Glm, GlmFit, Hurdle, Link, LogBinomial,
-        LogBinomialFit, Multinom, MultinomFit, NegBin, NegBinFit, NestedTest, Ordinal,
-        OrdinalFit, OrdinalLink, Overdispersion, Park, ParkTest, PenaltyFactors, Propensity,
-        PropensityWeights, QuantReg, QuantRegFit, ResponseScaling, RiskFit, RiskRegression,
-        RiskScale, RobustVariance, SandwichType, ThetaRule, Trafo, Within, WithinFit,
-        ZeroCountFit, ZeroInfl,
+        Absorb, Anova, AnovaTest, Association, BetweenWithin, BetweenWithinSplit, Brant, BrantTest,
+        ClassicPark, ClassicParkTest, ConditionalPoisson, ConditionalPoissonFit, Correlation,
+        CountDist, DispersionTest, ElasticNet, ElasticNetFit, Family, Feols, FeolsFit,
+        FixedEffects, Gee, GeeFit, GeeScale, Glm, GlmFit, Hurdle, Link, LogBinomial,
+        LogBinomialFit, Multinom, MultinomFit, NegBin, NegBinFit, NestedTest, Ordinal, OrdinalFit,
+        OrdinalLink, Overdispersion, Park, ParkTest, PenaltyFactors, Propensity, PropensityWeights,
+        QuantReg, QuantRegFit, ResponseScaling, RiskFit, RiskRegression, RiskScale, RobustVariance,
+        SandwichType, ThetaRule, Trafo, Within, WithinFit, ZeroCountFit, ZeroInfl,
     };
     pub use epistat_core::prelude::*;
     pub use epistat_linalg::design::{Factor, Knots, Spline, Terms};

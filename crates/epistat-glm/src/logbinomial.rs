@@ -168,10 +168,13 @@ impl LogBinomial {
         let kept = bind::Kept::rows(data, &roles.columns(), self.missing, counts)?;
         let bound = bind::bind(&roles, kept.table(data), kept.counts(counts))?;
         let names = bound.names();
-        bind::finish(self.fit_data(&bind::view(&bound, &names, None)?), |mut fit| {
-            kept.record(&mut fit.diagnostics);
-            Ok(fit)
-        })
+        bind::finish(
+            self.fit_data(&bind::view(&bound, &names, None)?),
+            |mut fit| {
+                kept.record(&mut fit.diagnostics);
+                Ok(fit)
+            },
+        )
     }
 
     /// Fits the model to the response of `data` on its design, the engine
