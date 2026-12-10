@@ -235,6 +235,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("censored", ROLE),
     ("censoring_strata", ROLE),
     ("centre", ALGORITHM),
+    ("change", ROLE),
     ("clustering", CHOICE),
     ("code", ROLE),
     ("coefficient_covariance", CHOICE),
@@ -438,6 +439,10 @@ const ALLOWED: &[(&str, &str)] = &[
     ("step_min", ALGORITHM),
     ("stock", CHOICE),
     ("strategies", CHOICE),
+    (
+        "strategy_terms",
+        "the terms of each strategy's model of the deviation, a list where *_terms is one Terms",
+    ),
     ("subcohort", ROLE),
     ("sum_decimals", ALGORITHM),
     ("support", CHOICE),

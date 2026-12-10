@@ -320,6 +320,7 @@ fn with_nuisance_models() -> Vec<(&'static str, &'static [Setter])> {
         epistat::matching::MatchGroups,
         epistat::survival::CloneCensorWeight,
         epistat::survival::Initiators,
+        epistat::survival::IptwKm,
     ]
 }
 
