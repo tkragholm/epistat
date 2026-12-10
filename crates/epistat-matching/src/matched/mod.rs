@@ -601,7 +601,8 @@ impl Membership {
 ///
 /// ```
 /// use epistat_matching::risk_set::{self, Options, Ratio};
-/// use epistat_matching::{DateCol, RiskSetCohort, MatchRole, Seed};
+/// use epistat_matching::{MatchRole, Seed};
+/// use epistat_matching::engine::{DateCol, RiskSetCohort};
 ///
 /// let ids = ["a", "p1", "p2", "p3"];
 /// let birth = [0_i64, 1, 2, 3];
@@ -618,14 +619,14 @@ impl Membership {
 ///
 /// // match_data(): the case weighs 1 and each of its two controls 1/2.
 /// let units = matched.unit_table();
-/// assert_eq!(units.weight, [1.0, 0.5, 0.5]);
-/// assert_eq!(units.weight_normalized, [1.0, 1.0, 1.0]);
+/// assert_eq!(units.weight(), [1.0, 0.5, 0.5]);
+/// assert_eq!(units.weight_normalized(), [1.0, 1.0, 1.0]);
 /// assert_eq!(matched.effective_sample_size(MatchRole::Control), Some(2.0));
 ///
 /// // One row per pair, with the case's index date.
 /// let pairs = matched.pair_table().expect("risk sets are pairs");
-/// assert_eq!(pairs.focal, [0, 0]);
-/// assert_eq!(pairs.index_day, Some(vec![800, 800]));
+/// assert_eq!(pairs.focal(), [0, 0]);
+/// assert_eq!(pairs.index_day(), Some(&[800, 800][..]));
 /// # Ok::<(), epistat_matching::Error>(())
 /// ```
 #[non_exhaustive]

@@ -93,7 +93,7 @@ pub struct MatchedSet {
 /// use epistat_core::Estimand;
 /// use epistat_matching::sensitivity::{self, WilcoxonDistribution};
 /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
-/// use epistat_matching::TreatmentData;
+/// use epistat_matching::engine::TreatmentData;
 ///
 /// let ids = ["a", "b", "c", "d", "e", "f"];
 /// let treated = [true, true, true, false, false, false];

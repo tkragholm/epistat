@@ -426,7 +426,8 @@ impl UnitTable {
     ///
     /// ```
     /// use epistat_matching::risk_set::{self, Options, Ratio};
-    /// use epistat_matching::{DateCol, RiskSetCohort, Seed};
+    /// use epistat_matching::Seed;
+    /// use epistat_matching::engine::{DateCol, RiskSetCohort};
     ///
     /// let ids = ["a", "p1", "p2"];
     /// let birth = [0_i64, 1, 2];

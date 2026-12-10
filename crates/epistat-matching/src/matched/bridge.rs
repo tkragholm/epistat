@@ -68,10 +68,8 @@ impl Matched {
     /// pairs. See [`Self::from_outcomes`].
     ///
     /// ```
-    /// use epistat_matching::Day;
-    /// use epistat_matching::{
-    ///     BaseRecord, MatchJob, MatchRatio, Matched, MatchRole, RoleTransitionRecord, Seed,
-    /// };
+    /// use epistat_matching::engine::{BaseRecord, MatchJob, MatchRatio, RoleTransitionRecord};
+    /// use epistat_matching::{Day, MatchRole, Matched, Seed};
     ///
     /// let day = |d| Day::civil(2010, 1, d).unwrap();
     /// // The ids in text order, so the record of `ids[i]` has the code `i`.
@@ -116,7 +114,8 @@ impl Matched {
     /// ```
     /// use epistat_core::Estimand;
     /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
-    /// use epistat_matching::{BalanceOptions, Matched, TreatmentData};
+    /// use epistat_matching::{BalanceOptions, Matched};
+    /// use epistat_matching::engine::TreatmentData;
     ///
     /// let ids = ["a", "b", "c", "d", "e", "f"];
     /// let treated = [true, true, false, false, false, false];

@@ -72,7 +72,8 @@ use crate::{CommonSupport, Constraint, Error, Matched, RiskSetCohort};
 ///
 /// ```
 /// use epistat_matching::risk_set::{self, AgeLimit, Pass, Ratio};
-/// use epistat_matching::{CaliperMissing, DateCol, Constraint, Residence, RiskSetCohort, Seed, SpellEnd};
+/// use epistat_matching::{CaliperMissing, Constraint, Seed};
+/// use epistat_matching::engine::{DateCol, Residence, RiskSetCohort, SpellEnd};
 ///
 /// // Two cases (c1, c2) and twelve others, born within a few days of each
 /// // other; days since 1970-01-01.

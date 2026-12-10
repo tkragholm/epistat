@@ -86,7 +86,8 @@ use crate::{OnMissing, views::ExactMissing};
 /// ```
 /// use epistat_core::Estimand;
 /// use epistat_matching::treatment::{self, Caliper, Method, Nearest};
-/// use epistat_matching::{MatchRole, TreatmentData};
+/// use epistat_matching::MatchRole;
+/// use epistat_matching::engine::TreatmentData;
 ///
 /// let ids: Vec<String> = (1..=12).map(|i| format!("u{i}")).collect();
 /// let treat = [true, true, true, true, false, false, false, false, false, false, false, false];

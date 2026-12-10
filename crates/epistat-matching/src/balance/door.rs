@@ -361,7 +361,8 @@ impl BalanceRow {
 /// ```
 /// use epistat_core::Estimand;
 /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
-/// use epistat_matching::{BalanceOptions, Thresholds, TreatmentData};
+/// use epistat_matching::{BalanceOptions, Thresholds};
+/// use epistat_matching::engine::TreatmentData;
 ///
 /// let ids = ["a", "b", "c", "d", "e", "f"];
 /// let treated = [true, true, false, false, false, false];
@@ -587,7 +588,8 @@ impl Matched {
     /// ```
     /// use epistat_core::Estimand;
     /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
-    /// use epistat_matching::{BalanceOptions, TreatmentData};
+    /// use epistat_matching::BalanceOptions;
+    /// use epistat_matching::engine::TreatmentData;
     ///
     /// let ids = ["a", "b", "c", "d", "e", "f"];
     /// let treated = [true, true, false, false, false, false];
@@ -1240,7 +1242,8 @@ impl Balance {
     /// ```
     /// use epistat_core::Estimand;
     /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
-    /// use epistat_matching::{BalanceOptions, Statistic, TreatmentData};
+    /// use epistat_matching::{BalanceOptions, Statistic};
+    /// use epistat_matching::engine::TreatmentData;
     ///
     /// let ids = ["a", "b", "c", "d"];
     /// let treated = [true, true, false, false];

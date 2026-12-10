@@ -406,7 +406,7 @@ impl MatchedSample {
     ///     EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
     /// };
     /// use epistat_matching::treatment::{self, Distance, Mahalanobis, Options};
-    /// use epistat_matching::TreatmentData;
+    /// use epistat_matching::engine::TreatmentData;
     /// use epistat_core::Estimand;
     ///
     /// let ids: Vec<String> = (0..8).map(|i| format!("u{i}")).collect();

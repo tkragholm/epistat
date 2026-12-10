@@ -309,7 +309,8 @@ enum Covariate {
 ///   every row carries every covariate of the cohort.
 ///
 /// ```
-/// use epistat_matching::{Cohort, CovariateRecord, CovariateRef, Day, MatchingRecord};
+/// use epistat_matching::Day;
+/// use epistat_matching::engine::{Cohort, CovariateRecord, CovariateRef, MatchingRecord};
 ///
 /// let day = |d| Day::civil(2010, 1, d).unwrap();
 /// let cohort = Cohort::builder(["a", "b"], vec![day(1), day(2)])

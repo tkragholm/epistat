@@ -190,7 +190,7 @@ impl Residence {
 /// takes cases on one date and lists each pool.
 ///
 /// ```
-/// use epistat_matching::{DateCol, Residence, RiskSetCohort, SpellEnd};
+/// use epistat_matching::engine::{DateCol, Residence, RiskSetCohort, SpellEnd};
 ///
 /// let ids = ["p1", "p2", "p3", "p4"];
 /// // Days since 1970-01-01, as a register gives them.
@@ -324,7 +324,7 @@ impl RiskSetCohort {
     /// its pairs and weight tables are read back by id through this.
     ///
     /// ```
-    /// use epistat_matching::{DateCol, RiskSetCohort};
+    /// use epistat_matching::engine::{DateCol, RiskSetCohort};
     ///
     /// let ids = ["p9", "p10", "a"];
     /// let birth = [0_i64, 1, 2];

@@ -276,7 +276,8 @@ macro_rules! impl_with_distance_config {
 /// crate's tests check that the macro forwards every method of the trait.
 ///
 /// ```
-/// use epistat_matching::{BaseRecord, Day, MatchingRecord, delegate_matching_record};
+/// use epistat_matching::{Day, delegate_matching_record};
+/// use epistat_matching::engine::{BaseRecord, MatchingRecord};
 ///
 /// struct Person {
 ///     base: BaseRecord,

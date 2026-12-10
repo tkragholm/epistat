@@ -88,7 +88,8 @@ type WithResidentConstraint<Mode, R, S, G, P> = MatchJob<
 ///
 /// ### Example (Standard)
 /// ```rust
-/// use epistat_matching::{BaseRecord, BirthDateWindowDays, Codes, Day, MatchJob, MatchRatio, Seed};
+/// use epistat_matching::{Codes, Day, Seed};
+/// use epistat_matching::engine::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio};
 ///
 /// // Records carry the codes of their ids, in the text order of the ids.
 /// let ids = ["case1", "case2", "control1", "control2", "control3"];
@@ -118,7 +119,7 @@ type WithResidentConstraint<Mode, R, S, G, P> = MatchJob<
 ///
 /// ### Example (Role-Transition)
 /// ```rust,ignore
-/// use epistat_matching::{AgeLimitYears, MatchJob, MatchRatio};
+/// use epistat_matching::engine::{AgeLimitYears, MatchJob, MatchRatio};
 ///
 /// let job = MatchJob::new_transition(&records, Seed(42))
 ///     .with_ratio(MatchRatio::new(1).expect("non-zero ratio"))

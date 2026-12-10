@@ -24,7 +24,8 @@ use epistat_core::{Col, Day};
 /// which is borrowed with its nulls.
 ///
 /// ```
-/// use epistat_matching::{Col, DateCol, Day};
+/// use epistat_matching::Day;
+/// use epistat_matching::engine::{Col, DateCol};
 ///
 /// // Days since 1970-01-01, as a register or Arrow's Date32 gives them.
 /// let diagnosis = [Some(19_782_i32), None, Some(20_000)];

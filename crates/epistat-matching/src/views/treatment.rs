@@ -21,7 +21,7 @@ use crate::role_transition::IdRanks;
 /// what it is used for comes from the options of a match.
 ///
 /// ```
-/// use epistat_matching::{ColumnKind, ExactMissing, TreatmentData};
+/// use epistat_matching::engine::{ColumnKind, ExactMissing, TreatmentData};
 ///
 /// let ids = ["NSW1", "NSW2", "PSID1", "PSID2"];
 /// let treat = [true, true, false, false];
