@@ -13,9 +13,8 @@
 //! None. Every output is a time or covariate copied from the input, a
 //! row number, or a status code, so they are compared exactly.
 
-use epistat_survival::surv2::{
-    Counting, Repeated, StatusKind, Timeline, TimelineOptions, counting,
-};
+use epistat_survival::engine::surv2::{Timeline, TimelineOptions, counting};
+use epistat_survival::surv2::{Counting, Repeated, StatusKind};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -107,19 +106,19 @@ fn counting_matches_fromtimeline() {
         let want = case.result.as_ref().unwrap();
         let got = got.unwrap_or_else(|e| panic!("{}: {e}", case.name));
         let name = &case.name;
-        assert_eq!(got.row, want.row, "{name}: row");
-        assert_eq!(got.start, want.start, "{name}: start");
-        assert_eq!(got.stop, want.stop, "{name}: stop");
-        assert_eq!(got.status, want.status, "{name}: status");
-        assert_eq!(got.istate, want.istate, "{name}: istate");
-        assert_eq!(got.covariates, want.covs, "{name}: covariates");
+        assert_eq!(got.row(), want.row, "{name}: row");
+        assert_eq!(got.start(), want.start.as_deref(), "{name}: start");
+        assert_eq!(got.stop(), want.stop, "{name}: stop");
+        assert_eq!(got.status(), want.status, "{name}: status");
+        assert_eq!(got.istate(), want.istate.as_deref(), "{name}: istate");
+        assert_eq!(got.covariates(), want.covs, "{name}: covariates");
         // The interval ends at the next observation of the same subject.
         for i in 0..got.len() {
-            let (a, b) = (got.row[i] as usize, got.stop_row[i] as usize);
+            let (a, b) = (got.row()[i] as usize, got.stop_row()[i] as usize);
             assert_eq!(case.input.id[a], case.input.id[b]);
-            assert_eq!(case.input.id[a], got.id[i]);
-            assert_eq!(case.input.time[b].to_bits(), got.stop[i].to_bits());
-            if let Some(start) = &got.start {
+            assert_eq!(case.input.id[a], got.id()[i]);
+            assert_eq!(case.input.time[b].to_bits(), got.stop()[i].to_bits());
+            if let Some(start) = &got.start() {
                 assert_eq!(case.input.time[a].to_bits(), start[i].to_bits());
             }
             assert!(case.input.time[a] < case.input.time[b]);
@@ -155,7 +154,7 @@ fn the_help_page_example() {
         )
         .unwrap()
     };
-    let of = |c: Counting| c.status.iter().map(|s| s.unwrap()).collect::<Vec<_>>();
+    let of = |c: Counting| c.status().iter().map(|s| s.unwrap()).collect::<Vec<_>>();
     assert_eq!(of(run(Repeated::Collapse)), [0, 2, 1, 2, 0, 3]);
     assert_eq!(of(run(Repeated::First)), [0, 2, 0, 0, 0, 3]);
     assert_eq!(of(run(Repeated::Events)), [1, 2, 1, 2, 2, 3]);

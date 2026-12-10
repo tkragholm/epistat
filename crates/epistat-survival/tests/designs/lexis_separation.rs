@@ -3,10 +3,12 @@
 //! other coefficients are those `glm` approaches, and data in which every
 //! piece has events fit as before.
 
-use epistat_core::Level;
-use epistat_glm::{Family, Fit, Glm, GlmData, Link};
+use epistat_core::{Concept, FitPolicy, Level};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_linalg::Mat;
-use epistat_survival::lexis::rates::{RateOptions, Rates, Unestimable, fit_rates};
+use epistat_survival::engine::lexis::{RateOptions, fit_rates};
+use epistat_survival::lexis::rates::{Rates, Unestimable};
 
 /// Pieces of `levels` groups, four of each, with the person-time and events
 /// of piece `i` in group `i % levels`. Groups listed in `empty` have no
@@ -44,7 +46,7 @@ fn glm(
     rows: &[usize],
     length: &[f64],
     events: &[f64],
-) -> Fit {
+) -> GlmFit {
     let x = Mat::from_fn(rows.len(), keep.len(), |r, j| columns[keep[j]][rows[r]]);
     let y: Vec<f64> = rows.iter().map(|&i| events[i]).collect();
     let offset: Vec<f64> = rows.iter().map(|&i| length[i].ln()).collect();
@@ -52,7 +54,10 @@ fn glm(
         .offset(&offset)
         .build()
         .unwrap();
-    Glm::new(Family::Poisson, Link::Log).fit(&data).unwrap()
+    Glm::new(Family::Poisson, Link::Log)
+        .policy(FitPolicy::strict().accept_separation())
+        .fit_data(&data)
+        .unwrap()
 }
 
 fn fit(columns: &[Vec<f64>], length: &[f64], events: &[f64]) -> Rates {
@@ -80,47 +85,50 @@ fn check(levels: usize, empty: &[usize]) {
     let (group, length, events) = pieces(levels, empty);
     let columns = treatment_columns(&group, levels);
     let rates = fit(&columns, &length, &events);
-    assert_eq!(rates.separated, empty);
+    assert_eq!(rates.separated(), empty);
     let rows: Vec<usize> = (0..group.len())
         .filter(|&i| !empty.contains(&group[i]))
         .collect();
-    assert_eq!(rates.n_used, rows.len());
-    assert_eq!(rates.n_separated, group.len() - rows.len());
+    assert_eq!(rates.n_used(), rows.len());
+    assert_eq!(rates.n_separated(), group.len() - rows.len());
     let kept: Vec<usize> = (0..levels).filter(|k| !empty.contains(k)).collect();
     let restricted = glm(&columns, &kept, &rows, &length, &events);
     let full: Vec<usize> = (0..group.len()).collect();
     let all: Vec<usize> = (0..levels).collect();
     let unrestricted = glm(&columns, &all, &full, &length, &events);
-    assert!(unrestricted.converged);
+    assert!(unrestricted.converged());
 
-    let v = &restricted.covariance;
+    let v = &restricted.covariance();
     let mut s = vec![0.0; kept.len()];
     for i in (0..group.len()).filter(|i| !rows.contains(i)) {
         for (a, &k) in kept.iter().enumerate() {
-            s[a] += columns[k][i] * unrestricted.fitted[i];
+            s[a] += columns[k][i] * unrestricted.fitted()[i];
         }
     }
     for (a, &k) in kept.iter().enumerate() {
-        let got = rates.fit.coefficients[k].unwrap();
-        let alone = restricted.coefficients[a].unwrap();
+        let got = rates.fit().estimates()[k].unwrap();
+        let alone = restricted.estimates()[a].unwrap();
         assert_eq!(got.to_bits(), alone.to_bits(), "column {k}");
         let shift: f64 = (0..kept.len()).map(|b| v.get(a, b).unwrap() * s[b]).sum();
         let se = v.get(a, a).unwrap().sqrt();
-        let deviance = restricted.deviance.abs().max(unrestricted.deviance.abs());
+        let deviance = restricted
+            .deviance()
+            .abs()
+            .max(unrestricted.deviance().abs());
         let bound = 2.0 * shift.abs() + (1e-8 * (deviance + 0.1)).sqrt() * se;
-        let r = unrestricted.coefficients[k].unwrap();
+        let r = unrestricted.estimates()[k].unwrap();
         assert!((got - r).abs() <= bound, "column {k}: {got} {r} {bound}");
     }
     for &k in empty {
-        assert!(rates.fit.coefficients[k].is_none());
-        assert!(rates.fit.covariance.get(k, k).is_none());
+        assert!(rates.fit().estimates()[k].is_none());
+        assert!(rates.fit().covariance().get(k, k).is_none());
         assert_eq!(
             rates.unestimable(k),
             Some(Unestimable::Separated { column: k })
         );
         // R stops far out, with a rate ratio near 0 and limits 0 and a large
         // number.
-        assert!(unrestricted.coefficients[k].unwrap() < -15.0);
+        assert!(unrestricted.estimates()[k].unwrap() < -15.0);
     }
 
     // The rate ratio of each group against the first: those without events
@@ -132,18 +140,18 @@ fn check(levels: usize, empty: &[usize]) {
     let ratios = rates.ci_exp(&refs, Level::default()).unwrap();
     for (r, k) in (1..levels).enumerate() {
         if empty.contains(&k) {
-            assert!(ratios[r].estimate.is_none() && ratios[r].lower.is_none());
+            assert!(ratios[r].estimate().is_none() && ratios[r].lower().is_none());
             assert_eq!(
-                ratios[r].unestimable,
+                ratios[r].unestimable(),
                 Some(Unestimable::Separated { column: k })
             );
         } else {
             let a = kept.iter().position(|&j| j == k).unwrap();
             assert_eq!(
-                ratios[r].estimate.unwrap().to_bits(),
-                restricted.coefficients[a].unwrap().exp().to_bits()
+                ratios[r].estimate().unwrap().to_bits(),
+                restricted.estimates()[a].unwrap().exp().to_bits()
             );
-            assert!(ratios[r].unestimable.is_none());
+            assert!(ratios[r].unestimable().is_none());
         }
     }
 }
@@ -166,19 +174,22 @@ fn events_in_every_group_fit_as_glm() {
     let (group, length, events) = pieces(levels, &[]);
     let columns = treatment_columns(&group, levels);
     let rates = fit(&columns, &length, &events);
-    assert_eq!(rates.separated, Vec::<usize>::new());
-    assert_eq!(rates.n_separated, 0);
+    assert_eq!(rates.separated(), Vec::<usize>::new());
+    assert_eq!(rates.n_separated(), 0);
     let all: Vec<usize> = (0..levels).collect();
     let rows: Vec<usize> = (0..group.len()).collect();
     let direct = glm(&columns, &all, &rows, &length, &events);
     for k in 0..levels {
         assert_eq!(
-            rates.fit.coefficients[k].unwrap().to_bits(),
-            direct.coefficients[k].unwrap().to_bits()
+            rates.fit().estimates()[k].unwrap().to_bits(),
+            direct.estimates()[k].unwrap().to_bits()
         );
         assert!(rates.unestimable(k).is_none());
     }
-    assert_eq!(rates.fit.deviance.to_bits(), direct.deviance.to_bits());
+    assert_eq!(
+        rates.fit().deviance().to_bits(),
+        direct.deviance().to_bits()
+    );
 }
 
 /// A column that changes sign on the pieces without events is not separated
@@ -203,14 +214,14 @@ fn a_column_one_sided_on_the_remaining_pieces_is_separated_next() {
         group.iter().map(|&g| f64::from(g == 1)).collect(),
     ];
     let rates = fit(&columns, &length, &events);
-    assert_eq!(rates.separated, [1, 2]);
-    assert_eq!(rates.n_used, 4);
-    assert_eq!(rates.n_separated, 8);
+    assert_eq!(rates.separated(), [1, 2]);
+    assert_eq!(rates.n_used(), 4);
+    assert_eq!(rates.n_separated(), 8);
     let rows: Vec<usize> = (0..group.len()).filter(|&i| group[i] == 0).collect();
     let alone = glm(&columns, &[0], &rows, &length, &events);
     assert_eq!(
-        rates.fit.coefficients[0].unwrap().to_bits(),
-        alone.coefficients[0].unwrap().to_bits()
+        rates.fit().estimates()[0].unwrap().to_bits(),
+        alone.estimates()[0].unwrap().to_bits()
     );
 }
 
@@ -221,8 +232,9 @@ fn no_events_at_all_is_an_error() {
     let columns = treatment_columns(&group, 2);
     let refs: Vec<&[f64]> = columns.iter().map(Vec::as_slice).collect();
     let error = fit_rates(&length, &events, &refs, &RateOptions::default()).unwrap_err();
-    assert_eq!(
-        epistat_core::Classify::code(&error),
-        "survival.no_information"
+    assert!(
+        matches!(error, epistat_survival::Error::NoInformation(_)),
+        "{error}"
     );
+    assert_eq!(epistat_core::Classify::code(&error), Concept::Undefined);
 }

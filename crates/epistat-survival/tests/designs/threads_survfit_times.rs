@@ -7,13 +7,14 @@
 )]
 
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::survfit::{ReadOptions, SurvfitOptions, estimate};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::survfit::ReadOptions;
+use epistat_survival::{Surv, Survfit};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]
 fn reading_does_not_depend_on_the_number_of_threads() {
-    let mut rng = Stream::seeded(41);
+    let mut rng = Stream::seeded(epistat_core::Seed(41));
     let n = 3001;
     let stop: Vec<f64> = (0..n)
         .map(|_| 0.1 + (rng.exp1() * 40.0).floor() / 10.0)
@@ -26,40 +27,36 @@ fn reading_does_not_depend_on_the_number_of_threads() {
         for sum in [None, Some(false)] {
             assert_same_on_pools(&POOLS, || {
                 let data = SurvData::builder(&stop, &status)
-                    .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+                    .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
                     .build()
                     .unwrap();
-                let fit = estimate(&data, Some(&stratum), &SurvfitOptions::default()).unwrap();
+                let fit = Survfit::new(Surv::engine())
+                    .fit_data(&data, Some(&stratum))
+                    .unwrap();
                 let mut out = Vec::new();
                 for c in fit
-                    .at(
-                        &times,
-                        &ReadOptions {
-                            extend,
-                            sum,
-                            ..Default::default()
-                        },
-                    )
+                    .curves()
+                    .at(&times, &ReadOptions { extend, sum })
                     .unwrap()
                 {
                     for column in [
-                        &c.time,
-                        &c.n_risk,
-                        &c.n_event,
-                        &c.n_censor,
-                        &c.surv,
-                        &c.cumhaz,
-                        &c.se_cumhaz
+                        c.time(),
+                        c.n_risk(),
+                        c.n_event(),
+                        c.n_censor(),
+                        c.surv(),
+                        c.cumhaz(),
+                        &c.se_cumhaz()
                             .iter()
                             .map(|v| v.unwrap_or(f64::NAN))
-                            .collect::<Vec<f64>>(),
+                            .collect::<Vec<f64>>()[..],
                     ] {
                         out.extend_from_slice(column);
                     }
-                    for column in [&c.se, &c.lower, &c.upper] {
+                    for column in [c.se(), c.lower(), c.upper()] {
                         out.extend(column.iter().copied().map(absent));
                     }
-                    for column in [&c.count_risk, &c.count_event, &c.count_censor] {
+                    for column in [c.count_risk(), c.count_event(), c.count_censor()] {
                         out.extend(column.iter().map(|&v| f64::from(v)));
                     }
                 }

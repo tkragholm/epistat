@@ -10,9 +10,10 @@
 //! of the case, which is the tolerance used.
 
 use epistat_survival::Level;
-use epistat_survival::SurvData;
-use epistat_survival::lexis::rates::{RateOptions, fit_rates};
-use epistat_survival::lexis::{Lexis, LexisOptions, TimeScale};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::lexis::{LexisOptions, TimeScale};
+use epistat_survival::engine::lexis::{RateOptions, fit_rates};
+use epistat_survival::lexis::Lexis;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -93,15 +94,7 @@ fn run(case: &Case, breaks: &[Vec<f64>], crop: bool) -> Lexis {
             breaks: b,
         })
         .collect();
-    epistat_survival::lexis::expand(
-        &data,
-        &scales,
-        &LexisOptions {
-            crop,
-            ..Default::default()
-        },
-    )
-    .unwrap()
+    epistat_survival::engine::lexis::expand(&data, &scales, &LexisOptions { crop }).unwrap()
 }
 
 /// Worst deviation over the entries and lengths, in units of the tolerance.
@@ -109,16 +102,16 @@ fn compare(case: &Case, got: &Lexis, want: &Pieces, breaks: &[Vec<f64>], exact: 
     let what = &case.name;
     // R drops the rows of duration 0, which give one piece of length 0 here.
     let kept: Vec<usize> = (0..got.len())
-        .filter(|&i| case.dur[got.row[i] as usize] > 0.0)
+        .filter(|&i| case.dur[got.row()[i] as usize] > 0.0)
         .collect();
     assert_eq!(kept.len(), want.row.len(), "{what}: pieces");
     assert_eq!(
-        kept.iter().map(|&i| got.row[i] + 1).collect::<Vec<_>>(),
+        kept.iter().map(|&i| got.row()[i] + 1).collect::<Vec<_>>(),
         want.row,
         "{what}: rows"
     );
     assert_eq!(
-        kept.iter().map(|&i| got.status[i]).collect::<Vec<_>>(),
+        kept.iter().map(|&i| got.status()[i]).collect::<Vec<_>>(),
         want.status,
         "{what}: status"
     );
@@ -138,26 +131,27 @@ fn compare(case: &Case, got: &Lexis, want: &Pieces, breaks: &[Vec<f64>], exact: 
     for (w, &i) in kept.iter().enumerate() {
         if exact {
             assert_eq!(
-                got.length[i].to_bits(),
+                got.length()[i].to_bits(),
                 want.dur[w].to_bits(),
                 "{what}: length {i}"
             );
         } else {
-            worst = worst.max((got.length[i] - want.dur[w]).abs() / tol);
+            worst = worst.max((got.length()[i] - want.dur[w]).abs() / tol);
         }
         for (j, b) in breaks.iter().enumerate() {
             if exact {
                 assert_eq!(
-                    got.entry[j][i].to_bits(),
+                    got.entry()[j][i].to_bits(),
                     want.entry[j][w].to_bits(),
                     "{what}: entry {i}"
                 );
             } else {
-                worst = worst.max((got.entry[j][i] - want.entry[j][w]).abs() / tol);
+                worst = worst.max((got.entry()[j][i] - want.entry[j][w]).abs() / tol);
             }
             let cell = b.iter().filter(|&&c| c <= want.entry[j][w] + 1e-9).count();
             assert_eq!(
-                got.interval[j][i] as usize, cell,
+                got.interval()[j][i] as usize,
+                cell,
                 "{what}: interval {i} scale {j}"
             );
         }
@@ -207,14 +201,14 @@ fn a_short_last_piece_is_kept() {
         assert_eq!(pieces.status, vec![1, 0, 1]);
     }
     let got = run(case, &case.breaks, false);
-    assert_eq!(got.row, vec![0, 0, 1, 1]);
-    assert_eq!(got.status, vec![0, 1, 0, 1]);
-    assert_eq!(f64::to_bits(got.length[0]), f64::to_bits(5.0));
+    assert_eq!(got.row(), vec![0, 0, 1, 1]);
+    assert_eq!(got.status(), vec![0, 1, 0, 1]);
+    assert_eq!(f64::to_bits(got.length()[0]), f64::to_bits(5.0));
     assert_eq!(
-        f64::to_bits(got.length[1]),
+        f64::to_bits(got.length()[1]),
         f64::to_bits((5.0 + 1e-9) - 5.0)
     );
-    assert!((got.length[1] - 1e-9).abs() < 1e-15);
+    assert!((got.length()[1] - 1e-9).abs() < 1e-15);
 }
 
 #[test]
@@ -222,8 +216,8 @@ fn rates_match_glm_and_ci() {
     let r = reference().rates;
     let columns: Vec<&[f64]> = r.columns.iter().map(Vec::as_slice).collect();
     let fit = fit_rates(&r.length, &r.events, &columns, &RateOptions::default()).unwrap();
-    assert_eq!(fit.n_zero_length, 0);
-    assert_eq!(fit.fit.iterations, r.iterations);
+    assert_eq!(fit.n_zero_length(), 0);
+    assert_eq!(fit.fit().iterations(), r.iterations);
     // The condition number of X'WX is below 1e4 for this design, and the
     // fits run the same iterations from the same start, so the difference is
     // that of the solves: n * kappa * eps.
@@ -235,26 +229,26 @@ fn rates_match_glm_and_ci() {
         worst = worst.max((got - want).abs() / (tol * want.abs().max(1.0)));
     };
     for j in 0..p {
-        check(fit.fit.coefficients[j].unwrap(), r.coefficients[j]);
+        check(fit.fit().estimates()[j].unwrap(), r.coefficients[j]);
         for k in 0..p {
-            check(fit.fit.covariance.get(j, k).unwrap(), r.vcov[j * p + k]);
+            check(fit.fit().covariance().get(j, k).unwrap(), r.vcov[j * p + k]);
         }
     }
-    check(fit.fit.deviance, r.deviance);
+    check(fit.fit().deviance(), r.deviance);
     let contrasts: Vec<&[f64]> = r.ctr.iter().map(Vec::as_slice).collect();
     let lin = fit.ci_lin(&contrasts, Level::alpha(0.05).unwrap()).unwrap();
     let exp = fit.ci_exp(&contrasts, Level::alpha(0.05).unwrap()).unwrap();
     for (i, (l, e)) in lin.iter().zip(&exp).enumerate() {
         let want = &r.ci_lin[i];
-        check(l.estimate.unwrap(), want[0]);
-        check(l.se.unwrap(), want[1]);
-        check(l.lower.unwrap(), want[2]);
-        check(l.upper.unwrap(), want[3]);
-        check(l.p_value.unwrap(), want[4]);
+        check(l.estimate().unwrap(), want[0]);
+        check(l.se().unwrap(), want[1]);
+        check(l.lower().unwrap(), want[2]);
+        check(l.upper().unwrap(), want[3]);
+        check(l.p_value().unwrap(), want[4]);
         let want = &r.ci_exp[i];
-        check(e.estimate.unwrap(), want[0]);
-        check(e.lower.unwrap(), want[1]);
-        check(e.upper.unwrap(), want[2]);
+        check(e.estimate().unwrap(), want[0]);
+        check(e.lower().unwrap(), want[1]);
+        check(e.upper().unwrap(), want[2]);
     }
     println!("rates: worst deviation {worst:.3} tolerances (tolerance {tol:e})");
     assert!(worst <= 1.0, "deviation {worst} tolerances");

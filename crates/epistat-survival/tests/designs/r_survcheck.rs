@@ -2,7 +2,7 @@
 //! its rows and subjects, every transition count and the resolved state of
 //! every row, exactly.
 
-use epistat_survival::SurvData;
+use epistat_survival::engine::SurvData;
 use epistat_survival::survcheck::Flagged;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -65,7 +65,7 @@ fn assert_flag(case: &str, name: &str, got: &Flagged, expected: &Flag, sorted_id
     assert_eq!(got.count(), expected.count, "{case}: {name} count");
     // R counts rows from 1.
     let rows: Vec<u32> = expected.rows.iter().map(|r| r - 1).collect();
-    assert_eq!(got.rows, rows, "{case}: {name} rows");
+    assert_eq!(got.rows(), rows, "{case}: {name} rows");
     // R lists the ids in order of first appearance, this crate by code.
     let mut ids: Vec<u32> = expected
         .ids
@@ -81,7 +81,7 @@ fn assert_flag(case: &str, name: &str, got: &Flagged, expected: &Flag, sorted_id
         })
         .collect();
     ids.sort_unstable();
-    assert_eq!(got.ids, ids, "{case}: {name} ids");
+    assert_eq!(got.ids(), ids, "{case}: {name} ids");
 }
 
 #[test]
@@ -99,22 +99,28 @@ fn every_case_matches_survcheck_exactly() {
             .n_codes(case.k)
             .id(&id);
         if let Some(start) = &case.start {
-            builder = builder.start(start);
+            builder = builder.entry(start);
         }
         if let Some(istate) = &case.istate {
             builder = builder.istate(istate);
         }
         let data = builder.build().unwrap();
-        let got = epistat_survival::survcheck::check(&data).unwrap();
+        let got = epistat_survival::engine::survcheck::check(&data).unwrap();
         let name = case.name.as_str();
-        assert_flag(name, "overlap", &got.overlap, &case.overlap, &sorted_ids);
-        assert_flag(name, "gap", &got.gap, &case.gap, &sorted_ids);
-        assert_flag(name, "jump", &got.jump, &case.jump, &sorted_ids);
-        assert_flag(name, "teleport", &got.teleport, &case.teleport, &sorted_ids);
+        assert_flag(name, "overlap", got.overlap(), &case.overlap, &sorted_ids);
+        assert_flag(name, "gap", got.gap(), &case.gap, &sorted_ids);
+        assert_flag(name, "jump", got.jump(), &case.jump, &sorted_ids);
+        assert_flag(
+            name,
+            "teleport",
+            got.teleport(),
+            &case.teleport,
+            &sorted_ids,
+        );
         for (total, flag) in
             flagged
                 .iter_mut()
-                .zip([&got.overlap, &got.gap, &got.jump, &got.teleport])
+                .zip([&got.overlap(), &got.gap(), &got.jump(), &got.teleport()])
         {
             *total += flag.count();
         }
@@ -127,12 +133,12 @@ fn every_case_matches_survcheck_exactly() {
             .collect();
         expected.sort_unstable();
         let found: Vec<(u32, u32, usize)> = got
-            .transitions
+            .transitions()
             .iter()
-            .map(|t| (t.from, t.to, t.count))
+            .map(|t| (t.from(), t.to(), t.count()))
             .collect();
         assert_eq!(found, expected, "{name}: transitions");
-        assert_eq!(got.istate, case.resolved, "{name}: resolved istate");
+        assert_eq!(got.istate(), case.resolved, "{name}: resolved istate");
     }
     // Every flag is exercised by the reference.
     assert!(flagged.iter().all(|&count| count > 0), "{flagged:?}");

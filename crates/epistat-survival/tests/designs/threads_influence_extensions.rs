@@ -8,22 +8,26 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
+use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::absrisk::{CauseSpecificCox, CscOptions, NewRows, RiskOptions, SurvType};
-use epistat_survival::cox::{self, CoxOptions};
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, StandardiseOptions, Standardised,
-};
+use epistat_survival::absrisk::{CauseSpecificCox, NewRows, SurvType};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
+use epistat_survival::engine::standardise::StandardiseOptions;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, Standardised};
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn flat(out: &Standardised) -> Vec<f64> {
-    let mut all: Vec<f64> = out.risk.iter().map(|v| v.unwrap_or(-1.0)).collect();
-    for table in [&out.se, &out.lower, &out.upper].into_iter().flatten() {
+    let mut all: Vec<f64> = out.risk().iter().map(|v| v.unwrap_or(-1.0)).collect();
+    for table in [&out.se(), &out.lower(), &out.upper()]
+        .into_iter()
+        .flatten()
+    {
         all.extend(table.iter().map(|v| v.unwrap_or(-1.0)));
     }
-    for matrix in out.covariance.iter().flatten() {
+    for matrix in out.covariance().into_iter().flatten() {
         all.extend(matrix.as_slice().iter().map(|v| v.unwrap_or(-1.0)));
     }
     all
@@ -32,7 +36,7 @@ fn flat(out: &Standardised) -> Vec<f64> {
 #[test]
 fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
     let n = 1103;
-    let mut rng = Stream::seeded(78);
+    let mut rng = Stream::seeded(epistat_core::Seed(78));
     let (mut stop, mut start, mut status) = (Vec::new(), Vec::new(), Vec::new());
     let (mut stratum, mut weight, mut offset, mut cols) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -67,9 +71,9 @@ fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
     let times = [0.5, 2.0, 4.0, 5.5];
     let data = SurvData::builder(&stop, &status)
         .n_codes(2)
-        .stratum(&stratum)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .start(&start)
+        .strata(&stratum)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .entry(&start)
         .offset(&offset)
         .build()
         .unwrap();
@@ -78,16 +82,13 @@ fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
         ExposureLevel::single(Counterfactual::Columns(&two)),
     ];
     let std_err = StandardiseOptions {
-        se: true,
+        se: StandardErrors::Compute,
         ..StandardiseOptions::default()
     };
     assert_same_on_pools(&POOLS, || {
-        let options = CoxOptions {
-            cause: Some(1),
-            ..CoxOptions::default()
-        };
-        let fit = cox::fit(&data, x.as_ref(), &options).unwrap();
-        let out = epistat_survival::standardise::cox(
+        let options = Cox::new(Surv::engine()).cause(1);
+        let fit = options.fit_data(&data, x.as_ref()).unwrap();
+        let out = epistat_survival::engine::standardise::cox(
             &data,
             x.as_ref(),
             &fit,
@@ -109,7 +110,7 @@ fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
             ..CscOptions::default()
         };
         let model = CauseSpecificCox::fit(&data, &designs, &csc).unwrap();
-        let out = epistat_survival::standardise::cause_specific(
+        let out = epistat_survival::engine::standardise::cause_specific(
             &data,
             &designs,
             model.fits(),
@@ -128,7 +129,7 @@ fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
             ..CscOptions::default()
         };
         let model = CauseSpecificCox::fit(&data, &designs, &csc).unwrap();
-        let out = epistat_survival::standardise::cause_specific(
+        let out = epistat_survival::engine::standardise::cause_specific(
             &data,
             &designs,
             model.fits(),
@@ -160,13 +161,13 @@ fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
                 &times,
                 1,
                 &RiskOptions {
-                    se: true,
+                    se: StandardErrors::Compute,
                     ..RiskOptions::default()
                 },
             )
             .unwrap();
-        let mut all: Vec<f64> = out.risk.iter().map(|v| v.unwrap_or(-1.0)).collect();
-        all.extend(out.se.unwrap().iter().map(|v| v.unwrap_or(-1.0)));
+        let mut all: Vec<f64> = out.risk().iter().map(|v| v.unwrap_or(-1.0)).collect();
+        all.extend(out.se().unwrap().iter().map(|v| v.unwrap_or(-1.0)));
         all
     });
 }

@@ -35,10 +35,12 @@
 //! file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test --test designs study_path:: -- --nocapture`.
 
+use epistat_core::Test;
 use epistat_linalg::MatRef;
-use epistat_survival::cox::{self, ChiSquareTest, CoxModelFit, CoxOptions, Ties};
-use epistat_survival::fine_gray::{self, FineGrayOptions};
-use epistat_survival::{Covariance, SurvData};
+use epistat_survival::Covariance;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvData;
+use epistat_survival::{Cox, CoxTies, FineGray, Surv};
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 const N_ROWS: usize = 6_000;
@@ -134,19 +136,24 @@ impl Hash {
         self.options(covariance.as_slice());
     }
 
-    fn test(&mut self, test: Option<ChiSquareTest>) {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the degrees of freedom are a whole number of columns"
+    )]
+    fn test(&mut self, test: Option<Test>) {
         match test {
             Some(t) => {
-                self.o(Some(t.statistic));
-                self.n(t.df);
-                self.o(Some(t.p_value));
+                self.o(t.statistic());
+                self.n(t.df().unwrap() as usize);
+                self.o(t.p_value());
             }
             None => self.o(None),
         }
     }
 
     fn fit(&mut self, fit: &CoxModelFit) {
-        self.options(fit.coefficients());
+        self.options(fit.estimates());
         self.options(fit.se(epistat_core::VarianceKind::ModelBased).unwrap());
         self.covariance(fit.vcov(epistat_core::VarianceKind::ModelBased).unwrap());
         match (
@@ -164,11 +171,11 @@ impl Hash {
         self.o(fit.null_log_likelihood());
         let tests = &fit.tests();
         for test in [
-            tests.wald,
-            tests.robust_wald,
-            tests.score,
-            tests.robust_score,
-            tests.likelihood_ratio,
+            tests.wald(),
+            tests.robust_wald(),
+            tests.score(),
+            tests.robust_score(),
+            tests.likelihood_ratio(),
         ] {
             self.test(test);
         }
@@ -205,22 +212,17 @@ fn cause_specific(f: &Frame, keep: &[usize], clustered: bool, stratified: bool) 
     let weight: Vec<f64> = keep.iter().map(|&i| f.weight[i]).collect();
     let family: Vec<u32> = keep.iter().map(|&i| f.family[i]).collect();
     let mut builder = SurvData::builder(&stop, &status)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap());
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap());
     if stratified {
-        builder = builder.stratum(&family);
+        builder = builder.strata(&family);
     }
     if clustered {
         builder = builder.cluster(&family);
     }
-    cox::fit(
-        &builder.build().expect("valid data"),
-        column(&x),
-        &CoxOptions {
-            ties: Ties::Efron,
-            ..CoxOptions::default()
-        },
-    )
-    .expect("the fit succeeds")
+    Cox::new(Surv::engine())
+        .ties(CoxTies::Efron)
+        .fit_data(&builder.build().expect("valid data"), column(&x))
+        .expect("the fit succeeds")
 }
 
 /// `fit_fine_gray` with the outcome as the cause and death as the competing
@@ -228,19 +230,14 @@ fn cause_specific(f: &Frame, keep: &[usize], clustered: bool, stratified: bool) 
 fn subdistribution(f: &Frame, clustered: bool) -> CoxModelFit {
     let mut builder = SurvData::builder(&f.time, &f.event)
         .n_codes(2)
-        .case_weights(epistat_survival::CaseWeights::new(&f.weight).unwrap());
+        .weights(epistat_survival::CaseWeights::new(&f.weight).unwrap());
     if clustered {
         builder = builder.cluster(&f.family);
     }
-    fine_gray::fit(
-        &builder.build().expect("valid data"),
-        column(&f.exposed),
-        &FineGrayOptions {
-            ties: Ties::Efron,
-            ..FineGrayOptions::new(OUTCOME.unsigned_abs())
-        },
-    )
-    .expect("the fit succeeds")
+    FineGray::new(Surv::engine(), OUTCOME.unsigned_abs())
+        .ties(CoxTies::Efron)
+        .fit_data(&builder.build().expect("valid data"), column(&f.exposed))
+        .expect("the fit succeeds")
 }
 
 /// The rows of the families with an exposed and an unexposed member.

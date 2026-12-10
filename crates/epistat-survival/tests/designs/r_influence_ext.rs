@@ -30,13 +30,16 @@
     reason = "row counts and codes are small"
 )]
 
+use epistat_core::StandardErrors;
 use epistat_linalg::{Mat, Side};
-use epistat_survival::SurvData;
-use epistat_survival::absrisk::{CscOptions, SurvType};
-use epistat_survival::cox::{self, CoxModelFit, CoxOptions, Ties};
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, InfluenceForm, StandardiseOptions, Standardised,
-};
+use epistat_survival::absrisk::EventFree;
+use epistat_survival::absrisk::SurvType;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::absrisk::CscOptions;
+use epistat_survival::engine::standardise::StandardiseOptions;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm, Standardised};
+use epistat_survival::{Cox, CoxTies, Surv};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -150,16 +153,16 @@ fn run_case(case: &Case, std_err: bool, influence: InfluenceForm) -> Standardise
     let n_codes = *case.status.iter().max().unwrap() as u32;
     let mut builder = SurvData::builder(&case.time, &case.status)
         .n_codes(n_codes)
-        .start(&case.start);
+        .entry(&case.start);
     if let Some(stratum) = &case.stratum {
-        builder = builder.stratum(stratum);
+        builder = builder.strata(stratum);
     }
     if let Some(offset) = &case.offset {
         builder = builder.offset(offset);
     }
     let data = builder.build().unwrap();
     let any: Vec<i32> = case.status.iter().map(|&s| i32::from(s != 0)).collect();
-    let mut any_builder = SurvData::builder(&case.time, &any).start(&case.start);
+    let mut any_builder = SurvData::builder(&case.time, &any).entry(&case.start);
     if let Some(offset) = &case.offset {
         any_builder = any_builder.offset(offset);
     }
@@ -169,19 +172,16 @@ fn run_case(case: &Case, std_err: bool, influence: InfluenceForm) -> Standardise
     let survival_type = case.kind == "csc_survival";
     let mut fits: Vec<CoxModelFit> = Vec::new();
     for (m, design) in refs.iter().enumerate() {
-        let options = CoxOptions {
-            ties: Ties::Efron,
-            cause: match (case.kind.as_str(), m) {
-                ("csc", m) => Some(m as u32 + 1),
-                ("cox", _) | ("csc_survival", 0) => Some(1),
-                _ => None,
-            },
-            ..CoxOptions::default()
+        let options = Cox::new(Surv::engine()).ties(CoxTies::Efron);
+        let options = match (case.kind.as_str(), m) {
+            ("csc", m) => options.cause(m as u32 + 1),
+            ("cox", _) | ("csc_survival", 0) => options.cause(1),
+            _ => options,
         };
         let fit = if survival_type && m == 1 {
-            cox::fit(&any_data, *design, &options).unwrap()
+            options.fit_data(&any_data, *design).unwrap()
         } else {
-            cox::fit(&data, *design, &options).unwrap()
+            options.fit_data(&data, *design).unwrap()
         };
         let p = case.coefficients[m].len();
         let covariance = epistat_survival::Covariance::new(
@@ -206,17 +206,22 @@ fn run_case(case: &Case, std_err: bool, influence: InfluenceForm) -> Standardise
         })
         .collect();
     let opts = StandardiseOptions {
-        se: std_err,
-        product_limit: case.product_limit.unwrap_or(true),
+        se: if std_err {
+            StandardErrors::Compute
+        } else {
+            StandardErrors::None
+        },
+        product_limit: if case.product_limit.unwrap_or(true) {
+            EventFree::ProductLimit
+        } else {
+            EventFree::Exponential
+        },
         influence,
         ..StandardiseOptions::default()
     };
     if case.kind == "cox" {
-        let options = CoxOptions {
-            cause: Some(1),
-            ..CoxOptions::default()
-        };
-        epistat_survival::standardise::cox(
+        let options = Cox::new(Surv::engine()).cause(1);
+        epistat_survival::engine::standardise::cox(
             &data,
             refs[0],
             &fits[0],
@@ -227,7 +232,7 @@ fn run_case(case: &Case, std_err: bool, influence: InfluenceForm) -> Standardise
         )
         .unwrap()
     } else {
-        epistat_survival::standardise::cause_specific(
+        epistat_survival::engine::standardise::cause_specific(
             &data,
             &refs,
             &fits,
@@ -278,27 +283,21 @@ fn standardised_risks_match_r() {
         {
             let exact = run_case(case, true, InfluenceForm::Exact);
             let (mut gap, mut gap_cov) = (0.0f64, 0.0f64);
-            for (a, b) in out
-                .se
-                .as_ref()
-                .unwrap()
-                .iter()
-                .zip(exact.se.as_ref().unwrap())
-            {
+            for (a, b) in out.se().unwrap().iter().zip(exact.se().unwrap()) {
                 let (a, b) = (a.unwrap(), b.unwrap());
                 if a > 0.0 {
                     gap = gap.max((a - b).abs() / a);
                 }
             }
             for (a, b) in out
-                .covariance
+                .covariance()
                 .as_ref()
                 .unwrap()
                 .iter()
                 .flat_map(epistat_survival::Covariance::as_slice)
                 .zip(
                     exact
-                        .covariance
+                        .covariance()
                         .as_ref()
                         .unwrap()
                         .iter()
@@ -311,7 +310,8 @@ fn standardised_risks_match_r() {
                 }
             }
             assert_eq!(
-                out.risk, exact.risk,
+                out.risk(),
+                exact.risk(),
                 "{name}: the form does not move the risk"
             );
             eprintln!(
@@ -358,7 +358,7 @@ fn standardised_risks_match_r() {
         };
         for row in &case.ate.mean {
             let (l, k) = (level_of(&row.treatment), k_of(row.time));
-            let f = out.risk[l * t + k].unwrap();
+            let f = out.risk()[l * t + k].unwrap();
             worst.put(
                 &format!("{name} risk"),
                 (f - row.estimate).abs(),
@@ -367,11 +367,11 @@ fn standardised_risks_match_r() {
             if tied {
                 continue;
             }
-            let se = out.se.as_ref().unwrap()[l * t + k].unwrap();
+            let se = out.se().as_ref().unwrap()[l * t + k].unwrap();
             worst.put(&format!("{name} se"), (se - row.se).abs(), b_se * row.se);
             let (lo, up) = (
-                out.lower.as_ref().unwrap()[l * t + k].unwrap(),
-                out.upper.as_ref().unwrap()[l * t + k].unwrap(),
+                out.lower().as_ref().unwrap()[l * t + k].unwrap(),
+                out.upper().as_ref().unwrap()[l * t + k].unwrap(),
             );
             let bl = b_risk * row.estimate + 2.0 * 1.96 * b_se * row.se;
             worst.put(&format!("{name} lower"), (lo - row.lower).abs(), bl);
@@ -381,7 +381,7 @@ fn standardised_risks_match_r() {
             let mut gap_rr = 0.0f64;
             for row in &case.ate.mean {
                 let (l, k) = (level_of(&row.treatment), k_of(row.time));
-                let se = out.se.as_ref().unwrap()[l * t + k].unwrap();
+                let se = out.se().as_ref().unwrap()[l * t + k].unwrap();
                 // The derivative of the estimate, from refitted weights in R.
                 let reference = numeric.se[l][k];
                 worst.put(
@@ -403,7 +403,7 @@ fn standardised_risks_match_r() {
             let mut gap = 0.0f64;
             for row in &case.ate.mean {
                 let (l, k) = (level_of(&row.treatment), k_of(row.time));
-                let se = out.se.as_ref().unwrap()[l * t + k].unwrap();
+                let se = out.se().as_ref().unwrap()[l * t + k].unwrap();
                 gap = gap.max((se - row.se).abs() / row.se);
             }
             eprintln!(
@@ -415,13 +415,16 @@ fn standardised_risks_match_r() {
                 let (a, b, k) = (level_of(&row.a), level_of(&row.b), k_of(row.time));
                 let c = out.contrast(b, a).unwrap();
                 let (estimate, inference) = if ratio {
-                    (c.ratio[k].unwrap(), c.ratio_inference.unwrap())
+                    (c.ratio()[k].unwrap(), c.ratio_inference().unwrap())
                 } else {
-                    (c.difference[k].unwrap(), c.difference_inference.unwrap())
+                    (
+                        c.difference()[k].unwrap(),
+                        c.difference_inference().unwrap(),
+                    )
                 };
                 let label = if ratio { "ratio" } else { "diff" };
-                let fa = out.risk[a * t + k].unwrap();
-                let fb = out.risk[b * t + k].unwrap();
+                let fa = out.risk()[a * t + k].unwrap();
+                let fb = out.risk()[b * t + k].unwrap();
                 let b_est = if ratio {
                     2.0 * b_risk * row.estimate
                 } else {
@@ -435,18 +438,18 @@ fn standardised_risks_match_r() {
                 if tied {
                     continue;
                 }
-                let se = inference.se[k].unwrap();
+                let se = inference.se()[k].unwrap();
                 worst.put(
                     &format!("{name} {label} se"),
                     (se - row.se).abs(),
                     b_se * row.se * 2.0,
                 );
-                let lo = inference.lower[k].unwrap();
-                let up = inference.upper[k].unwrap();
+                let lo = inference.lower()[k].unwrap();
+                let up = inference.upper()[k].unwrap();
                 let bl = b_est + 2.0 * 1.96 * 2.0 * b_se * row.se;
                 worst.put(&format!("{name} {label} lower"), (lo - row.lower).abs(), bl);
                 worst.put(&format!("{name} {label} upper"), (up - row.upper).abs(), bl);
-                let pv = inference.p_value[k].unwrap();
+                let pv = inference.p_value()[k].unwrap();
                 // p = 2 Phi(-|z|) with z = (estimate - null) / se: the change in p
                 // is 2 phi(z) |z| times the relative changes of its two parts.
                 let null = if ratio { 1.0 } else { 0.0 };

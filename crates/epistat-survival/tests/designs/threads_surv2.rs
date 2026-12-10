@@ -8,12 +8,13 @@
 )]
 
 use epistat_rng::Stream;
-use epistat_survival::surv2::{Repeated, StatusKind, Timeline, TimelineOptions, counting};
+use epistat_survival::engine::surv2::{Timeline, TimelineOptions, counting};
+use epistat_survival::surv2::{Repeated, StatusKind};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]
 fn counting_does_not_depend_on_the_number_of_threads() {
-    let mut rng = Stream::seeded(77);
+    let mut rng = Stream::seeded(epistat_core::Seed(77));
     let (mut id, mut time, mut status, mut x) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for subject in 0..9001_u32 {
         let k = 1 + rng.below(5);
@@ -71,23 +72,22 @@ fn counting_does_not_depend_on_the_number_of_threads() {
                     status: kind,
                     repeated,
                     lvcf: true,
-                    ..TimelineOptions::new(kind)
                 },
             );
             let mut out = Vec::new();
             match got {
                 Err(e) => out.push(e.to_string().len() as f64),
                 Ok(c) => {
-                    out.extend(c.id.iter().map(|&v| f64::from(v)));
-                    out.extend(c.start.iter().flatten());
-                    out.extend(&c.stop);
-                    out.extend(c.status.iter().map(|s| s.map_or(absent(None), f64::from)));
-                    out.extend(c.istate.iter().flatten().map(|&v| f64::from(v)));
-                    for col in &c.covariates {
+                    out.extend(c.id().iter().map(|&v| f64::from(v)));
+                    out.extend(c.start().into_iter().flatten());
+                    out.extend(c.stop());
+                    out.extend(c.status().iter().map(|s| s.map_or(absent(None), f64::from)));
+                    out.extend(c.istate().into_iter().flatten().map(|&v| f64::from(v)));
+                    for col in c.covariates() {
                         out.extend(col.iter().copied().map(absent));
                     }
-                    out.extend(c.row.iter().map(|&v| f64::from(v)));
-                    out.extend(c.stop_row.iter().map(|&v| f64::from(v)));
+                    out.extend(c.row().iter().map(|&v| f64::from(v)));
+                    out.extend(c.stop_row().iter().map(|&v| f64::from(v)));
                 }
             }
             out

@@ -10,16 +10,16 @@
 )]
 
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::lexis::cells::{CellKey, aggregate};
-use epistat_survival::lexis::rates::{RateOptions, fit_rates};
-use epistat_survival::lexis::{LexisOptions, TimeScale, split_cells};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::lexis::{CellKey, aggregate};
+use epistat_survival::engine::lexis::{LexisOptions, TimeScale, split_cells};
+use epistat_survival::engine::lexis::{RateOptions, fit_rates};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn lexis_does_not_depend_on_the_number_of_threads() {
     let n = 60_017;
-    let mut rng = Stream::seeded(23);
+    let mut rng = Stream::seeded(epistat_core::Seed(23));
     let mut a = Vec::with_capacity(n);
     let mut b = Vec::with_capacity(n);
     let mut stop = Vec::with_capacity(n);
@@ -35,7 +35,7 @@ fn lexis_does_not_depend_on_the_number_of_threads() {
     let breaks_b: Vec<f64> = (0..=8).map(|k| 1980.0 + 3.0 * f64::from(k)).collect();
     for crop in [false, true] {
         assert_same_on_pools(&POOLS, || {
-            let out = epistat_survival::lexis::expand(
+            let out = epistat_survival::engine::lexis::expand(
                 &data,
                 &[
                     TimeScale {
@@ -47,50 +47,47 @@ fn lexis_does_not_depend_on_the_number_of_threads() {
                         breaks: &breaks_b,
                     },
                 ],
-                &LexisOptions {
-                    crop,
-                    ..Default::default()
-                },
+                &LexisOptions { crop },
             )
             .unwrap();
             let mut v: Vec<f64> = Vec::new();
-            v.extend(&out.entry[0]);
-            v.extend(&out.entry[1]);
-            v.extend(&out.length);
-            v.extend(out.interval[0].iter().map(|&x| f64::from(x)));
-            v.extend(out.interval[1].iter().map(|&x| f64::from(x)));
-            v.extend(out.status.iter().map(|&x| f64::from(x)));
-            v.extend(out.row.iter().map(|&x| f64::from(x)));
+            v.extend(&out.entry()[0]);
+            v.extend(&out.entry()[1]);
+            v.extend(out.length());
+            v.extend(out.interval()[0].iter().map(|&x| f64::from(x)));
+            v.extend(out.interval()[1].iter().map(|&x| f64::from(x)));
+            v.extend(out.status().iter().map(|&x| f64::from(x)));
+            v.extend(out.row().iter().map(|&x| f64::from(x)));
             let events = out.events(1);
             let cells = aggregate(
                 &[
                     CellKey {
-                        codes: &out.interval[0],
+                        codes: &out.interval()[0],
                         levels: breaks_a.len() + 1,
                     },
                     CellKey {
-                        codes: &out.interval[1],
+                        codes: &out.interval()[1],
                         levels: breaks_b.len() + 1,
                     },
                 ],
-                &out.length,
+                out.length(),
                 &events,
             )
             .unwrap();
-            v.extend(&cells.length);
-            v.extend(&cells.events);
+            v.extend(cells.length());
+            v.extend(cells.events());
             let ones = vec![1.0; cells.len()];
-            let x: Vec<f64> = cells.codes[0].iter().map(|&c| f64::from(c)).collect();
+            let x: Vec<f64> = cells.codes()[0].iter().map(|&c| f64::from(c)).collect();
             let fit = fit_rates(
-                &cells.length,
-                &cells.events,
+                cells.length(),
+                cells.events(),
                 &[&ones, &x],
                 &RateOptions::default(),
             )
             .unwrap();
-            v.extend(fit.fit.coefficients.iter().map(|c| c.unwrap()));
-            v.extend(fit.fit.covariance.as_slice().iter().map(|c| c.unwrap()));
-            v.push(fit.fit.deviance);
+            v.extend(fit.fit().estimates().iter().map(|c| c.unwrap()));
+            v.extend(fit.fit().covariance().as_slice().iter().map(|c| c.unwrap()));
+            v.push(fit.fit().deviance());
             let direct = split_cells(
                 &data,
                 &[
@@ -105,15 +102,12 @@ fn lexis_does_not_depend_on_the_number_of_threads() {
                 ],
                 &[],
                 None,
-                &LexisOptions {
-                    crop,
-                    ..Default::default()
-                },
+                &LexisOptions { crop },
             )
             .unwrap();
-            v.extend(&direct.length);
-            v.extend(&direct.events);
-            v.extend(direct.pieces.iter().map(|&c| c as f64));
+            v.extend(direct.length());
+            v.extend(direct.events());
+            v.extend(direct.pieces().iter().map(|&c| c as f64));
             v
         });
     }

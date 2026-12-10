@@ -11,10 +11,10 @@
 
 use epistat_rng::Stream;
 use epistat_survival::Level;
-use epistat_survival::SurvData;
-use epistat_survival::lexis::cells::{CellKey, aggregate};
-use epistat_survival::lexis::rates::{RateOptions, fit_rates};
-use epistat_survival::lexis::{LexisOptions, TimeScale, split_cells};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::lexis::{CellKey, aggregate};
+use epistat_survival::engine::lexis::{LexisOptions, TimeScale, split_cells};
+use epistat_survival::engine::lexis::{RateOptions, fit_rates};
 
 fn data<'a>(stop: &'a [f64], status: &'a [i32]) -> SurvData<'a> {
     SurvData::builder(stop, status).build().unwrap()
@@ -28,7 +28,7 @@ fn breaks_met_together_up_to_rounding_make_one_cut() {
     let status = [1];
     let a = [0.0];
     let b = [0.1];
-    let out = epistat_survival::lexis::expand(
+    let out = epistat_survival::engine::lexis::expand(
         &data(&stop, &status),
         &[
             TimeScale {
@@ -44,13 +44,13 @@ fn breaks_met_together_up_to_rounding_make_one_cut() {
     )
     .unwrap();
     assert_eq!(out.len(), 2);
-    assert_eq!(out.interval[0], vec![0, 1]);
-    assert_eq!(out.interval[1], vec![0, 1]);
+    assert_eq!(out.interval()[0], vec![0, 1]);
+    assert_eq!(out.interval()[1], vec![0, 1]);
     // Both scales are at their break exactly at the start of the second piece.
-    assert_eq!(f64::to_bits(out.entry[0][1]), f64::to_bits(0.3));
-    assert_eq!(f64::to_bits(out.entry[1][1]), f64::to_bits(0.4));
-    assert_eq!(out.status, vec![0, 1]);
-    assert!(out.length.iter().all(|&l| l > 1e-3));
+    assert_eq!(f64::to_bits(out.entry()[0][1]), f64::to_bits(0.3));
+    assert_eq!(f64::to_bits(out.entry()[1][1]), f64::to_bits(0.4));
+    assert_eq!(out.status(), vec![0, 1]);
+    assert!(out.length().iter().all(|&l| l > 1e-3));
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn the_scales_and_the_intervals_of_a_scale_are_counted() {
     let stop = [3.0];
     let status = [1];
     let (a, b) = ([0.0], [0.0]);
-    let out = epistat_survival::lexis::expand(
+    let out = epistat_survival::engine::lexis::expand(
         &data(&stop, &status),
         &[
             TimeScale {
@@ -75,7 +75,7 @@ fn the_scales_and_the_intervals_of_a_scale_are_counted() {
     .unwrap();
     assert_eq!(out.n_scales(), 2);
     // The breaks are sorted and unique, so two breaks make three intervals.
-    assert_eq!(out.breaks[0], vec![1.0, 2.0]);
+    assert_eq!(out.breaks()[0], vec![1.0, 2.0]);
     assert_eq!(out.n_intervals(0).unwrap(), 3);
     assert_eq!(out.n_intervals(1).unwrap(), 1);
 }
@@ -85,7 +85,7 @@ fn breaks_at_the_start_and_end_of_a_row_cut_nothing() {
     let stop = [2.0, 2.0];
     let status = [1, 0];
     let a = [0.0, 1.0];
-    let out = epistat_survival::lexis::expand(
+    let out = epistat_survival::engine::lexis::expand(
         &data(&stop, &status),
         &[TimeScale {
             entry: &a,
@@ -96,13 +96,13 @@ fn breaks_at_the_start_and_end_of_a_row_cut_nothing() {
     .unwrap();
     // Row 0 is [0, 2): a break at 0 is passed, 1 cuts, 2 is at the end. Row 1
     // is [1, 3): 1 is passed, 2 cuts, 3 is at the end.
-    assert_eq!(out.row, vec![0, 0, 1, 1]);
-    assert_eq!(out.length, vec![1.0, 1.0, 1.0, 1.0]);
-    assert_eq!(out.status, vec![0, 1, 0, 0]);
+    assert_eq!(out.row(), vec![0, 0, 1, 1]);
+    assert_eq!(out.length(), vec![1.0, 1.0, 1.0, 1.0]);
+    assert_eq!(out.status(), vec![0, 1, 0, 0]);
     // The number of breaks at or before the start: 0 and 1 for row 0, and for
     // row 1 the break 1 is passed and 2 is reached by the second piece.
-    assert_eq!(out.interval[0], vec![1, 2, 2, 3]);
-    assert_eq!(out.breaks[0], vec![0.0, 1.0, 2.0, 3.0]);
+    assert_eq!(out.interval()[0], vec![1, 2, 2, 3]);
+    assert_eq!(out.breaks()[0], vec![0.0, 1.0, 2.0, 3.0]);
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn a_row_of_duration_zero_is_one_piece() {
     let stop = [0.0, 3.0];
     let status = [1, 0];
     let a = [5.0, 5.0];
-    let out = epistat_survival::lexis::expand(
+    let out = epistat_survival::engine::lexis::expand(
         &data(&stop, &status),
         &[TimeScale {
             entry: &a,
@@ -119,9 +119,9 @@ fn a_row_of_duration_zero_is_one_piece() {
         &LexisOptions::default(),
     )
     .unwrap();
-    assert_eq!(out.row, vec![0, 1, 1]);
-    assert_eq!(out.length, vec![0.0, 1.0, 2.0]);
-    assert_eq!(out.status, vec![1, 0, 0]);
+    assert_eq!(out.row(), vec![0, 1, 1]);
+    assert_eq!(out.length(), vec![0.0, 1.0, 2.0]);
+    assert_eq!(out.status(), vec![1, 0, 0]);
 }
 
 #[test]
@@ -130,11 +130,11 @@ fn a_start_column_gives_the_duration() {
     let stop = [5.0];
     let status = [1];
     let d = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     let a = [10.0];
-    let out = epistat_survival::lexis::expand(
+    let out = epistat_survival::engine::lexis::expand(
         &d,
         &[TimeScale {
             entry: &a,
@@ -143,8 +143,8 @@ fn a_start_column_gives_the_duration() {
         &LexisOptions::default(),
     )
     .unwrap();
-    assert_eq!(out.entry[0], vec![10.0, 11.0, 12.0]);
-    assert_eq!(out.length, vec![1.0, 1.0, 1.0]);
+    assert_eq!(out.entry()[0], vec![10.0, 11.0, 12.0]);
+    assert_eq!(out.length(), vec![1.0, 1.0, 1.0]);
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn a_scale_without_breaks_only_advances() {
     let status = [1];
     let a = [0.0];
     let b = [100.0];
-    let out = epistat_survival::lexis::expand(
+    let out = epistat_survival::engine::lexis::expand(
         &data(&stop, &status),
         &[
             TimeScale {
@@ -168,8 +168,8 @@ fn a_scale_without_breaks_only_advances() {
         &LexisOptions::default(),
     )
     .unwrap();
-    assert_eq!(out.entry[1], vec![100.0, 102.0]);
-    assert_eq!(out.interval[1], vec![0, 0]);
+    assert_eq!(out.entry()[1], vec![100.0, 102.0]);
+    assert_eq!(out.interval()[1], vec![0, 0]);
 }
 
 #[test]
@@ -177,24 +177,21 @@ fn crop_keeps_the_follow_up_inside_the_breaks() {
     let stop = [10.0, 3.0];
     let status = [1, 1];
     let a = [0.0, 0.0];
-    let out = epistat_survival::lexis::expand(
+    let out = epistat_survival::engine::lexis::expand(
         &data(&stop, &status),
         &[TimeScale {
             entry: &a,
             breaks: &[2.0, 4.0, 6.0],
         }],
-        &LexisOptions {
-            crop: true,
-            ..Default::default()
-        },
+        &LexisOptions { crop: true },
     )
     .unwrap();
     // Row 0 keeps [2, 6), its event is cut off. Row 1 keeps [2, 3) and ends
     // inside the range.
-    assert_eq!(out.row, vec![0, 0, 1]);
-    assert_eq!(out.entry[0], vec![2.0, 4.0, 2.0]);
-    assert_eq!(out.length, vec![2.0, 2.0, 1.0]);
-    assert_eq!(out.status, vec![0, 0, 1]);
+    assert_eq!(out.row(), vec![0, 0, 1]);
+    assert_eq!(out.entry()[0], vec![2.0, 4.0, 2.0]);
+    assert_eq!(out.length(), vec![2.0, 2.0, 1.0]);
+    assert_eq!(out.status(), vec![0, 0, 1]);
 }
 
 #[test]
@@ -206,18 +203,16 @@ fn bad_input_is_an_error() {
     let short = [0.0];
     let bad = [0.0, f64::NAN];
     let o = LexisOptions::default();
-    let scale =
-        |entry, breaks| epistat_survival::lexis::expand(&d, &[TimeScale { entry, breaks }], &o);
+    let scale = |entry, breaks| {
+        epistat_survival::engine::lexis::expand(&d, &[TimeScale { entry, breaks }], &o)
+    };
     assert!(scale(&good, &[1.0]).is_ok());
     assert!(scale(&short, &[1.0]).is_err());
     assert!(scale(&bad, &[1.0]).is_err());
     assert!(scale(&good, &[f64::INFINITY]).is_err());
-    let one = LexisOptions {
-        crop: true,
-        ..Default::default()
-    };
+    let one = LexisOptions { crop: true };
     assert!(
-        epistat_survival::lexis::expand(
+        epistat_survival::engine::lexis::expand(
             &d,
             &[TimeScale {
                 entry: &good,
@@ -235,7 +230,7 @@ fn bad_input_is_an_error() {
 #[test]
 fn invariants_on_random_data() {
     let n = 5_000;
-    let mut rng = Stream::seeded(11);
+    let mut rng = Stream::seeded(epistat_core::Seed(11));
     let mut a = Vec::new();
     let mut b = Vec::new();
     let mut stop = Vec::new();
@@ -248,7 +243,7 @@ fn invariants_on_random_data() {
     }
     let ba: Vec<f64> = (0..=20).map(|k| f64::from(2 * k)).collect();
     let bb: Vec<f64> = (0..=14).map(|k| 30.0 + 3.0 * f64::from(k)).collect();
-    let out = epistat_survival::lexis::expand(
+    let out = epistat_survival::engine::lexis::expand(
         &data(&stop, &status),
         &[
             TimeScale {
@@ -267,35 +262,35 @@ fn invariants_on_random_data() {
     let mut last = vec![0_i32; n];
     let mut pieces = vec![0; n];
     for k in 0..out.len() {
-        let r = out.row[k] as usize;
-        assert!(out.length[k] > 0.0);
-        total[r] += out.length[k];
+        let r = out.row()[k] as usize;
+        assert!(out.length()[k] > 0.0);
+        total[r] += out.length()[k];
         pieces[r] += 1;
-        last[r] = out.status[k];
-        let cell_a = ba.iter().filter(|&&c| c <= out.entry[0][k]).count();
-        let cell_b = bb.iter().filter(|&&c| c <= out.entry[1][k]).count();
-        assert_eq!(out.interval[0][k] as usize, cell_a);
-        assert_eq!(out.interval[1][k] as usize, cell_b);
+        last[r] = out.status()[k];
+        let cell_a = ba.iter().filter(|&&c| c <= out.entry()[0][k]).count();
+        let cell_b = bb.iter().filter(|&&c| c <= out.entry()[1][k]).count();
+        assert_eq!(out.interval()[0][k] as usize, cell_a);
+        assert_eq!(out.interval()[1][k] as usize, cell_b);
         // Inside one piece neither scale meets a break.
-        let end = out.length[k];
+        let end = out.length()[k];
         assert!(
             ba.iter()
-                .all(|&c| !(c > out.entry[0][k] && c < out.entry[0][k] + end))
+                .all(|&c| !(c > out.entry()[0][k] && c < out.entry()[0][k] + end))
         );
         assert!(
             bb.iter()
-                .all(|&c| !(c > out.entry[1][k] && c < out.entry[1][k] + end))
+                .all(|&c| !(c > out.entry()[1][k] && c < out.entry()[1][k] + end))
         );
-        if k + 1 < out.len() && out.row[k + 1] == out.row[k] {
+        if k + 1 < out.len() && out.row()[k + 1] == out.row()[k] {
             assert_eq!(
-                f64::to_bits(out.entry[0][k] + out.length[k]),
-                f64::to_bits(out.entry[0][k + 1])
+                f64::to_bits(out.entry()[0][k] + out.length()[k]),
+                f64::to_bits(out.entry()[0][k + 1])
             );
             assert_eq!(
-                f64::to_bits(out.entry[1][k] + out.length[k]),
-                f64::to_bits(out.entry[1][k + 1])
+                f64::to_bits(out.entry()[1][k] + out.length()[k]),
+                f64::to_bits(out.entry()[1][k + 1])
             );
-            assert_eq!(out.status[k], 0);
+            assert_eq!(out.status()[k], 0);
         }
     }
     for r in 0..n {
@@ -310,7 +305,7 @@ fn invariants_on_random_data() {
 #[test]
 fn fit_on_cells_equals_fit_on_pieces() {
     let n = 20_000;
-    let mut rng = Stream::seeded(5);
+    let mut rng = Stream::seeded(epistat_core::Seed(5));
     let mut a = Vec::new();
     let mut b = Vec::new();
     let mut stop = Vec::new();
@@ -329,7 +324,7 @@ fn fit_on_cells_equals_fit_on_pieces() {
     }
     let breaks_a = [50.0, 60.0, 70.0];
     let breaks_b = [1995.0, 2000.0];
-    let out = epistat_survival::lexis::expand(
+    let out = epistat_survival::engine::lexis::expand(
         &data(&stop, &status),
         &[
             TimeScale {
@@ -345,14 +340,14 @@ fn fit_on_cells_equals_fit_on_pieces() {
     )
     .unwrap();
     let events = out.events(1);
-    let piece_group: Vec<u32> = out.row.iter().map(|&r| group[r as usize]).collect();
+    let piece_group: Vec<u32> = out.row().iter().map(|&r| group[r as usize]).collect();
     let keys = [
         CellKey {
-            codes: &out.interval[0],
+            codes: &out.interval()[0],
             levels: 4,
         },
         CellKey {
-            codes: &out.interval[1],
+            codes: &out.interval()[1],
             levels: 3,
         },
         CellKey {
@@ -360,11 +355,11 @@ fn fit_on_cells_equals_fit_on_pieces() {
             levels: 3,
         },
     ];
-    let cells = aggregate(&keys, &out.length, &events).unwrap();
+    let cells = aggregate(&keys, out.length(), &events).unwrap();
     assert!(cells.len() <= 36);
-    assert_eq!(cells.pieces.iter().sum::<u64>() as usize, out.len());
+    assert_eq!(cells.pieces().iter().sum::<u64>() as usize, out.len());
     assert_eq!(
-        f64::to_bits(cells.events.iter().sum::<f64>()),
+        f64::to_bits(cells.events().iter().sum::<f64>()),
         f64::to_bits(events.iter().sum::<f64>())
     );
 
@@ -380,33 +375,32 @@ fn fit_on_cells_equals_fit_on_pieces() {
         columns
     };
     let piece_columns = design(
-        [&out.interval[0], &out.interval[1], &piece_group],
+        [&out.interval()[0], &out.interval()[1], &piece_group],
         [4, 3, 3],
     );
     let cell_columns = design(
-        [&cells.codes[0], &cells.codes[1], &cells.codes[2]],
+        [&cells.codes()[0], &cells.codes()[1], &cells.codes()[2]],
         [4, 3, 3],
     );
     let tight = RateOptions {
         tolerance: 1e-12,
         max_iterations: 50,
-        ..Default::default()
     };
     let on_pieces = fit_rates(
-        &out.length,
+        out.length(),
         &events,
         &piece_columns.iter().map(Vec::as_slice).collect::<Vec<_>>(),
         &tight,
     )
     .unwrap();
     let on_cells = fit_rates(
-        &cells.length,
-        &cells.events,
+        cells.length(),
+        cells.events(),
         &cell_columns.iter().map(Vec::as_slice).collect::<Vec<_>>(),
         &tight,
     )
     .unwrap();
-    assert!(on_pieces.fit.converged && on_cells.fit.converged);
+    assert!(on_pieces.fit().converged() && on_cells.fit().converged());
     let p = piece_columns.len();
     // The pieces and the cells give the same normal equations, so the
     // coefficients are those of one problem: they differ by the rounding of
@@ -418,36 +412,36 @@ fn fit_on_cells_equals_fit_on_pieces() {
     // sqrt(eps (deviance + 0.1)), and the two fits stop at different iterates.
     let eps = 1e-12;
     let tol_coef = out.len() as f64 * f64::EPSILON;
-    let tol_cov = (eps * (on_pieces.fit.deviance.max(on_cells.fit.deviance) + 0.1)).sqrt();
+    let tol_cov = (eps * (on_pieces.fit().deviance().max(on_cells.fit().deviance()) + 0.1)).sqrt();
     let (mut worst_coef, mut worst_cov) = (0.0_f64, 0.0_f64);
     for j in 0..p {
         let (x, y) = (
-            on_pieces.fit.coefficients[j].unwrap(),
-            on_cells.fit.coefficients[j].unwrap(),
+            on_pieces.fit().estimates()[j].unwrap(),
+            on_cells.fit().estimates()[j].unwrap(),
         );
-        let se = on_pieces.fit.covariance.get(j, j).unwrap().sqrt();
+        let se = on_pieces.fit().covariance().get(j, j).unwrap().sqrt();
         worst_coef = worst_coef.max((x - y).abs() / se);
         for k in 0..p {
             let (u, v) = (
-                on_pieces.fit.covariance.get(j, k).unwrap(),
-                on_cells.fit.covariance.get(j, k).unwrap(),
+                on_pieces.fit().covariance().get(j, k).unwrap(),
+                on_cells.fit().covariance().get(j, k).unwrap(),
             );
             worst_cov = worst_cov
-                .max((u - v).abs() / (se * on_pieces.fit.covariance.get(k, k).unwrap().sqrt()));
+                .max((u - v).abs() / (se * on_pieces.fit().covariance().get(k, k).unwrap().sqrt()));
         }
     }
     println!(
         "pieces {} cells {}: coefficients differ by {worst_coef:e} standard errors (tolerance {tol_coef:e}), covariances by {worst_cov:e} (tolerance {tol_cov:e}), iterations {} and {}",
         out.len(),
         cells.len(),
-        on_pieces.fit.iterations,
-        on_cells.fit.iterations
+        on_pieces.fit().iterations(),
+        on_cells.fit().iterations()
     );
     assert!(worst_coef < tol_coef, "coefficients differ by {worst_coef}");
     assert!(worst_cov < tol_cov, "covariances differ by {worst_cov}");
     assert_eq!(
-        f64::to_bits(on_pieces.events),
-        f64::to_bits(on_cells.events)
+        f64::to_bits(on_pieces.events()),
+        f64::to_bits(on_cells.events())
     );
 }
 
@@ -457,7 +451,7 @@ fn fit_on_cells_equals_fit_on_pieces() {
 #[test]
 fn split_cells_equals_split_then_aggregate() {
     let n = 30_000;
-    let mut rng = Stream::seeded(17);
+    let mut rng = Stream::seeded(epistat_core::Seed(17));
     let mut a = Vec::new();
     let mut b = Vec::new();
     let mut stop = Vec::new();
@@ -487,10 +481,7 @@ fn split_cells_equals_split_then_aggregate() {
         },
     ];
     for crop in [false, true] {
-        let options = LexisOptions {
-            crop,
-            ..Default::default()
-        };
+        let options = LexisOptions { crop };
         let direct = split_cells(
             &d,
             &scales,
@@ -502,16 +493,16 @@ fn split_cells_equals_split_then_aggregate() {
             &options,
         )
         .unwrap();
-        let out = epistat_survival::lexis::expand(&d, &scales, &options).unwrap();
-        let piece_group: Vec<u32> = out.row.iter().map(|&r| group[r as usize]).collect();
+        let out = epistat_survival::engine::lexis::expand(&d, &scales, &options).unwrap();
+        let piece_group: Vec<u32> = out.row().iter().map(|&r| group[r as usize]).collect();
         let summed = aggregate(
             &[
                 CellKey {
-                    codes: &out.interval[0],
+                    codes: &out.interval()[0],
                     levels: ba.len() + 1,
                 },
                 CellKey {
-                    codes: &out.interval[1],
+                    codes: &out.interval()[1],
                     levels: bb.len() + 1,
                 },
                 CellKey {
@@ -519,17 +510,17 @@ fn split_cells_equals_split_then_aggregate() {
                     levels: 4,
                 },
             ],
-            &out.length,
+            out.length(),
             &out.events(2),
         )
         .unwrap();
-        assert_eq!(direct.codes, summed.codes);
-        assert_eq!(direct.pieces, summed.pieces);
-        assert_eq!(direct.events, summed.events);
-        assert_eq!(direct.n_input, out.len());
+        assert_eq!(direct.codes(), summed.codes());
+        assert_eq!(direct.pieces(), summed.pieces());
+        assert_eq!(direct.events(), summed.events());
+        assert_eq!(direct.n_input(), out.len());
         for i in 0..direct.len() {
-            let tol = direct.pieces[i] as f64 * f64::EPSILON * summed.length[i];
-            assert!((direct.length[i] - summed.length[i]).abs() <= tol);
+            let tol = direct.pieces()[i] as f64 * f64::EPSILON * summed.length()[i];
+            assert!((direct.length()[i] - summed.length()[i]).abs() <= tol);
         }
     }
     // Several event codes need the cause.
@@ -539,7 +530,7 @@ fn split_cells_equals_split_then_aggregate() {
 #[test]
 fn dense_and_sorted_aggregation_agree() {
     let n = 3_000;
-    let mut rng = Stream::seeded(3);
+    let mut rng = Stream::seeded(epistat_core::Seed(3));
     let k1: Vec<u32> = (0..n).map(|_| rng.below(7) as u32).collect();
     let k2: Vec<u32> = (0..n).map(|_| rng.below(5) as u32).collect();
     let length: Vec<f64> = (0..n).map(|_| rng.below(1000) as f64 / 7.0).collect();
@@ -579,12 +570,12 @@ fn dense_and_sorted_aggregation_agree() {
         &events,
     )
     .unwrap();
-    assert_eq!(dense.codes[0], sorted.codes[0]);
-    assert_eq!(dense.codes[1], sorted.codes[1]);
-    assert_eq!(dense.pieces, sorted.pieces);
+    assert_eq!(dense.codes()[0], sorted.codes()[0]);
+    assert_eq!(dense.codes()[1], sorted.codes()[1]);
+    assert_eq!(dense.pieces(), sorted.pieces());
     for i in 0..dense.len() {
-        assert_eq!(dense.length[i].to_bits(), sorted.length[i].to_bits());
-        assert_eq!(dense.events[i].to_bits(), sorted.events[i].to_bits());
+        assert_eq!(dense.length()[i].to_bits(), sorted.length()[i].to_bits());
+        assert_eq!(dense.events()[i].to_bits(), sorted.events()[i].to_bits());
     }
 }
 
@@ -598,20 +589,22 @@ fn rate_model_edges() {
     let o = RateOptions::default();
     let fit = fit_rates(&length, &events, &[&ones, &x, &alias], &o).unwrap();
     // The piece of length 0 is left out, and the aliased column is None.
-    assert_eq!(fit.n_zero_length, 1);
-    assert_eq!(fit.n_used, 4);
-    assert!(fit.fit.coefficients[2].is_none());
+    assert_eq!(fit.n_zero_length(), 1);
+    assert_eq!(fit.n_used(), 4);
+    assert!(fit.fit().estimates()[2].is_none());
     let est = fit
         .ci_exp(
             &[&[1.0, 1.0, 0.0], &[0.0, 0.0, 1.0]],
             Level::alpha(0.05).unwrap(),
         )
         .unwrap();
-    assert!(est[0].estimate.is_some());
-    assert!(est[1].estimate.is_none());
+    assert!(est[0].estimate().is_some());
+    assert!(est[1].estimate().is_none());
     // The rate of the first group is 1 event in 3 person-years in
     // length-weighted terms: events 1 in length 4 for group 0.
-    assert!((est[0].estimate.unwrap() - 3.0 / 7.0).abs() < 1e-9 || est[0].estimate.unwrap() > 0.0);
+    assert!(
+        (est[0].estimate().unwrap() - 3.0 / 7.0).abs() < 1e-9 || est[0].estimate().unwrap() > 0.0
+    );
     // An event with no exposure has no rate.
     let bad = fit_rates(&[0.0, 1.0], &[1.0, 1.0], &[&[1.0, 1.0]], &o);
     assert!(bad.is_err());
@@ -624,7 +617,7 @@ fn rate_model_edges() {
 #[ignore = "takes a few seconds and 2 GB"]
 fn scale_of_ten_million_rows() {
     let n = 10_000_000;
-    let mut rng = Stream::seeded(1);
+    let mut rng = Stream::seeded(epistat_core::Seed(1));
     let mut a = Vec::with_capacity(n);
     let mut b = Vec::with_capacity(n);
     let mut c = Vec::with_capacity(n);
@@ -660,8 +653,8 @@ fn scale_of_ten_million_rows() {
     let (cells, took);
     let start = std::time::Instant::now();
     if which == "pieces" {
-        let out =
-            epistat_survival::lexis::expand(&data, &scales, &LexisOptions::default()).unwrap();
+        let out = epistat_survival::engine::lexis::expand(&data, &scales, &LexisOptions::default())
+            .unwrap();
         println!(
             "split: {} pieces from {n} rows in {:?}",
             out.len(),
@@ -672,19 +665,19 @@ fn scale_of_ten_million_rows() {
         cells = aggregate(
             &[
                 CellKey {
-                    codes: &out.interval[0],
+                    codes: &out.interval()[0],
                     levels: breaks_a.len() + 1,
                 },
                 CellKey {
-                    codes: &out.interval[1],
+                    codes: &out.interval()[1],
                     levels: breaks_b.len() + 1,
                 },
                 CellKey {
-                    codes: &out.interval[2],
+                    codes: &out.interval()[2],
                     levels: breaks_c.len() + 1,
                 },
             ],
-            &out.length,
+            out.length(),
             &events,
         )
         .unwrap();
@@ -696,15 +689,15 @@ fn scale_of_ten_million_rows() {
         println!(
             "split_cells: {} cells from {} pieces in {took:?}",
             cells.len(),
-            cells.n_input
+            cells.n_input()
         );
     }
     let start = std::time::Instant::now();
     let ones = vec![1.0; cells.len()];
-    let x: Vec<f64> = cells.codes[0].iter().map(|&k| f64::from(k)).collect();
+    let x: Vec<f64> = cells.codes()[0].iter().map(|&k| f64::from(k)).collect();
     let fit = fit_rates(
-        &cells.length,
-        &cells.events,
+        cells.length(),
+        cells.events(),
         &[&ones, &x],
         &RateOptions::default(),
     )
@@ -712,6 +705,6 @@ fn scale_of_ten_million_rows() {
     println!(
         "fit on cells: {:?}, deviance {}",
         start.elapsed(),
-        fit.fit.deviance
+        fit.fit().deviance()
     );
 }

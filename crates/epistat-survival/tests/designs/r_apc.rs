@@ -24,8 +24,9 @@
 //! by `EPISTAT_HASH_OUT` when that is set.
 
 use epistat_core::Level;
-use epistat_survival::apc::{ApcOptions, Curve, DriftWeights, Parametrisation, apc_fit};
-use epistat_survival::lexis::rates::RateOptions;
+use epistat_survival::apc::{ApcCurve, DriftWeights, Parametrisation};
+use epistat_survival::engine::apc::{ApcOptions, apc_fit};
+use epistat_survival::engine::lexis::RateOptions;
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -101,9 +102,9 @@ impl Worst {
     }
 }
 
-fn curve(worst: &mut Worst, what: &'static str, got: &Curve, want: &RCurve) {
-    assert_eq!(got.at, want.at, "{what} values");
-    for (i, value) in got.values.iter().enumerate() {
+fn curve(worst: &mut Worst, what: &'static str, got: &ApcCurve, want: &RCurve) {
+    assert_eq!(got.at(), want.at, "{what} values");
+    for (i, value) in got.values().iter().enumerate() {
         let value = value.as_ref().expect("estimable");
         worst.check(what, value.estimate, want.estimate[i], 1e-7);
         worst.check(what, value.lower().unwrap(), want.lower[i], 1e-7);
@@ -138,16 +139,14 @@ fn agrees_with_apc_fit() {
             fit: RateOptions {
                 tolerance: 1e-11,
                 max_iterations: 100,
-                ..RateOptions::default()
             },
-            ..ApcOptions::default()
         };
         let level = Level::confidence(case.level).unwrap();
         let fit = apc_fit(&cells.a, &cells.p, &cells.d, &cells.y, &options, level).unwrap();
-        for (got, want) in fit
-            .knots
-            .iter()
-            .zip([&case.knots.age, &case.knots.per, &case.knots.coh])
+        for (got, want) in
+            fit.knots()
+                .iter()
+                .zip([&case.knots.age, &case.knots.per, &case.knots.coh])
         {
             assert_eq!(got.len(), want.len());
             for (g, w) in got.iter().zip(want) {
@@ -156,57 +155,57 @@ fn agrees_with_apc_fit() {
         }
         // R reports the reference of the scale that carries the age effect.
         if let Some(p0) = case.reference[0] {
-            assert_eq!(fit.reference_period, p0);
+            assert_eq!(fit.reference_period(), p0);
         }
         if let Some(c0) = case.reference[1] {
-            assert_eq!(fit.reference_cohort, c0);
+            assert_eq!(fit.reference_cohort(), c0);
         }
-        curve(&mut worst, "age", &fit.age, &case.age);
-        curve(&mut worst, "period", &fit.period, &case.per);
-        curve(&mut worst, "cohort", &fit.cohort, &case.coh);
-        for (got, want) in [fit.drift, fit.age_drift].iter().zip(&case.drift) {
+        curve(&mut worst, "age", fit.age(), &case.age);
+        curve(&mut worst, "period", fit.period(), &case.per);
+        curve(&mut worst, "cohort", fit.cohort(), &case.coh);
+        for (got, want) in [fit.drift(), fit.age_drift()].iter().zip(&case.drift) {
             let got = got.as_ref().unwrap();
             worst.check("drift", got.estimate, want[0], 1e-7);
             worst.check("drift", got.lower().unwrap(), want[1], 1e-7);
             worst.check("drift", got.upper().unwrap(), want[2], 1e-7);
         }
         // The rows of R's table: A, Ad, AC, APC, AP, Ad.
-        let d = &fit.deviances;
+        let d = &fit.deviances();
         let models = [
-            d.age,
-            d.age_drift,
-            d.age_cohort,
-            d.age_period_cohort,
-            d.age_period,
+            d.age(),
+            d.age_drift(),
+            d.age_cohort(),
+            d.age_period_cohort(),
+            d.age_period(),
         ];
         for (model, (df, dev)) in models
             .iter()
             .zip(case.model_df.iter().zip(&case.model_deviance))
         {
-            assert_eq!(model.residual_df as f64, *df);
-            worst.check("deviance", model.deviance, *dev, 1e-10);
+            assert_eq!(model.residual_df() as f64, *df);
+            worst.check("deviance", model.deviance(), *dev, 1e-10);
         }
         let tests = [
-            d.drift,
-            d.cohort_given_drift,
-            d.period_given_cohort,
-            d.cohort_given_period,
-            d.period_given_drift,
+            d.drift(),
+            d.cohort_given_drift(),
+            d.period_given_cohort(),
+            d.cohort_given_period(),
+            d.period_given_drift(),
         ];
         for (k, t) in tests.iter().enumerate() {
-            assert_eq!(Some(t.df as f64), case.test_df[k + 1]);
+            assert_eq!(Some(t.df() as f64), case.test_df[k + 1]);
             worst.check(
                 "test deviance",
-                t.deviance,
+                t.deviance(),
                 case.test_deviance[k + 1].unwrap(),
                 1e-9,
             );
-            worst.check("test p", t.p_value, case.test_p[k + 1].unwrap(), 1e-6);
+            worst.check("test p", t.p_value(), case.test_p[k + 1].unwrap(), 1e-6);
         }
         fp = fp
-            .f64(fit.reference_cohort)
-            .u64(fit.deviances.age_period_cohort.residual_df as u64)
-            .f64s(&fit.knots[2]);
+            .f64(fit.reference_cohort())
+            .u64(fit.deviances().age_period_cohort().residual_df() as u64)
+            .f64s(&fit.knots()[2]);
     }
     let mut kinds: Vec<_> = worst.0.into_iter().collect();
     kinds.sort_by(|a, b| a.0.cmp(b.0));
@@ -236,21 +235,21 @@ fn the_fits_do_not_depend_on_the_threads() {
             Level::P95,
         )
         .unwrap();
-        let d = &fit.deviances;
+        let d = &fit.deviances();
         let mut out: Vec<f64> = [
-            d.age,
-            d.age_drift,
-            d.age_cohort,
-            d.age_period,
-            d.age_period_cohort,
+            d.age(),
+            d.age_drift(),
+            d.age_cohort(),
+            d.age_period(),
+            d.age_period_cohort(),
         ]
         .iter()
-        .map(|m| m.deviance)
+        .map(epistat_survival::apc::ModelDeviance::deviance)
         .collect();
-        for curve in [&fit.age, &fit.period, &fit.cohort] {
-            out.extend(curve.values.iter().flatten().map(|e| e.estimate));
+        for curve in [&fit.age(), &fit.period(), &fit.cohort()] {
+            out.extend(curve.values().iter().flatten().map(|e| e.estimate));
         }
-        out.extend(fit.drift.map(|e| e.estimate));
+        out.extend(fit.drift().map(|e| e.estimate));
         out
     });
 }

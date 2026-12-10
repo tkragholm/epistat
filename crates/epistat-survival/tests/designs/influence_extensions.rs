@@ -34,14 +34,17 @@
     reason = "the inputs are a few hundred rows"
 )]
 
+use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::absrisk::{CauseSpecificCox, CscOptions, NewRows, RiskOptions, SurvType};
-use epistat_survival::cox::{self, CoxModelFit, CoxOptions, Ties};
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, InfluenceForm, StandardiseOptions, Standardised,
-};
+use epistat_survival::absrisk::EventFree;
+use epistat_survival::absrisk::{CauseSpecificCox, NewRows, SurvType};
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
+use epistat_survival::engine::standardise::StandardiseOptions;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm, Standardised};
+use epistat_survival::{Cox, CoxTies, Surv};
 
 struct Sim {
     stop: Vec<f64>,
@@ -53,7 +56,7 @@ struct Sim {
 }
 
 fn sim(n: usize, seed: u64, causes: i32) -> Sim {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(epistat_core::Seed(seed));
     let (mut stop, mut start, mut status) = (Vec::new(), Vec::new(), Vec::new());
     let (mut stratum, mut offset, mut cols) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..n {
@@ -93,7 +96,7 @@ fn sim(n: usize, seed: u64, causes: i32) -> Sim {
 
 /// Weights in `[0.5, 3]`.
 fn weights(n: usize, seed: u64) -> Vec<f64> {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(epistat_core::Seed(seed));
     (0..n).map(|_| 0.5 + 2.5 * rng.uniform()).collect()
 }
 
@@ -150,10 +153,10 @@ const CONFIGS: [(&str, Cfg); 5] = [
 fn data_of<'a>(s: &'a Sim, w: &'a [f64], cfg: Cfg, n_codes: u32) -> SurvData<'a> {
     let mut builder = SurvData::builder(&s.stop, &s.status)
         .n_codes(n_codes)
-        .stratum(&s.stratum)
-        .case_weights(epistat_survival::CaseWeights::new(w).unwrap());
+        .strata(&s.stratum)
+        .weights(epistat_survival::CaseWeights::new(w).unwrap());
     if cfg.entry {
-        builder = builder.start(&s.start);
+        builder = builder.entry(&s.start);
     }
     if cfg.offset {
         builder = builder.offset(&s.offset);
@@ -161,13 +164,14 @@ fn data_of<'a>(s: &'a Sim, w: &'a [f64], cfg: Cfg, n_codes: u32) -> SurvData<'a>
     builder.build().unwrap()
 }
 
-fn precise(cause: Option<u32>) -> CoxOptions {
-    CoxOptions {
-        ties: Ties::Breslow,
-        cause,
-        tolerance: 1e-14,
-        max_iterations: 100,
-        ..CoxOptions::default()
+fn precise(cause: Option<u32>) -> Cox {
+    let options = Cox::new(Surv::engine())
+        .ties(CoxTies::Breslow)
+        .tolerance(1e-14)
+        .max_iterations(100);
+    match cause {
+        Some(cause) => options.cause(cause),
+        None => options,
     }
 }
 
@@ -226,9 +230,9 @@ fn product(num: &Numeric, a: usize, b: usize, scale: &[f64]) -> (f64, f64) {
 }
 
 fn check_covariance(name: &str, unit: &Standardised, num: &Numeric, scale: &[f64]) {
-    let l = unit.n_levels;
-    let t = unit.n_times;
-    let cov = unit.covariance.as_ref().unwrap();
+    let l = unit.n_levels();
+    let t = unit.n_times();
+    let cov = unit.covariance().unwrap();
     let mut worst = 0.0f64;
     for (k, block) in cov.iter().enumerate().take(t) {
         for a in 0..l {
@@ -259,8 +263,8 @@ fn levels() -> [ExposureLevel<'static>; 2] {
 fn cox_run(s: &Sim, w: &[f64], cfg: Cfg, times: &[f64], std_err: bool) -> Standardised {
     let data = data_of(s, w, cfg, 1);
     let options = precise(None);
-    let fit = cox::fit(&data, s.design.as_ref(), &options).unwrap();
-    epistat_survival::standardise::cox(
+    let fit = options.fit_data(&data, s.design.as_ref()).unwrap();
+    epistat_survival::engine::standardise::cox(
         &data,
         s.design.as_ref(),
         &fit,
@@ -268,7 +272,11 @@ fn cox_run(s: &Sim, w: &[f64], cfg: Cfg, times: &[f64], std_err: bool) -> Standa
         &levels(),
         times,
         &StandardiseOptions {
-            se: std_err,
+            se: if std_err {
+                StandardErrors::Compute
+            } else {
+                StandardErrors::None
+            },
             ..StandardiseOptions::default()
         },
     )
@@ -289,12 +297,12 @@ fn cox_standard_error_is_the_derivative() {
         let unit = cox_run(&s, &w0, cfg, &times, true);
         let estimate = |w: &[f64]| -> Vec<f64> {
             cox_run(&s, w, cfg, &times, false)
-                .risk
+                .risk()
                 .iter()
                 .map(|r| r.unwrap())
                 .collect()
         };
-        let values: Vec<f64> = unit.risk.iter().map(|r| r.unwrap()).collect();
+        let values: Vec<f64> = unit.risk().iter().map(|r| r.unwrap()).collect();
         let num = numeric(n, &w0, &estimate, &values, 3 * n + 40, cfg.entry);
         check_covariance(&format!("cox, {name}"), &unit, &num, &vec![1.0; n]);
     }
@@ -314,25 +322,37 @@ fn csc_run(
     let x2 = Mat::from_fn(s.design.nrows(), 2, |i, j| s.design[(i, j)]);
     let designs = [s.design.as_ref(), x2.as_ref()];
     let fits: Vec<CoxModelFit> = (0..2)
-        .map(|m| cox::fit(&data, designs[m], &precise(Some(m as u32 + 1))).unwrap())
+        .map(|m| {
+            (precise(Some(m as u32 + 1)))
+                .fit_data(&data, designs[m])
+                .unwrap()
+        })
         .collect();
     let level = |set: &'static [(usize, f64)]| ExposureLevel {
         designs: vec![Counterfactual::Columns(set), Counterfactual::Columns(set)],
     };
-    epistat_survival::standardise::cause_specific(
+    epistat_survival::engine::standardise::cause_specific(
         &data,
         &designs,
         &fits,
         cause,
         &CscOptions {
-            ties: Ties::Breslow,
+            ties: CoxTies::Breslow,
             ..CscOptions::default()
         },
         &[level(&SET0), level(&SET1)],
         times,
         &StandardiseOptions {
-            se: std_err,
-            product_limit,
+            se: if std_err {
+                StandardErrors::Compute
+            } else {
+                StandardErrors::None
+            },
+            product_limit: if product_limit {
+                EventFree::ProductLimit
+            } else {
+                EventFree::Exponential
+            },
             influence: form,
             ..StandardiseOptions::default()
         },
@@ -374,12 +394,12 @@ fn cause_specific_standard_error_is_the_derivative() {
                         false,
                         cause,
                     )
-                    .risk
+                    .risk()
                     .iter()
                     .map(|r| r.unwrap())
                     .collect()
                 };
-                let values: Vec<f64> = unit.risk.iter().map(|r| r.unwrap()).collect();
+                let values: Vec<f64> = unit.risk().iter().map(|r| r.unwrap()).collect();
                 let num = numeric(n, &w0, &estimate, &values, 6 * n + 80, cfg.entry);
                 check_covariance(
                     &format!("csc cause {cause}, product limit {product_limit}, {name}"),
@@ -412,7 +432,7 @@ fn forms_agree_without_the_product_limit() {
         true,
         1,
     );
-    for (x, y) in a.se.unwrap().iter().zip(b.se.unwrap().iter()) {
+    for (x, y) in a.se().unwrap().iter().zip(b.se().unwrap().iter()) {
         let (x, y) = (x.unwrap(), y.unwrap());
         assert!(
             (x - y).abs() <= 8.0 * n as f64 * f64::EPSILON * x.abs(),
@@ -436,31 +456,35 @@ fn predict_run(
     let x2 = Mat::from_fn(n, 2, |i, j| s.design[(i, j)]);
     let designs = [s.design.as_ref(), x2.as_ref()];
     let opts = CscOptions {
-        ties: Ties::Breslow,
+        ties: CoxTies::Breslow,
         surv_type,
         ..CscOptions::default()
     };
     let fits: Vec<CoxModelFit> = match surv_type {
         SurvType::Hazard => (0..2)
-            .map(|m| cox::fit(&data, designs[m], &precise(Some(m as u32 + 1))).unwrap())
+            .map(|m| {
+                (precise(Some(m as u32 + 1)))
+                    .fit_data(&data, designs[m])
+                    .unwrap()
+            })
             .collect(),
         SurvType::Survival { cause } => {
             let any = {
                 let status: Vec<i32> = s.status.iter().map(|&v| i32::from(v != 0)).collect();
                 let mut builder = SurvData::builder(&s.stop, &status)
-                    .stratum(&s.stratum)
-                    .case_weights(epistat_survival::CaseWeights::new(w).unwrap());
+                    .strata(&s.stratum)
+                    .weights(epistat_survival::CaseWeights::new(w).unwrap());
                 if cfg.entry {
-                    builder = builder.start(&s.start);
+                    builder = builder.entry(&s.start);
                 }
                 if cfg.offset {
                     builder = builder.offset(&s.offset);
                 }
                 let d = builder.build().unwrap();
-                cox::fit(&d, designs[1], &precise(None)).unwrap()
+                (precise(None)).fit_data(&d, designs[1]).unwrap()
             };
             vec![
-                cox::fit(&data, designs[0], &precise(Some(cause))).unwrap(),
+                (precise(Some(cause))).fit_data(&data, designs[0]).unwrap(),
                 any,
             ]
         }
@@ -482,16 +506,24 @@ fn predict_run(
             times,
             cause,
             &RiskOptions {
-                product_limit,
-                se: std_err,
+                product_limit: if product_limit {
+                    EventFree::ProductLimit
+                } else {
+                    EventFree::Exponential
+                },
+                se: if std_err {
+                    StandardErrors::Compute
+                } else {
+                    StandardErrors::None
+                },
                 influence: InfluenceForm::Exact,
                 ..RiskOptions::default()
             },
         )
         .unwrap();
     (
-        out.risk.iter().map(|r| r.unwrap()).collect(),
-        out.se
+        out.risk().iter().map(|r| r.unwrap()).collect(),
+        out.se()
             .map_or_default(|v| v.iter().map(|r| r.unwrap()).collect()),
     )
 }
@@ -545,7 +577,7 @@ fn absolute_risk_standard_error_is_the_derivative() {
 fn integer_weights_are_repeated_rows() {
     let n = 60;
     let s = sim(n, 31, 1);
-    let mut rng = Stream::seeded(77);
+    let mut rng = Stream::seeded(epistat_core::Seed(77));
     let w0: Vec<f64> = (0..n).map(|_| f64::from(1 + rng.below(3) as u8)).collect();
     let cfg = Cfg {
         weight: true,
@@ -579,14 +611,14 @@ fn integer_weights_are_repeated_rows() {
     );
     let estimate = |w: &[f64]| -> Vec<f64> {
         cox_run(&s, w, cfg, &times, false)
-            .risk
+            .risk()
             .iter()
             .map(|r| r.unwrap())
             .collect()
     };
-    let values: Vec<f64> = weighted.risk.iter().map(|r| r.unwrap()).collect();
+    let values: Vec<f64> = weighted.risk().iter().map(|r| r.unwrap()).collect();
     let tol_est = 16.0 * (3 * index.len() + 40) as f64 * f64::EPSILON;
-    for (a, b) in weighted.risk.iter().zip(&repeated.risk) {
+    for (a, b) in weighted.risk().iter().zip(repeated.risk()) {
         let (a, b) = (a.unwrap(), b.unwrap());
         assert!((a - b).abs() <= tol_est * a.abs().max(1e-3), "{a} {b}");
     }
@@ -610,10 +642,10 @@ fn survival_type_run(
     let data = data_of(s, w, cfg, 2);
     let any_status: Vec<i32> = s.status.iter().map(|&v| i32::from(v != 0)).collect();
     let mut builder = SurvData::builder(&s.stop, &any_status)
-        .stratum(&s.stratum)
-        .case_weights(epistat_survival::CaseWeights::new(w).unwrap());
+        .strata(&s.stratum)
+        .weights(epistat_survival::CaseWeights::new(w).unwrap());
     if cfg.entry {
-        builder = builder.start(&s.start);
+        builder = builder.entry(&s.start);
     }
     if cfg.offset {
         builder = builder.offset(&s.offset);
@@ -622,27 +654,35 @@ fn survival_type_run(
     let x2 = Mat::from_fn(n, 2, |i, j| s.design[(i, j)]);
     let designs = [s.design.as_ref(), x2.as_ref()];
     let fits = vec![
-        cox::fit(&data, designs[0], &precise(Some(1))).unwrap(),
-        cox::fit(&any, designs[1], &precise(None)).unwrap(),
+        (precise(Some(1))).fit_data(&data, designs[0]).unwrap(),
+        (precise(None)).fit_data(&any, designs[1]).unwrap(),
     ];
     let level = |set: &'static [(usize, f64)]| ExposureLevel {
         designs: vec![Counterfactual::Columns(set), Counterfactual::Columns(set)],
     };
-    epistat_survival::standardise::cause_specific(
+    epistat_survival::engine::standardise::cause_specific(
         &data,
         &designs,
         &fits,
         1,
         &CscOptions {
-            ties: Ties::Breslow,
+            ties: CoxTies::Breslow,
             surv_type: SurvType::Survival { cause: 1 },
             ..CscOptions::default()
         },
         &[level(&SET0), level(&SET1)],
         times,
         &StandardiseOptions {
-            se: std_err,
-            product_limit,
+            se: if std_err {
+                StandardErrors::Compute
+            } else {
+                StandardErrors::None
+            },
+            product_limit: if product_limit {
+                EventFree::ProductLimit
+            } else {
+                EventFree::Exponential
+            },
             ..StandardiseOptions::default()
         },
     )
@@ -664,12 +704,12 @@ fn survival_type_standard_error_is_the_derivative() {
             let unit = survival_type_run(&s, &w0, *cfg, product_limit, &times, true);
             let estimate = |w: &[f64]| -> Vec<f64> {
                 survival_type_run(&s, w, *cfg, product_limit, &times, false)
-                    .risk
+                    .risk()
                     .iter()
                     .map(|r| r.unwrap())
                     .collect()
             };
-            let values: Vec<f64> = unit.risk.iter().map(|r| r.unwrap()).collect();
+            let values: Vec<f64> = unit.risk().iter().map(|r| r.unwrap()).collect();
             let num = numeric(n, &w0, &estimate, &values, 6 * n + 80, cfg.entry);
             check_covariance(
                 &format!("survival type, product limit {product_limit}, {name}"),
@@ -687,7 +727,7 @@ fn survival_type_standard_error_is_the_derivative() {
 fn integer_weights_are_repeated_rows_cause_specific() {
     let n = 60;
     let s = sim(n, 32, 2);
-    let mut rng = Stream::seeded(78);
+    let mut rng = Stream::seeded(epistat_core::Seed(78));
     let w0: Vec<f64> = (0..n).map(|_| f64::from(1 + rng.below(3) as u8)).collect();
     let cfg = Cfg {
         weight: true,
@@ -729,7 +769,7 @@ fn integer_weights_are_repeated_rows_cause_specific() {
             false,
             cause,
         );
-        for (x, y) in a.risk.iter().zip(&b.risk) {
+        for (x, y) in a.risk().iter().zip(b.risk()) {
             let (x, y) = (x.unwrap(), y.unwrap());
             assert!((x - y).abs() <= tol * x.abs().max(1e-3), "{x} {y}");
         }

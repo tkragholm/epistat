@@ -12,21 +12,21 @@
 )]
 
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
+use epistat_survival::engine::SurvData;
 use epistat_survival::survcheck::Flagged;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn push_flag(out: &mut Vec<f64>, flag: &Flagged) {
     out.push(flag.count() as f64);
-    out.extend(flag.rows.iter().map(|&r| f64::from(r)));
-    out.extend(flag.ids.iter().map(|&i| f64::from(i)));
+    out.extend(flag.rows().iter().map(|&r| f64::from(r)));
+    out.extend(flag.ids().iter().map(|&i| f64::from(i)));
 }
 
 #[test]
 fn survcheck_does_not_depend_on_the_number_of_threads() {
     let n = 100_003;
     let k = 3_u32;
-    let mut rng = Stream::seeded(2026);
+    let mut rng = Stream::seeded(epistat_core::Seed(2026));
     let mut start = Vec::with_capacity(n);
     let mut stop = Vec::with_capacity(n);
     let mut status = Vec::with_capacity(n);
@@ -41,23 +41,28 @@ fn survcheck_does_not_depend_on_the_number_of_threads() {
         istate.push(rng.below(k as usize + 1) as u32);
     }
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .n_codes(k)
         .id(&id)
         .istate(&istate)
         .build()
         .unwrap();
     assert_same_on_pools(&POOLS, || {
-        let check = epistat_survival::survcheck::check(&data).unwrap();
+        let check = epistat_survival::engine::survcheck::check(&data).unwrap();
         let mut out = Vec::new();
-        for flag in [&check.overlap, &check.gap, &check.jump, &check.teleport] {
+        for flag in [
+            &check.overlap(),
+            &check.gap(),
+            &check.jump(),
+            &check.teleport(),
+        ] {
             push_flag(&mut out, flag);
         }
-        for t in &check.transitions {
-            out.extend([f64::from(t.from), f64::from(t.to), t.count as f64]);
+        for t in check.transitions() {
+            out.extend([f64::from(t.from()), f64::from(t.to()), t.count() as f64]);
         }
-        out.extend(check.istate.iter().map(|&s| f64::from(s)));
-        assert!(check.overlap.count() > 1000 && check.jump.count() > 1000);
+        out.extend(check.istate().iter().map(|&s| f64::from(s)));
+        assert!(check.overlap().count() > 1000 && check.jump().count() > 1000);
         out
     });
 }

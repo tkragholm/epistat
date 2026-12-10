@@ -32,8 +32,8 @@
 //!   against R's own `pchisq` at R's statistic in `tail_function_agrees`.
 
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
-use epistat_survival::SurvData;
-use epistat_survival::survdiff::{SurvdiffOptions, one_sample, test};
+use epistat_survival::engine::SurvData;
+use epistat_survival::{Surv, Survdiff};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -128,43 +128,38 @@ fn survdiff_matches_survival() {
         let rho = case.rho;
         let mut builder = SurvData::builder(&case.time, &case.status);
         if let Some(stratum) = &case.stratum {
-            builder = builder.stratum(stratum);
+            builder = builder.strata(stratum);
         }
         let data = builder.build().unwrap();
-        let got = test(
-            &data,
-            &case.group,
-            &SurvdiffOptions {
-                rho,
-                ..SurvdiffOptions::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(got.groups.len(), k, "{}", case.label);
+        let got = Survdiff::new(Surv::engine())
+            .rho(rho)
+            .test_data(&data, &case.group)
+            .unwrap();
+        assert_eq!(got.groups().len(), k, "{}", case.label);
         assert_eq!(
-            got.n_strata,
+            got.n_strata(),
             if case.use_strata {
-                got.observed_by_stratum.len() / k
+                got.observed_by_stratum().len() / k
             } else {
                 1
             }
         );
         assert_eq!(
-            got.observed_by_stratum.len(),
+            got.observed_by_stratum().len(),
             case.observed.len(),
             "{}",
             case.label
         );
-        assert_eq!(got.n_event_times, case.n_event_times, "{}", case.label);
+        assert_eq!(got.n_event_times(), case.n_event_times, "{}", case.label);
 
         let rel = 2.0 * n * (1.0 + rho.abs()) * U;
-        for (g, w) in got.observed_by_stratum.iter().zip(&case.observed) {
+        for (g, w) in got.observed_by_stratum().iter().zip(&case.observed) {
             worst.observed =
                 worst
                     .observed
                     .max(ratio(*g, *w, rel * w.abs().max(f64::MIN_POSITIVE)));
         }
-        for (g, w) in got.expected_by_stratum.iter().zip(&case.expected) {
+        for (g, w) in got.expected_by_stratum().iter().zip(&case.expected) {
             worst.expected =
                 worst
                     .expected
@@ -177,14 +172,14 @@ fn survdiff_matches_survival() {
         for g in 0..k {
             let o: f64 = (0..n_strata).map(|s| case.observed[s * k + g]).sum();
             let e: f64 = (0..n_strata).map(|s| case.expected[s * k + g]).sum();
-            worst.observed = worst.observed.max(ratio(got.observed[g], o, rel * o));
-            worst.expected = worst.expected.max(ratio(got.expected[g], e, rel * e));
+            worst.observed = worst.observed.max(ratio(got.observed()[g], o, rel * o));
+            worst.expected = worst.expected.max(ratio(got.expected()[g], e, rel * e));
             let d_err = rel * (o + e);
             total_e_err_sq += d_err * d_err;
         }
         let v_tol = 8.0 * n * (1.0 + rho.abs()) * U * max_e;
         for (g, w) in got
-            .covariance
+            .covariance()
             .as_slice()
             .iter()
             .map(|v| v.unwrap_or(f64::NAN))
@@ -193,15 +188,20 @@ fn survdiff_matches_survival() {
             worst.variance = worst.variance.max(ratio(g, *w, v_tol));
         }
 
-        let stat = got.statistic.expect("statistic");
-        assert_eq!(got.df, Some(k - 1), "{}", case.label);
+        let stat = got.test().statistic().expect("statistic");
+        assert_eq!(
+            got.test().df(),
+            Some(f64::from(u32::try_from(k - 1).unwrap())),
+            "{}",
+            case.label
+        );
         let lambda_max = case.eigenvalues[0];
         let lambda_min = case.eigenvalues[k - 2];
         let cond = lambda_max / lambda_min;
         let stat_tol = 8.0 * (n + k as f64) * U * cond * case.chisq
             + 2.0 * case.chisq.sqrt() * total_e_err_sq.sqrt() / lambda_min.sqrt();
         worst.statistic = worst.statistic.max(ratio(stat, case.chisq, stat_tol));
-        let p = got.p_value.unwrap();
+        let p = got.test().p_value().unwrap();
         let p_tol = chi_square_pdf(case.chisq, k - 1) * stat_tol + 1e-13 * case.pvalue;
         worst.p_value = worst.p_value.max(ratio(p, case.pvalue, p_tol));
     }
@@ -241,30 +241,28 @@ fn one_sample_matches_survival() {
     for case in &reference.one_sample {
         let n = case.time.len() as f64;
         let data = SurvData::builder(&case.time, &case.status).build().unwrap();
-        let got = one_sample(
-            &data,
-            &case.offset,
-            &SurvdiffOptions {
-                rho: case.rho,
-                ..SurvdiffOptions::default()
-            },
-        )
-        .unwrap();
+        let got = Survdiff::new(Surv::engine())
+            .rho(case.rho)
+            .one_sample_data(&data, &case.offset)
+            .unwrap();
         // ln of each expected survival is one rounding, summed over n terms.
         let rel = 2.0 * n * (1.0 + case.rho.abs()) * U;
-        worst[0] = worst[0].max(ratio(got.observed, case.observed, 0.5));
-        worst[1] = worst[1].max(ratio(got.expected, case.expected, rel * case.expected));
-        worst[2] = worst[2].max(ratio(got.variance, case.variance, rel * case.variance));
+        worst[0] = worst[0].max(ratio(got.observed(), case.observed, 0.5));
+        worst[1] = worst[1].max(ratio(got.expected(), case.expected, rel * case.expected));
+        worst[2] = worst[2].max(ratio(got.variance(), case.variance, rel * case.variance));
         // num = observed - expected cancels: its error is rel times the sum of
         // the two, and the statistic num^2 / var has twice the relative error
         // of num plus that of var.
         let num = case.chisq.sqrt() * case.variance.sqrt();
         let num_err = rel * (case.observed + case.expected + case.variance);
         let stat_tol = 2.0 * 2.0 * num_err / num * case.chisq + rel * case.chisq;
-        let stat = got.statistic.unwrap();
+        let stat = got.test().statistic().unwrap();
         worst[3] = worst[3].max(ratio(stat, case.chisq, stat_tol));
         let p_tol = chi_square_pdf(case.chisq, 1) * stat_tol + 1e-13 * case.pvalue;
-        assert!(ratio(got.p_value.unwrap(), case.pvalue, p_tol) <= 1.0, "p");
+        assert!(
+            ratio(got.test().p_value().unwrap(), case.pvalue, p_tol) <= 1.0,
+            "p"
+        );
     }
     println!("one sample worst in tolerances: {worst:?}");
     assert!(worst.iter().all(|&w| w <= 1.0), "{worst:?}");

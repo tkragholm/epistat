@@ -62,11 +62,11 @@
 
 use std::collections::HashMap;
 
+use epistat_core::Vcov;
 use epistat_survival::Level;
-use epistat_survival::SurvData;
-use epistat_survival::survfit::{
-    ConfLower, ConfType, HazardType, SurvfitOptions, SurvfitVariance, SurvivalType, estimate,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::survfit::{ConfLower, ConfType, HazardType, SurvfitVariance, SurvivalType};
+use epistat_survival::{Surv, Survfit};
 use epistat_testkit::{load_json, na_f64_vec};
 use serde::Deserialize;
 
@@ -535,19 +535,19 @@ fn limits_ref(
     }
 }
 
-fn parse_options(case: &Case, fit: &Fit) -> SurvfitOptions {
-    SurvfitOptions {
-        survival: if fit.stype == 1 {
+fn parse_options(case: &Case, fit: &Fit) -> Survfit {
+    let opts = Survfit::new(Surv::engine())
+        .survival(if fit.stype == 1 {
             SurvivalType::KaplanMeier
         } else {
             SurvivalType::ExpCumulativeHazard
-        },
-        hazard: if fit.ctype == 1 {
+        })
+        .hazard(if fit.ctype == 1 {
             HazardType::NelsonAalen
         } else {
             HazardType::FlemingHarrington
-        },
-        conf_type: match fit.conf_type.as_str() {
+        })
+        .conf_type(match fit.conf_type.as_str() {
             "log" => ConfType::Log,
             "log-log" => ConfType::LogLog,
             "plain" => ConfType::Plain,
@@ -555,16 +555,18 @@ fn parse_options(case: &Case, fit: &Fit) -> SurvfitOptions {
             "arcsin" => ConfType::Arcsin,
             "none" => ConfType::None,
             other => panic!("conf type {other}"),
-        },
-        level: Level::confidence(fit.conf_int).unwrap(),
-        conf_lower: match fit.conf_lower.as_str() {
+        })
+        .level(Level::confidence(fit.conf_int).unwrap())
+        .conf_lower(match fit.conf_lower.as_str() {
             "usual" => ConfLower::Usual,
             "peto" => ConfLower::Peto,
             "modified" => ConfLower::Modified,
             other => panic!("conf.lower {other}"),
-        },
-        robust: case.robust_arg,
-        ..SurvfitOptions::default()
+        });
+    match case.robust_arg {
+        Some(true) => opts.vcov(Vcov::Robust),
+        Some(false) => opts.vcov(Vcov::ModelBased),
+        None => opts,
     }
 }
 
@@ -585,10 +587,10 @@ fn survfit_matches_r() {
         let status: Vec<i32> = d.status.iter().map(|&s| s as i32).collect();
         let mut builder = SurvData::builder(&d.stop, &status);
         if !d.start.is_empty() {
-            builder = builder.start(&d.start);
+            builder = builder.entry(&d.start);
         }
         if !d.weight.is_empty() {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
         }
         if !d.id.is_empty() {
             builder = builder.id(&d.id);
@@ -610,13 +612,14 @@ fn survfit_matches_r() {
                 case.name
             );
             let groups = (!d.group.is_empty()).then_some(d.group.as_slice());
-            let got = estimate(&data, groups, &opts).unwrap();
+            let fitted = opts.fit_data(&data, groups).unwrap();
+            let got = fitted.curves();
             let name = format!(
                 "{} fit {fit_index} (stype {}, ctype {}, {}, {})",
                 case.name, fit.stype, fit.ctype, fit.conf_type, fit.conf_lower
             );
             assert_eq!(
-                got.variance,
+                got.variance(),
                 if fit.robust {
                     SurvfitVariance::InfinitesimalJackknife
                 } else {
@@ -624,14 +627,14 @@ fn survfit_matches_r() {
                 },
                 "{name}: variance"
             );
-            assert_eq!(got.groups.len(), fit.groups.len(), "{name}: groups");
+            assert_eq!(got.groups().len(), fit.groups.len(), "{name}: groups");
             let z = epistat_stats::dist::normal::quantile(1.0 - (1.0 - fit.conf_int) / 2.0);
-            for (g, r) in got.groups.iter().zip(&fit.groups) {
+            for (g, r) in got.groups().iter().zip(&fit.groups) {
                 compared += 1;
-                assert_eq!(g.group, r.group, "{name}: group code");
-                assert_eq!(g.n, r.n, "{name}: n");
-                assert_eq!(g.n_id, r.n_id, "{name}: n_id");
-                assert_eq!(g.time, r.time, "{name} group {}: times", r.group);
+                assert_eq!(g.group(), r.group, "{name}: group code");
+                assert_eq!(g.n(), r.n, "{name}: n");
+                assert_eq!(g.n_id(), r.n_id, "{name}: n_id");
+                assert_eq!(g.time(), r.time, "{name} group {}: times", r.group);
                 let rows = group_rows(d, r.group);
                 let w_total: f64 = rows.weight.iter().sum();
                 let dw = if inexact {
@@ -642,45 +645,45 @@ fn survfit_matches_r() {
                 for i in 0..r.time.len() {
                     let label = format!("{name} group {} time {}", r.group, r.time[i]);
                     assert_eq!(
-                        f64::from(g.count_risk[i]),
+                        f64::from(g.count_risk()[i]),
                         r.count_risk[i],
                         "{label}: count_risk"
                     );
                     assert_eq!(
-                        f64::from(g.count_event[i]),
+                        f64::from(g.count_event()[i]),
                         r.count_event[i],
                         "{label}: count_event"
                     );
                     assert_eq!(
-                        f64::from(g.count_censor[i]),
+                        f64::from(g.count_censor()[i]),
                         r.count_censor[i],
                         "{label}: count_censor"
                     );
-                    worst.see("n_risk", &label, g.n_risk[i], r.n_risk[i], dw);
-                    worst.see("n_event", &label, g.n_event[i], r.n_event[i], dw);
-                    worst.see("n_censor", &label, g.n_censor[i], r.n_censor[i], dw);
+                    worst.see("n_risk", &label, g.n_risk()[i], r.n_risk[i], dw);
+                    worst.see("n_event", &label, g.n_event()[i], r.n_event[i], dw);
+                    worst.see("n_censor", &label, g.n_censor()[i], r.n_censor[i], dw);
                 }
                 let b = bounds(r, fit, dw, &rows);
                 for i in 0..r.time.len() {
                     let label = format!("{name} group {} time {}", r.group, r.time[i]);
-                    worst.see("surv", &label, g.surv[i], r.surv[i], b.s[i]);
-                    worst.see("cumhaz", &label, g.cumhaz[i], r.cumhaz[i], b.h[i]);
+                    worst.see("surv", &label, g.surv()[i], r.surv[i], b.s[i]);
+                    worst.see("cumhaz", &label, g.cumhaz()[i], r.cumhaz[i], b.h[i]);
                     worst.see(
                         "se_cumhaz",
                         &label,
-                        g.se_cumhaz[i].unwrap(),
+                        g.se_cumhaz()[i].unwrap(),
                         r.se_cumhaz[i],
                         b.se_h[i],
                     );
-                    worst.undefined("se", &label, g.se[i], r.se[i]);
-                    if let Some(se) = g.se[i] {
+                    worst.undefined("se", &label, g.se()[i], r.se[i]);
+                    if let Some(se) = g.se()[i] {
                         worst.see("se", &label, se, r.se[i], b.se_s[i]);
                     }
                 }
                 // Limits.
                 if fit.conf_type == "none" {
                     assert!(
-                        g.lower.is_empty() && g.upper.is_empty(),
+                        g.lower().is_empty() && g.upper().is_empty(),
                         "{name}: limits without a type"
                     );
                 } else {
@@ -690,8 +693,8 @@ fn survfit_matches_r() {
                             last_event_risk = r.n_risk[i];
                         }
                         let label = format!("{name} group {} time {}", r.group, r.time[i]);
-                        worst.undefined("lower", &label, g.lower[i], r.lower[i]);
-                        worst.undefined("upper", &label, g.upper[i], r.upper[i]);
+                        worst.undefined("lower", &label, g.lower()[i], r.lower[i]);
+                        worst.undefined("upper", &label, g.upper()[i], r.upper[i]);
                         let lower_se = |p: f64, se: f64| match fit.conf_lower.as_str() {
                             "peto" => Some(((1.0 - p) / r.n_risk[i]).sqrt()),
                             "modified" => Some(se * (last_event_risk / r.n_risk[i]).sqrt()),
@@ -728,7 +731,7 @@ fn survfit_matches_r() {
                                 }
                             }
                         }
-                        if let (Some(lo), false) = (g.lower[i], r.lower[i].is_nan()) {
+                        if let (Some(lo), false) = (g.lower()[i], r.lower[i].is_nan()) {
                             worst.see(
                                 "lower",
                                 &label,
@@ -737,7 +740,7 @@ fn survfit_matches_r() {
                                 lo_tol + 16.0 * EPS * lo.abs().max(1.0),
                             );
                         }
-                        if let (Some(hi), false) = (g.upper[i], r.upper[i].is_nan()) {
+                        if let (Some(hi), false) = (g.upper()[i], r.upper[i].is_nan()) {
                             worst.see(
                                 "upper",
                                 &label,
@@ -758,27 +761,27 @@ fn survfit_matches_r() {
                         None => want.is_nan(),
                     };
                     assert!(
-                        same(quantile.time, r.q[k]),
+                        same(quantile.time(), r.q[k]),
                         "{label}: {:?} against {}",
-                        quantile.time,
+                        quantile.time(),
                         r.q[k]
                     );
                     if fit.conf_type == "none" {
                         assert!(
-                            quantile.lower.is_none() && quantile.upper.is_none(),
+                            quantile.lower().is_none() && quantile.upper().is_none(),
                             "{label}"
                         );
                     } else {
                         assert!(
-                            same(quantile.lower, r.q_lower[k]),
+                            same(quantile.lower(), r.q_lower[k]),
                             "{label}: lower {:?} against {}",
-                            quantile.lower,
+                            quantile.lower(),
                             r.q_lower[k]
                         );
                         assert!(
-                            same(quantile.upper, r.q_upper[k]),
+                            same(quantile.upper(), r.q_upper[k]),
                             "{label}: upper {:?} against {}",
-                            quantile.upper,
+                            quantile.upper(),
                             r.q_upper[k]
                         );
                     }
@@ -788,8 +791,8 @@ fn survfit_matches_r() {
                     let label = format!("{name} group {} rmean {tau}", r.group);
                     let got = g.rmean(tau).unwrap();
                     let (mean_tol, se_tol) = rmean_bounds(r, &b, tau, dw);
-                    worst.see("rmean", &label, got.mean, r.rmean[k], mean_tol);
-                    worst.see("rmean se", &label, got.se.unwrap(), r.rmean_se[k], se_tol);
+                    worst.see("rmean", &label, got.mean(), r.rmean[k], mean_tol);
+                    worst.see("rmean se", &label, got.se().unwrap(), r.rmean_se[k], se_tol);
                 }
             }
         }

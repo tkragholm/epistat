@@ -2,11 +2,12 @@
 //! `tmerge` and `survcondense`. They produce times, indices and sums of a few
 //! numbers in table order, so every output must agree exactly, bit for bit.
 
-use epistat_survival::SurvData;
-use epistat_survival::condense::CondenseOptions;
-use epistat_survival::split::SplitOptions;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::condense::CondenseOptions;
+use epistat_survival::engine::split::SplitOptions;
+use epistat_survival::engine::tmerge::{Observations, Spans, TmergeOptions};
 use epistat_survival::timefix::TimeFix;
-use epistat_survival::tmerge::{Counts, Observations, Spans, Tmerge, TmergeOptions};
+use epistat_survival::tmerge::{Counts, TmergeRows};
 use epistat_testkit::{bits, load_json, na_f64_vec};
 use serde::Deserialize;
 
@@ -63,7 +64,7 @@ fn split_matches_survsplit_exactly() {
     for case in &reference().split {
         let mut builder = SurvData::builder(&case.stop, &case.status).n_codes(1);
         if case.counting {
-            builder = builder.start(case.start.as_ref().unwrap());
+            builder = builder.entry(case.start.as_ref().unwrap());
         }
         let options = SplitOptions {
             zero: case.zero,
@@ -72,10 +73,10 @@ fn split_matches_survsplit_exactly() {
             } else {
                 TimeFix::Exact
             },
-            ..Default::default()
         };
         let got = builder.build().map_err(|e| e.to_string()).and_then(|data| {
-            epistat_survival::split::expand(&data, &case.cut, &options).map_err(|e| e.to_string())
+            epistat_survival::engine::split::expand(&data, &case.cut, &options)
+                .map_err(|e| e.to_string())
         });
         if case.error.is_some() {
             assert!(got.is_err(), "{}: R refuses, this accepts", case.name);
@@ -84,28 +85,28 @@ fn split_matches_survsplit_exactly() {
         let got = got.unwrap_or_else(|e| panic!("{}: {e}", case.name));
         let name = &case.name;
         assert_eq!(
-            bits(&got.start),
+            bits(got.start()),
             bits(case.out_start.as_ref().unwrap()),
             "{name} start"
         );
         assert_eq!(
-            bits(&got.stop),
+            bits(got.stop()),
             bits(case.out_stop.as_ref().unwrap()),
             "{name} stop"
         );
         assert_eq!(
-            &got.status,
+            &got.status(),
             case.out_status.as_ref().unwrap(),
             "{name} status"
         );
-        assert_eq!(&got.row, case.out_row.as_ref().unwrap(), "{name} row");
+        assert_eq!(&got.row(), case.out_row.as_ref().unwrap(), "{name} row");
         assert_eq!(
-            &got.episode,
+            &got.episode(),
             case.out_episode.as_ref().unwrap(),
             "{name} episode"
         );
         assert_eq!(
-            &got.ends_at_cut,
+            &got.ends_at_cut(),
             case.out_added.as_ref().unwrap(),
             "{name} added"
         );
@@ -168,15 +169,14 @@ struct TmCase {
     out_counts: Option<Vec<CountsIn>>,
 }
 
-fn run_tmerge(case: &TmCase) -> Result<Tmerge, String> {
+fn run_tmerge(case: &TmCase) -> Result<TmergeRows, String> {
     let options = TmergeOptions {
         delay: case.delay,
         na_rm: case.na_rm,
         tdcstart: case.tdcstart,
-        ..Default::default()
     };
     let mut tm = if let Some(span) = &case.span {
-        Tmerge::new(
+        TmergeRows::new(
             &case.base_id,
             &Spans {
                 id: &span.id,
@@ -187,7 +187,7 @@ fn run_tmerge(case: &TmCase) -> Result<Tmerge, String> {
         )
     } else {
         let first = &case.ops[0];
-        Tmerge::from_first_events(&case.base_id, &first.id, &first.time, options)
+        TmergeRows::from_first_events(&case.base_id, &first.id, &first.time, options)
     }
     .map_err(|e| e.to_string())?;
     for op in &case.ops {
@@ -210,15 +210,15 @@ fn run_tmerge(case: &TmCase) -> Result<Tmerge, String> {
 
 fn same_counts(got: &Counts, want: &CountsIn) -> bool {
     [
-        got.early,
-        got.late,
-        got.gap,
-        got.within,
-        got.boundary,
-        got.leading,
-        got.trailing,
-        got.tied,
-        got.missid,
+        got.early(),
+        got.late(),
+        got.gap(),
+        got.within(),
+        got.boundary(),
+        got.leading(),
+        got.trailing(),
+        got.tied(),
+        got.missid(),
     ] == [
         want.early,
         want.late,
@@ -272,7 +272,7 @@ fn tmerge_matches_tmerge_exactly() {
                 .variable(&w.name)
                 .unwrap_or_else(|| panic!("{name}: no variable {}", w.name));
             assert_eq!(
-                opt_bits(&v.values),
+                opt_bits(v.values()),
                 opt_bits(&w.values),
                 "{name} {}",
                 w.name
@@ -320,17 +320,16 @@ fn condense_matches_survcondense_exactly() {
             .map(|(a, b)| a * 1000 + b)
             .collect();
         let data = SurvData::builder(&case.stop, &case.status)
-            .start(&case.start)
+            .entry(&case.start)
             .id(&case.id)
             .n_codes(1)
             .build()
             .unwrap();
-        let got = epistat_survival::condense::apply(
+        let got = epistat_survival::engine::condense::apply(
             &data,
             &key,
             &CondenseOptions {
                 merge_over_events: case.merge_over_events,
-                ..Default::default()
             },
         )
         .unwrap();
@@ -339,26 +338,26 @@ fn condense_matches_survcondense_exactly() {
             // R returns no rows at all when nothing is merged, because it
             // drops rows with `x[-integer(0), ]`. Here every row stays.
             let n = u32::try_from(case.stop.len()).unwrap();
-            assert_eq!(got.row, (0..n).collect::<Vec<_>>(), "{name}");
-            assert_eq!(bits(&got.start), bits(&case.start), "{name}");
-            assert_eq!(bits(&got.stop), bits(&case.stop), "{name}");
-            assert_eq!(got.status, case.status, "{name}");
+            assert_eq!(got.row(), (0..n).collect::<Vec<_>>(), "{name}");
+            assert_eq!(bits(got.start()), bits(&case.start), "{name}");
+            assert_eq!(bits(got.stop()), bits(&case.stop), "{name}");
+            assert_eq!(got.status(), case.status, "{name}");
             unmerged += 1;
             continue;
         }
-        assert_eq!(&got.row, want_row, "{name} row");
+        assert_eq!(&got.row(), want_row, "{name} row");
         assert_eq!(
-            bits(&got.start),
+            bits(got.start()),
             bits(case.out_start.as_ref().unwrap()),
             "{name} start"
         );
         assert_eq!(
-            bits(&got.stop),
+            bits(got.stop()),
             bits(case.out_stop.as_ref().unwrap()),
             "{name} stop"
         );
         assert_eq!(
-            &got.status,
+            &got.status(),
             case.out_status.as_ref().unwrap(),
             "{name} status"
         );

@@ -11,11 +11,11 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
+use epistat_core::Vcov;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::survfit::{
-    ConfLower, ConfType, HazardType, Survfit, SurvfitOptions, SurvivalType, estimate,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::survfit::{ConfLower, ConfType, HazardType, SurvfitCurves, SurvivalType};
+use epistat_survival::{Surv, Survfit};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 struct Sample {
@@ -29,7 +29,7 @@ struct Sample {
 }
 
 fn sample(n: usize, seed: u64) -> Sample {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(epistat_core::Seed(seed));
     let mut s = Sample {
         start: Vec::new(),
         stop: Vec::new(),
@@ -58,40 +58,40 @@ fn sample(n: usize, seed: u64) -> Sample {
     s
 }
 
-fn flatten(fit: &Survfit, out: &mut Vec<f64>) {
-    out.extend([fit.n_rows as f64, fit.n_used as f64]);
-    for g in &fit.groups {
+fn flatten(fit: &SurvfitCurves, out: &mut Vec<f64>) {
+    out.extend([fit.n_rows() as f64, fit.n_used() as f64]);
+    for g in fit.groups() {
         out.extend([
-            f64::from(g.group),
-            g.n as f64,
-            g.n_id.map_or(-1.0, |n| n as f64),
+            f64::from(g.group()),
+            g.n() as f64,
+            g.n_id().map_or(-1.0, |n| n as f64),
         ]);
         for column in [
-            &g.time,
-            &g.n_risk,
-            &g.n_event,
-            &g.n_censor,
-            &g.surv,
-            &g.cumhaz,
-            &g.se_cumhaz
+            g.time(),
+            g.n_risk(),
+            g.n_event(),
+            g.n_censor(),
+            g.surv(),
+            g.cumhaz(),
+            &g.se_cumhaz()
                 .iter()
                 .map(|v| v.unwrap_or(f64::NAN))
-                .collect::<Vec<f64>>(),
+                .collect::<Vec<f64>>()[..],
         ] {
             out.extend_from_slice(column);
         }
-        for column in [&g.count_risk, &g.count_event, &g.count_censor] {
+        for column in [g.count_risk(), g.count_event(), g.count_censor()] {
             out.extend(column.iter().map(|&c| f64::from(c)));
         }
-        for column in [&g.se, &g.lower, &g.upper] {
+        for column in [g.se(), g.lower(), g.upper()] {
             out.extend(column.iter().map(|&v| absent(v)));
         }
         for q in g.quantiles(&[0.1, 0.25, 0.5, 0.75, 0.9]).unwrap() {
-            out.extend([absent(q.time), absent(q.lower), absent(q.upper)]);
+            out.extend([absent(q.time()), absent(q.lower()), absent(q.upper())]);
         }
         for tau in [0.5, 2.0, 6.0, 40.0] {
             let r = g.rmean(tau).unwrap();
-            out.extend([r.mean, r.se.unwrap()]);
+            out.extend([r.mean(), r.se().unwrap()]);
         }
     }
 }
@@ -113,9 +113,9 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
                 continue;
             }
             let mut builder = SurvData::builder(&s.stop, &s.status)
-                .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
+                .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
             if let Some(start) = start {
-                builder = builder.start(start);
+                builder = builder.entry(start);
             }
             if cluster {
                 builder = builder.cluster(&s.cluster);
@@ -144,18 +144,20 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
                     ConfLower::Modified,
                 ),
             ] {
-                let opts = SurvfitOptions {
-                    survival,
-                    hazard,
-                    conf_type,
-                    conf_lower,
-                    robust,
-                    ..SurvfitOptions::default()
+                let opts = Survfit::new(Surv::engine())
+                    .survival(survival)
+                    .hazard(hazard)
+                    .conf_type(conf_type)
+                    .conf_lower(conf_lower);
+                let opts = match robust {
+                    Some(true) => opts.vcov(Vcov::Robust),
+                    Some(false) => opts.vcov(Vcov::ModelBased),
+                    None => opts,
                 };
                 assert_same_on_pools(&POOLS, || {
-                    let fit = estimate(&data, Some(&s.stratum), &opts).unwrap();
+                    let fit = opts.fit_data(&data, Some(&s.stratum)).unwrap();
                     let mut out = Vec::new();
-                    flatten(&fit, &mut out);
+                    flatten(fit.curves(), &mut out);
                     assert!(out.len() > 1000);
                     out
                 });

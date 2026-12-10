@@ -10,16 +10,17 @@
 )]
 
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::condense::CondenseOptions;
-use epistat_survival::split::SplitOptions;
-use epistat_survival::tmerge::{Observations, Spans, Tmerge, TmergeOptions};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::condense::CondenseOptions;
+use epistat_survival::engine::split::SplitOptions;
+use epistat_survival::engine::tmerge::{Observations, Spans, TmergeOptions};
+use epistat_survival::tmerge::TmergeRows;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn split_and_condense_do_not_depend_on_the_number_of_threads() {
     let n = 100_003;
-    let mut rng = Stream::seeded(7);
+    let mut rng = Stream::seeded(epistat_core::Seed(7));
     let mut start = Vec::with_capacity(n);
     let mut stop = Vec::with_capacity(n);
     let mut status = Vec::with_capacity(n);
@@ -34,33 +35,33 @@ fn split_and_condense_do_not_depend_on_the_number_of_threads() {
         key.push(rng.below(2) as u64);
     }
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .id(&id)
         .n_codes(1)
         .build()
         .unwrap();
     let cuts = [3.0, 9.5, 10.0, 21.0];
     assert_same_on_pools(&POOLS, || {
-        let s = epistat_survival::split::expand(&data, &cuts, &SplitOptions::default()).unwrap();
+        let s = epistat_survival::engine::split::expand(&data, &cuts, &SplitOptions::default())
+            .unwrap();
         let mut out: Vec<f64> = Vec::new();
-        out.extend(&s.start);
-        out.extend(&s.stop);
-        out.extend(s.row.iter().map(|&r| f64::from(r)));
-        out.extend(s.episode.iter().map(|&r| f64::from(r)));
+        out.extend(s.start());
+        out.extend(s.stop());
+        out.extend(s.row().iter().map(|&r| f64::from(r)));
+        out.extend(s.episode().iter().map(|&r| f64::from(r)));
         for merge in [true, false] {
-            let c = epistat_survival::condense::apply(
+            let c = epistat_survival::engine::condense::apply(
                 &data,
                 &key,
                 &CondenseOptions {
                     merge_over_events: merge,
-                    ..Default::default()
                 },
             )
             .unwrap();
-            out.extend(&c.start);
-            out.extend(&c.stop);
-            out.extend(c.row.iter().map(|&r| f64::from(r)));
-            assert!(c.row.len() < n);
+            out.extend(c.start());
+            out.extend(c.stop());
+            out.extend(c.row().iter().map(|&r| f64::from(r)));
+            assert!(c.row().len() < n);
         }
         out
     });
@@ -69,7 +70,7 @@ fn split_and_condense_do_not_depend_on_the_number_of_threads() {
 #[test]
 fn tmerge_does_not_depend_on_the_number_of_threads() {
     let n = 20_011;
-    let mut rng = Stream::seeded(8);
+    let mut rng = Stream::seeded(epistat_core::Seed(8));
     let base: Vec<u32> = (0..n as u32).map(|i| 3 * i + 1).collect();
     let tstop: Vec<f64> = (0..n).map(|_| 5.0 + rng.below(30) as f64).collect();
     let m = 60_001;
@@ -77,7 +78,7 @@ fn tmerge_does_not_depend_on_the_number_of_threads() {
     let time: Vec<Option<f64>> = (0..m).map(|_| Some(rng.below(40) as f64 / 2.0)).collect();
     let value: Vec<Option<f64>> = (0..m).map(|_| Some(rng.below(5) as f64)).collect();
     assert_same_on_pools(&POOLS, || {
-        let mut tm = Tmerge::new(
+        let mut tm = TmergeRows::new(
             &base,
             &Spans {
                 id: &base,
@@ -101,7 +102,7 @@ fn tmerge_does_not_depend_on_the_number_of_threads() {
         out.extend(tm.stop());
         out.extend(tm.row().iter().map(|&r| f64::from(r)));
         for v in tm.variables() {
-            out.extend(v.values.iter().map(|x| x.unwrap_or(f64::NAN)));
+            out.extend(v.values().iter().map(|x| x.unwrap_or(f64::NAN)));
         }
         assert!(tm.len() > n);
         out

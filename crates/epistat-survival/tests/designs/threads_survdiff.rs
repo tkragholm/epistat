@@ -6,13 +6,13 @@
 //! so that times tie.
 
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::survdiff::{SurvdiffOptions, one_sample, test};
+use epistat_survival::engine::SurvData;
+use epistat_survival::{Surv, Survdiff};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn survdiff_does_not_depend_on_the_number_of_threads() {
-    let mut rng = Stream::seeded(53);
+    let mut rng = Stream::seeded(epistat_core::Seed(53));
     let n = 30_000_usize;
     let (mut time, mut status, mut group, mut stratum) = (vec![], vec![], vec![], vec![]);
     for _ in 0..n {
@@ -23,34 +23,31 @@ fn survdiff_does_not_depend_on_the_number_of_threads() {
         stratum.push(u32::try_from(rng.below(2500)).unwrap());
     }
     let data = SurvData::builder(&time, &status)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
     let offset: Vec<f64> = time.iter().map(|t| (-0.05 * t).exp()).collect();
     let plain = SurvData::builder(&time, &status).build().unwrap();
     for rho in [0.0, 1.0, 0.37] {
-        let opts = SurvdiffOptions {
-            rho,
-            ..SurvdiffOptions::default()
-        };
+        let opts = Survdiff::new(Surv::engine()).rho(rho);
         assert_same_on_pools(&POOLS, || {
-            let r = test(&data, &group, &opts).unwrap();
+            let r = opts.test_data(&data, &group).unwrap();
             let mut out = vec![];
-            out.extend(&r.observed);
-            out.extend(&r.expected);
+            out.extend(r.observed());
+            out.extend(r.expected());
             out.extend(
-                r.covariance
+                r.covariance()
                     .as_slice()
                     .iter()
                     .map(|v| v.unwrap_or(f64::NAN)),
             );
-            out.extend(&r.observed_by_stratum);
-            out.extend(&r.expected_by_stratum);
-            out.extend(r.statistic);
-            out.extend(r.p_value);
-            let s = one_sample(&plain, &offset, &opts).unwrap();
-            out.extend([s.observed, s.expected, s.variance]);
-            out.extend(s.statistic);
+            out.extend(r.observed_by_stratum());
+            out.extend(r.expected_by_stratum());
+            out.extend(r.test().statistic());
+            out.extend(r.test().p_value());
+            let s = opts.one_sample_data(&plain, &offset).unwrap();
+            out.extend([s.observed(), s.expected(), s.variance()]);
+            out.extend(s.test().statistic());
             out
         });
     }
