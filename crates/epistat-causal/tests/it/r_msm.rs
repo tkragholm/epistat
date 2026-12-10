@@ -29,14 +29,11 @@
 
 use epistat_causal::CaseWeights;
 use epistat_causal::balancing::WeightVariance;
-use epistat_causal::msm::{
-    ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory, WeightsAt,
-    period_weights,
-};
-use epistat_core::Panel;
+use epistat_causal::engine::{MsmInput, PeriodInput};
+use epistat_causal::msm::{ModelForm, MsmWeights, PeriodWeights, TreatmentHistory, WeightsAt};
+use epistat_core::{Panel, Probability};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
-use epistat_stats::weighted::ProbabilityBounds;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -176,7 +173,7 @@ impl Table {
         design: &Mat<f64>,
         numerator: &Mat<f64>,
         weight: Option<&[f64]>,
-        options: &PeriodOptions,
+        spec: &MsmWeights,
     ) -> PeriodWeights {
         let input = PeriodInput {
             key: Panel::new(&self.unit, &self.period).expect("key"),
@@ -185,7 +182,7 @@ impl Table {
             numerator: Some(numerator.as_ref()),
             weight: weight.map(|w| CaseWeights::new(w).expect("weights")),
         };
-        period_weights(&input, options).expect("weights")
+        spec.fit_data(&input).expect("weights")
     }
 }
 
@@ -266,10 +263,7 @@ fn per_period_weights_msm_and_balance_match_weightit_and_cobalt() {
     let t = Table::new(&r, &r.all);
     let design = t.design(&[One, X, B, L, LAG1]);
     let numerator = t.design(&[One, LAG1, LAG2, Lags]);
-    let options = PeriodOptions {
-        models: ModelForm::PerPeriod,
-        ..PeriodOptions::default()
-    };
+    let options = MsmWeights::new().models(ModelForm::PerPeriod);
     for s in &r.per_period {
         let what = if s.weighted { "weighted" } else { "unweighted" };
         let w = t.weights(
@@ -303,12 +297,12 @@ fn per_period_weights_msm_and_balance_match_weightit_and_cobalt() {
             .zip(&s.summary)
         {
             let got = [
-                q.min,
-                q.quartiles[0],
-                q.quartiles[1],
-                q.mean,
-                q.quartiles[2],
-                q.max,
+                q.min(),
+                q.quartiles()[0],
+                q.quartiles()[1],
+                q.mean(),
+                q.quartiles()[2],
+                q.max(),
             ];
             all_close(&got, want, tol, &format!("{what} summary"));
         }
@@ -330,13 +324,13 @@ fn per_period_weights_msm_and_balance_match_weightit_and_cobalt() {
                 .weighted_glm(&input, Family::Binomial, variance)
                 .expect("msm");
             all_close(
-                &fit.coefficients,
+                fit.estimates(),
                 &s.coefficients,
                 beta_tol,
                 &format!("{what} msm"),
             );
             covariance(
-                &fit.covariance,
+                fit.covariance(),
                 want,
                 4.0 * beta_tol + extra,
                 &format!("{what} {variance:?}"),
@@ -362,17 +356,17 @@ fn per_period_weights_msm_and_balance_match_weightit_and_cobalt() {
                         "L" => 2,
                         _ => 3,
                     };
-                    let c = &period.covariates[j];
-                    assert_eq!(c.binary, j == 1 || j == 3, "{name}");
-                    let label = format!("{what} {at:?} period {} {name}", period.period);
+                    let c = &period.covariates()[j];
+                    assert_eq!(c.binary(), j == 1 || j == 3, "{name}");
+                    let label = format!("{what} {at:?} period {} {name}", period.period());
                     close(
-                        c.standardised.before.expect("before"),
+                        c.standardised().before().expect("before"),
                         *before,
                         balance_tol,
                         &label,
                     );
                     close(
-                        c.standardised.after.expect("after"),
+                        c.standardised().after().expect("after"),
                         *after,
                         balance_tol,
                         &label,
@@ -393,12 +387,10 @@ fn pooled_weights_and_the_msm_over_rows_match_ipwtm_and_the_stacked_equations() 
     let msm = t.design(&[One, CUM, P2, P3]);
     for s in &r.pooled {
         let what = if s.truncated { "truncated" } else { "pooled" };
-        let options = PeriodOptions {
-            truncation: s
-                .truncated
-                .then(|| ProbabilityBounds::new(0.05, 0.95).expect("bounds")),
-            ..PeriodOptions::default()
-        };
+        let mut options = MsmWeights::new();
+        if s.truncated {
+            options = options.weight_truncation(Probability::new(0.05).expect("probability"));
+        }
         let w = t.weights(&design, &numerator, None, &options);
         let bound = 8.0 * s.kappa * EPS;
         let tol = weight_tolerance(bound, k);
@@ -424,13 +416,13 @@ fn pooled_weights_and_the_msm_over_rows_match_ipwtm_and_the_stacked_equations() 
                 .weighted_glm(&input, Family::Binomial, variance)
                 .expect("msm");
             all_close(
-                &fit.coefficients,
+                fit.estimates(),
                 &s.coefficients,
                 beta_tol,
                 &format!("{what} msm"),
             );
             covariance(
-                &fit.covariance,
+                fit.covariance(),
                 want,
                 4.0 * beta_tol + extra,
                 &format!("{what} {variance:?}"),
@@ -448,10 +440,7 @@ fn absorbing_weights_match_ipwtm_first_and_models_per_period() {
         &t.design(&[One, P2, P3, X, B, L]),
         &t.design(&[One, P2, P3]),
         None,
-        &PeriodOptions {
-            history: TreatmentHistory::Absorbing,
-            ..PeriodOptions::default()
-        },
+        &MsmWeights::new().history(TreatmentHistory::Absorbing),
     );
     let tol = weight_tolerance(8.0 * r.first_pooled.kappa * EPS, k);
     all_close(
@@ -464,11 +453,9 @@ fn absorbing_weights_match_ipwtm_first_and_models_per_period() {
         &t.design(&[One, X, B, L]),
         &t.design(&[One]),
         None,
-        &PeriodOptions {
-            history: TreatmentHistory::Absorbing,
-            models: ModelForm::PerPeriod,
-            ..PeriodOptions::default()
-        },
+        &MsmWeights::new()
+            .history(TreatmentHistory::Absorbing)
+            .models(ModelForm::PerPeriod),
     );
     let tol = weight_tolerance(8.0 * r.first_per_period.kappa * EPS, k);
     all_close(

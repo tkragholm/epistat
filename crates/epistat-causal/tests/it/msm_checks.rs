@@ -5,14 +5,22 @@
 use crate::msm_sim::{self, PERIODS};
 
 use epistat_causal::balancing::WeightVariance;
-use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
-use epistat_causal::msm::{
-    ModelForm, MsmInput, PeriodInput, PeriodOptions, TreatmentHistory, WeightsAt, period_weights,
-};
-use epistat_causal::{CaseWeights, Error};
-use epistat_core::{Classify, Panel};
+use epistat_causal::engine::{IpwInput, MsmInput, PeriodInput};
+use epistat_causal::ipw::Ipw;
+use epistat_causal::msm::{ModelForm, MsmWeights, PeriodWeights, TreatmentHistory, WeightsAt};
+use epistat_causal::{CaseWeights, Concept, Error, Estimand, FitError};
+use epistat_core::{Classify, Panel, Table};
 use epistat_glm::Family;
+use epistat_glm::engine::GlmData;
 use epistat_linalg::Mat;
+use epistat_linalg::design::Terms;
+
+fn period_weights(
+    input: &PeriodInput<'_>,
+    spec: &MsmWeights,
+) -> Result<PeriodWeights, Error> {
+    spec.fit_data(input).map_err(FitError::into_error)
+}
 
 #[test]
 fn one_period_gives_the_weights_and_variance_of_ipw() {
@@ -35,21 +43,19 @@ fn one_period_gives_the_weights_and_variance_of_ipw() {
             numerator: None,
             weight: Some(weight),
         },
-        &PeriodOptions::default(),
+        &MsmWeights::new(),
     )
     .expect("weights");
-    let p = propensity_weights(
-        &PropensityInput {
-            treatment: &treatment,
-            design: design.as_ref(),
-            weight: Some(weight),
-        },
-        &PropensityOptions::default(),
-    )
-    .expect("ipw");
-    for (a, b) in w.weights().iter().zip(p.weights()) {
-        assert!((a - b).abs() <= 1e-14 * b, "{a} against {b}");
-    }
+    let a: Vec<f64> = treatment.iter().map(|&t| f64::from(u8::from(t))).collect();
+    let propensity = GlmData::builder(design.as_ref(), &a)
+        .weights(weight)
+        .build()
+        .expect("propensity data");
+    let arms = Table::builder()
+        .col("y", &outcome)
+        .col("a", &a)
+        .build()
+        .expect("table");
     let input = MsmInput {
         rows: None,
         outcome: &outcome,
@@ -57,28 +63,34 @@ fn one_period_gives_the_weights_and_variance_of_ipw() {
         cluster: Some(&s.cluster[..n]),
     };
     for variance in [WeightVariance::Estimated, WeightVariance::Fixed] {
+        let p = Ipw::new(Estimand::Ate)
+            .outcome("y")
+            .variance(variance)
+            .fit_data(&IpwInput {
+                propensity: &propensity,
+                outcome: &outcome,
+                cluster: Some(&s.cluster[..n]),
+            })
+            .expect("ipw");
+        for (a, b) in w.weights().iter().zip(p.weights()) {
+            assert!((a - b).abs() <= 1e-14 * b, "{a} against {b}");
+        }
         let got = w
             .weighted_glm(&input, Family::Binomial, variance)
             .expect("msm");
         let want = p
-            .weighted_glm(
-                &outcome,
-                msm.as_ref(),
-                Family::Binomial,
-                Some(&s.cluster[..n]),
-                variance,
-            )
+            .weighted_glm(&arms, Terms::new().numeric("a"), Family::Binomial)
             .expect("ipw");
         // The same equations, summed in another order.
-        for (a, b) in got.coefficients.iter().zip(&want.coefficients) {
+        for (a, b) in got.estimates().iter().zip(want.estimates()) {
             assert!((a - b).abs() <= 1e-12, "{variance:?}: {a} against {b}");
         }
         for (a, b) in got
-            .covariance
+            .covariance()
             .as_slice()
             .iter()
             .flatten()
-            .zip(want.covariance.as_slice().iter().flatten())
+            .zip(want.covariance().as_slice().iter().flatten())
         {
             assert!(
                 (a - b).abs() <= 1e-12 * b.abs(),
@@ -88,7 +100,7 @@ fn one_period_gives_the_weights_and_variance_of_ipw() {
     }
 }
 
-fn code<T: std::fmt::Debug>(r: Result<T, Error>) -> &'static str {
+fn code<T: std::fmt::Debug>(r: Result<T, Error>) -> Concept {
     r.expect_err("refused").code()
 }
 
@@ -103,7 +115,7 @@ fn bad_input_is_refused() {
         numerator: None,
         weight: None,
     };
-    let options = PeriodOptions::default();
+    let options = MsmWeights::new();
     assert_eq!(
         code(period_weights(
             &PeriodInput {
@@ -112,7 +124,7 @@ fn bad_input_is_refused() {
             },
             &options
         )),
-        "input.length"
+        Concept::Length
     );
     let short = Mat::from_fn(10, 4, |_, _| 1.0);
     assert_eq!(
@@ -123,7 +135,7 @@ fn bad_input_is_refused() {
             },
             &options
         )),
-        "input.length"
+        Concept::Length
     );
     let mut nan = s.design[0].clone();
     nan[(3, 1)] = f64::NAN;
@@ -135,13 +147,13 @@ fn bad_input_is_refused() {
             },
             &options
         )),
-        "input.not_finite"
+        Concept::NotFinite
     );
     let few = [1.0; 3];
     let weight = Some(CaseWeights::new(&few).expect("weights"));
     assert_eq!(
         code(period_weights(&PeriodInput { weight, ..input }, &options)),
-        "input.length"
+        Concept::Length
     );
     // No intercept column.
     let no_intercept = Mat::from_fn(s.unit.len(), 2, |r, j| s.design[0][(r, j + 1)]);
@@ -153,13 +165,10 @@ fn bad_input_is_refused() {
             },
             &options
         )),
-        "causal.invalid"
+        Concept::Domain
     );
     // A switching treatment is not absorbing.
-    let absorbing = PeriodOptions {
-        history: TreatmentHistory::Absorbing,
-        ..options
-    };
+    let absorbing = MsmWeights::new().history(TreatmentHistory::Absorbing);
     match period_weights(&input, &absorbing) {
         Err(Error::Invalid {
             what: "treatment",
@@ -173,10 +182,7 @@ fn bad_input_is_refused() {
     for (r, t) in treatment.iter_mut().enumerate() {
         *t |= r % PERIODS == 2;
     }
-    let per_period = PeriodOptions {
-        models: ModelForm::PerPeriod,
-        ..options
-    };
+    let per_period = MsmWeights::new().models(ModelForm::PerPeriod);
     match period_weights(
         &PeriodInput {
             treatment: &treatment,
@@ -208,7 +214,7 @@ fn bad_input_is_refused() {
             },
             Family::Binomial
         ),
-        "input.unsorted"
+        Concept::Unsorted
     );
     assert_eq!(
         fit(
@@ -218,7 +224,7 @@ fn bad_input_is_refused() {
             },
             Family::Binomial
         ),
-        "input.unsorted"
+        Concept::Unsorted
     );
     assert_eq!(
         fit(
@@ -228,7 +234,7 @@ fn bad_input_is_refused() {
             },
             Family::Binomial
         ),
-        "input.length"
+        Concept::Length
     );
     assert_eq!(
         fit(
@@ -238,12 +244,12 @@ fn bad_input_is_refused() {
             },
             Family::Binomial
         ),
-        "input.length"
+        Concept::Length
     );
-    assert_eq!(fit(&msm, Family::Gamma), "causal.invalid");
-    assert_eq!(code(w.summary(&[1.0])), "input.length");
+    assert_eq!(fit(&msm, Family::Gamma), Concept::Domain);
+    assert_eq!(code(w.summary(&[1.0])), Concept::Length);
     assert_eq!(
         code(w.balance(short.as_ref(), WeightsAt::Row)),
-        "input.length"
+        Concept::Length
     );
 }

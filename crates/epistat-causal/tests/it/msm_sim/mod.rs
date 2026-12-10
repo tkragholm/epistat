@@ -6,15 +6,12 @@
 
 use epistat_causal::CaseWeights;
 use epistat_causal::balancing::WeightVariance;
-use epistat_causal::msm::{
-    ModelForm, MsmInput, PeriodInput, PeriodOptions, PeriodWeights, TreatmentHistory, WeightsAt,
-    period_weights,
-};
-use epistat_core::Panel;
+use epistat_causal::engine::{MsmInput, PeriodInput};
+use epistat_causal::msm::{ModelForm, MsmWeights, PeriodWeights, TreatmentHistory, WeightsAt};
+use epistat_core::{Panel, Probability};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_stats::weighted::ProbabilityBounds;
 
 pub const PERIODS: usize = 4;
 
@@ -45,7 +42,7 @@ pub fn simulate() -> Simulated {
 }
 
 pub fn simulate_n(units: usize) -> Simulated {
-    let mut rng = Stream::seeded(20_261_205);
+    let mut rng = Stream::seeded(epistat_causal::Seed(20_261_205));
     let n = units * PERIODS;
     let (mut unit, mut period, mut outcome, mut end) = (vec![], vec![], vec![], vec![]);
     let mut treatment = [Vec::with_capacity(n), Vec::with_capacity(n)];
@@ -93,7 +90,7 @@ pub fn simulate_n(units: usize) -> Simulated {
     }
 }
 
-fn weights(s: &Simulated, h: usize, options: &PeriodOptions) -> PeriodWeights {
+fn weights(s: &Simulated, h: usize, spec: &MsmWeights) -> PeriodWeights {
     let input = PeriodInput {
         key: Panel::new(&s.unit, &s.period).expect("key"),
         treatment: &s.treatment[h],
@@ -101,41 +98,39 @@ fn weights(s: &Simulated, h: usize, options: &PeriodOptions) -> PeriodWeights {
         numerator: Some(s.numerator[h].as_ref()),
         weight: Some(CaseWeights::new(&s.weight).expect("weights")),
     };
-    period_weights(&input, options).expect("weights")
+    spec.fit_data(&input).expect("weights")
 }
 
 /// The weights of each form, history and truncation, their summaries,
 /// balance and marginal structural models with both variances.
 pub fn run(s: &Simulated) -> Vec<f64> {
     let mut out = Vec::new();
-    let truncation = ProbabilityBounds::new(0.02, 0.98).expect("bounds");
+    let truncation = Probability::new(0.02).expect("probability");
     for (h, history) in [TreatmentHistory::Switching, TreatmentHistory::Absorbing]
         .into_iter()
         .enumerate()
     {
         for models in [ModelForm::Pooled, ModelForm::PerPeriod] {
             for truncation in [None, Some(truncation)] {
-                let options = PeriodOptions {
-                    models,
-                    history,
-                    truncation,
-                    ..PeriodOptions::default()
-                };
-                let w = weights(s, h, &options);
+                let mut spec = MsmWeights::new().models(models).history(history);
+                if let Some(t) = truncation {
+                    spec = spec.weight_truncation(t);
+                }
+                let w = weights(s, h, &spec);
                 out.extend(w.weights());
                 out.extend(w.plain());
                 for q in w.summary(w.weights()).expect("summary") {
-                    out.extend([q.mean, q.min, q.max]);
-                    out.extend(q.quartiles);
-                    out.extend(q.effective_sample_size);
+                    out.extend([q.mean(), q.min(), q.max()]);
+                    out.extend(q.quartiles());
+                    out.extend(q.effective_sample_size());
                 }
                 for b in w
                     .balance(s.design[h].as_ref(), WeightsAt::Row)
                     .expect("balance")
                 {
-                    for c in b.covariates {
-                        out.extend(c.standardised.before);
-                        out.extend(c.standardised.after);
+                    for c in b.covariates() {
+                        out.extend(c.standardised().before());
+                        out.extend(c.standardised().after());
                     }
                 }
                 let last = w.last_rows();
@@ -159,8 +154,8 @@ pub fn run(s: &Simulated) -> Vec<f64> {
                         let fit = w
                             .weighted_glm(input, Family::Binomial, variance)
                             .expect("msm");
-                        out.extend(&fit.coefficients);
-                        out.extend(fit.covariance.as_slice().iter().flatten());
+                        out.extend(fit.estimates());
+                        out.extend(fit.covariance().as_slice().iter().flatten());
                     }
                 }
             }
