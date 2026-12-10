@@ -22,9 +22,9 @@ use common::{Lines, Rng, Table, Writer};
 use epistat_causal::Estimand;
 use epistat_causal::balancing::OutcomeOptions;
 use epistat_causal::balancing::{
-    BalanceWeights, CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification,
-    WeightVariance, balance_columns, cbps, entropy_balance,
+    BalanceWeights, Cbps, EntropyBalance, Identification, WeightVariance, balance_columns,
 };
+use epistat_causal::engine::{CbpsInput, EntropyInput};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_208;
@@ -55,7 +55,7 @@ fn report(lines: &mut Lines, w: &BalanceWeights, y: &[f64]) {
             .fold(f64::NEG_INFINITY, f64::max),
     );
     let fit = w
-        .mean_difference(
+        .mean_difference_with(
             y,
             None,
             &OutcomeOptions {
@@ -64,8 +64,8 @@ fn report(lines: &mut Lines, w: &BalanceWeights, y: &[f64]) {
             },
         )
         .expect("mean difference");
-    lines.push("difference", fit.contrast.difference.estimate);
-    lines.push("info_se_difference", fit.contrast.difference.se.unwrap());
+    lines.push("difference", fit.contrast().difference.estimate);
+    lines.push("info_se_difference", fit.contrast().difference.se.unwrap());
 }
 
 fn main() {
@@ -89,21 +89,16 @@ fn main() {
             };
             let cols = balance_columns(raw.as_ref(), moments, false).expect("columns");
             let (times, r) = common::timed(common::reps(), || {
-                entropy_balance(
-                    &EntropyInput {
+                EntropyBalance::new(target)
+                    .fit_data(&EntropyInput {
                         treatment: &treated,
                         covariates: cols.as_ref(),
                         sample_weight: None,
                         base_weight: None,
-                    },
-                    &EntropyOptions {
-                        estimand: target,
-                        ..EntropyOptions::default()
-                    },
-                )
-                .expect("entropy balancing")
+                    })
+                    .expect("entropy balancing")
             });
-            report(&mut lines, &r.weights, t.col("y"));
+            report(&mut lines, r.balance(), t.col("y"));
             times
         }
         "cbps_exact" | "cbps_over" => {
@@ -113,22 +108,17 @@ fn main() {
                 (Identification::Over, Estimand::Att)
             };
             let (times, r) = common::timed(common::reps(), || {
-                cbps(
-                    &CbpsInput {
+                Cbps::new(target)
+                    .identification(identification)
+                    .fit_data(&CbpsInput {
                         treatment: &treated,
                         design: design.as_ref(),
                         sample_weight: None,
-                    },
-                    &CbpsOptions {
-                        estimand: target,
-                        identification,
-                        ..CbpsOptions::default()
-                    },
-                )
-                .expect("cbps")
+                    })
+                    .expect("cbps")
             });
-            report(&mut lines, &r.weights, t.col("y"));
-            lines.push_all("coef", &r.coefficients);
+            report(&mut lines, r.balance(), t.col("y"));
+            lines.push_all("coef", r.estimates());
             times
         }
         other => panic!("unknown method {other}"),

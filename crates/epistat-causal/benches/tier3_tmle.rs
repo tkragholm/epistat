@@ -36,16 +36,14 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::Estimand;
 use epistat_causal::aipw::{GlmInput, Variance};
-use epistat_causal::crossfit::{CrossFitInput, CrossFitOptions, cross_fit};
+use epistat_causal::engine::{CrossFitInput, CrossFitOptions, SurvivalInput, cross_fit};
 use epistat_causal::superlearner::{
-    ElasticNetLearner, Folds, GlmLearner, Learner, LearnerData, MeanLearner, SplineLearner,
-    SuperLearner,
+    ElasticNetLearner, FoldAssignment, GlmLearner, Learner, LearnerData, MeanLearner,
+    SplineLearner, SuperLearner,
 };
-use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
-use epistat_causal::tmle::{
-    Fluctuation, OutcomeModel, PropensityBound, TmleGlmOptions, TmleOptions, cv_tmle, tmle_glm,
-};
-use epistat_causal::{Model, Seed};
+use epistat_causal::tmle::survival::TmleSurvival;
+use epistat_causal::tmle::{Fluctuation, OutcomeModel, Tmle, default_propensity_bound};
+use epistat_causal::{Model, PropensityRule, Seed};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 
@@ -135,37 +133,27 @@ fn main() {
         weight: None,
         cluster: None,
     };
-    let opts = TmleOptions {
-        propensity_bound: PropensityBound::Tmle,
-        fluctuation: if method == "tmle_ate_weighted" {
-            Fluctuation::Weighted
-        } else {
-            Fluctuation::Covariate
-        },
-        ..TmleOptions::default()
+    let bound = PropensityRule::truncate_symmetric(default_propensity_bound(n).expect("bound"));
+    let fluctuation = if method == "tmle_ate_weighted" {
+        Fluctuation::Weighted
+    } else {
+        Fluctuation::Covariate
     };
     let (times, results) = common::timed(common::reps(), || {
         targets
             .iter()
             .map(|&target| {
-                tmle_glm(
-                    &input,
-                    family,
-                    &TmleGlmOptions {
-                        tmle: TmleOptions {
-                            estimand: target,
-                            ..opts
-                        },
-                        outcome_model: OutcomeModel::Pooled,
-                        variance: if method == "tmle_ate_stacked" {
-                            Variance::Stacked
-                        } else {
-                            Variance::Efficient
-                        },
-                        ..Default::default()
-                    },
-                )
-                .expect("tmle")
+                Tmle::new(target, family)
+                    .propensity_rule(bound)
+                    .fluctuation(fluctuation)
+                    .outcome_model(OutcomeModel::Pooled)
+                    .variance(if method == "tmle_ate_stacked" {
+                        Variance::Stacked
+                    } else {
+                        Variance::Efficient
+                    })
+                    .fit_data(&input)
+                    .expect("tmle")
             })
             .collect::<Vec<_>>()
     });
@@ -173,10 +161,10 @@ fn main() {
     for (target, r) in targets.iter().zip(&results) {
         let name = target.as_str().to_lowercase();
         let name = name.as_str();
-        lines.push(name, r.contrast.difference.estimate);
+        lines.push(name, r.contrast().difference.estimate);
         lines.push(
             &format!("info_se_{name}"),
-            r.contrast.difference.se.unwrap(),
+            r.contrast().difference.se.unwrap(),
         );
     }
     common::finish(&method, n, &times, &lines);
@@ -204,12 +192,14 @@ fn survival(t: &Table, treated: &[bool]) {
         cluster: None,
     };
     let (times, r) = common::timed(common::reps(), || {
-        tmle_survival(&input, &SurvivalOptions::new(INTERVALS)).expect("tmle_survival")
+        TmleSurvival::new(INTERVALS)
+            .fit_predictions(&input)
+            .expect("tmle_survival")
     });
     let mut lines = Lines::default();
-    lines.push("risk1", r.contrast.mean1.estimate);
-    lines.push("risk0", r.contrast.mean0.estimate);
-    lines.push("info_se_difference", r.contrast.difference.se.unwrap());
+    lines.push("risk1", r.contrast().mean1.estimate);
+    lines.push("risk0", r.contrast().mean0.estimate);
+    lines.push("info_se_difference", r.contrast().difference.se.unwrap());
     common::finish("tmle_survival", n, &times, &lines);
 }
 
@@ -226,7 +216,7 @@ fn super_learner(t: &Table, treated: &[bool], method: &str) {
         ]
     };
     let learner = SuperLearner {
-        folds: Folds::drawn(5, Seed(SEED)),
+        folds: FoldAssignment::seeded(5, Seed(SEED)),
         ..SuperLearner::new(library(), Seed(SEED))
     };
     let mut lines = Lines::default();
@@ -245,8 +235,8 @@ fn super_learner(t: &Table, treated: &[bool], method: &str) {
         let (times, fit) = common::timed(common::reps(), || {
             learner.train(&data).expect("super learner")
         });
-        lines.push_all("coefficient", &fit.coefficients);
-        lines.push_all("risk", &fit.risk);
+        lines.push_all("coefficient", fit.estimates());
+        lines.push_all("risk", fit.risk());
         common::finish(method, n, &times, &lines);
         return;
     }
@@ -263,12 +253,17 @@ fn super_learner(t: &Table, treated: &[bool], method: &str) {
             &data,
             &learner,
             &learner,
-            &CrossFitOptions::new(Folds::drawn(5, Seed(SEED + 1))),
+            &CrossFitOptions::new(FoldAssignment::seeded(5, Seed(SEED + 1)), Family::Binomial),
         )
         .expect("cross_fit");
-        cv_tmle(&fitted.input(&data), &fitted.fold, &TmleOptions::default()).expect("cv_tmle")
+        Tmle::new(Estimand::Ate, Family::Binomial)
+            .propensity_rule(PropensityRule::truncate_symmetric(
+                default_propensity_bound(n).expect("bound"),
+            ))
+            .fit_cross_validated(&fitted.input(&data), fitted.fold())
+            .expect("cv_tmle")
     });
-    lines.push("ate", r.contrast.difference.estimate);
-    lines.push("info_se_ate", r.contrast.difference.se.unwrap());
+    lines.push("ate", r.contrast().difference.estimate);
+    lines.push("info_se_ate", r.contrast().difference.se.unwrap());
     common::finish(method, n, &times, &lines);
 }

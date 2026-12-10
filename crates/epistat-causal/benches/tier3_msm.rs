@@ -20,7 +20,8 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::balancing::WeightVariance;
-use epistat_causal::msm::{ModelForm, MsmInput, PeriodInput, PeriodOptions, period_weights};
+use epistat_causal::engine::{MsmInput, PeriodInput};
+use epistat_causal::msm::{ModelForm, MsmWeights};
 use epistat_core::Panel;
 use epistat_glm::Family;
 use epistat_linalg::Mat;
@@ -101,17 +102,14 @@ fn main() {
         numerator: Some(numerator.as_ref()),
         weight: None,
     };
-    let options = PeriodOptions {
-        models: if pooled {
-            ModelForm::Pooled
-        } else {
-            ModelForm::PerPeriod
-        },
-        ..PeriodOptions::default()
-    };
+    let options = MsmWeights::new().models(if pooled {
+        ModelForm::Pooled
+    } else {
+        ModelForm::PerPeriod
+    });
     let (yt, y) = (t.col("yt"), t.col("y"));
     let (times, fit) = common::timed(common::reps(), || {
-        let w = period_weights(&input, &options).expect("weights");
+        let w = options.fit_data(&input).expect("weights");
         if pooled {
             let msm = Mat::from_fn(rows, 5, |r, j| [1.0, cum[r], p(r, 2), p(r, 3), p(r, 4)][j]);
             let input = MsmInput {
@@ -136,9 +134,9 @@ fn main() {
         .expect("msm")
     });
     let mut lines = Lines::default();
-    lines.push_all("b", &fit.coefficients);
+    lines.push_all("b", fit.estimates());
     if !pooled {
-        for j in 0..fit.coefficients.len() {
+        for j in 0..fit.estimates().len() {
             lines.push_opt(&format!("se{j}"), fit.se(j));
         }
     }

@@ -28,19 +28,25 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::Panel;
-use epistat_causal::gformula::{
-    Action, Covariate, CovariateKind, GFormulaOptions, Intervention, Mediator, NaturalEffects,
-    Outcome, PersonPeriods, Rule, Term, gformula_mediation,
+use epistat_causal::engine::{
+    Action, Covariate, EfficientInput, EfficientLearners, EfficientOptions, GFormulaOptions,
+    Intervention, InterventionalInput, MediationInput, Mediator, NaturalEffects, Outcome,
+    PersonPeriods, Rule, Term, gformula_mediation, mediate_efficient,
 };
+use epistat_causal::gformula::CovariateKind;
 use epistat_causal::mediation::{
-    EfficientInput, EfficientLearners, EfficientOptions, InterventionalInput,
-    InterventionalOptions, MarginalMediation, MediationInput, MediationOptions, MediationVariance,
-    Regression, WeightingOptions, mediate_efficient, mediate_interventional, mediate_regression,
-    mediate_weighting,
+    ExposureLevels, MarginalMediation, MediateInterventional, MediateRegression, MediateWeighting,
+    MediationModels, MediationVariance, Regression,
 };
-use epistat_causal::superlearner::{Folds, GlmLearner};
+use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
 use epistat_causal::{Bootstrap, Seed};
+use epistat_glm::Family;
 use epistat_linalg::Mat;
+
+const LEVELS: ExposureLevels = ExposureLevels {
+    exposed: 1.0,
+    reference: 0.0,
+};
 
 const SEED: u64 = 20_261_205;
 
@@ -79,9 +85,9 @@ fn generate_confounded(n: usize) {
 
 fn push_marginal(lines: &mut Lines, fit: &MarginalMediation) {
     for (name, e) in [
-        ("pnde", fit.pure_direct),
-        ("tnie", fit.total_indirect),
-        ("te", fit.total),
+        ("pnde", fit.pure_direct()),
+        ("tnie", fit.total_indirect()),
+        ("te", fit.total()),
     ] {
         lines.push(name, e.estimate);
         lines.push_opt(&format!("se_{name}"), e.se);
@@ -105,12 +111,9 @@ fn confounded(method: &str, n: usize) {
                 weight: None,
                 cluster: None,
             };
-            let opts = WeightingOptions {
-                mediator_model: Regression::Logistic,
-                ..WeightingOptions::default()
-            };
+            let spec = MediateWeighting::new(LEVELS).mediator_model(Regression::Logistic);
             let (times, fit) = common::timed(common::reps(), || {
-                mediate_weighting(&input, &opts).expect("mediate_weighting")
+                spec.fit_data(&input).expect("mediate_weighting")
             });
             push_marginal(&mut lines, &fit);
             times
@@ -125,14 +128,12 @@ fn confounded(method: &str, n: usize) {
                 weight: None,
                 cluster: None,
             };
-            let opts = InterventionalOptions {
-                confounder_model: Regression::Logistic,
-                mediator_model: Regression::Logistic,
-                outcome_model: Regression::Logistic,
-                ..InterventionalOptions::default()
-            };
+            let spec = MediateInterventional::new(LEVELS)
+                .confounder_model(Regression::Logistic)
+                .mediator_model(Regression::Logistic)
+                .outcome_model(Regression::Logistic);
             let (times, fit) = common::timed(common::reps(), || {
-                mediate_interventional(&input, &opts).expect("mediate_interventional")
+                spec.fit_data(&input).expect("mediate_interventional")
             });
             push_marginal(&mut lines, &fit);
             times
@@ -151,7 +152,8 @@ fn confounded(method: &str, n: usize) {
             };
             let glm = GlmLearner::default();
             let learners = EfficientLearners::all(&glm);
-            let opts = EfficientOptions::new(Some(Folds::drawn(10, Seed(1))));
+            let opts =
+                EfficientOptions::new(Family::Binomial, Some(FoldAssignment::seeded(10, Seed(1))));
             let (times, fit) = common::timed(common::reps(), || {
                 mediate_efficient(&input, &learners, &opts).expect("mediate_efficient")
             });
@@ -214,27 +216,27 @@ fn confounded(method: &str, n: usize) {
                 rule(Action::Schedule(vec![1.0, 1.0]), None),
                 rule(Action::Schedule(vec![0.0, 1.0]), None),
             ];
-            let effects = NaturalEffects {
-                exposed: 0,
-                reference: 1,
-                mediators: vec![Mediator {
+            let effects = NaturalEffects::new(
+                0,
+                1,
+                vec![Mediator {
                     variable: 1,
                     periods: Some(vec![1]),
                 }],
-                controlled: Some([2, 3]),
-            };
+                Some([2, 3]),
+            );
             let options = GFormulaOptions::new(Seed(1));
             let (times, fit) = common::timed(common::reps(), || {
                 gformula_mediation(&data, &models, &outcome, &strategies, &effects, &options)
                     .expect("gformula_mediation")
             });
             for (name, q) in [
-                ("pnde", &fit.pure_direct),
-                ("tnie", &fit.total_indirect),
-                ("te", &fit.total),
+                ("pnde", fit.pure_direct()),
+                ("tnie", fit.total_indirect()),
+                ("te", fit.total()),
             ] {
-                lines.push_opt(name, q[0].estimate);
-                lines.push_opt(&format!("mcse_{name}"), q[0].monte_carlo_se);
+                lines.push_opt(name, q[0].estimate());
+                lines.push_opt(&format!("mcse_{name}"), q[0].monte_carlo_se());
             }
             times
         }
@@ -270,22 +272,25 @@ fn main() {
         weight: None,
         cluster: None,
     };
-    let opts = MediationOptions {
-        outcome_model: Regression::Logistic,
-        variance,
-        ..MediationOptions::default()
-    };
+    let spec = MediateRegression::new(
+        MediationModels {
+            mediator: Regression::Linear,
+            outcome: Regression::Logistic,
+        },
+        LEVELS,
+    )
+    .variance(variance);
     let (times, fit) = common::timed(common::reps(), || {
-        mediate_regression(&input, &opts).expect("mediate_regression")
+        spec.fit_data(&input).expect("mediate_regression")
     });
     let mut lines = Lines::default();
     for (name, e) in [
-        ("cde", fit.controlled_direct),
-        ("pnde", fit.pure_direct),
-        ("tnie", fit.total_indirect),
-        ("tnde", fit.total_direct),
-        ("pnie", fit.pure_indirect),
-        ("te", fit.total),
+        ("cde", *fit.controlled_direct()),
+        ("pnde", *fit.pure_direct()),
+        ("tnie", *fit.total_indirect()),
+        ("tnde", *fit.total_direct()),
+        ("pnie", *fit.pure_indirect()),
+        ("te", *fit.total()),
     ] {
         lines.push(name, e.estimate.ln());
         lines.push_opt(&format!("se_{name}"), e.se);

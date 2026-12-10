@@ -15,7 +15,8 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::balancing::WeightVariance;
-use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
+use epistat_causal::engine::{GpsInput, GpsTreatment};
+use epistat_causal::gps::{Gps, GpsEstimand};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_206;
@@ -63,14 +64,16 @@ fn main() {
         weight: None,
     };
     let (times, fit) = common::timed(common::reps(), || {
-        let w = gps_weights(&input, &GpsOptions::default()).expect("gps_weights");
+        let w = Gps::new(GpsEstimand::Ate)
+            .fit_data(&input)
+            .expect("gps_weights");
         w.weighted_regression(t.col("y"), levels.as_ref(), None, WeightVariance::Estimated)
             .expect("regression")
     });
     let mut lines = Lines::default();
     for j in 0..3 {
-        lines.push(&format!("coef{j}"), fit.coefficients[j]);
-        lines.push_opt(&format!("se{j}"), fit.covariance.get(j, j).map(f64::sqrt));
+        lines.push(&format!("coef{j}"), fit.estimates()[j]);
+        lines.push_opt(&format!("se{j}"), fit.se(j));
     }
     common::finish(&method, n, &times, &lines);
 }

@@ -15,7 +15,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::Estimand;
-use epistat_causal::aipw::{AipwOptions, GlmInput, aipw_glm};
+use epistat_causal::aipw::{Aipw, GlmInput};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 
@@ -58,22 +58,16 @@ fn main() {
         cluster: None,
     };
     let (times, fit) = common::timed(common::reps(), || {
-        aipw_glm(
-            &input,
-            Family::Gaussian,
-            &AipwOptions {
-                estimand: Estimand::Ate,
-                ..AipwOptions::default()
-            },
-        )
-        .expect("aipw")
+        Aipw::new(Estimand::Ate, Family::Gaussian)
+            .fit_data(&input)
+            .expect("aipw")
     });
     let mut lines = Lines::default();
-    lines.push("mean1", fit.contrast.mean1.estimate);
-    lines.push("mean0", fit.contrast.mean0.estimate);
-    lines.push("difference", fit.contrast.difference.estimate);
-    lines.push("info_se_mean1", fit.contrast.mean1.se.unwrap());
-    lines.push("info_se_mean0", fit.contrast.mean0.se.unwrap());
-    lines.push("info_se_difference", fit.contrast.difference.se.unwrap());
+    lines.push("mean1", fit.contrast().mean1.estimate);
+    lines.push("mean0", fit.contrast().mean0.estimate);
+    lines.push("difference", fit.contrast().difference.estimate);
+    lines.push("info_se_mean1", fit.contrast().mean1.se.unwrap());
+    lines.push("info_se_mean0", fit.contrast().mean0.se.unwrap());
+    lines.push("info_se_difference", fit.contrast().difference.se.unwrap());
     common::finish(&method, n, &times, &lines);
 }

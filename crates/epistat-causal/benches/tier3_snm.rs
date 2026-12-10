@@ -21,8 +21,10 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_causal::snm::{BlipScale, GestInput, GestOptions, GestStage, g_estimation};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_causal::engine::{GestInput, GestStage};
+use epistat_causal::snm::{BlipScale, GEstimation, StageTerms};
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_208;
@@ -88,7 +90,9 @@ fn main() {
         association: None,
     };
     let (times, fit) = common::timed(common::reps(), || {
-        g_estimation(&input, &GestOptions::default()).expect("g_estimation")
+        GEstimation::new(Vec::<StageTerms>::new())
+            .fit_data(&input)
+            .expect("g_estimation")
     });
     let mut lines = Lines::default();
     for (j, &b) in fit.blip().iter().enumerate() {
@@ -104,9 +108,10 @@ fn propensity(x: &[f64], a: &[f64]) -> Vec<f64> {
         .build()
         .expect("propensity data");
     Glm::new(Family::Binomial, Link::Logit)
-        .fit(&data)
+        .fit_data(&data)
         .expect("propensity")
-        .fitted
+        .fitted()
+        .to_vec()
 }
 
 fn log_blip(method: &str, n: usize) {
@@ -146,11 +151,10 @@ fn log_blip(method: &str, n: usize) {
             cluster: None,
             association: None,
         };
-        let opts = GestOptions {
-            scale: BlipScale::Log,
-            ..GestOptions::default()
-        };
-        g_estimation(&input, &opts).expect("g_estimation")
+        GEstimation::new(Vec::<StageTerms>::new())
+            .scale(BlipScale::Log)
+            .fit_data(&input)
+            .expect("g_estimation")
     });
     let mut lines = Lines::default();
     for (j, &b) in fit.blip().iter().enumerate() {

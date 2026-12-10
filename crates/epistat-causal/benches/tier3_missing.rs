@@ -16,7 +16,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::balancing::WeightVariance;
-use epistat_causal::missing_data::{ResponseInput, ResponseOptions, response_weights};
+use epistat_causal::engine::{ResponseInput, ResponseOptions, response_weights};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 
@@ -58,7 +58,7 @@ fn main() {
     };
     let (times, fit) = common::timed(common::reps(), || {
         let w = response_weights(&input, &ResponseOptions::default()).expect("weights");
-        w.weighted_glm(
+        w.weighted_glm_data(
             y,
             design.as_ref(),
             Family::Binomial,
@@ -68,7 +68,7 @@ fn main() {
         .expect("outcome model")
     });
     let mut lines = Lines::default();
-    for (j, &b) in fit.coefficients.iter().enumerate() {
+    for (j, &b) in fit.estimates().iter().enumerate() {
         lines.push(&format!("coef{j}"), b);
     }
     common::finish(&method, n, &times, &lines);

@@ -21,12 +21,12 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_causal::balancing::OutcomeOptions;
-use epistat_causal::gcomputation::{
-    GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
-};
-use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
+use epistat_causal::Estimand;
+use epistat_causal::engine::{GcomputationInput, IpwInput};
+use epistat_causal::gcomputation::{Gcomputation, RegressionForm};
+use epistat_causal::ipw::Ipw;
 use epistat_glm::Family;
+use epistat_glm::engine::GlmData;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_205;
@@ -72,36 +72,38 @@ fn main() {
     let contrast = match method.as_str() {
         "gcomp" => {
             let (times, fit) = common::timed(common::reps(), || {
-                gcomputation_glm(&input, Family::Binomial, &GcomputationOptions::default())
+                Gcomputation::new(Estimand::Ate, Family::Binomial)
+                    .fit_data(&input)
                     .expect("g-computation")
             });
-            (times, fit.contrast)
+            (times, *fit.contrast())
         }
         "ipw" => {
-            let input = PropensityInput {
-                treatment: &treatment,
-                design: z.as_ref(),
-                weight: None,
+            let a: Vec<f64> = treatment.iter().map(|&a| f64::from(u8::from(a))).collect();
+            let propensity = GlmData::builder(z.as_ref(), &a)
+                .build()
+                .expect("propensity data");
+            let input = IpwInput {
+                propensity: &propensity,
+                outcome: y,
+                cluster: None,
             };
             let (times, fit) = common::timed(common::reps(), || {
-                propensity_weights(&input, &PropensityOptions::default())
-                    .and_then(|w| w.mean_difference(y, None, &OutcomeOptions::default()))
+                Ipw::new(Estimand::Ate)
+                    .outcome("y")
+                    .fit_data(&input)
                     .expect("weighting")
             });
-            (times, fit.contrast)
+            (times, *fit.contrast())
         }
         "dr_clever" => {
             let (times, fit) = common::timed(common::reps(), || {
-                regression_dr_glm(
-                    &input,
-                    z.as_ref(),
-                    Family::Binomial,
-                    RegressionForm::CleverCovariates,
-                    &GcomputationOptions::default(),
-                )
-                .expect("clever covariates")
+                Gcomputation::new(Estimand::Ate, Family::Binomial)
+                    .doubly_robust(RegressionForm::CleverCovariates)
+                    .fit_doubly_robust_data(&input, z.as_ref())
+                    .expect("clever covariates")
             });
-            (times, fit.contrast)
+            (times, *fit.contrast())
         }
         other => panic!("unknown method {other}"),
     };

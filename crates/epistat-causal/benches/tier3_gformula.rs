@@ -23,10 +23,11 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_causal::Panel;
-use epistat_causal::gformula::{
-    Action, Competing, Covariate, CovariateKind, GFormulaOptions, History, Intervention, Outcome,
-    PersonPeriods, Rule, Term, gformula,
+use epistat_causal::engine::{
+    Action, Competing, Covariate, GFormulaOptions, History, Intervention, Outcome, PersonPeriods,
+    Rule, Term, gformula,
 };
+use epistat_causal::gformula::CovariateKind;
 use epistat_causal::{Bootstrap, Seed};
 
 /// The root seed of the simulation and the bootstrap of every run here.
@@ -190,22 +191,22 @@ fn main() {
         gformula(&data, &covariates, &outcome, &interventions, &options).expect("g-formula")
     });
     let mut lines = Lines::default();
-    for (name, model) in ["L1", "L2", "A"].iter().zip(&g.models.covariates) {
+    for (name, model) in ["L1", "L2", "A"].iter().zip(g.models().covariates()) {
         lines.push_all(
             &format!("coef_{name}_"),
-            &model.as_ref().expect("fitted").coefficients,
+            model.as_ref().expect("fitted").estimates(),
         );
     }
-    lines.push_all("coef_Y_", &g.models.outcome.coefficients);
+    lines.push_all("coef_Y_", g.models().outcome().estimates());
     lines.push_all(
         "coef_D_",
-        &g.models.competing.as_ref().expect("competing").coefficients,
+        g.models().competing().expect("competing").estimates(),
     );
     let last = PERIODS - 1;
-    for (s, strategy) in g.strategies.iter().enumerate() {
-        lines.push_opt(&format!("info_risk_{s}"), strategy.value[last].estimate);
+    for (s, strategy) in g.strategies().iter().enumerate() {
+        lines.push_opt(&format!("info_risk_{s}"), strategy.value()[last].estimate());
         if method == "gf_boot" {
-            lines.push_opt(&format!("info_se_{s}"), strategy.value[last].se);
+            lines.push_opt(&format!("info_se_{s}"), strategy.value()[last].se());
         }
     }
     common::finish(&method, n, &times, &lines);

@@ -24,8 +24,11 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_causal::iv::{IvInput, IvOptions, TsriOptions, tsri, two_sls};
-use epistat_causal::weak_iv::{AndersonRubinOptions, ClrOptions, anderson_rubin, conditional_lr};
+use epistat_causal::engine::IvInput;
+use epistat_causal::iv::{Tsri, TwoSls};
+use epistat_causal::weak_iv::{AndersonRubin, Clr};
+use epistat_core::Vcov;
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_204;
@@ -70,9 +73,9 @@ fn main() {
                 cluster: None,
             };
             let (times, fit) = common::timed(common::reps(), || {
-                two_sls(&input, &IvOptions::default()).expect("two_sls")
+                TwoSls::new().fit_data(&input).expect("two_sls")
             });
-            lines.push_all("coef", &fit.coefficients);
+            lines.push_all("coef", fit.estimates());
             times
         }
         "iv_tsri" => {
@@ -87,9 +90,9 @@ fn main() {
                 cluster: None,
             };
             let (times, fit) = common::timed(common::reps(), || {
-                tsri(&input, &TsriOptions::default()).expect("tsri")
+                Tsri::new(Family::Binomial).fit_data(&input).expect("tsri")
             });
-            lines.push_all("coef", &fit.coefficients);
+            lines.push_all("coef", fit.estimates());
             times
         }
         "iv_weak" => {
@@ -104,23 +107,16 @@ fn main() {
                 cluster: None,
             };
             let (times, stats) = common::timed(common::reps(), || {
-                let ar = anderson_rubin(
-                    &input,
-                    &AndersonRubinOptions {
-                        null: 0.5,
-                        ..AndersonRubinOptions::default()
-                    },
-                )
-                .expect("anderson_rubin");
-                let clr = conditional_lr(
-                    &input,
-                    &ClrOptions {
-                        null: 0.5,
-                        ..ClrOptions::default()
-                    },
-                )
-                .expect("conditional_lr");
-                [ar.test.statistic, clr.test.statistic].map(|s| s.unwrap_or(f64::NAN))
+                let ar = AndersonRubin::new()
+                    .null(0.5)
+                    .vcov(Vcov::ModelBased)
+                    .fit_data(&input)
+                    .expect("anderson_rubin");
+                let clr = Clr::new()
+                    .null(0.5)
+                    .fit_data(&input)
+                    .expect("conditional_lr");
+                [ar.test().statistic(), clr.test().statistic()].map(|s| s.unwrap_or(f64::NAN))
             });
             lines.push_all("coef", &stats);
             times
