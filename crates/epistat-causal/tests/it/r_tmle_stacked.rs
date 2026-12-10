@@ -15,8 +15,10 @@
 //! a standard error has four times that added.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::aipw::{GlmInput, Variance};
-use epistat_causal::tmle::{Fluctuation, OutcomeModel, TmleGlmOptions, TmleOptions, tmle_glm};
+use epistat_causal::aipw::Variance;
+use epistat_causal::engine::GlmInput;
+use epistat_causal::tmle::{Fluctuation, OutcomeModel, Tmle, TmleFit};
+use epistat_causal::{Estimand, FitError};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -86,35 +88,27 @@ fn stacked_variance_matches_the_stacked_equations_in_r() {
             Family::Gaussian
         };
         let run = |variance| {
-            tmle_glm(
-                &input,
-                family,
-                &TmleGlmOptions {
-                    tmle: TmleOptions {
-                        fluctuation: if s.form == "weighted" {
-                            Fluctuation::Weighted
-                        } else {
-                            Fluctuation::Covariate
-                        },
-                        ..TmleOptions::default()
-                    },
-                    outcome_model: if s.model == "pooled" {
-                        OutcomeModel::Pooled
-                    } else {
-                        OutcomeModel::ByArm
-                    },
-                    variance,
-                    ..Default::default()
-                },
-            )
-            .unwrap()
+            Tmle::new(Estimand::Ate, family)
+                .fluctuation(if s.form == "weighted" {
+                    Fluctuation::Weighted
+                } else {
+                    Fluctuation::Covariate
+                })
+                .outcome_model(if s.model == "pooled" {
+                    OutcomeModel::Pooled
+                } else {
+                    OutcomeModel::ByArm
+                })
+                .variance(variance)
+                .fit_data(&input)
+                .unwrap()
         };
         let stacked = run(Variance::Stacked);
         let efficient = run(Variance::Efficient);
-        assert_eq!(stacked.variance, Variance::Stacked);
-        assert_eq!(efficient.variance, Variance::Efficient);
+        assert_eq!(*stacked.variance(), Variance::Stacked);
+        assert_eq!(*efficient.variance(), Variance::Efficient);
         let relative = 64.0 * s.kappa * n * EPS;
-        let c = &stacked.contrast;
+        let c = stacked.contrast();
         for (k, (got, want)) in [c.mean1.estimate, c.mean0.estimate]
             .iter()
             .zip(&s.means)
@@ -130,10 +124,10 @@ fn stacked_variance_matches_the_stacked_equations_in_r() {
         // The estimates do not depend on the variance.
         assert_eq!(
             c.difference.estimate.to_bits(),
-            efficient.contrast.difference.estimate.to_bits()
+            efficient.contrast().difference.estimate.to_bits()
         );
-        let se = |r: &epistat_causal::tmle::Tmle| {
-            let c = &r.contrast;
+        let se = |r: &TmleFit| {
+            let c = r.contrast();
             [c.mean1.se, c.mean0.se, c.difference.se].map(Option::unwrap)
         };
         for (which, got, want, numerical) in [
@@ -160,7 +154,7 @@ fn stacked_variance_matches_the_stacked_equations_in_r() {
 
 #[test]
 fn stacked_variance_is_for_the_effect_in_the_population() {
-    use epistat_causal::{Error, Estimand};
+    use epistat_causal::Error;
     let r = load();
     let s = &r.scenarios[0];
     let x = Mat::from_fn(r.x.len(), r.x[0].len(), |i, j| r.x[i][j]);
@@ -173,18 +167,10 @@ fn stacked_variance_is_for_the_effect_in_the_population() {
         weight: None,
         cluster: None,
     };
-    let refused = tmle_glm(
-        &input,
-        Family::Binomial,
-        &TmleGlmOptions {
-            tmle: TmleOptions {
-                estimand: Estimand::Att,
-                ..TmleOptions::default()
-            },
-            variance: Variance::Stacked,
-            ..Default::default()
-        },
-    );
+    let refused = Tmle::new(Estimand::Att, Family::Binomial)
+        .variance(Variance::Stacked)
+        .fit_data(&input)
+        .map_err(FitError::into_error);
     assert!(matches!(
         refused,
         Err(Error::Invalid {

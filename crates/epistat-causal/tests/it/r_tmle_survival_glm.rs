@@ -17,13 +17,9 @@
 //! the estimator itself (`r_tmle_survival.rs`, below `1e-12` here); they are
 //! checked to `1e-8`.
 
-use epistat_causal::CaseWeights;
-use epistat_causal::ProbabilityBounds;
-use epistat_causal::tmle::PropensityBound;
-use epistat_causal::tmle::survival::{
-    IntervalDesign, SurvivalGlmInput, SurvivalInput, SurvivalOptions, tmle_survival,
-    tmle_survival_glm,
-};
+use epistat_causal::engine::{IntervalDesign, SurvivalGlmInput, SurvivalInput};
+use epistat_causal::tmle::survival::TmleSurvival;
+use epistat_causal::{CaseWeights, OpenProbability, PropensityRule};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -85,14 +81,11 @@ fn the_fitted_models_and_the_estimator_agree_with_r() {
     let (event_fill, censoring_fill) = (design(K), design(K - 1));
     let z = Mat::from_fn(n, 3, |i, j| [1.0, r.x1[i], r.x2[i]][j]);
     for s in &r.scenarios {
-        let opts = SurvivalOptions {
-            propensity_bound: if s.bound > 0.0 {
-                PropensityBound::At(ProbabilityBounds::new(s.bound, 1.0 - s.bound).unwrap())
-            } else {
-                PropensityBound::None
-            },
-            ..SurvivalOptions::new(s.horizon)
-        };
+        let spec = TmleSurvival::new(s.horizon).propensity_rule(if s.bound > 0.0 {
+            PropensityRule::truncate_symmetric(OpenProbability::new(s.bound).unwrap())
+        } else {
+            PropensityRule::None
+        });
         let input = SurvivalGlmInput {
             time: &r.time,
             event: &r.event,
@@ -111,11 +104,11 @@ fn the_fitted_models_and_the_estimator_agree_with_r() {
                 .then(|| CaseWeights::new(&s.weights).expect("weights")),
             cluster: s.cluster.as_deref(),
         };
-        let got = tmle_survival_glm(&input, &opts).expect("fits");
+        let got = spec.fit_data(&input).expect("fits");
         let t = s.horizon;
         for i in 0..n {
             for k in 0..t {
-                for (m, want) in [(&got.hazard1, &s.hazard1), (&got.hazard0, &s.hazard0)] {
+                for (m, want) in [(got.hazard1(), &s.hazard1), (got.hazard0(), &s.hazard0)] {
                     assert!(
                         (m.get(i, k).expect("hazard") - want[i][k]).abs() < 1e-10,
                         "{} hazard",
@@ -125,8 +118,8 @@ fn the_fitted_models_and_the_estimator_agree_with_r() {
             }
             for k in 0..t - 1 {
                 for (m, want) in [
-                    (&got.censoring1, &s.censoring1),
-                    (&got.censoring0, &s.censoring0),
+                    (got.censoring1(), &s.censoring1),
+                    (got.censoring0(), &s.censoring0),
                 ] {
                     assert!(
                         (m.get(i, k).expect("hazard") - want[i][k]).abs() < 1e-10,
@@ -135,47 +128,46 @@ fn the_fitted_models_and_the_estimator_agree_with_r() {
                     );
                 }
             }
-            assert!((got.propensity[i] - s.propensity[i]).abs() < 1e-10);
+            assert!((got.propensity()[i] - s.propensity[i]).abs() < 1e-10);
         }
         // The estimator is tmle_survival on the fitted predictions.
-        let alone = tmle_survival(
-            &SurvivalInput {
+        let alone = spec
+            .fit_predictions(&SurvivalInput {
                 time: &r.time,
                 event: &r.event,
                 treatment: &treatment,
-                hazard1: view(&got.hazard1),
-                hazard0: view(&got.hazard0),
-                censoring1: view(&got.censoring1),
-                censoring0: view(&got.censoring0),
-                propensity: &got.propensity,
+                hazard1: view(got.hazard1()),
+                hazard0: view(got.hazard0()),
+                censoring1: view(got.censoring1()),
+                censoring0: view(got.censoring0()),
+                propensity: got.propensity(),
                 weight: input.weight,
                 cluster: input.cluster,
-            },
-            &opts,
-        )
-        .expect("estimator");
-        assert_eq!(format!("{alone:?}"), format!("{:?}", got.tmle));
-        assert_eq!(got.tmle.iterations.to_vec(), s.iterations, "{}", s.name);
-        let ratio = got.tmle.contrast.ratio.expect("a ratio");
+            })
+            .expect("estimator");
+        assert_eq!(format!("{alone:?}"), format!("{:?}", got.tmle()));
+        assert_eq!(got.tmle().iterations().to_vec(), s.iterations, "{}", s.name);
+        let contrast = got.tmle().contrast();
+        let ratio = contrast.ratio.expect("a ratio");
         let values = [
-            got.tmle.contrast.mean1.estimate,
-            got.tmle.contrast.mean0.estimate,
-            got.tmle.contrast.difference.estimate,
+            contrast.mean1.estimate,
+            contrast.mean0.estimate,
+            contrast.difference.estimate,
             ratio.estimate,
-            got.tmle.contrast.mean1.se.unwrap(),
-            got.tmle.contrast.mean0.se.unwrap(),
-            got.tmle.contrast.difference.se.unwrap(),
+            contrast.mean1.se.unwrap(),
+            contrast.mean0.se.unwrap(),
+            contrast.difference.se.unwrap(),
             ratio.se.unwrap(),
         ];
         // The reference's standard errors do not centre the influences and are
         // converted as in `r_tmle_survival.rs`.
-        let combinations = rule::combinations(got.tmle.contrast.mean0.estimate, ratio.estimate);
+        let combinations = rule::combinations(contrast.mean0.estimate, ratio.estimate);
         for (k, (v, want)) in values.iter().zip(&s.numbers).enumerate() {
             let want = if k < 4 {
                 *want
             } else {
                 let cluster = input.cluster;
-                want * rule::conversion(&got.tmle.influence, combinations[k - 4], cluster).sqrt()
+                want * rule::conversion(got.tmle().influence(), combinations[k - 4], cluster).sqrt()
             };
             assert!((v - want).abs() < 1e-8, "{}: {v} against {want}", s.name);
         }
@@ -202,7 +194,7 @@ fn censoring_without_a_model_is_an_error() {
         weight: None,
         cluster: None,
     };
-    assert!(tmle_survival_glm(&input, &SurvivalOptions::new(2)).is_err());
+    assert!(TmleSurvival::new(2).fit_data(&input).is_err());
 }
 
 /// A row-major result matrix as a view.

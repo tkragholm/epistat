@@ -40,14 +40,12 @@
 //! multiplied by the square root of `rule::conversion`, the exact ratio of the
 //! two rules derived there.
 
-use epistat_causal::CaseWeights;
-use epistat_causal::Estimand;
-use epistat_causal::ProbabilityBounds;
-use epistat_causal::aipw::{AipwInput, GlmInput};
+use epistat_causal::aipw::ArmPredictions;
+use epistat_causal::engine::{AipwInput, GlmInput};
 use epistat_causal::tmle::{
-    OutcomeModel, OutcomeRange, PropensityBound, Targeting, Tmle, TmleGlmOptions, TmleOptions,
-    tmle, tmle_glm,
+    OutcomeModel, OutcomeRange, Targeting, Tmle, TmleFit, default_propensity_bound,
 };
+use epistat_causal::{CaseWeights, Estimand, OpenProbability, PropensityRule, Support};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -127,24 +125,29 @@ fn load() -> Reference {
 
 const TARGETS: [Estimand; 3] = [Estimand::Ate, Estimand::Att, Estimand::Atc];
 
-fn options(s: &Scenario) -> TmleOptions {
-    TmleOptions {
-        propensity_bound: match s.gbound {
-            None => PropensityBound::Tmle,
-            Some(0.0) => PropensityBound::None,
-            Some(b) => PropensityBound::At(ProbabilityBounds::new(b, 1.0 - b).unwrap()),
-        },
-        range: if s.range_kind == "known" {
-            OutcomeRange::Known {
-                lower: s.range[0],
-                upper: s.range[1],
-            }
+/// The specification of a scenario for one estimand.
+fn spec(s: &Scenario, estimand: Estimand, family: Family) -> Tmle {
+    let rule = match s.gbound {
+        None => PropensityRule::truncate_symmetric(default_propensity_bound(s.y.len()).unwrap()),
+        Some(0.0) => PropensityRule::None,
+        Some(b) => PropensityRule::truncate_symmetric(OpenProbability::new(b).unwrap()),
+    };
+    let range = if s.range_kind == "known" {
+        OutcomeRange::Known {
+            lower: s.range[0],
+            upper: s.range[1],
+        }
+    } else {
+        OutcomeRange::Observed
+    };
+    Tmle::new(estimand, family)
+        .propensity_rule(rule)
+        .range(range)
+        .support(if s.restrict {
+            Support::Restrict
         } else {
-            OutcomeRange::Observed
-        },
-        restrict_support: s.restrict,
-        ..TmleOptions::default()
-    }
+            Support::All
+        })
 }
 
 struct Data {
@@ -165,16 +168,17 @@ fn data(r: &Reference, s: &Scenario) -> Data {
 }
 
 /// The eight numbers of a result in the order of the reference.
-fn numbers(r: &Tmle) -> [f64; 8] {
-    let ratio = r.contrast.ratio.unwrap();
+fn numbers(r: &TmleFit) -> [f64; 8] {
+    let c = r.contrast();
+    let ratio = c.ratio.unwrap();
     [
-        r.contrast.mean1.estimate,
-        r.contrast.mean0.estimate,
-        r.contrast.difference.estimate,
+        c.mean1.estimate,
+        c.mean0.estimate,
+        c.difference.estimate,
         ratio.estimate,
-        r.contrast.mean1.se.unwrap(),
-        r.contrast.mean0.se.unwrap(),
-        r.contrast.difference.se.unwrap(),
+        c.mean1.se.unwrap(),
+        c.mean0.se.unwrap(),
+        c.difference.se.unwrap(),
         ratio.se.unwrap(),
     ]
 }
@@ -182,13 +186,13 @@ fn numbers(r: &Tmle) -> [f64; 8] {
 /// `tmle`'s variance of the difference from the influences: `var(m IF) / m` over
 /// the `m` persons used, and with clusters the variance of the cluster means of
 /// `m IF` over the number of clusters.
-fn tmle_variance(r: &Tmle, used: &[bool], cluster: Option<&[u32]>) -> f64 {
+fn tmle_variance(r: &TmleFit, used: &[bool], cluster: Option<&[u32]>) -> f64 {
     let rows: Vec<usize> = (0..used.len()).filter(|&i| used[i]).collect();
     // The influence of the difference per person used, on the per-unit scale
     // over the persons used, `m IF`.
-    let difference = r.influence.combine(&[1.0, -1.0]).unwrap();
+    let difference = r.influence().combine(&[1.0, -1.0]).unwrap();
     let mut psi = vec![0.0; used.len()];
-    for (&unit, &v) in r.influence.keys().iter().zip(difference.column(0)) {
+    for (&unit, &v) in r.influence().keys().iter().zip(difference.column(0)) {
         psi[unit as usize] = v;
     }
     let values: Vec<f64> = match cluster {
@@ -261,7 +265,7 @@ fn check(name: &str, what: &str, got: f64, want: f64, tol: f64, worst: &mut f64)
     *worst = worst.max(d);
 }
 
-fn compare(s: &Scenario, got: &Tmle, t: usize, tol: &Tolerances<'_>, worst: &mut f64) {
+fn compare(s: &Scenario, got: &TmleFit, t: usize, tol: &Tolerances<'_>, worst: &mut f64) {
     let name = format!("{} {:?}", s.name, TARGETS[t]);
     let labels = [
         "mean1",
@@ -273,7 +277,7 @@ fn compare(s: &Scenario, got: &Tmle, t: usize, tol: &Tolerances<'_>, worst: &mut
         "se difference",
         "se ratio",
     ];
-    let c = &got.contrast;
+    let c = got.contrast();
     let (theta0, ratio) = (c.mean0.estimate, c.ratio.unwrap().estimate);
     let combinations = rule::combinations(theta0, ratio);
     for (j, (label, g)) in labels.iter().zip(numbers(got)).enumerate() {
@@ -281,15 +285,15 @@ fn compare(s: &Scenario, got: &Tmle, t: usize, tol: &Tolerances<'_>, worst: &mut
         let want = if j < 4 {
             s.numbers[k]
         } else {
-            let r = rule::conversion(&got.influence, combinations[j - 4], s.cluster.as_deref());
+            let r = rule::conversion(got.influence(), combinations[j - 4], s.cluster.as_deref());
             s.numbers[k] * r.sqrt()
         };
         check(&name, label, g, want, tol.of(k), worst);
     }
-    match (TARGETS[t], got.targeting) {
+    match (TARGETS[t], *got.targeting()) {
         (Estimand::Ate, Targeting::Fluctuation { .. }) => {
-            assert_eq!(got.n_trimmed, s.n_trimmed, "{name}");
-            assert_eq!(got.n_used, tol.n);
+            assert_eq!(got.n_truncated(), s.n_trimmed, "{name}");
+            assert_eq!(got.n_used(), tol.n);
         }
         (
             _,
@@ -299,15 +303,13 @@ fn compare(s: &Scenario, got: &Tmle, t: usize, tol: &Tolerances<'_>, worst: &mut
             },
         ) => {
             assert_eq!(steps, s.steps[t - 1], "{name}: steps");
-            assert_eq!(got.n_used, s.n_used[t - 1], "{name}: persons used");
+            assert_eq!(got.n_used(), s.n_used[t - 1], "{name}: persons used");
             assert_eq!(recalibrated, s.branches[t - 1] != "none", "{name}");
         }
         (target, targeting) => panic!("{name}: {target:?} with {targeting:?}"),
     }
     assert_eq!(
-        got.propensity_bound
-            .map_or(0.0, ProbabilityBounds::lower)
-            .to_bits(),
+        got.propensity_bound().map_or(0.0, |b| b.lower()).to_bits(),
         s.bound.to_bits(),
         "{name}"
     );
@@ -317,27 +319,27 @@ fn compare(s: &Scenario, got: &Tmle, t: usize, tol: &Tolerances<'_>, worst: &mut
 /// of the difference.
 fn compare_tmle(
     s: &Scenario,
-    got: &Tmle,
+    got: &TmleFit,
     t: usize,
     run: &TmleRun,
     tol: &Tolerances<'_>,
     worst: &mut f64,
 ) {
     let name = format!("{} {:?} against tmle", s.name, TARGETS[t]);
-    let used: Vec<bool> = got.targeted1.iter().map(Option::is_some).collect();
+    let used: Vec<bool> = got.targeted1().iter().map(Option::is_some).collect();
     let variance = if equal_clusters(&used, s.cluster.as_deref()) {
-        got.contrast.difference.se.unwrap().powi(2)
+        got.contrast().difference.se.unwrap().powi(2)
     } else {
         tmle_variance(got, &used, s.cluster.as_deref())
     };
     let se_tol = tol.of(8 * t + 6);
-    let var_tol = 2.0 * got.contrast.difference.se.unwrap() * se_tol;
+    let var_tol = 2.0 * got.contrast().difference.se.unwrap() * se_tol;
     match TARGETS[t] {
         Estimand::Ate => {
             check(
                 &name,
                 "ATE",
-                got.contrast.difference.estimate,
+                got.contrast().difference.estimate,
                 run.ate,
                 tol.of(2),
                 worst,
@@ -345,7 +347,7 @@ fn compare_tmle(
             check(
                 &name,
                 "EY1",
-                got.contrast.mean1.estimate,
+                got.contrast().mean1.estimate,
                 run.ey1,
                 tol.of(0),
                 worst,
@@ -353,7 +355,7 @@ fn compare_tmle(
             check(
                 &name,
                 "EY0",
-                got.contrast.mean0.estimate,
+                got.contrast().mean0.estimate,
                 run.ey0,
                 tol.of(1),
                 worst,
@@ -362,7 +364,7 @@ fn compare_tmle(
                 check(
                     &name,
                     "RR",
-                    got.contrast.ratio.unwrap().estimate,
+                    got.contrast().ratio.unwrap().estimate,
                     rr,
                     tol.of(3),
                     worst,
@@ -372,7 +374,7 @@ fn compare_tmle(
             // On the same predictions the fluctuation coefficients differ by the
             // error of the logistic fit only.
             if !tol.fitted {
-                let Targeting::Fluctuation { epsilon, .. } = got.targeting else {
+                let &Targeting::Fluctuation { epsilon, .. } = got.targeting() else {
                     panic!("{name}: targeting");
                 };
                 for ((e, r), h) in epsilon.iter().zip(&run.epsilon).zip(&s.eps) {
@@ -386,7 +388,7 @@ fn compare_tmle(
             check(
                 &name,
                 "ATT",
-                got.contrast.difference.estimate,
+                got.contrast().difference.estimate,
                 run.att,
                 tol.of(10),
                 worst,
@@ -397,7 +399,7 @@ fn compare_tmle(
             check(
                 &name,
                 "ATC",
-                got.contrast.difference.estimate,
+                got.contrast().difference.estimate,
                 run.atc,
                 tol.of(18),
                 worst,
@@ -440,19 +442,10 @@ fn glm_wrapper_matches_tmle_and_the_hand_written_estimator() {
         };
         let mut worst = 0.0f64;
         for (t, &target) in TARGETS.iter().enumerate() {
-            let got = tmle_glm(
-                &input,
-                family,
-                &TmleGlmOptions {
-                    tmle: TmleOptions {
-                        estimand: target,
-                        ..options(s)
-                    },
-                    outcome_model: model,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+            let got = spec(s, target, family)
+                .outcome_model(model)
+                .fit_data(&input)
+                .unwrap();
             compare(s, &got, t, &tol, &mut worst);
             if let Some(run) = &s.tmle_fit {
                 compare_tmle(s, &got, t, run, &tol, &mut worst);
@@ -473,8 +466,10 @@ fn core_matches_tmle_given_the_predictions() {
         let input = AipwInput {
             outcome: &s.y,
             treatment: &d.treatment,
-            mu1: &s.mu1,
-            mu0: &s.mu0,
+            predictions: ArmPredictions {
+                treated: &s.mu1,
+                control: &s.mu0,
+            },
             propensity: &s.propensity,
             weight: s
                 .weighted
@@ -493,14 +488,9 @@ fn core_matches_tmle_given_the_predictions() {
             if t > 0 && s.branches[t - 1] == "refit" {
                 continue;
             }
-            let got = tmle(
-                &input,
-                &TmleOptions {
-                    estimand: target,
-                    ..options(s)
-                },
-            )
-            .unwrap();
+            let got = spec(s, target, Family::Binomial)
+                .fit_predictions(&input)
+                .unwrap();
             compare(s, &got, t, &tol, &mut worst);
             if let Some(run) = &s.tmle_core {
                 compare_tmle(s, &got, t, run, &tol, &mut worst);

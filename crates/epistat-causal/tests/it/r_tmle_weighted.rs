@@ -20,10 +20,10 @@
 //! `sum_a |dv / de_a| b_a`.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::aipw::GlmInput;
-use epistat_causal::tmle::{
-    Fluctuation, OutcomeModel, Targeting, Tmle, TmleGlmOptions, TmleOptions, tmle, tmle_glm,
-};
+use epistat_causal::aipw::ArmPredictions;
+use epistat_causal::engine::{AipwInput, GlmInput};
+use epistat_causal::tmle::{Fluctuation, OutcomeModel, Targeting, Tmle, TmleFit};
+use epistat_causal::{Estimand, FitError};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -77,8 +77,8 @@ fn load() -> Reference {
 
 /// The six numbers of the reference: the means, the difference and their
 /// standard errors.
-fn numbers(r: &Tmle) -> [f64; 6] {
-    let c = &r.contrast;
+fn numbers(r: &TmleFit) -> [f64; 6] {
+    let c = r.contrast();
     [
         c.mean1.estimate,
         c.mean0.estimate,
@@ -89,11 +89,8 @@ fn numbers(r: &Tmle) -> [f64; 6] {
     ]
 }
 
-fn options() -> TmleOptions {
-    TmleOptions {
-        fluctuation: Fluctuation::Weighted,
-        ..TmleOptions::default()
-    }
+fn spec(estimand: Estimand, family: Family) -> Tmle {
+    Tmle::new(estimand, family).fluctuation(Fluctuation::Weighted)
 }
 
 #[test]
@@ -118,40 +115,34 @@ fn weighted_fluctuation_matches_r_and_ltmle() {
         } else {
             Family::Gaussian
         };
-        let fitted = tmle_glm(
-            &input,
-            family,
-            &TmleGlmOptions {
-                tmle: options(),
-                outcome_model: if s.model == "pooled" {
-                    OutcomeModel::Pooled
-                } else {
-                    OutcomeModel::ByArm
-                },
-                ..Default::default()
-            },
-        )
-        .unwrap();
+        let fitted = spec(Estimand::Ate, family)
+            .outcome_model(if s.model == "pooled" {
+                OutcomeModel::Pooled
+            } else {
+                OutcomeModel::ByArm
+            })
+            .fit_data(&input)
+            .unwrap();
         // The estimator on R's predictions has the nuisance coefficients
         // fixed, so only the sums' rounding is left.
-        let given = tmle(
-            &epistat_causal::aipw::AipwInput {
+        let given = spec(Estimand::Ate, family)
+            .fit_predictions(&AipwInput {
                 outcome: &s.y,
                 treatment: &treatment,
-                mu1: &s.mu1,
-                mu0: &s.mu0,
+                predictions: ArmPredictions {
+                    treated: &s.mu1,
+                    control: &s.mu0,
+                },
                 propensity: &s.propensity,
                 weight,
                 cluster: s.cluster.as_deref(),
-            },
-            &options(),
-        )
-        .unwrap();
+            })
+            .unwrap();
         for (result, nuisance) in [(&fitted, 1.0), (&given, 0.0)] {
-            let Targeting::Weighted { epsilon } = result.targeting else {
+            let &Targeting::Weighted { epsilon } = result.targeting() else {
                 panic!("{}: targeting", s.name);
             };
-            assert_eq!(result.fluctuation_root, [true, true]);
+            assert_eq!(*result.fluctuation_root(), [true, true]);
             let got = numbers(result);
             for (k, (&g, &want)) in got.iter().zip(&s.numbers).enumerate() {
                 let tol = nuisance * 8.0 * s.kappa * EPS * s.lip_nuis[k]
@@ -197,27 +188,25 @@ fn weighted_fluctuation_matches_r_and_ltmle() {
 
 #[test]
 fn weighted_fluctuation_is_for_the_effect_in_the_population() {
-    use epistat_causal::{Error, Estimand};
+    use epistat_causal::Error;
     let r = load();
     let s = &r.scenarios[0];
     let treatment: Vec<bool> = r.treatment.iter().map(|&t| t == 1).collect();
-    let input = epistat_causal::aipw::AipwInput {
+    let input = AipwInput {
         outcome: &s.y,
         treatment: &treatment,
-        mu1: &s.mu1,
-        mu0: &s.mu0,
+        predictions: ArmPredictions {
+            treated: &s.mu1,
+            control: &s.mu0,
+        },
         propensity: &s.propensity,
         weight: None,
         cluster: None,
     };
     for estimand in [Estimand::Att, Estimand::Atc] {
-        let refused = tmle(
-            &input,
-            &TmleOptions {
-                estimand,
-                ..options()
-            },
-        );
+        let refused = spec(estimand, Family::Binomial)
+            .fit_predictions(&input)
+            .map_err(FitError::into_error);
         assert!(matches!(
             refused,
             Err(Error::Invalid {

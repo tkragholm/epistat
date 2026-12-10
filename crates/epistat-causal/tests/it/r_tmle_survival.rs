@@ -25,9 +25,9 @@
 //! which differs from the estimator's by less than the margin of either rule,
 //! as the equal number of rounds shows.
 
-use epistat_causal::tmle::PropensityBound;
-use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
-use epistat_causal::{CaseWeights, ProbabilityBounds};
+use epistat_causal::engine::SurvivalInput;
+use epistat_causal::tmle::survival::TmleSurvival;
+use epistat_causal::{CaseWeights, OpenProbability, PropensityRule};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -102,25 +102,26 @@ fn matches_the_hand_written_estimator() {
                 .then(|| CaseWeights::new(&s.weights).expect("weights")),
             cluster: s.cluster.as_deref(),
         };
-        let opts = SurvivalOptions {
-            propensity_bound: if s.bound > 0.0 {
-                PropensityBound::At(ProbabilityBounds::new(s.bound, 1.0 - s.bound).unwrap())
-            } else {
-                PropensityBound::None
-            },
-            ..SurvivalOptions::new(s.horizon)
+        let rule = if s.bound > 0.0 {
+            PropensityRule::truncate_symmetric(OpenProbability::new(s.bound).unwrap())
+        } else {
+            PropensityRule::None
         };
-        let got = tmle_survival(&input, &opts).unwrap();
-        assert_eq!(got.iterations.to_vec(), s.iterations, "{}", s.name);
-        let ratio = got.contrast.ratio.unwrap();
+        let got = TmleSurvival::new(s.horizon)
+            .propensity_rule(rule)
+            .fit_predictions(&input)
+            .unwrap();
+        let contrast = got.contrast();
+        assert_eq!(got.iterations().to_vec(), s.iterations, "{}", s.name);
+        let ratio = contrast.ratio.unwrap();
         let values = [
-            got.contrast.mean1.estimate,
-            got.contrast.mean0.estimate,
-            got.contrast.difference.estimate,
+            contrast.mean1.estimate,
+            contrast.mean0.estimate,
+            contrast.difference.estimate,
             ratio.estimate,
-            got.contrast.mean1.se.unwrap(),
-            got.contrast.mean0.se.unwrap(),
-            got.contrast.difference.se.unwrap(),
+            contrast.mean1.se.unwrap(),
+            contrast.mean0.se.unwrap(),
+            contrast.difference.se.unwrap(),
             ratio.se.unwrap(),
         ];
         let labels = [
@@ -135,12 +136,12 @@ fn matches_the_hand_written_estimator() {
         ];
         let cells = (n * s.horizon) as f64;
         let mut worst = 0.0f64;
-        let combinations = rule::combinations(got.contrast.mean0.estimate, ratio.estimate);
+        let combinations = rule::combinations(contrast.mean0.estimate, ratio.estimate);
         for (k, (label, v)) in labels.iter().zip(values).enumerate() {
             let want = if k < 4 {
                 s.numbers[k]
             } else {
-                let r = rule::conversion(&got.influence, combinations[k - 4], s.cluster.as_deref());
+                let r = rule::conversion(got.influence(), combinations[k - 4], s.cluster.as_deref());
                 s.numbers[k] * r.sqrt()
             };
             let tol = 8.0 * EPS * s.lipschitz[k] + 16.0 * cells * EPS * want.abs().max(1.0);
@@ -152,7 +153,7 @@ fn matches_the_hand_written_estimator() {
             );
             worst = worst.max(d);
         }
-        for (got, want) in got.epsilon.iter().zip([&s.epsilon1, &s.epsilon0]) {
+        for (got, want) in got.epsilon().iter().zip([&s.epsilon1, &s.epsilon0]) {
             for (g, w) in got.iter().zip(want) {
                 let tol = 16.0 * cells * EPS * w.abs().max(1.0);
                 let d = (g - w).abs() / tol;
@@ -161,24 +162,24 @@ fn matches_the_hand_written_estimator() {
             }
         }
         // Targeting stopped by its rule, at the mean R found.
-        let rule = (n as f64).sqrt() * (n as f64).ln();
-        for ((g, w), se) in got.score.iter().zip(&s.scores).zip([
-            got.contrast.mean1.se.unwrap(),
-            got.contrast.mean0.se.unwrap(),
+        let stop = (n as f64).sqrt() * (n as f64).ln();
+        for ((g, w), se) in got.score().iter().zip(&s.scores).zip([
+            contrast.mean1.se.unwrap(),
+            contrast.mean0.se.unwrap(),
         ]) {
-            assert!(g.abs() <= se / rule, "{}: score {g}", s.name);
+            assert!(g.abs() <= se / stop, "{}: score {g}", s.name);
             let tol = 8.0 * EPS * s.lipschitz[2] + 16.0 * cells * EPS;
             assert!((g - w).abs() <= tol, "{}: score {g} against {w}", s.name);
         }
         // The targeted risks differ from the one-step (augmented) estimates on the
         // same predictions by a term of second order, here below a tenth of the
         // standard error.
-        for (g, w) in [got.contrast.mean1.estimate, got.contrast.mean0.estimate]
+        for (g, w) in [contrast.mean1.estimate, contrast.mean0.estimate]
             .iter()
             .zip(&s.one_step)
         {
             assert!(
-                (g - w).abs() < 0.1 * got.contrast.difference.se.unwrap(),
+                (g - w).abs() < 0.1 * contrast.difference.se.unwrap(),
                 "{}",
                 s.name
             );
