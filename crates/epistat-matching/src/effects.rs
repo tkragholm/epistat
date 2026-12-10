@@ -149,6 +149,7 @@ use epistat_glm::{Family, Glm, Link, expit};
 use epistat_inference::Clusters;
 use epistat_inference::interval::{self, Percentile};
 use epistat_inference::sandwich::{meat, sandwich};
+use epistat_kernels::math;
 use epistat_linalg::{Attempt, Mat, row_scaled_gram};
 use epistat_rng::{replicate_seed, resample_counts};
 use rayon::prelude::*;
@@ -960,19 +961,19 @@ fn contrasts(m: &Means, model: OutcomeModel) -> Contrasts {
         }
         if m.m0 > 0.0 && m.m1 > 0.0 {
             log_ratio = Some((
-                (m.m1 / m.m0).ln(),
+                math::ln(m.m1 / m.m0),
                 combine(&m.g1, 1.0 / m.m1, &m.g0, -1.0 / m.m0),
             ));
         }
         if m.m0 > 0.0 && m.m0 < 1.0 && m.m1 > 0.0 && m.m1 < 1.0 {
-            let lor = (m.m1 / (1.0 - m.m1)).ln() - (m.m0 / (1.0 - m.m0)).ln();
+            let lor = math::ln(m.m1 / (1.0 - m.m1)) - math::ln(m.m0 / (1.0 - m.m0));
             let d = combine(
                 &m.g1,
                 1.0 / (m.m1 * (1.0 - m.m1)),
                 &m.g0,
                 -1.0 / (m.m0 * (1.0 - m.m0)),
             );
-            let or = lor.exp();
+            let or = math::exp(lor);
             odds_ratio = Some((or, d.iter().map(|v| or * v).collect()));
             log_odds_ratio = Some((lor, d));
         }

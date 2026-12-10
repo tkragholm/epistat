@@ -30,6 +30,7 @@ use epistat_matching::engine::{
     PropensityScoreOutputScale, prepare_propensity_distance_config,
 };
 
+use epistat_kernels::math;
 use r_reference::{Versions, reference as load_reference, unit_id as id};
 use serde::Deserialize;
 
@@ -477,7 +478,7 @@ fn output_scales_are_one_fit() {
     );
     for (position, eta) in ours.estimate.linear_predictor().iter().enumerate() {
         let p = ours.estimate.probabilities()[position];
-        assert!((p - 1.0 / (1.0 + (-eta).exp())).abs() < 1e-12);
+        assert!((p - math::expit(*eta)).abs() < 1e-12);
         assert_eq!(
             ours.estimate.distance_scores()[position].to_bits(),
             eta.to_bits()

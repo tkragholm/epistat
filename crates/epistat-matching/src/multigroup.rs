@@ -85,6 +85,7 @@ use crate::types::{
 use crate::{BalanceReport, BalanceReportOptions, DistanceConfig, MatchJob};
 use epistat_core::Estimand;
 use epistat_glm::engine::MultinomData;
+use epistat_kernels::math;
 use rapidhash::RapidHashMap;
 
 /// How the generalised propensity score is fitted.
@@ -179,7 +180,7 @@ impl GeneralisedPropensityScore {
     #[must_use]
     pub fn logit(&self, row: usize, group: usize) -> Option<f64> {
         let p = self.probability(row, group);
-        let value = (p / (1.0 - p)).ln();
+        let value = math::ln(p / (1.0 - p));
         value.is_finite().then_some(value)
     }
 }

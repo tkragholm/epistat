@@ -32,6 +32,7 @@ use epistat_matching::multigroup::{
     match_within_clusters, vector_match,
 };
 
+use epistat_kernels::math;
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -115,7 +116,7 @@ impl Lcg {
     fn normal(&mut self) -> f64 {
         let u = self.next().max(1e-12);
         let v = self.next();
-        (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+        (-2.0 * math::ln(u)).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
     }
 }
 
@@ -130,7 +131,7 @@ fn simulate(n: usize, k: usize, seed: u64) -> (Vec<BalanceRecord>, Vec<usize>) {
         let mut weights = vec![1.0];
         for g in 1..k {
             let s = g as f64;
-            weights.push((0.5 * s * a - 0.4 * b * (s - 1.0)).exp());
+            weights.push(math::exp(0.5 * s * a - 0.4 * b * (s - 1.0)));
         }
         let total: f64 = weights.iter().sum();
         let mut draw = rng.next() * total;

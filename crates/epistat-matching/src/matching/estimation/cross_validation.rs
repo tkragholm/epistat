@@ -84,6 +84,7 @@ use super::encoding::CovariateMatrix;
 use super::logistic::{LogisticFit, NetProblem, NetSettings, penalty_factors};
 use crate::Error;
 use epistat_core::Seed;
+use epistat_kernels::math;
 use epistat_rng::Folds;
 use epistat_stats::sum::compensated;
 use rayon::prelude::*;
@@ -208,7 +209,7 @@ pub fn cross_validation_folds(n: usize, folds: usize, seed: Seed) -> Result<Vec<
 
 fn binomial_deviance(y: f64, eta: f64) -> f64 {
     let p = epistat_glm::expit(eta).clamp(DEVIANCE_CLIP, 1.0 - DEVIANCE_CLIP);
-    -2.0 * (y * p.ln() + (1.0 - y) * (1.0 - p).ln())
+    -2.0 * (y * math::ln(p) + (1.0 - y) * math::ln(1.0 - p))
 }
 
 /// A path of fits, from the largest penalty down.
@@ -274,7 +275,7 @@ fn glmnet_path(
     let null_deviance =
         -2.0 * compensated((0..n).map(|row| {
             let y = problem.y[row];
-            weight(row) * (y * y_bar.ln() + (1.0 - y) * (1.0 - y_bar).ln())
+            weight(row) * (y * math::ln(y_bar) + (1.0 - y) * math::ln(1.0 - y_bar))
         })) / total;
     let mut path = Path {
         lambda: Vec::with_capacity(config.nlambda),
@@ -293,7 +294,7 @@ fn glmnet_path(
             -2.0 * compensated((0..n).map(|row| {
                 let eta = fit.linear_predictor()[row];
                 // y eta - ln(1 + exp(eta)), without overflow.
-                let log_one_plus = eta.max(0.0) + (-eta.abs()).exp().ln_1p();
+                let log_one_plus = math::log1p_exp(eta);
                 weight(row) * (problem.y[row] * eta - log_one_plus)
             })) / total;
         let explained = 1.0 - deviance / null_deviance;

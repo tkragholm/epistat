@@ -62,6 +62,7 @@
 //!    new-user designs. Am J Epidemiol. 2003;158(9):915-20.
 
 use epistat_core::Table;
+use epistat_kernels::math;
 use epistat_matching::engine::{DateCol, Residence, RiskSetCohort};
 use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{Pass, Ratio};
@@ -102,11 +103,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let v = draws.normal();
         // Older and more severe patients move to B sooner.
         let rate =
-            1.0 / 1_500.0 * (0.03 * (a - 45.0) + 0.6 * v - 0.2 * f64::from(u8::from(f))).exp();
-        let to_b = days(-draws.uniform().ln() / rate);
-        let to_stop = days(-draws.uniform().ln() * 2_500.0);
-        let to_death = days(-draws.uniform().ln() / (1.0 / 9_000.0 * (0.06 * (a - 45.0)).exp()));
-        let to_emigration = days(-draws.uniform().ln() * 20_000.0);
+            1.0 / 1_500.0 * math::exp(0.03 * (a - 45.0) + 0.6 * v - 0.2 * f64::from(u8::from(f)));
+        let to_b = days(-math::ln(draws.uniform()) / rate);
+        let to_stop = days(-math::ln(draws.uniform()) * 2_500.0);
+        let to_death =
+            days(-math::ln(draws.uniform()) / (1.0 / 9_000.0 * math::exp(0.06 * (a - 45.0))));
+        let to_emigration = days(-math::ln(draws.uniform()) * 20_000.0);
         let horizon = END - s;
         // The day B starts is seen only while on A, alive, resident and
         // before the end of follow-up.

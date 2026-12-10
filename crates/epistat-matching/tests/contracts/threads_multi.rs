@@ -11,6 +11,7 @@ use codes::code;
 use epistat_core::Estimand;
 
 use epistat_core::Day;
+use epistat_kernels::math;
 use epistat_matching::Matched;
 use epistat_matching::effects::{EffectSpec, OutcomeModel, UnitData};
 use epistat_matching::engine::{BalanceRecord, CovariateValue, TreatmentData};
@@ -33,8 +34,8 @@ fn units(n: usize) -> (Vec<BalanceRecord>, Vec<usize>) {
     let mut groups = Vec::new();
     for i in 0..n {
         let (a, b) = (next() * 2.0 - 1.0, next() * 2.0 - 1.0);
-        let w1 = (0.8 * a).exp();
-        let w2 = (0.8 * b - 0.4 * a).exp();
+        let w1 = math::exp(0.8 * a);
+        let w2 = math::exp(0.8 * b - 0.4 * a);
         let draw = next() * (1.0 + w1 + w2);
         let group = if draw < 1.0 {
             0

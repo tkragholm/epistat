@@ -30,6 +30,7 @@
 #[path = "../tests/common/trial_panel.rs"]
 mod trial_panel;
 use epistat_core::{Bootstrap, Day, Estimand, Seed};
+use epistat_kernels::math;
 use epistat_matching::abadie_imbens::{AbadieImbensData, AbadieImbensSpec, abadie_imbens};
 use epistat_matching::effects::{
     BootstrapOptions, Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, bootstrap,
@@ -97,7 +98,7 @@ impl Rng {
 
     fn normal(&mut self) -> f64 {
         let (u, v) = (self.uniform(), self.uniform());
-        (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+        (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
     }
 }
 
@@ -138,12 +139,12 @@ fn generate(n: usize, path: &std::path::Path) {
         let x1 = round3(rng.normal());
         let x2 = round3(rng.normal());
         let x3 = u8::from(rng.uniform() < 0.4);
-        let x4 = round3((0.5 * rng.normal()).exp());
+        let x4 = round3(math::exp(0.5 * rng.normal()));
         let x5 = (rng.uniform() * 5.0).floor();
         let s = rng.next_u64() % 20;
         let g = rng.next_u64() % fine;
         let lp = -2.4 + 0.3 * x1 - 0.2 * x2 + 0.3 * f64::from(x3) + 0.15 * x4 + 0.08 * x5;
-        let treat = u8::from(rng.uniform() < 1.0 / (1.0 + (-lp).exp()));
+        let treat = u8::from(rng.uniform() < math::expit(lp));
         let case = rng.uniform() < 0.05;
         let t_case = if case {
             (100 + rng.next_u64() % 1900).to_string()
@@ -171,7 +172,7 @@ fn generate(n: usize, path: &std::path::Path) {
             2
         };
         let clp = -1.5 + 1.2 * x1 + 0.9 * x2;
-        let ctreat = u8::from(extra.uniform() < 1.0 / (1.0 + (-clp).exp()));
+        let ctreat = u8::from(extra.uniform() < math::expit(clp));
         writeln!(
             out,
             "{i},{treat},{x1},{x2},{x3},{x4},{x5},s{s},g{g},{t_case},{t_death},f{fam},{y},{grp},{ctreat}"

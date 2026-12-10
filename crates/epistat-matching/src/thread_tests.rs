@@ -23,6 +23,7 @@ use common::{Level, cohort, door_cohort, records, two_pass, two_pass_options};
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
+use epistat_kernels::math;
 use epistat_matching::ControlReuse;
 use epistat_matching::PassOutcome;
 use epistat_matching::engine::{
@@ -182,7 +183,7 @@ fn balance_inputs(
     let mut make = |prefix: &str, i: usize, exposed: bool| {
         let shift = if exposed { 0.6 } else { 0.0 };
         let age = 30.0 + rng.below(400) as f64 / 10.0 + shift * 5.0;
-        let income = (rng.below(1000) as f64 / 100.0 + shift).ln_1p();
+        let income = math::ln_1p(rng.below(1000) as f64 / 100.0 + shift);
         let education = match rng.below(if exposed { 3 } else { 4 }) {
             0 => "basic",
             1 => "upper",

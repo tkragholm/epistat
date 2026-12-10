@@ -778,6 +778,7 @@ dependencies = [
  "epistat-epi",
  "epistat-glm",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-register",

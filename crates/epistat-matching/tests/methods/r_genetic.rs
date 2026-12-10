@@ -59,6 +59,7 @@
 use crate::r_reference;
 
 use epistat_core::Seed;
+use epistat_kernels::math;
 use epistat_matching::engine::{
     BalanceMeasure, GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, LossRule,
 };
@@ -313,7 +314,7 @@ const LOSS_BOUND: f64 = 1e-12;
 /// The largest error of R's asymptotic Kolmogorov-Smirnov p-value, the
 /// omitted term of the theta series at a scaled statistic of 1.
 fn r_limit_error_bound() -> f64 {
-    (2.0 * std::f64::consts::PI).sqrt() * (-9.0 * std::f64::consts::PI.powi(2) / 8.0).exp()
+    (2.0 * std::f64::consts::PI).sqrt() * math::exp(-9.0 * std::f64::consts::PI.powi(2) / 8.0)
 }
 
 /// Whether a fit's p-values include an asymptotic Kolmogorov-Smirnov test for
@@ -470,7 +471,7 @@ fn r_asymptotic_p_value_is_off_below_one() {
         worst_r = worst_r.max(r_error.abs());
         if case.x < 1.0 {
             let omitted = (2.0 * std::f64::consts::PI).sqrt() / case.x
-                * (-9.0 * std::f64::consts::PI.powi(2) / (8.0 * case.x * case.x)).exp();
+                * math::exp(-9.0 * std::f64::consts::PI.powi(2) / (8.0 * case.x * case.x));
             assert!(
                 (r_error - omitted).abs() <= 1e-9,
                 "x {}: R's error {r_error:e}, omitted term {omitted:e}",

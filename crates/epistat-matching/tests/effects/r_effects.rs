@@ -39,6 +39,7 @@ use epistat_matching::effects::{
     Clustering, EffectSpec, MatchedSample, OutcomeModel, estimate_effects,
 };
 
+use epistat_kernels::math;
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
 
@@ -265,8 +266,8 @@ fn effects_agree_with_marginaleffects() {
             let ratio = out
                 .risk_ratio()
                 .map(|e| (e.estimate, e.se.map(|se| e.estimate * se)));
-            let log_ratio = out.risk_ratio().map(|e| (e.estimate.ln(), e.se));
-            let log_odds_ratio = out.odds_ratio().map(|e| (e.estimate.ln(), e.se));
+            let log_ratio = out.risk_ratio().map(|e| (math::ln(e.estimate), e.se));
+            let log_odds_ratio = out.odds_ratio().map(|e| (math::ln(e.estimate), e.se));
             check("ratio", ratio, &res.ratio, 1.0, &mut worst);
             check("lnratio", log_ratio, &res.lnratio, 1.0, &mut worst);
             check("lnor", log_odds_ratio, &res.lnor, 1.0, &mut worst);
