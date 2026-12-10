@@ -14,6 +14,7 @@ mod switching;
 
 mod bad_input;
 mod dcdh_properties;
+mod doors;
 mod drdid_rc_sign;
 mod efficient_influence;
 mod fingerprint;
