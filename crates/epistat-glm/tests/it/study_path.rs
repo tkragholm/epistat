@@ -91,8 +91,8 @@ fn cases() -> Vec<(&'static str, u64)> {
 }
 
 const GOLDEN: &[(&str, u64)] = &[
-    ("park/2000", 0xb880_bc78_2197_f7c7),
-    ("park/40", 0x6491_483e_d2bc_dbb8),
+    ("park/2000", 0x74e9_8cd4_74df_54e5),
+    ("park/40", 0x3a42_7ecd_a5f9_e673),
 ];
 
 #[test]

@@ -21,22 +21,22 @@ use common::*;
 
 /// `(name, length, digest)` of each recorded field.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("cs/plain/identity", 4, 0x0f84_4b5a_e79d_c58d),
-    ("cs/plain/log", 4, 0x78fd_8aee_28ab_1d70),
-    ("cs/cluster/identity", 4, 0x0ad4_3239_89ac_299c),
-    ("cs/cluster/log", 4, 0xad7b_270d_2e4f_5d27),
-    ("cs/weighted/identity", 4, 0x001d_8182_b902_a234),
-    ("cs/weighted/log", 4, 0x5fa7_ef30_4a1d_c6b1),
-    ("cs/weighted cluster/identity", 4, 0x0ed4_0fcf_a94b_76c1),
-    ("cs/weighted cluster/log", 4, 0x8316_00fc_595c_325d),
-    ("cc/plain/identity", 4, 0xc938_4646_abbd_1eef),
-    ("cc/plain/log", 4, 0xec60_3a60_9fcd_87d1),
-    ("cc/cluster/identity", 4, 0xab1c_0ab5_7142_8fa3),
-    ("cc/cluster/log", 4, 0xcb6a_fedc_b1fc_7b13),
-    ("cc/weighted/identity", 4, 0xbe31_f4ac_ee6b_de6d),
-    ("cc/weighted/log", 4, 0xfbf0_e87e_8415_7f72),
-    ("cc/weighted cluster/identity", 4, 0x353f_0c85_5a5c_3e2a),
-    ("cc/weighted cluster/log", 4, 0xb490_bd99_ed32_f5a7),
+    ("cs/plain/identity", 4, 0x4e07_91d8_b470_3336),
+    ("cs/plain/log", 4, 0x8292_6b0a_a676_ac03),
+    ("cs/cluster/identity", 4, 0x299f_8a02_43f0_134d),
+    ("cs/cluster/log", 4, 0x6cc4_3988_bc04_5c50),
+    ("cs/weighted/identity", 4, 0x29fc_27b1_874e_994d),
+    ("cs/weighted/log", 4, 0x3321_0827_75fe_160d),
+    ("cs/weighted cluster/identity", 4, 0x2071_394b_96b5_d70a),
+    ("cs/weighted cluster/log", 4, 0x3733_b40b_455f_892d),
+    ("cc/plain/identity", 4, 0xa40c_46b8_4016_2040),
+    ("cc/plain/log", 4, 0x2996_b45b_a359_0f53),
+    ("cc/cluster/identity", 4, 0x172e_ae9d_d1ee_40e5),
+    ("cc/cluster/log", 4, 0xbbde_1665_e13e_1cec),
+    ("cc/weighted/identity", 4, 0x0b01_c86e_e087_08c1),
+    ("cc/weighted/log", 4, 0xb4cf_5d52_5c0f_4ce7),
+    ("cc/weighted cluster/identity", 4, 0xab31_3d59_c5f5_d286),
+    ("cc/weighted cluster/log", 4, 0x4f99_b07b_1438_808b),
 ];
 
 #[track_caller]

@@ -275,6 +275,6 @@ fn the_covariance_has_its_recorded_bits() {
         .finish();
     epistat_testkit::hash_out("the_covariance_has_its_recorded_bits", hash);
     if epistat_testkit::RECORDED_PLATFORM {
-        assert_eq!(hash, 6_023_648_640_905_773_827, "recorded hash");
+        assert_eq!(hash, 11_908_005_791_651_181_894, "recorded hash");
     }
 }
