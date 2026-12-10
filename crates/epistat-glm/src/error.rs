@@ -133,14 +133,14 @@ pub enum Error {
     Solve(#[from] epistat_linalg::Error),
     /// A sandwich variance or cluster sum could not be formed.
     #[error(transparent)]
-    Inference(#[from] epistat_inference::Error),
+    Inference(Box<epistat_inference::Error>),
     /// Data passed with a fit are not the data it was
     /// fitted to, as their linear predictor or deviance shows.
     #[error("the data are not those the fit was made from")]
     OtherData,
     /// A linear programme of the separation check could not be solved.
     #[error(transparent)]
-    Programme(epistat_optim::Error),
+    Programme(Box<epistat_optim::Error>),
     /// A coefficient table could not be formed.
     #[error(transparent)]
     Table(epistat_stats::Error),
@@ -151,11 +151,23 @@ pub enum Error {
     /// such as separation or non-convergence; the refused fit itself is in
     /// the [`FitError`] the fit returned.
     #[error(transparent)]
-    Refused(#[from] Refusal),
+    Refused(Box<Refusal>),
     /// A coefficient asked for by name is not in the fit, or has no
     /// estimate or ratio.
     #[error(transparent)]
     Coefficient(#[from] CoefficientError),
+}
+
+impl From<epistat_inference::Error> for Error {
+    fn from(error: epistat_inference::Error) -> Self {
+        Self::Inference(Box::new(error))
+    }
+}
+
+impl From<Refusal> for Error {
+    fn from(error: Refusal) -> Self {
+        Self::Refused(Box::new(error))
+    }
 }
 
 impl Classify for Error {
@@ -215,7 +227,7 @@ pub(crate) const ORIGIN: &str = "epistat-glm";
 /// columns `columns` by name and `policy`'s acceptances in its diagnostics.
 pub(crate) fn separation_refusal(policy: FitPolicy, columns: Vec<String>) -> Error {
     let diagnostics = Diagnostics::new(policy.into()).with_separation(columns);
-    Error::Refused(Refusal::new(Concern::Separation, ORIGIN, diagnostics))
+    Error::from(Refusal::new(Concern::Separation, ORIGIN, diagnostics))
 }
 
 /// `found` equals `expected`, or [`InputError::Length`].
@@ -377,6 +389,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Results that carry the error stay small enough to pass by value:
+    /// the large payloads are boxed.
+    #[test]
+    fn the_error_is_small() {
+        assert!(
+            std::mem::size_of::<Error>() <= 80,
+            "{}",
+            std::mem::size_of::<Error>()
+        );
     }
 
     #[test]

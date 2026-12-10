@@ -842,7 +842,7 @@ impl GlmFit {
     /// accepted, and [`Error::Aliased`] with the first aliased column.
     pub fn full_rank(&self) -> Result<Vec<f64>, Error> {
         if !self.converged {
-            return Err(Error::Refused(Refusal::new(
+            return Err(Error::from(Refusal::new(
                 Concern::NonConvergence,
                 ORIGIN,
                 self.diagnostics.clone(),
@@ -2323,7 +2323,7 @@ mod tests {
         assert!(!unconverged.converged);
         assert!(matches!(
             unconverged.full_rank(),
-            Err(Error::Refused(refusal)) if epistat_core::Classify::code(&refusal) == epistat_core::Concept::NotConverged
+            Err(Error::Refused(refusal)) if epistat_core::Classify::code(&*refusal) == epistat_core::Concept::NotConverged
         ));
     }
 

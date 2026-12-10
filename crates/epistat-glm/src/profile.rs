@@ -202,7 +202,7 @@ pub(crate) fn limit(
     match root {
         Ok(root) => Ok(root.x),
         Err(FitError::Refused(refused)) => Ok(refused.into_fit().x),
-        Err(FitError::Failed(error)) => Err(Error::Programme(error)),
+        Err(FitError::Failed(error)) => Err(Error::Programme(Box::new(error))),
     }
 }
 

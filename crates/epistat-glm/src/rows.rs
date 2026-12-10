@@ -262,7 +262,7 @@ impl RowsFit {
     /// accepted, and [`Error::Aliased`] with the first aliased column.
     pub fn full_rank(&self) -> Result<Vec<f64>, Error> {
         if !self.converged {
-            return Err(Error::Refused(epistat_core::Refusal::new(
+            return Err(Error::from(epistat_core::Refusal::new(
                 epistat_core::Concern::NonConvergence,
                 crate::error::ORIGIN,
                 self.diagnostics.clone(),

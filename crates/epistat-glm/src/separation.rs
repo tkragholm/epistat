@@ -553,10 +553,11 @@ impl Signed {
                 cost.push(-1.0);
             }
         }
-        let mut lp =
-            DenseSimplex::from_column_major(columns, &self.total).map_err(Error::Programme)?;
+        let mut lp = DenseSimplex::from_column_major(columns, &self.total)
+            .map_err(|error| Error::Programme(Box::new(error)))?;
         lp.set_cost(&cost);
-        lp.solve().map_err(Error::Programme)?;
+        lp.solve()
+            .map_err(|error| Error::Programme(Box::new(error)))?;
         let shifted = lp.duals();
         Ok(self
             .m
@@ -584,11 +585,12 @@ impl Signed {
 /// $\lambda \ge 0$ infeasible, with the columns $a_i$ one after another in
 /// `columns`.
 fn infeasible(columns: Vec<f64>, g: &[f64]) -> Result<bool, Error> {
-    let mut lp = DenseSimplex::from_column_major(columns, g).map_err(Error::Programme)?;
+    let mut lp = DenseSimplex::from_column_major(columns, g)
+        .map_err(|error| Error::Programme(Box::new(error)))?;
     match lp.prepare() {
         Ok(()) => Ok(false),
         Err(epistat_optim::Error::Infeasible) => Ok(true),
-        Err(e) => Err(Error::Programme(e)),
+        Err(e) => Err(Error::Programme(Box::new(e))),
     }
 }
 
