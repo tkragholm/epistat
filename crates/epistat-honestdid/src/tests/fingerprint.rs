@@ -226,6 +226,7 @@ fn cases(honest: &HonestEventStudyInput) -> Vec<(&'static str, u64)> {
                     simulation_draws: 500,
                     simulation_seed: 11,
                 },
+                &crate::sensitivity::SolverCounter::new(),
             )),
         ));
     }
@@ -260,6 +261,7 @@ fn cases(honest: &HonestEventStudyInput) -> Vec<(&'static str, u64)> {
                 simulation_draws: 500,
                 simulation_seed: 13,
             },
+            &crate::sensitivity::SolverCounter::new(),
         )),
     ));
 
@@ -271,10 +273,10 @@ const GOLDEN: &[(&str, u64)] = &[
     ("honest_rm_identified", 0xfb67_64de_8a7f_f5f5),
     ("honest_rm_conditional", 0xb54a_8f6c_97b7_27ff),
     ("honest_smoothness_m", 0xefb8_e9c8_0987_2f59),
-    ("honest_smoothness_summary", 0xfbba_ac17_74fd_9d5c),
-    ("honest_smoothness_flci", 0xd746_d7bb_b4c5_964c),
-    ("honest_smoothness_conditional", 0x3bd6_4060_8191_7a45),
-    ("honest_rm_summary_many", 0xe806_b758_d689_9352),
+    ("honest_smoothness_summary", 0x876a_78e4_7e69_631c),
+    ("honest_smoothness_flci", 0x6876_33e9_111c_cb4c),
+    ("honest_smoothness_conditional", 0x2cad_0f1b_2e82_b885),
+    ("honest_rm_summary_many", 0x3bbf_7585_14f8_a792),
     ("honest_joint_bonferroni", 0x3dac_f805_663e_d12e),
     ("honest_joint_gaussian", 0xc186_649e_b5d3_2cfd),
     ("honest_directional_gaussian", 0x0e63_ff9d_e181_1032),
