@@ -45,6 +45,7 @@ mod r_wild;
 mod r_zeroinfl;
 mod rows_equal_fit;
 mod study_path;
+mod table_doors;
 mod threads_af;
 mod threads_inference;
 mod threads_models;
