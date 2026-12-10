@@ -1,3 +1,5 @@
+use epistat_kernels::math;
+
 use super::relative_magnitude::conditional_confidence_set::{
     RelativeMagnitudeSystem, SearchStart, prepare_targets,
 };
@@ -404,7 +406,7 @@ fn delta_sd_least_favorable_simulation_size_is_honoured() {
         .map(|seed| width(LeastFavorableSimulation::new(1_000, seed)))
         .collect();
     let mean = draws.iter().sum::<f64>() / 10.0;
-    let sd = (draws.iter().map(|w| (w - mean).powi(2)).sum::<f64>() / 9.0).sqrt();
+    let sd = (draws.iter().map(|w| (w - mean) * (w - mean)).sum::<f64>() / 9.0).sqrt();
     let large = width(LeastFavorableSimulation::new(50_000, 0));
     assert!(
         sd > 0.0,
@@ -1162,7 +1164,7 @@ fn study_shaped_input() -> HonestEventStudyInput {
             (0..dim)
                 .map(|j| {
                     let lag = f64::from(u32::try_from(i.abs_diff(j)).expect("lag fits"));
-                    se[i] * se[j] * 0.5f64.mul_add(0.85f64.powf(lag), 0.5)
+                    se[i] * se[j] * 0.5f64.mul_add(math::pow(0.85f64, lag), 0.5)
                 })
                 .collect()
         })
@@ -1259,7 +1261,7 @@ fn ar1_covariance(dim: usize, rho: f64) -> Vec<Vec<f64>> {
             (0..dim)
                 .map(|j| {
                     let lag = i32::try_from(i.abs_diff(j)).expect("lag fits");
-                    se[i] * se[j] * rho.powi(lag)
+                    se[i] * se[j] * math::powi(rho, lag)
                 })
                 .collect()
         })
@@ -1423,7 +1425,7 @@ mod near_tie_property {
                 let magnitude = if idx == tied_at {
                     largest
                 } else if idx == other_at {
-                    largest * (1.0 - 10f64.powf(log_gap))
+                    largest * (1.0 - math::pow(10f64, log_gap))
                 } else {
                     0.5 * largest * rest.next().expect("two small steps").abs()
                 };

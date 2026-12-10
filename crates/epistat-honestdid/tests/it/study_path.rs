@@ -91,7 +91,7 @@ impl Hash {
 fn normal(stream: &mut SplitMix64) -> f64 {
     let u1 = stream.unit().max(f64::MIN_POSITIVE);
     let u2 = stream.unit();
-    (-2.0 * math::ln(u1)).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+    (-2.0 * math::ln(u1)).sqrt() * math::sin_cos_turns(u2).1
 }
 
 /// One person-year of the analysis table, in the study's columns.

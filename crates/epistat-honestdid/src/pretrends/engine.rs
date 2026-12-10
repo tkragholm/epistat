@@ -715,7 +715,7 @@ fn korobov(n: usize, dim: usize) -> Vec<usize> {
     let cached = lattice_cache().lock().ok().and_then(|g| g.get(&n).copied());
     let a = cached.unwrap_or_else(|| {
         let weights: Vec<f64> = (1..=CRITERION_DIM)
-            .map(|j| 2.0 * std::f64::consts::PI.powi(2) / (j * j) as f64)
+            .map(|j| 2.0 * (std::f64::consts::PI * std::f64::consts::PI) / (j * j) as f64)
             .collect();
         let golden = 0.618_033_988_749_894_9;
         let mut best_a = 1;

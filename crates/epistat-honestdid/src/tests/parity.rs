@@ -1496,8 +1496,8 @@ fn assert_region_within_monte_carlo_error(
             };
             let values: Vec<f64> = runs.iter().map(|r| pick(&r[point])).collect();
             let mean = values.iter().sum::<f64>() / count;
-            let se =
-                (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (count - 1.0)).sqrt();
+            let se = (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (count - 1.0))
+                .sqrt();
             let combined_se = 2.0_f64.sqrt() * se;
             let deviation = (values[0] - expected).abs();
             let allowed = HONEST_REGION_TOLERANCE_SES * combined_se + step_ours + step_r;

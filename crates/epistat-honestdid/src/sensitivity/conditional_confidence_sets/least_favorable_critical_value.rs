@@ -356,6 +356,7 @@ impl UpperQuantile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     /// The serial arm one draw at a time, each entry of $L z$ a chain of
     /// `f64::mul_add` over the columns in order, below dimension 16.
@@ -384,7 +385,7 @@ mod tests {
                 (0..dim)
                     .map(|j| {
                         let (a, b) = (i as f64, j as f64);
-                        0.6_f64.powf((a - b).abs()) * (1.0 + 0.1 * a) * (1.0 + 0.1 * b)
+                        math::pow(0.6_f64, (a - b).abs()) * (1.0 + 0.1 * a) * (1.0 + 0.1 * b)
                     })
                     .collect()
             })
