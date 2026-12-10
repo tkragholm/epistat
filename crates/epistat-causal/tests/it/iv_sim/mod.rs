@@ -3,15 +3,13 @@
 //! clusters, a continuous and a binary outcome.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::iv::{
-    IvInput, IvOptions, TsriOptions, WaldInput, WaldOptions, tsri, two_sls, wald_iv,
-};
-use epistat_causal::weak_iv::{
-    AndersonRubinOptions, ClrOptions, ConfidenceSet, anderson_rubin, conditional_lr,
-};
+use epistat_causal::SandwichType;
+use epistat_causal::engine::{IvInput, WaldInput};
+use epistat_causal::iv::{Tsri, TwoSls, WaldIv};
+use epistat_causal::weak_iv::{AndersonRubin, Clr, ConfidenceSet};
 use epistat_core::Covariance;
-use epistat_core::{Test, VarianceKind};
-use epistat_inference::sandwich::SandwichAdjustment;
+use epistat_core::{Test, Vcov};
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -32,7 +30,7 @@ pub fn simulate() -> Simulated {
 
 /// The simulated data with `n` persons, clusters of `n / 300` and more.
 pub fn simulate_n(n: usize) -> Simulated {
-    let mut rng = Stream::seeded(41);
+    let mut rng = Stream::seeded(epistat_causal::Seed(41));
     let (mut y, mut yb, mut weight, mut cluster, mut zb) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut a, mut x, mut z) = (Vec::new(), Vec::new(), Vec::new());
@@ -82,17 +80,17 @@ pub fn run(s: &Simulated) -> Vec<f64> {
         weight: Some(CaseWeights::new(&s.weight).expect("weights")),
         cluster: Some(&s.cluster),
     };
-    let fit = two_sls(&input, &IvOptions::default()).expect("two_sls");
-    let mut out = fit.coefficients.clone();
-    out.extend(covariance(&fit.model_covariance));
-    out.extend(covariance(&fit.robust_covariance));
-    for first in &fit.first_stage {
-        out.push(first.f.statistic.unwrap_or(f64::NAN));
-        out.extend(&first.coefficients);
+    let fit = TwoSls::new().fit_data(&input).expect("two_sls");
+    let mut out = fit.estimates().to_vec();
+    out.extend(covariance(fit.model_covariance()));
+    out.extend(covariance(fit.robust_covariance()));
+    for first in fit.first_stage() {
+        out.push(first.f().statistic().unwrap_or(f64::NAN));
+        out.extend(first.estimates());
     }
-    for test in [fit.wu_hausman, fit.sargan].into_iter().flatten() {
-        out.push(test.statistic.unwrap_or(f64::NAN));
-        out.push(test.p_value.unwrap_or(f64::NAN));
+    for test in [fit.wu_hausman(), fit.sargan()].into_iter().flatten() {
+        out.push(test.statistic().unwrap_or(f64::NAN));
+        out.push(test.p_value().unwrap_or(f64::NAN));
     }
     let endogenous = Mat::from_fn(s.y.len(), 1, |i, _| s.endogenous[(i, 0)]);
     let input = IvInput {
@@ -100,22 +98,20 @@ pub fn run(s: &Simulated) -> Vec<f64> {
         endogenous: endogenous.as_ref(),
         ..input
     };
-    let fit = tsri(&input, &TsriOptions::default()).expect("tsri");
-    out.extend(&fit.coefficients);
-    out.extend(covariance(&fit.covariance));
+    let fit = Tsri::new(Family::Binomial).fit_data(&input).expect("tsri");
+    out.extend(fit.estimates());
+    out.extend(covariance(fit.covariance()));
     let exposure: Vec<f64> = (0..s.y.len()).map(|i| s.endogenous[(i, 0)]).collect();
-    let wald = wald_iv(
-        &WaldInput {
+    let wald = WaldIv::new()
+        .fit_data(&WaldInput {
             outcome: &s.y,
-            exposure: &exposure,
+            endogenous: &exposure,
             instrument: &s.zb,
             weight: Some(CaseWeights::new(&s.weight).expect("weights")),
             cluster: Some(&s.cluster),
-        },
-        &WaldOptions::default(),
-    )
-    .expect("wald_iv");
-    let effect = wald.effect.expect("an effect");
+        })
+        .expect("wald_iv");
+    let effect = wald.effect().expect("an effect");
     out.extend([effect.estimate, effect.se.unwrap_or(f64::NAN)]);
     out
 }
@@ -135,8 +131,8 @@ fn set_numbers(set: Option<ConfidenceSet>) -> [f64; 3] {
 
 fn test_numbers(t: &Test) -> [f64; 2] {
     [
-        t.statistic.unwrap_or(f64::NAN),
-        t.p_value.unwrap_or(f64::NAN),
+        t.statistic().unwrap_or(f64::NAN),
+        t.p_value().unwrap_or(f64::NAN),
     ]
 }
 
@@ -164,47 +160,37 @@ pub fn run_weak(s: &Simulated) -> Vec<f64> {
             instruments,
             ..input
         };
-        for variance in [VarianceKind::ModelBased, VarianceKind::Robust] {
-            let ar = anderson_rubin(
-                &input,
-                &AndersonRubinOptions {
-                    null: 0.5,
-                    variance,
-                    adjustment: SandwichAdjustment::Hc1,
-                    ..AndersonRubinOptions::default()
-                },
-            )
-            .expect("anderson_rubin");
-            out.extend(test_numbers(&ar.test));
-            out.extend(set_numbers(ar.set));
+        for vcov in [Vcov::ModelBased, Vcov::Cluster] {
+            let ar = AndersonRubin::new()
+                .null(0.5)
+                .vcov(vcov)
+                .sandwich(SandwichType::Hc1)
+                .fit_data(&input)
+                .expect("anderson_rubin");
+            out.extend(test_numbers(ar.test()));
+            out.extend(set_numbers(ar.set().cloned()));
         }
-        let clr = conditional_lr(
-            &IvInput {
+        let clr = Clr::new()
+            .null(0.5)
+            .fit_data(&IvInput {
                 cluster: None,
                 ..input
-            },
-            &ClrOptions {
-                null: 0.5,
-                ..ClrOptions::default()
-            },
-        )
-        .expect("conditional_lr");
-        out.extend(test_numbers(&clr.test));
-        out.push(clr.qt.unwrap_or(f64::NAN));
-        out.extend(set_numbers(clr.set));
+            })
+            .expect("conditional_lr");
+        out.extend(test_numbers(clr.test()));
+        out.push(clr.qt().unwrap_or(f64::NAN));
+        out.extend(set_numbers(clr.set().cloned()));
     }
     let exposure: Vec<f64> = (0..n).map(|i| s.endogenous[(i, 0)]).collect();
-    let wald = wald_iv(
-        &WaldInput {
+    let wald = WaldIv::new()
+        .fit_data(&WaldInput {
             outcome: &s.y,
-            exposure: &exposure,
+            endogenous: &exposure,
             instrument: &s.zb,
             weight,
             cluster: Some(&s.cluster),
-        },
-        &WaldOptions::default(),
-    )
-    .expect("wald_iv");
-    out.extend(set_numbers(wald.fieller));
+        })
+        .expect("wald_iv");
+    out.extend(set_numbers(wald.fieller().cloned()));
     out
 }

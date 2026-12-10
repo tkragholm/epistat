@@ -4,7 +4,9 @@
 
 use crate::iv_sim;
 
-use epistat_causal::iv::{IvInput, IvOptions, TsriOptions, tsri, two_sls};
+use epistat_causal::engine::IvInput;
+use epistat_causal::iv::{Tsri, TwoSls};
+use epistat_glm::Family;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
@@ -31,23 +33,25 @@ fn estimators_without_clusters_are_the_same_on_every_pool() {
         cluster: None,
     };
     assert_same_on_pools(&POOLS, || {
-        let fit = two_sls(&input, &IvOptions::default()).expect("two_sls");
-        let mut out = fit.coefficients.clone();
-        out.extend(fit.robust_covariance.as_slice().iter().flatten());
-        out.extend(fit.model_covariance.as_slice().iter().flatten());
-        out.extend(&fit.residuals);
-        for first in &fit.first_stage {
-            out.extend(first.f.statistic);
+        let fit = TwoSls::new().fit_data(&input).expect("two_sls");
+        let mut out = fit.estimates().to_vec();
+        out.extend(fit.robust_covariance().as_slice().iter().flatten());
+        out.extend(fit.model_covariance().as_slice().iter().flatten());
+        out.extend(fit.residuals());
+        for first in fit.first_stage() {
+            out.extend(first.f().statistic());
         }
-        out.extend(fit.wu_hausman.and_then(|t| t.statistic));
-        out.extend(fit.sargan.and_then(|t| t.statistic));
+        out.extend(fit.wu_hausman().and_then(|t| t.statistic()));
+        out.extend(fit.sargan().and_then(|t| t.statistic()));
         let binary = IvInput {
             outcome: &s.yb,
             ..input
         };
-        let fit = tsri(&binary, &TsriOptions::default()).expect("tsri");
-        out.extend(fit.coefficients);
-        out.extend(fit.covariance.as_slice().iter().flatten());
+        let fit = Tsri::new(Family::Binomial)
+            .fit_data(&binary)
+            .expect("tsri");
+        out.extend(fit.estimates());
+        out.extend(fit.covariance().as_slice().iter().flatten());
         out
     });
 }

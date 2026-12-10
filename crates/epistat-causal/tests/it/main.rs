@@ -3,7 +3,7 @@
 
 mod balance_sim;
 //TODO mod gformula_sim;
-//TODO mod iv_sim;
+mod iv_sim;
 //TODO mod mediation_sim;
 //TODO mod msm_sim;
 mod point_data;
@@ -22,7 +22,7 @@ mod balance_checks;
 mod golden_aipw;
 mod golden_balance;
 //TODO mod golden_gformula;
-//TODO mod golden_iv;
+mod golden_iv;
 //TODO mod golden_mediation;
 //TODO mod golden_mediation_marginal;
 //TODO mod golden_msm;
@@ -71,7 +71,7 @@ mod r_trim;
 mod threads_aipw;
 mod threads_balance;
 //TODO mod threads_gformula;
-//TODO mod threads_iv;
+mod threads_iv;
 //TODO mod threads_mediation;
 //TODO mod threads_mediation_marginal;
 //TODO mod threads_msm;
