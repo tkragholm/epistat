@@ -398,7 +398,7 @@ fn exact(
         match method {
             NetMethod::PoharPerme => {
                 let w_b = w_a + w_gain;
-                lambda += dw / w_b - (w_gain / w_a).ln_1p();
+                lambda += dw / w_b - math::ln_1p(w_gain / w_a);
                 variance += dw2 / (w_b * w_b);
             }
             NetMethod::EdererII | NetMethod::EdererI | NetMethod::Hakulinen => {
@@ -480,7 +480,7 @@ fn relative(
                 raw.times[k]
             ))
         })?;
-        raw.lambda[k] += s.ln();
+        raw.lambda[k] += math::ln(s);
     }
     Ok(raw)
 }
@@ -640,7 +640,7 @@ fn interval(
                         let h_hi = pieces.cumulative_within(hi);
                         let w = match method {
                             NetMethod::PoharPerme => {
-                                pieces.cumulative_within(f64::midpoint(lo, hi)).exp()
+                                math::exp(pieces.cumulative_within(f64::midpoint(lo, hi)))
                             }
                             NetMethod::EdererII | NetMethod::EdererI | NetMethod::Hakulinen => 1.0,
                         };
@@ -686,19 +686,19 @@ fn interval(
 }
 
 fn finish(stratum: u32, raw: Raw, z: f64, transform: NetTransform) -> NetSurvival {
-    let survival: Vec<f64> = raw.lambda.iter().map(|l| (-l).exp()).collect();
+    let survival: Vec<f64> = raw.lambda.iter().map(|l| math::exp(-l)).collect();
     let mut lower = Vec::with_capacity(survival.len());
     let mut upper = Vec::with_capacity(survival.len());
     for ((&l, &v), &s) in raw.lambda.iter().zip(&raw.variance).zip(&survival) {
         let se = v.sqrt();
         let limits = match transform {
             NetTransform::Plain => Some((s - z * se * s, s + z * se * s)),
-            NetTransform::Log => Some((s * (-z * se).exp(), s * (z * se).exp())),
+            NetTransform::Log => Some((s * math::exp(-z * se), s * math::exp(z * se))),
             NetTransform::LogLog if l > 0.0 => {
                 let shift = z * se / l;
                 Some((
-                    (-(l.ln() + shift).exp()).exp(),
-                    (-(l.ln() - shift).exp()).exp(),
+                    math::exp(-math::exp(math::ln(l) + shift)),
+                    math::exp(-math::exp(math::ln(l) - shift)),
                 ))
             }
             NetTransform::LogLog => None,

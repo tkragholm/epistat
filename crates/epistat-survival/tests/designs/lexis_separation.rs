@@ -6,6 +6,7 @@
 use epistat_core::{Concept, FitPolicy, Level};
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, GlmFit, Link};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::lexis::{RateOptions, fit_rates};
 use epistat_survival::lexis::rates::{Rates, Unestimable};
@@ -49,7 +50,7 @@ fn glm(
 ) -> GlmFit {
     let x = Mat::from_fn(rows.len(), keep.len(), |r, j| columns[keep[j]][rows[r]]);
     let y: Vec<f64> = rows.iter().map(|&i| events[i]).collect();
-    let offset: Vec<f64> = rows.iter().map(|&i| length[i].ln()).collect();
+    let offset: Vec<f64> = rows.iter().map(|&i| math::ln(length[i])).collect();
     let data = GlmData::builder(x.as_ref(), &y)
         .offset(&offset)
         .build()
@@ -149,7 +150,7 @@ fn check(levels: usize, empty: &[usize]) {
             let a = kept.iter().position(|&j| j == k).unwrap();
             assert_eq!(
                 ratios[r].estimate().unwrap().to_bits(),
-                restricted.estimates()[a].unwrap().exp().to_bits()
+                math::exp(restricted.estimates()[a].unwrap()).to_bits()
             );
             assert!(ratios[r].unestimable().is_none());
         }

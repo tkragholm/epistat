@@ -47,6 +47,7 @@
 
 use std::collections::HashMap;
 
+use epistat_kernels::math;
 use epistat_survival::Level;
 use epistat_survival::engine::SurvData;
 use epistat_survival::rmst::{GroupRmst, RmstHorizon};
@@ -280,8 +281,10 @@ fn rmst2_agrees_with_survrm2() {
                 let v = r1.se * r1.se / (a.0 * a.0) + r0.se * r0.se / (b.0 * b.0);
                 let se = v.sqrt();
                 let se_tol = 0.5 * (40.0 * (n + 2.0) * EPS + 2.0 * (rel_a + rel_b)) * se + EPS;
-                let log_limit_tol =
-                    log_tol + z * se_tol + z * se * 4.0 * EPS + 3.0 * EPS * (want.est.ln()).abs();
+                let log_limit_tol = log_tol
+                    + z * se_tol
+                    + z * se * 4.0 * EPS
+                    + 3.0 * EPS * (math::ln(want.est)).abs();
                 let rel = |abs: f64, value: f64| abs * value.abs() + 3.0 * EPS * value.abs();
                 check_contrast(
                     &mut worst,
@@ -296,8 +299,8 @@ fn rmst2_agrees_with_survrm2() {
                         rel(log_limit_tol, want.upper),
                     ],
                     p_tolerance(
-                        want.est.ln() / se,
-                        log_tol / want.est.ln().abs().max(EPS),
+                        math::ln(want.est) / se,
+                        log_tol / math::ln(want.est).abs().max(EPS),
                         se_tol / se,
                     ),
                 );

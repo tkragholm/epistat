@@ -19,6 +19,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::Level;
+use epistat_kernels::math;
 use epistat_survival::engine::apc::{ApcOptions, apc_fit};
 
 const SEED: u64 = 20_261_204;
@@ -33,7 +34,7 @@ fn generate(n: usize) {
         let c = p - a;
         let log_rate = -11.0 + 0.06 * a + 0.01 * (p - 1980.0) + 0.3 * ((c - 1900.0) / 20.0).sin();
         let y = 1e4;
-        out.row(&[a, p, rng.poisson(y * log_rate.exp()), y]);
+        out.row(&[a, p, rng.poisson(y * math::exp(log_rate)), y]);
     }
 }
 

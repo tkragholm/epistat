@@ -67,6 +67,7 @@
 )]
 
 use epistat_core::{Per, Table, TimeUnit};
+use epistat_kernels::math;
 use epistat_survival::ratetable::RateTable;
 use epistat_survival::relsurv::{NetMethod, SurvexpMethod};
 use epistat_survival::{CmpRel, RsSurv, Surv, Survexp};
@@ -537,7 +538,9 @@ fn rate_table() -> RateTable {
                 sex.push(label);
                 year.push(DAY0 + f64::from(y) * 5.0 * 365.0);
                 let male = if s == 0 { 0.35 } else { 0.0 };
-                rate.push((-10.5 + 0.9 * f64::from(a) + male - 0.06 * f64::from(y)).exp() / 365.0);
+                rate.push(
+                    math::exp(-10.5 + 0.9 * f64::from(a) + male - 0.06 * f64::from(y)) / 365.0,
+                );
             }
         }
     }

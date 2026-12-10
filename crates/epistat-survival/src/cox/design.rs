@@ -437,6 +437,7 @@ use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// Largest number of trial points, `iter.max` of `coxph.control`.
 pub(crate) const MAX_ITERATIONS: usize = 20;
@@ -913,7 +914,7 @@ fn check_control(opts: &Cox, data: &SurvData<'_>, columns: usize) -> Result<()> 
     if let Some(offset) = data.offset()
         && let Some(row) = offset
             .iter()
-            .position(|o| !o.is_finite() || !o.exp().is_finite())
+            .position(|o| !o.is_finite() || !math::exp(*o).is_finite())
     {
         if !offset[row].is_finite() {
             return Err(InputError::NotFinite {
@@ -1446,7 +1447,7 @@ impl Model {
             if d0 <= 0.0 || !d0.is_finite() {
                 return false;
             }
-            *loglik -= d0.ln();
+            *loglik -= math::ln(d0);
             for a in 0..p {
                 d1[a] = scratch.d1[tied * p + a] / d0;
                 score[a] -= d1[a];
@@ -1464,7 +1465,7 @@ impl Model {
             if d0 <= 0.0 || !d0.is_finite() {
                 return false;
             }
-            *loglik -= u * d0.ln();
+            *loglik -= u * math::ln(d0);
             for a in 0..p {
                 d1[a] = at.risk.m1[a] - fraction * at.dying.m1[a];
                 score[a] -= u * d1[a] / d0;

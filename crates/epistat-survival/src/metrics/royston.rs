@@ -158,6 +158,7 @@ pub enum GonenHeller {
     Skip,
 }
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// The normal score of a group of equal predictors, `ties` of `royston`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -492,7 +493,7 @@ fn gonen_heller(eta: &[f64]) -> f64 {
         .map(|i| {
             let mut s = 0.0;
             for &b in &sorted[i + 1..] {
-                s += 1.0 / (1.0 + (sorted[i] - b).exp());
+                s += math::expit(b - sorted[i]);
             }
             s
         })

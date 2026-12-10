@@ -11,6 +11,7 @@
 use crate::iptw::{self, IptwOptions};
 use epistat_core::Estimand;
 use epistat_core::Stabilisation;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::engine;
@@ -40,10 +41,10 @@ fn simulate() -> Simulated {
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for i in 0..n {
         let (a, b) = (rng.normal(), f64::from(u8::from(rng.uniform() < 0.4)));
-        let p = 1.0 / (1.0 + (-(0.3 * a + 0.5 * b - 0.2)).exp());
+        let p = math::expit(0.3 * a + 0.5 * b - 0.2);
         let t = rng.uniform() < p;
         let time =
-            (rng.exp1() * 8.0 * (-0.4 * a - 0.5 * f64::from(u8::from(t))).exp()).ceil() + 1.0;
+            (rng.exp1() * 8.0 * math::exp(-0.4 * a - 0.5 * f64::from(u8::from(t)))).ceil() + 1.0;
         let cens = (rng.exp1() * 12.0).ceil() + 1.0;
         let (ts, ev) = if time <= cens { (time, 1) } else { (cens, 0) };
         cols[0].push(a);

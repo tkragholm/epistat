@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// The net survival of age groups standardised to `weights`, at `times`.
 ///
@@ -87,14 +88,14 @@ pub fn standardise_net(
         let se = v.sqrt();
         let limits = match transform {
             NetTransform::Plain => Some((r - z * se, r + z * se)),
-            NetTransform::Log => Some((r * (-z * se / r).exp(), r * (z * se / r).exp())),
+            NetTransform::Log => Some((r * math::exp(-z * se / r), r * math::exp(z * se / r))),
             NetTransform::LogLog => {
-                let lambda = -r.ln();
+                let lambda = -math::ln(r);
                 (lambda > 0.0).then(|| {
                     let shift = z * se / (r * lambda);
                     (
-                        (-(lambda.ln() + shift).exp()).exp(),
-                        (-(lambda.ln() - shift).exp()).exp(),
+                        math::exp(-math::exp(math::ln(lambda) + shift)),
+                        math::exp(-math::exp(math::ln(lambda) - shift)),
                     )
                 })
             }

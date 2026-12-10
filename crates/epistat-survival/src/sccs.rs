@@ -1071,9 +1071,9 @@ impl SccsFit {
                 Some(RelativeIncidence {
                     coefficient: b,
                     se: s,
-                    relative_incidence: b.exp(),
-                    lower: (b - z * s).exp(),
-                    upper: (b + z * s).exp(),
+                    relative_incidence: math::exp(b),
+                    lower: math::exp(b - z * s),
+                    upper: math::exp(b + z * s),
                     z: wald,
                     p_value: epistat_stats::dist::normal::two_sided_p(wald),
                 })

@@ -10,6 +10,7 @@
 )]
 
 use epistat_core::StandardErrors;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
@@ -219,7 +220,7 @@ fn standardised_risks_are_tested_with_their_covariance() {
     for _ in 0..n {
         let x = rng.normal();
         let a = rng.below(3);
-        let t = rng.exp1() / (0.1 * (0.4 * x + 0.3 * a as f64).exp());
+        let t = rng.exp1() / (0.1 * math::exp(0.4 * x + 0.3 * a as f64));
         let c = 2.0 + 10.0 * rng.uniform();
         stop.push(t.min(c));
         status.push(i32::from(t <= c));

@@ -13,6 +13,7 @@ use crate::fitted::prediction_table;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// What [`predict`] returns for a covariate row at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,7 +132,8 @@ fn check_times(times: &[f64]) -> Result<()> {
 fn point(fit: &FlexParFit, x: MatRef<'_, f64>, row: usize, time: f64) -> Point {
     let q = fit.design.dim();
     let (mut z, mut w) = (vec![0.0; q], vec![0.0; q]);
-    fit.design.fill(x, row, time.ln(), &mut z, Some(&mut w));
+    fit.design
+        .fill(x, row, math::ln(time), &mut z, Some(&mut w));
     let eta = z.iter().zip(&fit.theta).map(|(a, b)| a * b).sum();
     let slope = w.iter().zip(&fit.theta).map(|(a, b)| a * b).sum();
     Point { z, w, eta, slope }
@@ -170,7 +172,7 @@ fn log_hazard(scale: FlexparScale, p: &Point, time: f64) -> Option<(f64, Vec<f64
         return None;
     }
     let (g, g1, _) = link::log_hazard_factor(scale, p.eta);
-    let value = g + p.slope.ln() - time.ln();
+    let value = g + math::ln(p.slope) - math::ln(time);
     let grad =
         p.z.iter()
             .zip(&p.w)
@@ -276,7 +278,7 @@ impl FlexParFit {
             let limits = cov.and_then(|cov| {
                 log_hazard(self.scale, &p, time).map(|(_, lg)| {
                     let s = variance(self, cov, &lg).sqrt();
-                    (h * (-z * s).exp(), h * (z * s).exp())
+                    (h * math::exp(-z * s), h * math::exp(z * s))
                 })
             });
             estimate.push(defined(h));
@@ -366,10 +368,10 @@ impl epistat_core::Predict for FlexParFit {
             let (s_se, limits) = match cov {
                 Some(cov) => {
                     let eta_se = variance(self, cov, &p.z).sqrt();
-                    let factor = (z * h1 / h * eta_se).exp();
+                    let factor = math::exp(z * h1 / h * eta_se);
                     (
                         defined(variance(self, cov, &grad).sqrt()),
-                        defined((-h * factor).exp()).zip(defined((-h / factor).exp())),
+                        defined(math::exp(-h * factor)).zip(defined(math::exp(-h / factor))),
                     )
                 }
                 None => (None, None),

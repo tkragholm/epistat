@@ -8,6 +8,7 @@
 //! definition claims; the tolerance is the Newton stopping rule of `coxph`,
 //! `1e-9` on the coefficients.
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::clogit::MatchedSets;
@@ -176,7 +177,9 @@ fn a_fit_on_the_informative_sets_equals_the_fit_on_all() {
 }
 
 fn ln_choose(n: usize, k: usize) -> f64 {
-    (1..=k).map(|i| ((n + 1 - i) as f64 / i as f64).ln()).sum()
+    (1..=k)
+        .map(|i| math::ln((n + 1 - i) as f64 / i as f64))
+        .sum()
 }
 
 #[test]

@@ -13,6 +13,7 @@
     reason = "a plain transcription of the formulas; event times are compared exactly"
 )]
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::cox::CoxModelFit;
 use epistat_survival::cox::predict::Centring;
@@ -132,7 +133,7 @@ pub fn naive_se(
     for m in 0..m_all {
         let md = &case.models[m];
         for i in 0..n {
-            risk[m][i] = dot(&md.x[i], &md.beta).exp();
+            risk[m][i] = math::exp(dot(&md.x[i], &md.beta));
         }
         for j in 0..big_j {
             if md.lam[s][j] > 0.0 {
@@ -167,7 +168,7 @@ pub fn naive_se(
                 .iter()
                 .map(|&m| theta[m] * case.models[m].lam[s][..j].iter().sum::<f64>())
                 .sum();
-            (-cum).exp()
+            math::exp(-cum)
         };
     }
     // The weight of the hazard increment at each position in the derivative of

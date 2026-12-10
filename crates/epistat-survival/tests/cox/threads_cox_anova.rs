@@ -6,6 +6,7 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
@@ -27,7 +28,7 @@ fn anova_terms_is_the_same_on_every_pool() {
         let u = rng.normal();
         a.push(u);
         b.push(f64::from(u8::from(rng.below(2) == 0)));
-        stop.push((rng.exp1() * (-0.3 * u).exp() * 8.0).ceil() / 10.0 + 0.1);
+        stop.push((rng.exp1() * math::exp(-0.3 * u) * 8.0).ceil() / 10.0 + 0.1);
         status.push(i32::from(rng.below(4) != 0));
         stratum.push(rng.below(3) as u32);
     }

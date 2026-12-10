@@ -96,6 +96,7 @@ use crate::cox::{Cox, CoxTies, score_residuals};
 use crate::error::{Error, Result};
 use crate::surv::{SurvBuf, SurvData};
 use crate::timefix::TimeFix;
+use epistat_kernels::math;
 
 /// The censoring event times of a stratum and what the risk sets there give.
 struct Group {
@@ -266,7 +267,7 @@ impl<'a> ProcessNuisance<'a> {
                 let risk: Vec<f64> = (0..n)
                     .map(|r| {
                         let eta: f64 = (0..p).map(|j| x[(r, j)] * beta[j]).sum();
-                        eta.exp()
+                        math::exp(eta)
                     })
                     .collect();
                 let flipped: Vec<i32> = parts.censored.iter().map(|&c| i32::from(c)).collect();

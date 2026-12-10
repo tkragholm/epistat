@@ -7,6 +7,7 @@ use crate::cox::design::{Evaluation, PartialLikelihood};
 use crate::cox::moments::{self, Gathered};
 use crate::cox::sweep::terms;
 use crate::step::Steps;
+use epistat_kernels::math;
 
 /// The value of `curve` just before `t`, with `position` the number of its
 /// times below the last `t` asked for. The times asked for must not
@@ -379,7 +380,7 @@ impl PartialLikelihood for Sweep {
                     failed = true;
                     return;
                 }
-                loglik -= u * d0.ln();
+                loglik -= u * math::ln(d0);
                 for a in 0..p {
                     d1[a] = at_risk[1 + a] - fraction * dying[1 + a];
                     score[a] -= u * d1[a] / d0;

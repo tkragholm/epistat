@@ -6,6 +6,7 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
@@ -28,7 +29,7 @@ fn fit_tt_is_the_same_on_every_pool() {
     let mut a = Vec::new();
     for _ in 0..n {
         let v = rng.normal();
-        let t = (rng.exp1() * (-0.3 * v).exp() * 6.0).ceil() / 5.0 + 0.2;
+        let t = (rng.exp1() * math::exp(-0.3 * v) * 6.0).ceil() / 5.0 + 0.2;
         stop.push(t);
         start.push((rng.uniform() * t * 4.0).floor() / 5.0 * 0.8);
         status.push(i32::from(rng.below(3) != 0));

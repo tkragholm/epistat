@@ -23,6 +23,7 @@
 use crate::iptw::{self, IptwOptions};
 use epistat_core::Estimand;
 use epistat_core::Stabilisation;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::weighting::km::{KmOptions, estimate};
@@ -163,7 +164,8 @@ fn weighted_curves_match_survfit_and_finite_differences() {
         for g in 0..2 {
             for t in 0..m_times {
                 let s = r.surv[t][g];
-                let tol = s * (4.0 * omega * (1.0 + s.ln().abs()) + 8.0 * m_times as f64 * EPS);
+                let tol =
+                    s * (4.0 * omega * (1.0 + math::ln(s).abs()) + 8.0 * m_times as f64 * EPS);
                 assert!(
                     (est.surv()[g * m_times + t] - s).abs() <= tol,
                     "{} estimated-weight curve ({t},{g})",
@@ -214,7 +216,7 @@ fn weighted_curves_match_survfit_and_finite_differences() {
             let tol: f64 = (0..2)
                 .map(|g| {
                     let s = r.surv[t][g];
-                    s * (4.0 * omega * (1.0 + s.ln().abs()) + 8.0 * m_times as f64 * EPS)
+                    s * (4.0 * omega * (1.0 + math::ln(s).abs()) + 8.0 * m_times as f64 * EPS)
                 })
                 .sum();
             assert!(

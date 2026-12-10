@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// The cohort and the sampling of an analysis of nested case-control data.
 #[derive(Debug, Clone, Copy)]
@@ -269,10 +270,10 @@ pub fn absolute_risk(
             for (j, c) in coefficients.iter().enumerate() {
                 eta += c.unwrap_or(0.0) * new_x[(i, j)];
             }
-            let risk = eta.exp();
+            let risk = math::exp(eta);
             hazard
                 .iter()
-                .map(|h| h.map(|h| -(-h * risk).exp_m1()))
+                .map(|h| h.map(|h| -math::exp_m1(-h * risk)))
                 .collect()
         })
         .collect())

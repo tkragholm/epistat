@@ -12,6 +12,7 @@ use epistat_survival::flexpar::FlexparScale;
 use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod};
 
 use crate::relsurv_sim;
+use epistat_kernels::math;
 use relsurv_sim::{cohort, table};
 
 /// The interval estimate converges to the exact one as the width goes to 0
@@ -82,7 +83,7 @@ fn interval_estimate_converges_to_the_exact_one() {
                 let oldest = (0..c.time.len())
                     .map(|i| c.age0[i] + c.time[i])
                     .fold(0.0, f64::max);
-                let lambda_old = (-10.5 + 0.09 * (oldest / 365.0).ceil() + 0.35).exp() / 365.0;
+                let lambda_old = math::exp(-10.5 + 0.09 * (oldest / 365.0).ceil() + 0.35) / 365.0;
                 lambda_max.min(lambda_old) * 2.5 * (observed + (observed - target).abs())
             }
             _ => unreachable!("a kind this test does not cover"),

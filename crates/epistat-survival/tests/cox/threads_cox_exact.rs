@@ -7,6 +7,7 @@
 )]
 
 use crate::common::fit;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
@@ -53,7 +54,7 @@ fn cox_exact() {
     let mut base = Vec::new();
     for _ in 0..n {
         let a = rng.normal();
-        let t = (rng.exp1() * (-0.4 * a).exp() * 6.0).ceil() + 1.0;
+        let t = (rng.exp1() * math::exp(-0.4 * a) * 6.0).ceil() + 1.0;
         stop.push(t);
         start.push((rng.uniform() * t * 0.5).floor());
         status.push(i32::from(rng.below(4) != 0));

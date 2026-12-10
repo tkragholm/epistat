@@ -9,6 +9,7 @@
 )]
 
 use epistat_core::StandardErrors;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::absrisk::{CauseSpecificCox, NewRows, SurvType};
@@ -43,8 +44,8 @@ fn weights_entry_offset_and_survival_type_are_the_same_on_every_pool() {
     for _ in 0..n {
         let x1 = rng.normal();
         let a = f64::from(u8::from(rng.below(2) == 0));
-        let t1 = rng.exp1() / (0.10 * (0.5 * x1 - 0.4 * a).exp());
-        let t2 = rng.exp1() / (0.06 * (-0.3 * a).exp());
+        let t1 = rng.exp1() / (0.10 * math::exp(0.5 * x1 - 0.4 * a));
+        let t2 = rng.exp1() / (0.06 * math::exp(-0.3 * a));
         let c = 2.0 + 16.0 * rng.uniform();
         let t = ((t1.min(t2).min(c)) * 4.0).ceil() / 4.0;
         stop.push(t);

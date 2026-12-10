@@ -9,6 +9,7 @@
 )]
 
 use epistat_core::StandardErrors;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
@@ -36,8 +37,8 @@ fn sim(n: usize, seed: u64) -> Sim {
     for _ in 0..n {
         let u = rng.normal();
         let v = f64::from(u8::from(rng.below(2) == 0));
-        let t1 = rng.exp1() / (0.10 * (0.5 * u).exp());
-        let t2 = rng.exp1() / (0.06 * (-0.6 * v).exp());
+        let t1 = rng.exp1() / (0.10 * math::exp(0.5 * u));
+        let t2 = rng.exp1() / (0.06 * math::exp(-0.6 * v));
         let c = 2.0 + 16.0 * rng.uniform();
         let t = t1.min(t2).min(c);
         stop.push((t * 1000.0).round() / 1000.0 + 0.001);

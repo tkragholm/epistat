@@ -6,6 +6,7 @@ use crate::standardise::Standardised;
 use crate::standardise::attributable::engine::af_from_standardised;
 use crate::{Covariance, Level};
 use epistat_glm::attributable::IntervalScale;
+use epistat_kernels::math;
 
 /// Two levels at three times: the unexposed risks, then the observed.
 fn risks(cov: bool) -> Standardised {
@@ -81,7 +82,7 @@ fn the_log_scale_keeps_the_upper_limit_below_one() {
     }
     let r = c.ratio[0].unwrap();
     let half = 4.891_638_475_698_485 * c.se[0].unwrap() / r;
-    assert!((c.lower[0].unwrap() - (1.0 - r * half.exp())).abs() < 1e-6);
+    assert!((c.lower[0].unwrap() - (1.0 - r * math::exp(half))).abs() < 1e-6);
 }
 
 #[test]

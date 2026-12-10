@@ -35,6 +35,7 @@
 
 use crate::common::frailty_fit as fit;
 use epistat_core::Fitted;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
 use epistat_survival::engine::SurvBuf;
@@ -231,7 +232,7 @@ fn compare_fit(f: &RFit, got: &FrailtyFit) -> Worst {
         .frailties()
         .iter()
         .zip(&frail_se)
-        .map(|(w, se)| nu * (w.unwrap().exp() - 1.0).abs() * se)
+        .map(|(w, se)| nu * (math::exp(w.unwrap()) - 1.0).abs() * se)
         .sum();
     worst.check(
         "partial log likelihood",
@@ -289,7 +290,7 @@ fn profile_equals_optimize() {
             f.name,
             f.c_loglik
         );
-        let t = (got.theta().ln() - f.theta.ln()).abs();
+        let t = (math::ln(got.theta()) - math::ln(f.theta)).abs();
         assert!(t <= 1e-3, "{}: theta {} {}", f.name, got.theta(), f.theta);
         let lr = got.likelihood_ratio().unwrap();
         let m0 = got.cox_log_likelihood().unwrap();

@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// What [`estimate`] takes besides the data and the predictor.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -223,7 +224,7 @@ pub fn from_fit(
     ) {
         let n = data.n_rows() as f64;
         let lr = -2.0 * (l0 - l1);
-        out.r_n = Some((-lr / n).exp_m1() / (2.0 * l0 / n).exp_m1());
+        out.r_n = Some(math::exp_m1(-lr / n) / math::exp_m1(2.0 * l0 / n));
     }
     Ok(out)
 }

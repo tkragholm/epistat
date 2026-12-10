@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// The test of Grafféo, Castell, Belot and Giorgi that the net survival of
 /// `groups` (codes $0, \dots, G - 1$, one per row) is the same, stratified by the strata
@@ -144,7 +145,7 @@ pub fn net_survival_test(
                     let k = groups[i] as usize;
                     for (j, &t) in points.iter().enumerate().take(last).skip(first) {
                         let h = pieces.cumulative_within(t);
-                        let w = h.exp();
+                        let w = math::exp(h);
                         let cell = &mut s[j * g + k];
                         cell[0] += w;
                         cell[1] -= w * (h - h_prev);

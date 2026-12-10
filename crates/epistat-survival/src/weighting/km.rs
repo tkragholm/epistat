@@ -97,6 +97,7 @@ use epistat_glm::PropensityWeights;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// The weighted curves at the chosen times.
 #[derive(Debug, Clone, PartialEq)]
@@ -809,7 +810,7 @@ fn curves(
 /// a ratio that is not positive and finite.
 fn ratio_wald(ratio: f64, se: Option<f64>, level: Level) -> Estimate {
     if ratio > 0.0 && ratio.is_finite() {
-        let mut estimate = wald_from_log(ratio.ln(), se, level);
+        let mut estimate = wald_from_log(math::ln(ratio), se, level);
         estimate.estimate = ratio;
         estimate
     } else {

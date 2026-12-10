@@ -12,6 +12,7 @@
 use crate::common::fit;
 use epistat_core::StandardErrors;
 use epistat_glm::attributable::IntervalScale;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
@@ -67,15 +68,16 @@ fn attributable_fraction_bits_are_recorded() {
     let z: Vec<f64> = (0..n)
         .map(|_| {
             let (a, b) = (rng.uniform(), rng.uniform());
-            (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()
+            (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos()
         })
         .collect();
     let e: Vec<f64> = (0..n)
-        .map(|i| f64::from(u8::from(rng.uniform() < 1.0 / (1.0 + (-0.4 * z[i]).exp()))))
+        .map(|i| f64::from(u8::from(rng.uniform() < math::expit(0.4 * z[i]))))
         .collect();
     let time: Vec<f64> = (0..n)
         .map(|i| {
-            (rng.exp1() / (0.1 * (0.6 * e[i] + 0.4 * z[i]).exp())).min(30.0 * rng.uniform() + 3.0)
+            (rng.exp1() / (0.1 * math::exp(0.6 * e[i] + 0.4 * z[i])))
+                .min(30.0 * rng.uniform() + 3.0)
         })
         .collect();
     let status: Vec<i32> = (0..n).map(|_| i32::from(rng.uniform() < 0.7)).collect();

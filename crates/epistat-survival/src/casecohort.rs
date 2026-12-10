@@ -148,6 +148,7 @@ use crate::error::{Error, Result};
 use crate::fitted::Naming;
 use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
+use epistat_kernels::math;
 
 /// The offset that keeps a row out of every denominator of the partial
 /// likelihood while it still provides its event, as `cch` writes it.
@@ -1092,7 +1093,7 @@ fn lin_ying(
     let all: Vec<(usize, bool, f64, f64)> = (0..rows)
         .map(|i| {
             let w = if sample.event[i] { 1.0 } else { weight };
-            (i, sample.event[i], w.ln(), w)
+            (i, sample.event[i], math::ln(w), w)
         })
         .collect();
     let stack = sample.stack(&all, false, true);

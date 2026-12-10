@@ -2,6 +2,7 @@
 //! cases `coxph` refuses, and `clogit`'s input rules.
 
 use crate::common::fit;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
 use epistat_survival::clogit::ClogitMethod;
@@ -48,14 +49,15 @@ fn enumerated_loglik(
             let mut d0 = 0.0;
             for mask in 0u32..(1 << risk.len()) {
                 if mask.count_ones() as usize == d {
-                    d0 += (0..risk.len())
-                        .filter(|k| mask >> k & 1 == 1)
-                        .map(|k| eta(risk[k]))
-                        .sum::<f64>()
-                        .exp();
+                    d0 += math::exp(
+                        (0..risk.len())
+                            .filter(|k| mask >> k & 1 == 1)
+                            .map(|k| eta(risk[k]))
+                            .sum::<f64>(),
+                    );
                 }
             }
-            total += dying.iter().map(|&i| eta(i)).sum::<f64>() - d0.ln();
+            total += dying.iter().map(|&i| eta(i)).sum::<f64>() - math::ln(d0);
         }
     }
     total

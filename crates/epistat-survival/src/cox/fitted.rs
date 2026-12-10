@@ -21,6 +21,7 @@ use crate::fitted::StrataLabels;
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 use epistat_core::TimeUnit;
+use epistat_kernels::math;
 
 /// The model a [`CoxModelFit`] is a fit of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -907,8 +908,8 @@ impl Predict for CoxModelFit {
             let o = offset.as_ref().map_or(0.0, |o| o[i]);
             if let (Some((basis, t)), Some(Some(slot))) = (horizon, slot) {
                 let (h, h_se) = basis.baseline.cumulative_hazard_at(slot, &row, o, t)?;
-                let survival = (-h).exp();
-                let (lo, hi) = ((-h - q * h_se).exp(), (-h + q * h_se).exp().min(1.0));
+                let survival = math::exp(-h);
+                let (lo, hi) = (math::exp(-h - q * h_se), math::exp(-h + q * h_se).min(1.0));
                 let risk = matches!(what, Prediction::Risk(_));
                 estimate.push(Some(if risk { 1.0 - survival } else { survival }));
                 se.push(Some(survival * h_se));
@@ -923,11 +924,11 @@ impl Predict for CoxModelFit {
                 .map(f64::sqrt);
             let (lo, hi) = (eta_se.map(|s| eta - q * s), eta_se.map(|s| eta + q * s));
             if what == Prediction::Response {
-                let hazard = eta.exp();
+                let hazard = math::exp(eta);
                 estimate.push(Some(hazard));
                 se.push(eta_se.map(|s| hazard * s));
-                lower.push(lo.map(f64::exp));
-                upper.push(hi.map(f64::exp));
+                lower.push(lo.map(math::exp));
+                upper.push(hi.map(math::exp));
             } else {
                 estimate.push(Some(eta));
                 se.push(eta_se);

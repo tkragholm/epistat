@@ -17,6 +17,7 @@ use crate::cox::predict::{BaselineOptions, Centring, FittedModel, basehaz, refer
 use crate::cox::{Cox, CoxModelFit, CoxTies, score_residuals};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
+use epistat_kernels::math;
 
 /// One outcome model with the data and the design it was fitted on.
 pub(crate) struct ModelInput<'a> {
@@ -272,7 +273,7 @@ fn train_model(
             if let Some(offset) = model.data.offset() {
                 eta += offset[i] - mean_offset;
             }
-            eta.exp()
+            math::exp(eta)
         })
         .collect();
     let weighted_risk: Vec<f64> = risk.iter().zip(weight).map(|(r, w)| r * w).collect();
@@ -560,7 +561,7 @@ impl Baselines {
                     for &m in survival {
                         cumulative += self.models[m].strata[s].cum[j - 1] * theta[m];
                     }
-                    (-cumulative).exp()
+                    math::exp(-cumulative)
                 };
             }
             if valid == top && (s_j.is_nan() || s_j < 0.0) {

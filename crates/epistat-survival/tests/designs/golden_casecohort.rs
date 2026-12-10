@@ -13,6 +13,7 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::casecohort::CaseCohortMethod;
@@ -72,7 +73,7 @@ fn case_cohort_outputs_are_recorded() {
     for _ in 0..cohort {
         let x1 = rng.normal();
         let x2 = f64::from(u8::from(rng.below(3) == 0));
-        let t = (rng.exp1() * (-0.5 * x1 + 0.3 * x2).exp() * 8.0).ceil() / 10.0 + 0.1;
+        let t = (rng.exp1() * math::exp(-0.5 * x1 + 0.3 * x2) * 8.0).ceil() / 10.0 + 0.1;
         let c = (rng.exp1() * 12.0).ceil() / 10.0 + 0.1;
         let s = rng.below(3);
         sizes[s] += 1.0;

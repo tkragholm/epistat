@@ -82,6 +82,7 @@ use crate::error::{Error, Result};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 impl Default for EventDependentOptions {
     fn default() -> Self {
@@ -407,7 +408,7 @@ fn event_dependent_unchecked(
         rows.iter()
             .map(|r| {
                 if r.weight > 0 {
-                    (-beta[r.weight as usize - 1]).exp()
+                    math::exp(-beta[r.weight as usize - 1])
                 } else {
                     f64::from(u8::from(r.event))
                 }
@@ -481,12 +482,12 @@ fn event_dependent_unchecked(
         if total > 0.0 && e - k > 1 {
             let eta: Vec<f64> = (k..e)
                 .map(|r| {
-                    length[r].ln()
+                    math::ln(length[r])
                         + epistat_stats::sum::compensated((0..p).map(|j| x[(r, j)] * estimate[j]))
                 })
                 .collect();
             let top = eta.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            let w: Vec<f64> = eta.iter().map(|v| (v - top).exp()).collect();
+            let w: Vec<f64> = eta.iter().map(|v| math::exp(v - top)).collect();
             let sum: f64 = w.iter().sum();
             let mut xbar = vec![0.0; p];
             for (r, wr) in (k..e).zip(&w) {

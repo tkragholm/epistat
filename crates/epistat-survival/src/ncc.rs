@@ -117,6 +117,7 @@ use crate::surv::SurvData;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 epistat_core::spec! {
     /// The weighted Cox model of a nested case-control sample with
@@ -343,7 +344,7 @@ fn stratum_probabilities(
             log_survival[k + 1] = log_survival[k];
             certain[k + 1] = certain[k] + 1;
         } else {
-            log_survival[k + 1] = log_survival[k].add((-q).ln_1p());
+            log_survival[k + 1] = log_survival[k].add(math::ln_1p(-q));
             certain[k + 1] = certain[k];
         }
     }
@@ -362,7 +363,7 @@ fn stratum_probabilities(
         } else if certain[hi] > certain[lo] {
             1.0
         } else {
-            -log_survival[hi].difference(log_survival[lo]).exp_m1()
+            -math::exp_m1(log_survival[hi].difference(log_survival[lo]))
         };
     }
     Ok(())

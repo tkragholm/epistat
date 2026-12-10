@@ -79,6 +79,7 @@ use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 epistat_core::spec! {
     /// Inverse probability of censoring weights from a Kaplan-Meier or Cox
@@ -399,10 +400,14 @@ pub(super) fn fit_parts<'a>(
                     first: 0.0,
                     value: Vec::new(),
                 },
-                |c| Steps {
-                    time: c.time.clone(),
-                    first: 0.0,
-                    value: c.surv.iter().map(|&s| s.ln()).collect(),
+                |c| {
+                    let mut value = vec![0.0; c.surv.len()];
+                    math::ln_into(&c.surv, &mut value);
+                    Steps {
+                        time: c.time.clone(),
+                        first: 0.0,
+                        value,
+                    }
                 },
             )
         })
@@ -440,7 +445,7 @@ pub(super) fn fit_parts<'a>(
             let eta: f64 = (0..x.ncols())
                 .map(|j| x[(r, j)] * model_fit.coefficients[j].unwrap_or(0.0))
                 .sum();
-            risk[r] = eta.exp();
+            risk[r] = math::exp(eta);
         }
         baseline = (0..n_groups)
             .map(|g| {
@@ -518,8 +523,8 @@ pub(super) fn fit_parts<'a>(
             (0.0, 0.0)
         };
         let (ws, w0) = (
-            (lambda_stop - num_stop).exp(),
-            (lambda_start - num_start).exp(),
+            math::exp(lambda_stop - num_stop),
+            math::exp(lambda_start - num_start),
         );
         if !(ws.is_finite() && w0.is_finite()) {
             return Err(Error::no_information(format!(

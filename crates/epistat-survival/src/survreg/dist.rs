@@ -2,6 +2,7 @@
 //! and the derivatives of a row's log likelihood in them.
 
 use super::tdist;
+use epistat_kernels::math;
 use epistat_stats::dist::normal;
 
 /// $\log\sqrt{2\pi}$.
@@ -34,16 +35,16 @@ impl Base {
     pub(super) fn log_density(self, z: f64) -> (f64, f64, f64) {
         match self {
             Self::ExtremeValue => {
-                let w = z.exp();
+                let w = math::exp(z);
                 (z - w, 1.0 - w, -w)
             }
             Self::Logistic => {
                 // With a = exp(-|z|): ln f = -|z| - 2 ln(1 + a), the slope is
                 // -tanh(z / 2) and the curvature -2 a / (1 + a)^2.
-                let a = (-z.abs()).exp();
+                let a = math::exp(-z.abs());
                 let slope = (1.0 - a) / (1.0 + a);
                 (
-                    -z.abs() - 2.0 * a.ln_1p(),
+                    -z.abs() - 2.0 * math::ln_1p(a),
                     if z > 0.0 { -slope } else { slope },
                     -2.0 * a / ((1.0 + a) * (1.0 + a)),
                 )
@@ -56,7 +57,7 @@ impl Base {
     pub(super) fn tail(self, z: f64) -> Tail {
         match self {
             Self::ExtremeValue => {
-                let w = z.exp();
+                let w = math::exp(z);
                 if w.is_infinite() {
                     return Tail {
                         cdf: 1.0,
@@ -65,10 +66,10 @@ impl Base {
                         dpdf: 0.0,
                     };
                 }
-                let sf = (-w).exp();
+                let sf = math::exp(-w);
                 let pdf = w * sf;
                 Tail {
-                    cdf: -(-w).exp_m1(),
+                    cdf: -math::exp_m1(-w),
                     sf,
                     pdf,
                     dpdf: pdf * (1.0 - w),
@@ -76,7 +77,7 @@ impl Base {
             }
             Self::Logistic => {
                 // The exponential is taken of a non-positive number only.
-                let a = (-z.abs()).exp();
+                let a = math::exp(-z.abs());
                 let (small, large) = (a / (1.0 + a), 1.0 / (1.0 + a));
                 let (cdf, sf) = if z > 0.0 {
                     (large, small)
@@ -92,7 +93,7 @@ impl Base {
                 }
             }
             Self::Gaussian => {
-                let pdf = (-0.5 * z * z).exp() * FRAC_1_SQRT_2PI;
+                let pdf = math::exp(-0.5 * z * z) * FRAC_1_SQRT_2PI;
                 Tail {
                     cdf: normal::cdf(z),
                     sf: normal::cdf(-z),
@@ -111,7 +112,7 @@ impl Base {
                     };
                 }
                 let (h, h1, _) = tdist::log_density(z, nu);
-                let pdf = h.exp();
+                let pdf = math::exp(h);
                 Tail {
                     cdf,
                     sf,
@@ -125,8 +126,8 @@ impl Base {
     /// The quantile function, for `p` in `(0, 1)`.
     pub(super) fn quantile(self, p: f64) -> f64 {
         match self {
-            Self::ExtremeValue => (-(-p).ln_1p()).ln(),
-            Self::Logistic => (p / (1.0 - p)).ln(),
+            Self::ExtremeValue => math::ln(-math::ln_1p(-p)),
+            Self::Logistic => math::ln(p / (1.0 - p)),
             Self::Gaussian => normal::quantile(p),
             Self::StudentT(nu) => tdist::quantile(p, nu),
         }
@@ -154,11 +155,11 @@ impl Base {
         match self {
             Self::ExtremeValue => {
                 let width = if interval { (y2 - y1) / sigma } else { 1.0 };
-                let temp = width / width.exp_m1();
-                let center = if interval { y1 - temp.ln() } else { y1 };
+                let temp = width / math::exp_m1(width);
+                let center = if interval { y1 - math::ln(temp) } else { y1 };
                 let loglik = match status {
-                    1 => -(1.0 + sigma.ln()),
-                    3 => -temp + (-(-width.exp()).exp_m1()).ln(),
+                    1 => -(1.0 + math::ln(sigma)),
+                    3 => -temp + math::ln(-math::exp_m1(-math::exp(width))),
                     _ => 0.0,
                 };
                 (center, loglik)
@@ -167,10 +168,10 @@ impl Base {
                 let width = if interval { (y2 - y1) / sigma } else { 0.0 };
                 let center = if interval { 0.5 * (y1 + y2) } else { y1 };
                 let loglik = match status {
-                    1 => -(4.0 * sigma).ln(),
+                    1 => -math::ln(4.0 * sigma),
                     3 => {
-                        let e = (0.5 * width).exp();
-                        ((e - 1.0) / (e + 1.0)).ln()
+                        let e = math::exp(0.5 * width);
+                        math::ln((e - 1.0) / (e + 1.0))
                     }
                     _ => 0.0,
                 };
@@ -180,8 +181,8 @@ impl Base {
                 let width = if interval { (y2 - y1) / sigma } else { 0.0 };
                 let center = if interval { 0.5 * (y1 + y2) } else { y1 };
                 let loglik = match status {
-                    1 => -(LN_SQRT_2PI + sigma.ln()),
-                    3 => (2.0 * normal::cdf(0.5 * width) - 1.0).ln(),
+                    1 => -(LN_SQRT_2PI + math::ln(sigma)),
+                    3 => math::ln(2.0 * normal::cdf(0.5 * width) - 1.0),
                     _ => 0.0,
                 };
                 (center, loglik)
@@ -190,8 +191,8 @@ impl Base {
                 let width = if interval { (y2 - y1) / sigma } else { 0.0 };
                 let center = if interval { 0.5 * (y1 + y2) } else { y1 };
                 let loglik = match status {
-                    1 => -(tdist::log_density(0.0, nu).0 + sigma.ln()),
-                    3 => (2.0 * tdist::cdf_sf(0.5 * width, nu).0 - 1.0).ln(),
+                    1 => -(tdist::log_density(0.0, nu).0 + math::ln(sigma)),
+                    3 => math::ln(2.0 * tdist::cdf_sf(0.5 * width, nu).0 - 1.0),
                     _ => 0.0,
                 };
                 (center, loglik)
@@ -256,7 +257,7 @@ impl RowDerivs {
     reason = "t_e, t_l and the like are the derivatives of T in eta and ln sigma"
 )]
 pub(super) fn row_derivs(base: Base, status: u8, y1: f64, y2: f64, eta: f64, ls: f64) -> RowDerivs {
-    let sigma = ls.exp();
+    let sigma = math::exp(ls);
     let z = (y1 - eta) / sigma;
     if status == 1 {
         let (h, h1, h2) = base.log_density(z);
@@ -303,7 +304,7 @@ pub(super) fn row_derivs(base: Base, status: u8, y1: f64, y2: f64, eta: f64, ls:
     let g_eta = t_e / t;
     let g_ls = t_l / t;
     RowDerivs {
-        g: t.ln(),
+        g: math::ln(t),
         g_eta,
         g_ls,
         g_ee: t_ee / t - g_eta * g_eta,

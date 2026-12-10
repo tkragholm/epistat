@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// Settings of a prediction.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,19 +70,19 @@ pub fn predict(
                 FlexparPredictType::Survival => {
                     let (s, grad) = survival_gradient(scale, &p);
                     let (h, h1, _) = link::cumulative(scale, p.eta);
-                    let factor = (z * h1 / h * eta_se).exp();
+                    let factor = math::exp(z * h1 / h * eta_se);
                     FlexparPrediction {
                         time,
                         estimate: Some(s),
                         se: defined(variance(fit, cov, &grad).sqrt()),
-                        lower: defined((-h * factor).exp()),
-                        upper: defined((-h / factor).exp()),
+                        lower: defined(math::exp(-h * factor)),
+                        upper: defined(math::exp(-h / factor)),
                     }
                 }
                 FlexparPredictType::CumulativeHazard => {
                     let (h, h1, _) = link::cumulative(scale, p.eta);
                     let grad: Vec<f64> = p.z.iter().map(|v| h1 * v).collect();
-                    let factor = (z * h1 / h * eta_se).exp();
+                    let factor = math::exp(z * h1 / h * eta_se);
                     FlexparPrediction {
                         time,
                         estimate: Some(h),
@@ -95,7 +96,7 @@ pub fn predict(
                     let se = variance(fit, cov, &grad).sqrt();
                     let limits = log_hazard(scale, &p, time).map(|(_, lg)| {
                         let s = variance(fit, cov, &lg).sqrt();
-                        (h * (-z * s).exp(), h * (z * s).exp())
+                        (h * math::exp(-z * s), h * math::exp(z * s))
                     });
                     FlexparPrediction {
                         time,
@@ -163,13 +164,13 @@ pub fn contrast(
                         (Some((la, ga)), Some((lb, gb))) => {
                             let diff: Vec<f64> = ga.iter().zip(&gb).map(|(x, y)| x - y).collect();
                             let se_log = variance(fit, cov, &diff).sqrt();
-                            let ratio = (la - lb).exp();
+                            let ratio = math::exp(la - lb);
                             FlexparPrediction {
                                 time,
                                 estimate: Some(ratio),
                                 se: defined(ratio * se_log),
-                                lower: defined(ratio * (-z * se_log).exp()),
-                                upper: defined(ratio * (z * se_log).exp()),
+                                lower: defined(ratio * math::exp(-z * se_log)),
+                                upper: defined(ratio * math::exp(z * se_log)),
                             }
                         }
                         _ => none,

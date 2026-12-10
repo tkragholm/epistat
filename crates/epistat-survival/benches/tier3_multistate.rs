@@ -40,6 +40,7 @@ mod common;
 
 use common::{Lines, Rng};
 use epistat_core::{Bootstrap, Seed};
+use epistat_kernels::math;
 use epistat_survival::aalen_johansen::Draw;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::aalen_johansen::{
@@ -67,7 +68,7 @@ struct Legs {
 }
 
 fn day(rng: &mut Rng, mean: f64) -> f64 {
-    (-rng.uniform().ln() * mean).ceil().max(1.0)
+    (-math::ln(rng.uniform()) * mean).ceil().max(1.0)
 }
 
 fn legs(n: usize) -> Legs {

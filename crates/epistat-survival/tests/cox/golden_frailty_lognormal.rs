@@ -7,6 +7,7 @@
 
 use crate::common::lognormal_fit as fit;
 use epistat_core::Fitted;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
@@ -81,7 +82,7 @@ fn run(entry: bool, weights: bool, strata: bool, opts: &LogNormalFrailty) -> u64
         }
         let a = rng.normal();
         let c2 = f64::from(u8::from(rng.below(5) < 2));
-        let t = rng.exp1() / (0.2 * (b + 0.5 * a - 0.4 * c2).exp());
+        let t = rng.exp1() / (0.2 * math::exp(b + 0.5 * a - 0.4 * c2));
         let c = rng.exp1() * 10.0;
         let stop = (t.min(c) * 10.0).ceil() / 10.0;
         time.push(stop);

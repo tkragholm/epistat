@@ -17,6 +17,7 @@
 //! the bound is `4 n eps |L|`. The `L` is read from the weight of R.
 
 use epistat_core::Stabilisation;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
 use epistat_survival::engine::SurvData;
@@ -108,7 +109,7 @@ fn censoring_weights_match_r() {
             .into_iter()
             .enumerate()
             {
-                let l = theirs.ln().abs();
+                let l = math::ln(theirs).abs();
                 let tol = theirs * (l * rel + 4.0 * EPS);
                 let dev = (mine - theirs).abs() / tol;
                 assert!(

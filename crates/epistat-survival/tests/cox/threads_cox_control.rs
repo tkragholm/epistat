@@ -8,6 +8,7 @@
 
 use crate::common::fit;
 use epistat_core::Test;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
@@ -39,7 +40,7 @@ fn cox_control_and_tests() {
     let mut base = Vec::new();
     for _ in 0..n {
         let a = rng.normal();
-        let t = (rng.exp1() * (-0.4 * a).exp() * 8.0).ceil() / 10.0 + 0.1;
+        let t = (rng.exp1() * math::exp(-0.4 * a) * 8.0).ceil() / 10.0 + 0.1;
         stop.push(t);
         start.push((rng.uniform() * t * 8.0).floor() / 10.0 * 0.9);
         status.push(i32::from(rng.below(3) != 0));

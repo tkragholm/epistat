@@ -4,6 +4,7 @@
 //! start of observation) and the piece rules written out.
 
 use epistat_core::{FitError, FitPolicy};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::Sccs;
 use epistat_survival::engine::sccs::{ExposureSeries, PieceSpec, WindowSpec};
@@ -215,7 +216,7 @@ fn the_estimate_of_two_pieces_per_person_is_the_log_odds_ratio_of_the_counts() {
         .unwrap();
     // Window rows are the odd ones: 8 events there, 12 in the baseline.
     let beta = f.estimates()[0].unwrap();
-    assert!((beta - (8.0f64 / 12.0).ln()).abs() < 1e-9);
+    assert!((beta - math::ln(8.0f64 / 12.0)).abs() < 1e-9);
     let var = f.covariance().get(0, 0).unwrap();
     assert!((var - (1.0 / 8.0 + 1.0 / 12.0)).abs() < 1e-9);
     // The interval and test follow from the closed form. The fit stops within
@@ -229,9 +230,9 @@ fn the_estimate_of_two_pieces_per_person_is_the_log_odds_ratio_of_the_counts() {
         .unwrap();
     let z = 1.959_963_984_540_054;
     assert!((ri.relative_incidence() - 8.0 / 12.0).abs() < 1e-8);
-    assert!((ri.lower() - ((8.0f64 / 12.0).ln() - z * se).exp()).abs() < 1e-8);
-    assert!((ri.upper() - ((8.0f64 / 12.0).ln() + z * se).exp()).abs() < 1e-8);
-    assert!((ri.z() - (8.0f64 / 12.0).ln() / se).abs() < 1e-8);
+    assert!((ri.lower() - math::exp(math::ln(8.0f64 / 12.0) - z * se)).abs() < 1e-8);
+    assert!((ri.upper() - math::exp(math::ln(8.0f64 / 12.0) + z * se)).abs() < 1e-8);
+    assert!((ri.z() - math::ln(8.0f64 / 12.0) / se).abs() < 1e-8);
     // R 4.6.2: 2 * pnorm(-abs(log(8/12) / sqrt(1/8 + 1/12))).
     assert!((ri.p_value() - 0.374_363_512_135_005).abs() < 1e-8);
     // Every person is observed in and out of the window and has an event.

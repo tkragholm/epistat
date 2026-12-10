@@ -29,6 +29,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::FitPolicy;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::flexpar::{FlexparPredictOptions, contrast, predict};
@@ -47,8 +48,10 @@ fn generate_flex(n: usize) {
     for _ in 0..n {
         let x1 = rng.normal();
         let x2 = f64::from(u8::from(rng.bernoulli(0.4)));
-        let t = (-rng.uniform().ln()).powf(1.0 / 1.3) * (-(0.5 * x1 - 0.4 * x2) / 1.3).exp() * 2.0;
-        let c = -rng.uniform().ln() / 0.2;
+        let t = (-math::ln(rng.uniform())).powf(1.0 / 1.3)
+            * math::exp(-(0.5 * x1 - 0.4 * x2) / 1.3)
+            * 2.0;
+        let c = -math::ln(rng.uniform()) / 0.2;
         let stop = t.min(c);
         let entry = if rng.bernoulli(1.0 / 3.0) {
             0.4 * stop * rng.uniform()

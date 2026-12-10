@@ -15,6 +15,7 @@
 
 use epistat_core::FitPolicy;
 use epistat_core::Panel;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::engine::weighting::clone::{CloneInput, clone_censor, deviation_weights};
@@ -28,7 +29,7 @@ use epistat_survival::weighting::clone::{
 use epistat_survival::weighting::trials::{Msm, TrialDesign, TrialSpans};
 
 fn expit(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
+    math::expit(x)
 }
 
 /// Person-period rows with a covariate that depends on the earlier treatment,

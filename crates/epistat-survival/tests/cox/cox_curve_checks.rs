@@ -10,6 +10,7 @@
 )]
 
 use crate::common::fit;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::Covariance;
 use epistat_survival::CoxTies;
@@ -96,7 +97,7 @@ fn tied_increment_solves_the_estimating_equation() {
     // Two rows with the events at time 1, risks 0.5 and 2, a third row alive.
     let stop = [1.0, 1.0, 2.0];
     let status = [1, 1, 0];
-    let x = Mat::from_fn(3, 1, |i, _| [(0.5f64).ln(), (2.0f64).ln(), 0.0][i]);
+    let x = Mat::from_fn(3, 1, |i, _| [math::ln(0.5f64), math::ln(2.0f64), 0.0][i]);
     let data = SurvData::builder(&stop, &status).build().unwrap();
     let opts = crate::common::cox();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[1.0], &[1.0]);

@@ -37,6 +37,7 @@
 
 use crate::common::fit;
 use epistat_core::StandardErrors;
+use epistat_kernels::math;
 use epistat_linalg::{Mat, Side};
 use epistat_survival::CoxTies;
 use epistat_survival::Level;
@@ -571,7 +572,7 @@ fn predictions_match_r() {
             .expected
             .fit_definition
             .iter()
-            .map(|e| (-e).exp())
+            .map(|e| math::exp(-e))
             .collect();
         let se_from_definition: Vec<f64> = r
             .expected

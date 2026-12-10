@@ -431,7 +431,7 @@ impl Model<'_> {
             return Ok(None);
         }
         let event = self.event[i] != 0;
-        let u = self.stop[i].ln();
+        let u = math::ln(self.stop[i]);
         let off = self.offset.map_or(0.0, |o| o[i]);
         self.design.fill(
             self.x,
@@ -451,13 +451,13 @@ impl Model<'_> {
                 return Err(());
             }
             let (g, g1, g2) = link::log_hazard_factor(self.scale, eta);
-            let log_excess = g + ws.ln() - u;
+            let log_excess = g + math::ln(ws) - u;
             match self.bhazard.map(|h| h[i]) {
                 Some(expected) if expected > 0.0 => {
                     // ln(h* + h_E) with h_E = exp(log_excess), and r the share
                     // of the excess in the observed hazard.
-                    let r = 1.0 / (1.0 + expected * (-log_excess).exp());
-                    ll += log_excess + (expected * (-log_excess).exp()).ln_1p();
+                    let r = 1.0 / (1.0 + expected * math::exp(-log_excess));
+                    ll += log_excess + math::ln_1p(expected * math::exp(-log_excess));
                     sz += r * g1;
                     sw = r / ws;
                     a += -r * (1.0 - r) * g1 * g1 - r * g2;
@@ -477,7 +477,7 @@ impl Model<'_> {
         let has_entry = start > 0.0;
         let (mut s0, mut a0) = (0.0, 0.0);
         if has_entry {
-            let u0 = start.ln();
+            let u0 = math::ln(start);
             self.design.fill(self.x, i, u0, &mut work.z0, None);
             let eta0 = dot(&work.z0, theta) + off;
             let (h0, h01, h02) = link::cumulative(self.scale, eta0);
@@ -688,6 +688,7 @@ mod tests {
     use super::*;
     use crate::flexpar::design::{Spline, TvcTerm};
     use crate::flexpar::start;
+    use epistat_kernels::math;
     use epistat_linalg::Mat;
 
     /// Each row's terms from the block, with the vector functions, against
@@ -725,7 +726,7 @@ mod tests {
             .collect();
         let mut events: Vec<f64> = (0..n)
             .filter(|&i| event[i] != 0)
-            .map(|i| stop[i].ln())
+            .map(|i| math::ln(stop[i]))
             .collect();
         events.sort_by(f64::total_cmp);
         let design = Design {

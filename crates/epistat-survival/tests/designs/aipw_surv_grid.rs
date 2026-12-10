@@ -3,6 +3,7 @@
 //! approaches the exact one as the cells get narrower.
 
 use epistat_inference::{Clusters, Error as InferenceError, KeyedBy};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
@@ -158,11 +159,9 @@ fn the_error_of_the_grid_falls_with_many_censoring_times() {
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for _ in 0..n {
         let (u, v) = (rng.normal(), f64::from(u8::from(rng.uniform() < 0.4)));
-        let t = f64::from(u8::from(
-            rng.uniform() < 1.0 / (1.0 + (-(0.5 * u - 0.4 * v)).exp()),
-        ));
-        let te = -rng.uniform().ln() / (0.12 * (0.5 * u - 0.4 * v - 0.6 * t).exp());
-        let tc = (-rng.uniform().ln() / (0.06 * (0.3 * u + 0.3 * t).exp())).min(12.0);
+        let t = f64::from(u8::from(rng.uniform() < math::expit(0.5 * u - 0.4 * v)));
+        let te = -math::ln(rng.uniform()) / (0.12 * math::exp(0.5 * u - 0.4 * v - 0.6 * t));
+        let tc = (-math::ln(rng.uniform()) / (0.06 * math::exp(0.3 * u + 0.3 * t))).min(12.0);
         time.push(te.min(tc));
         status.push(i32::from(te <= tc));
         a.push(t);

@@ -50,6 +50,7 @@ use crate::common::survreg_fit;
 use epistat_core::Fitted;
 use epistat_core::StandardErrors;
 use epistat_core::Vcov;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::cox::Collapse;
 use epistat_survival::engine::survreg::{DfbetaOptions, SurvregPredictOptions};
@@ -667,7 +668,8 @@ fn extra_options_match_r() {
                     } else {
                         0
                     };
-                    let z = (c.time[i] - f.linear_predictors()[i]) / f.log_scale()[stratum].exp();
+                    let z =
+                        (c.time[i] - f.linear_predictors()[i]) / math::exp(f.log_scale()[stratum]);
                     (r.parms + z * z) / (r.parms - z * z).abs()
                 } else {
                     1.0

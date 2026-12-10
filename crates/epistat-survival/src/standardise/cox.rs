@@ -6,6 +6,7 @@ use super::csc::{Evaluated, add};
 use super::{LevelRows, ordered_reduce};
 use crate::absrisk::influence::{Baselines, Influence, ModelInput};
 use crate::error::{Error, Result};
+use epistat_kernels::math;
 
 pub(super) struct CoxEval<'a> {
     pub(super) model: &'a ModelInput<'a>,
@@ -37,7 +38,7 @@ impl CoxEval<'_> {
         if let Some(offset) = self.model.data.offset() {
             eta += offset[row] - self.base.models[0].offset_centre;
         }
-        let value = f64::exp(eta);
+        let value = math::exp(eta);
         if value.is_finite() {
             Ok(value)
         } else {
@@ -78,7 +79,7 @@ impl CoxEval<'_> {
                             let s = self.stratum[i];
                             let theta = self.theta(level, self.rows[i], &mut x)?;
                             let cum = self.base.models[0].strata[s].cum[c - 1];
-                            let surv = (-theta * cum).exp();
+                            let surv = math::exp(-theta * cum);
                             let wt = self.weight[i];
                             acc.fbar += wt * (1.0 - surv);
                             if let Some(infl) = infl {
@@ -134,7 +135,7 @@ impl CoxEval<'_> {
                             let acc = &accs[l][u];
                             let theta = self.theta(level, self.rows[i], &mut x)?;
                             let cum = self.base.models[0].strata[s].cum[c - 1];
-                            let f_i = 1.0 - (-theta * cum).exp();
+                            let f_i = 1.0 - math::exp(-theta * cum);
                             // The coefficients' part has the case weight in the
                             // score residual already.
                             let mut beta_part = 0.0;

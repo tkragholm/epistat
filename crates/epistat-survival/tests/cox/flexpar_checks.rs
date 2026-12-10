@@ -5,6 +5,7 @@
 use crate::common::flexpar_fit as fit;
 use epistat_core::Fitted;
 use epistat_core::Vcov;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::Seed;
@@ -29,10 +30,11 @@ fn simulate(n: usize, seed: u64) -> Sim {
     for i in 0..n {
         let a = rng.normal();
         let b = f64::from(u8::from(rng.below(5) < 2));
-        let t = ((rng.exp1().powf(1.0 / 1.4)) * (-(0.5 * a - 0.4 * b) / 1.4).exp() * 2.0 * 100.0)
-            .round()
-            / 100.0
-            + 0.01;
+        let t =
+            ((rng.exp1().powf(1.0 / 1.4)) * math::exp(-(0.5 * a - 0.4 * b) / 1.4) * 2.0 * 100.0)
+                .round()
+                / 100.0
+                + 0.01;
         let c = (rng.exp1() * 5.0 * 100.0).round() / 100.0 + 0.01;
         let entry = if rng.below(3) == 0 {
             (0.4 * t * 100.0).round() / 100.0
@@ -347,7 +349,7 @@ fn the_hazard_ratio_is_constant_without_time_varying_effects_and_is_not_with_the
         &o,
     )
     .unwrap();
-    let expected = f.beta()[1].unwrap().exp();
+    let expected = math::exp(f.beta()[1].unwrap());
     for p in &hr[0] {
         assert!((p.estimate().unwrap() - expected).abs() < 1e-9 * expected);
         assert!(
@@ -442,7 +444,7 @@ fn survival_is_a_decreasing_function_within_its_limits() {
         .unwrap()[0];
         for (a, b) in h.iter().zip(curve) {
             assert!(
-                (a.estimate().unwrap() + b.estimate().unwrap().ln()).abs()
+                (a.estimate().unwrap() + math::ln(b.estimate().unwrap())).abs()
                     < 1e-10 * (1.0 + a.estimate().unwrap())
             );
         }

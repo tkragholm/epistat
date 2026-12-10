@@ -54,6 +54,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::common::fit;
+use epistat_kernels::math;
 use epistat_linalg::{Mat, Side};
 use epistat_survival::CoxTies;
 use epistat_survival::cox::predict::{ConfType, CurveType};
@@ -348,7 +349,7 @@ fn compare(
                 Time::Exhausted if cut == len => cut = k,
                 _ => {}
             }
-            let ln_s = want.surv[k].ln().abs();
+            let ln_s = math::ln(want.surv[k]).abs();
             d_ln[k] = b.b_ln * ln_s + tied;
         }
     } else {
@@ -390,10 +391,10 @@ fn compare(
                 let extra = if s <= 0.0 || s >= 1.0 {
                     0.0
                 } else if key == "log" {
-                    let upper = (s.ln() + b.z * se).exp();
+                    let upper = math::exp(math::ln(s) + b.z * se);
                     upper * (d_ln[k] + b.z * b_se * se)
                 } else {
-                    let ln_s = s.ln().abs();
+                    let ln_s = math::ln(s).abs();
                     let v = b.z * se / ln_s;
                     (1.0 + v) * d_ln[k] / ln_s / std::f64::consts::E
                         + b.z * b_se * se / ln_s / std::f64::consts::E
@@ -570,7 +571,7 @@ fn curves_match_r() {
             let eta: f64 = (0..p)
                 .map(|a| (row[a] - r.means[a]) * r.coefficients[a])
                 .sum();
-            (eta + off - offset_mean).exp()
+            math::exp(eta + off - offset_mean)
         };
         let theta: Vec<f64> = (0..n)
             .map(|i| theta_of(&r.x[i], if r.offset { r.offset_values[i] } else { 0.0 }))

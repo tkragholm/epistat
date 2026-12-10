@@ -9,6 +9,7 @@
 use crate::common::flexpar_fit as fit;
 use epistat_core::Fitted;
 use epistat_core::Vcov;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::Seed;
@@ -66,7 +67,7 @@ fn run(scale: FlexparScale, case: &Case) -> (u64, u64) {
     for i in 0..n {
         let a = rng.normal();
         let b = f64::from(u8::from(rng.below(5) < 2));
-        let t = (rng.exp1().powf(0.75) * (-(0.5 * a - 0.4 * b)).exp() * 200.0).ceil() / 100.0;
+        let t = (rng.exp1().powf(0.75) * math::exp(-(0.5 * a - 0.4 * b)) * 200.0).ceil() / 100.0;
         let c = (rng.exp1() * 500.0).ceil() / 100.0;
         time.push(t.min(c));
         status.push(i32::from(t <= c));

@@ -16,6 +16,7 @@ use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 epistat_core::spec! {
     /// The cumulative hazards of every transition for covariate profiles,
@@ -445,7 +446,7 @@ impl MsModel {
                 *r -= c;
             }
             let lp: f64 = row.iter().zip(beta).map(|(a, b)| a * b).sum();
-            theta.push((lp + opts.offset - baseline.offset_centre).exp());
+            theta.push(math::exp(lp + opts.offset - baseline.offset_centre));
             z.push(row);
         }
 

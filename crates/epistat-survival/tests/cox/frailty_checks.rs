@@ -6,6 +6,7 @@
 use crate::common::frailty_fit as fit;
 use epistat_core::Fitted;
 use epistat_core::{Classify, Concept, ErrorKind};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
@@ -38,7 +39,7 @@ fn simulate(g: usize, seed: u64) -> Sim {
         let b = f64::from(u8::from(rng.below(2) == 0));
         for _ in 0..size {
             let a = rng.normal();
-            let t = rng.exp1() / (0.2 * z * (0.5 * a - 0.4 * b).exp());
+            let t = rng.exp1() / (0.2 * z * math::exp(0.5 * a - 0.4 * b));
             let cens = rng.exp1() * 10.0;
             time.push((t.min(cens) * 10.0).ceil() / 10.0);
             status.push(i32::from(t <= cens));
@@ -187,7 +188,12 @@ fn no_covariates() {
     let f = fit(&buf.as_data(), empty.as_ref(), &fixed(0.5, CoxTies::Efron)).unwrap();
     assert!(f.diagnostics().converged().unwrap());
     assert!(f.estimates().is_empty() && f.covariance().dim() == 0);
-    let mean: f64 = f.frailties().iter().map(|w| w.unwrap().exp()).sum::<f64>() / 30.0;
+    let mean: f64 = f
+        .frailties()
+        .iter()
+        .map(|w| math::exp(w.unwrap()))
+        .sum::<f64>()
+        / 30.0;
     assert!((mean - 1.0).abs() <= 1e-12, "{mean}");
 }
 
@@ -230,7 +236,7 @@ fn simulate_theta(g: usize, size: usize, theta: f64, seed: u64) -> Sim {
         let n = if size > 0 { size } else { 2 + rng.below(4) };
         for _ in 0..n {
             let a = rng.normal();
-            let t = rng.exp1() / (0.2 * z * (0.5 * a).exp());
+            let t = rng.exp1() / (0.2 * z * math::exp(0.5 * a));
             let cens = rng.exp1() * 10.0;
             time.push(t.min(cens));
             status.push(i32::from(t <= cens));
@@ -353,7 +359,7 @@ fn em_and_newton_reach_the_same_profile_maximum() {
     assert!((ma - mb).abs() <= 1e-9, "{ma} {mb}");
     let se = a.ln_theta_se().unwrap();
     let bound = 2e-9_f64.sqrt() * se + 2e-6;
-    let dt = (a.theta().ln() - b.theta().ln()).abs();
+    let dt = (math::ln(a.theta()) - math::ln(b.theta())).abs();
     assert!(dt <= bound, "{} {} {dt:e} {bound:e}", a.theta(), b.theta());
 }
 
@@ -386,8 +392,11 @@ fn the_interval_ends_are_at_the_cut() {
         assert!((c - cut).abs() <= bound, "{end}: {c} {cut} {bound:e}");
     }
     let se = f.ln_theta_se().unwrap();
-    let wald = (f.theta().ln() - 1.96 * se, f.theta().ln() + 1.96 * se);
-    assert!((wald.0 - lower.ln()).abs() < 1.0 && (wald.1 - upper.ln()).abs() < 1.0);
+    let wald = (
+        math::ln(f.theta()) - 1.96 * se,
+        math::ln(f.theta()) + 1.96 * se,
+    );
+    assert!((wald.0 - math::ln(lower)).abs() < 1.0 && (wald.1 - math::ln(upper)).abs() < 1.0);
 }
 
 /// Without heterogeneity the score at 0 decides the boundary: a fit whose
@@ -482,7 +491,7 @@ fn a_failed_fit_inside_the_brent_search_is_a_frailty_error() {
             time.push(t);
             status.push(i32::from((c + k) % 3 != 0));
             cluster.push(c);
-            xs.push(1000.0 * -t.ln() + f64::from(c % 4));
+            xs.push(1000.0 * -math::ln(t) + f64::from(c % 4));
         }
     }
     let x = Mat::from_fn(xs.len(), 1, |i, _| xs[i]);
@@ -500,7 +509,7 @@ fn a_failed_fit_inside_the_brent_search_is_a_frailty_error() {
     let Error::Frailty { theta, source } = &error else {
         panic!("not a frailty error: {error:?}");
     };
-    let powers = theta.ln() / 4.0_f64.ln();
+    let powers = math::ln(*theta) / math::ln(4.0_f64);
     assert!((powers - powers.round()).abs() > 1e-3, "theta {theta}");
     assert!(matches!(
         **source,

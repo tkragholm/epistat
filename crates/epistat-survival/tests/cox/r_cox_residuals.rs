@@ -62,6 +62,7 @@
 use std::collections::HashMap;
 
 use crate::common::fit;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_survival::Cox;
@@ -233,7 +234,7 @@ fn cumulative_scale(ds: &Dataset, r: &RFit, x: &Mat<f64>) -> Vec<f64> {
         let (mut s0, mut e0, mut wsum, mut d) = (0.0f64, 0.0f64, 0.0f64, 0usize);
         for (j, &eta_j) in eta.iter().enumerate() {
             if stratum(j) == stratum(i) && start(j) < t && t <= ds.stop[j] {
-                let risk = weight(j) * eta_j.exp();
+                let risk = weight(j) * math::exp(eta_j);
                 s0 += risk;
                 if ds.event[j] == 1 && ds.stop[j].to_bits() == t.to_bits() {
                     e0 += risk;
@@ -252,7 +253,7 @@ fn cumulative_scale(ds: &Dataset, r: &RFit, x: &Mat<f64>) -> Vec<f64> {
         *total.entry(stratum(i)).or_insert(0.0) += increment;
     }
     (0..n)
-        .map(|i| eta[i].exp() * total.get(&stratum(i)).copied().unwrap_or(0.0))
+        .map(|i| math::exp(eta[i]) * total.get(&stratum(i)).copied().unwrap_or(0.0))
         .collect()
 }
 
@@ -445,7 +446,7 @@ fn deviance(m: f64, s: f64) -> (f64, f64) {
     let (inner, slope) = if s == 0.0 {
         (m, -1.0)
     } else {
-        (m + s * (-m / s).ln_1p(), 1.0 - 1.0 / (1.0 - m / s))
+        (m + s * math::ln_1p(-m / s), 1.0 - 1.0 / (1.0 - m / s))
     };
     let f = -2.0 * inner;
     let d = f.max(0.0).sqrt() * m.signum();

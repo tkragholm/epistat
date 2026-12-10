@@ -96,6 +96,7 @@ use crate::error::{Error, Result};
 pub(crate) mod engine;
 mod spec;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 pub use spec::{LexisRates, LexisRatesFit, Scale};
 
 impl Default for RateOptions {
@@ -451,9 +452,9 @@ impl Rates {
             .ci_lin(contrasts, level)?
             .into_iter()
             .map(|c| ExpCi {
-                estimate: c.estimate.map(f64::exp),
-                lower: c.lower.map(f64::exp),
-                upper: c.upper.map(f64::exp),
+                estimate: c.estimate.map(math::exp),
+                lower: c.lower.map(math::exp),
+                upper: c.upper.map(math::exp),
                 unestimable: c.unestimable,
             })
             .collect())

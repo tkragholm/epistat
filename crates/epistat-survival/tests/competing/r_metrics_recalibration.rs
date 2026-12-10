@@ -28,6 +28,7 @@
 //!
 //! The bounds are not changed after a run.
 
+use epistat_kernels::math;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::metrics::recalibration::{
     RecalibrationOptions, SmoothOptions, slope_intercept, smoothed_curve,
@@ -184,8 +185,8 @@ fn recalibration_against_r() {
         let x_max = risk
             .iter()
             .map(|&p| match scale {
-                RecalibrationScale::Logit => (p / (1.0 - p)).ln().abs(),
-                RecalibrationScale::Cloglog => (-(-p).ln_1p()).ln().abs(),
+                RecalibrationScale::Logit => math::ln(p / (1.0 - p)).abs(),
+                RecalibrationScale::Cloglog => math::ln(-math::ln_1p(-p)).abs(),
                 _ => unreachable!("a kind this test does not cover"),
             })
             .fold(1.0f64, f64::max);

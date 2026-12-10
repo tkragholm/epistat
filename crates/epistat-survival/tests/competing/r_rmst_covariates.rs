@@ -44,6 +44,7 @@
 
 use std::collections::HashMap;
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::Level;
 use epistat_survival::engine::SurvData;
@@ -169,7 +170,7 @@ fn check(
         let p_tol = 0.8 * want.z[j].abs() * rel_z + 8.0 * EPS + EPS;
         w.see("p", &l, got.p_value()[j].unwrap(), want.p[j], p_tol);
         let limit_tol = tc + z_alpha * se_tol + 4.0 * EPS * z_alpha * want.se[j] + 4.0 * EPS * big;
-        let scale = |v: f64| if log_link { v.exp() } else { 1.0 };
+        let scale = |v: f64| if log_link { math::exp(v) } else { 1.0 };
         let (lo, hi) = (want.lower[j], want.upper[j]);
         w.see(
             "lower",

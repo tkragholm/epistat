@@ -39,6 +39,7 @@
 )]
 
 use epistat_core::{Bootstrap, Seed};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::aalen_johansen::Draw;
 use epistat_survival::engine::SurvData;
@@ -81,12 +82,12 @@ impl Rng {
 
     fn normal(&mut self) -> f64 {
         let (u, v) = (self.uniform(), self.uniform());
-        (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+        (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
     }
 
     /// A whole number of days, at least 1, exponential with the given mean.
     fn days(&mut self, mean: f64) -> f64 {
-        (-self.uniform().ln() * mean).ceil().max(1.0)
+        (-math::ln(self.uniform()) * mean).ceil().max(1.0)
     }
 }
 
@@ -120,8 +121,8 @@ fn generate(n: usize, path: &std::path::Path) {
             0.0
         };
         let tc = (200.0 + rng.uniform() * 1300.0).ceil().max(entry + 1.0);
-        let ill = entry + rng.days(1200.0 / (0.5 * x1 + 0.3 * f64::from(arm)).exp());
-        let dead = entry + rng.days(4000.0 * (0.3 * x2).exp());
+        let ill = entry + rng.days(1200.0 / math::exp(0.5 * x1 + 0.3 * f64::from(arm)));
+        let dead = entry + rng.days(4000.0 * math::exp(0.3 * x2));
         let (time, status) = if ill <= dead && ill <= tc {
             (ill, 1)
         } else if dead <= tc {
