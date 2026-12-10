@@ -80,8 +80,8 @@ pub fn level() -> Level {
 ///
 /// ```
 /// let x = [1.0_f64, 2.0, 3.0];
-/// let total = epistat_simd::run(
-///     epistat_simd::level(),
+/// let total = epistat_kernels::run(
+///     epistat_kernels::level(),
 ///     #[inline(always)]
 ///     || x.iter().fold(0.0, |s, v| s + v),
 /// );

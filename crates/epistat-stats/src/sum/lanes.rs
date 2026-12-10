@@ -29,7 +29,7 @@
 //!
 //! # Instruction sets
 //!
-//! The loops are those of `epistat_simd::lanes`, compiled for each
+//! The loops are those of `epistat_kernels::lanes`, compiled for each
 //! instruction set and run with the best one the CPU has, such as AVX2 on an
 //! x86-64 CPU that has it, though the crate is built for plain x86-64. Each
 //! set adds the same terms into the same lanes in the same order, so the bits
@@ -39,7 +39,7 @@
 /// documentation. An empty input gives 0.
 #[inline]
 pub fn sum_map(values: &[f64], f: impl Fn(f64) -> f64) -> f64 {
-    epistat_simd::lanes::sum_map(values, f)
+    epistat_kernels::lanes::sum_map(values, f)
 }
 
 /// The sum of `f(a, b)` over the pairs of two slices of the same length, in the
@@ -50,7 +50,7 @@ pub fn sum_map(values: &[f64], f: impl Fn(f64) -> f64) -> f64 {
 /// Panics when the lengths differ.
 #[inline]
 pub fn sum_map2<A: Copy, B: Copy>(a: &[A], b: &[B], f: impl Fn(A, B) -> f64) -> f64 {
-    epistat_simd::lanes::sum_map2(a, b, f)
+    epistat_kernels::lanes::sum_map2(a, b, f)
 }
 
 /// The sum of `f(a, b, c)` over the triples of three slices of the same
@@ -66,7 +66,7 @@ pub fn sum_map3<A: Copy, B: Copy, C: Copy>(
     c: &[C],
     f: impl Fn(A, B, C) -> f64,
 ) -> f64 {
-    epistat_simd::lanes::sum_map3(a, b, c, f)
+    epistat_kernels::lanes::sum_map3(a, b, c, f)
 }
 
 /// The sum of `f(i)` for `i` in `0..n`, in the order described in the module
@@ -76,7 +76,7 @@ pub fn sum_map3<A: Copy, B: Copy, C: Copy>(
 /// its index.
 #[inline]
 pub fn sum_indexed(n: usize, f: impl Fn(usize) -> f64) -> f64 {
-    epistat_simd::lanes::sum_indexed(n, f)
+    epistat_kernels::lanes::sum_indexed(n, f)
 }
 
 /// The sum of `values`.

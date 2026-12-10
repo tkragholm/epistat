@@ -28,8 +28,8 @@
 //! than one step beyond the count of bisection, and on a smooth score with a
 //! simple root it converges superlinearly.
 
+use epistat_kernels::math;
 use epistat_optim::root::Itp;
-use epistat_simd::math;
 
 use crate::error::{Error, Model, Result};
 use crate::shared::compensated;

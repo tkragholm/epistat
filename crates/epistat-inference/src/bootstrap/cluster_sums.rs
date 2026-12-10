@@ -213,14 +213,14 @@ impl ClusterSums {
     /// each variate once and holds one tile of them whatever the number of
     /// clusters.
     fn block_totals(&self, terms: &Terms, seeds: &[Seed]) -> Vec<Vec<f64>> {
-        self.block_totals_at(epistat_simd::level(), terms, seeds)
+        self.block_totals_at(epistat_kernels::level(), terms, seeds)
     }
 
     /// [`block_totals`](Self::block_totals) with the tile sums compiled for
     /// `level`.
     fn block_totals_at(
         &self,
-        level: epistat_simd::Level,
+        level: epistat_kernels::Level,
         terms: &Terms,
         seeds: &[Seed],
     ) -> Vec<Vec<f64>> {
@@ -246,7 +246,7 @@ impl ClusterSums {
             }
             let range = start..start + len;
             let tile = &*tile;
-            epistat_simd::run(
+            epistat_kernels::run(
                 level,
                 #[inline(always)]
                 || {
@@ -405,7 +405,7 @@ const COLUMN_GROUP: usize = 4;
 
 /// Add one tile's terms to the totals of `K` columns, for every replicate of
 /// the block. Each total still adds its terms in cluster order. Inlined into
-/// the body that `epistat_simd::run` compiles for the CPU's level, where the
+/// the body that `epistat_kernels::run` compiles for the CPU's level, where the
 /// replicates' lanes are vector registers of that level.
 #[expect(
     clippy::inline_always,
@@ -534,7 +534,7 @@ mod tests {
             let seeds: Vec<Seed> = (0..REPLICATE_BLOCK as u64)
                 .map(|r| replicate_seed(Seed(5), r))
                 .collect();
-            epistat_simd::same_at_every_level(|level| {
+            epistat_kernels::same_at_every_level(|level| {
                 sums.block_totals_at(level, &Terms::new(&sums), &seeds)
                     .iter()
                     .flatten()

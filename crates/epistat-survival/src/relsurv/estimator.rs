@@ -14,7 +14,7 @@ use crate::error::{Error, Result};
 use crate::par;
 use crate::surv::SurvData;
 use epistat_core::Level;
-use epistat_simd::math;
+use epistat_kernels::math;
 use epistat_stats::dist::normal;
 
 pub(crate) mod engine;

@@ -10,7 +10,7 @@ use super::{InterceptOnly, Regularisation, TwoPartOptions};
 use crate::Error;
 use crate::glm_part::{self, Control, Fitted, Rows};
 use crate::utils::{exp_clamped_in_place, linear_predictor};
-use epistat_simd::math;
+use epistat_kernels::math;
 
 /// Bound on the logit linear predictor of the intercept-only prevalence model.
 pub(crate) const LOGIT_ETA_CLAMP: f64 = 40.0;

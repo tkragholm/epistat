@@ -198,8 +198,8 @@
 
 use epistat_core::{CaseWeights, Level, PropensityRule, Stabilisation};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::{Mat, MatRef};
-use epistat_simd::math;
 use epistat_stats::weighted::ProbabilityBounds;
 use rayon::prelude::*;
 

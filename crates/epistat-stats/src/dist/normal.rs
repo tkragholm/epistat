@@ -4,7 +4,7 @@
 //! Both use plain operations in a fixed order and no fused multiply-add, so the
 //! results are the same on every platform as far as the logarithm and the
 //! exponential are; [`pdf`], [`cdf`] and [`log_cdf`] take theirs from
-//! `epistat_simd::math`, which gives the same bits everywhere, and
+//! `epistat_kernels::math`, which gives the same bits everywhere, and
 //! [`quantile`] calls the platform's `ln`. [`sf`] is the upper tail and
 //! [`log_cdf`] the log of the distribution function, R's `pnorm(x, lower.tail =
 //! FALSE)` and `pnorm(x, log.p = TRUE)`. [`truncated_quantile`],
@@ -183,7 +183,7 @@
 )]
 
 use epistat_core::Level;
-use epistat_simd::math;
+use epistat_kernels::math;
 
 /// $1 / \sqrt{2 \pi}$.
 const FRAC_1_SQRT_2PI: f64 = 0.398_942_280_401_432_677_939_946_059_934;

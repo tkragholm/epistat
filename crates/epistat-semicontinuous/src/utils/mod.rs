@@ -5,7 +5,7 @@
 
 use epistat_linalg::{Accum, Attempt, Mat, MatMut, MatRef, Par, ROW_BLOCK, matmul};
 
-use epistat_simd::math;
+use epistat_kernels::math;
 
 use crate::Error;
 use crate::mtp::input::LongitudinalInput;

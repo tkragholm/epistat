@@ -33,8 +33,8 @@ The draws that take parameters now return one error type that carries a stable c
 
 ### Changed
 
-- Every `Exp(1)`, Dirichlet, normal, gamma, chi-square, Beta, binomial, Wishart and inverse Wishart draw moves in its last bits. The logarithms are `epistat_simd::math::ln` and the Box-Muller cosine and sine are `epistat_simd::math::sin_cos_turns(u2)`, the angle in turns, in place of the platform's `ln` and of `cos` and `sin` of the rounded `2 pi u2`. The draws are the same on every platform and instruction set, except the gamma draws of a shape below 1, which still call the platform's `powf`. `Stream::fill_normals`, `dirichlet_weights` and `dirichlet_scale` form the logarithms, sines and cosines eight at a time.
-- `rademacher_sum` and `rademacher_sums` apply each sign by flipping the value's sign bit, without a branch, and run with AVX2 where the CPU has it, through `epistat-simd`, on which the crate now depends. The sums and the streams are unchanged.
+- Every `Exp(1)`, Dirichlet, normal, gamma, chi-square, Beta, binomial, Wishart and inverse Wishart draw moves in its last bits. The logarithms are `epistat_kernels::math::ln` and the Box-Muller cosine and sine are `epistat_kernels::math::sin_cos_turns(u2)`, the angle in turns, in place of the platform's `ln` and of `cos` and `sin` of the rounded `2 pi u2`. The draws are the same on every platform and instruction set, except the gamma draws of a shape below 1, which still call the platform's `powf`. `Stream::fill_normals`, `dirichlet_weights` and `dirichlet_scale` form the logarithms, sines and cosines eight at a time.
+- `rademacher_sum` and `rademacher_sums` apply each sign by flipping the value's sign bit, without a branch, and run with AVX2 where the CPU has it, through `epistat-kernels`, on which the crate now depends. The sums and the streams are unchanged.
 
 ### Deprecated
 

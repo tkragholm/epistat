@@ -75,7 +75,7 @@ use crate::utils::{column_mat, linear_predictor};
 use crate::variance::{CostVariance, Inference, standard_errors};
 use crate::{Error, check_columns};
 use epistat_glm::diagnostics::residual_df;
-use epistat_simd::math;
+use epistat_kernels::math;
 
 /// The controls of a fit, from [`LogNormal`](crate::LogNormal).
 #[derive(Debug, Clone, Copy, PartialEq)]

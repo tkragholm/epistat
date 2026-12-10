@@ -243,9 +243,9 @@ use epistat_core::{
 };
 use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_inference::{ClusterRule, Influence};
+use epistat_kernels::math;
 use epistat_linalg::design::Terms;
 use epistat_linalg::{Mat, MatRef};
-use epistat_simd::math;
 use epistat_stats::weighted::ProbabilityBounds;
 
 use crate::aipw::{AipwInput, GlmInput, Variance, fit_and_predict_data, fitted_mean};

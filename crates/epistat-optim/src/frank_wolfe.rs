@@ -39,7 +39,7 @@
 //!
 //! Every sum over rows or columns (the dot products of the gradient, the
 //! norms, the objective) runs over eight fixed lanes in a fixed order, the
-//! sums of `epistat_simd::lanes`, so that it vectorises and has the same bits
+//! sums of `epistat_kernels::lanes`, so that it vectorises and has the same bits
 //! on every target and thread count. The dot products of the gradient,
 //! $A^\top r$, are formed four columns per pass over $r$ with the instruction
 //! set of the CPU chosen at run time.
@@ -111,7 +111,7 @@
 //!    `fw.step` and `sc.weight.fw`.
 
 use epistat_core::{Diagnostics, FitError, FitPolicy, check};
-use epistat_simd::lanes;
+use epistat_kernels::lanes;
 
 use crate::Termination;
 use crate::error::{Error, domain};
@@ -334,7 +334,7 @@ impl<'a> SimplexLeastSquares<'a> {
 
     /// Brings $h$ to the state's $x$: the last step's update when the
     /// vertex's $c_i$ is kept or can be, otherwise $h$ formed again from
-    /// $A x$, each $a_j^\top r$ the lane dot of `epistat_simd::lanes`.
+    /// $A x$, each $a_j^\top r$ the lane dot of `epistat_kernels::lanes`.
     fn carry(&self, state: &mut FrankWolfeState) {
         let FrankWolfeState {
             ax,

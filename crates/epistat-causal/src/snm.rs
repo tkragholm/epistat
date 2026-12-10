@@ -212,9 +212,9 @@ use epistat_core::{
     Estimator, FitError, FitPolicy, Glance, Level, Missing, Table, Tidy, VarianceKind, Weights,
 };
 use epistat_glm::{Family, Link};
+use epistat_kernels::math::{exp, expit, ln};
 use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{Attempt, Mat, MatRef, Method, inverse};
-use epistat_simd::math::{exp, expit, ln};
 use epistat_stats::sum::Compensated;
 
 use crate::balancing::WeightVariance;

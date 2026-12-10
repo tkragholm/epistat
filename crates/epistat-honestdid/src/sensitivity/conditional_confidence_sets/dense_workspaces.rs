@@ -225,8 +225,8 @@ impl<'a> DualMaxLpWorkspace<'a> {
         // Under the CPU's instruction set, where `mul_add` is one fused
         // instruction rather than a call into the C library.
         let f_scratch = &mut self.f_scratch;
-        epistat_simd::run(
-            epistat_simd::level(),
+        epistat_kernels::run(
+            epistat_kernels::level(),
             #[inline(always)]
             || {
                 for ((f_value, s_value), sigma_gamma_value) in

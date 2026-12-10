@@ -156,7 +156,7 @@
 )]
 
 use epistat_core::InputError;
-use epistat_simd::math;
+use epistat_kernels::math;
 
 /// The link between the mean and the linear predictor.
 #[non_exhaustive]
@@ -256,7 +256,7 @@ impl Link {
 
     /// [`Link::inverse_and_derivative`] of every value of `eta`, into `mu`
     /// and `slope`, with the exponentials of the log and logit links formed
-    /// by the vector forms of `epistat_simd::math`. The values have the bits
+    /// by the vector forms of `epistat_kernels::math`. The values have the bits
     /// of the function of one value.
     ///
     /// # Panics
@@ -307,7 +307,7 @@ impl Link {
     }
 
     /// [`Link::inverse_and_derivative`] of the log and logit links from
-    /// $e^{\eta}$, `exp` from `epistat_simd::math`; the other links compute
+    /// $e^{\eta}$, `exp` from `epistat_kernels::math`; the other links compute
     /// their own.
     #[inline]
     pub(crate) fn inverse_and_derivative_from(self, eta: f64, exp: f64) -> (f64, f64) {

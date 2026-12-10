@@ -34,7 +34,7 @@
 //! Over all tiles, entry $(i, j)$ thus has $l_{i0} l_{j0}$, $l_{i1} l_{j1}$,
 //! and so on subtracted from $a_{ij}$ in increasing $k$, the sequence of operations of
 //! [`cholesky_lower`], so the two factors are equal bit for bit. Steps 2 and
-//! 3 are the kernels of `epistat_simd::tiles`, compiled for each instruction
+//! 3 are the kernels of `epistat_kernels::tiles`, compiled for each instruction
 //! set and run with the best one the CPU has: step 2 solves four rows at
 //! once, one per vector lane, and step 3, which is where the time goes, works
 //! on register blocks of 4 by 8 entries at AVX2 and 4 by 4 below it, with
@@ -49,7 +49,7 @@
 //! 1. Golub GH, Van Loan CF. Matrix Computations. 4th ed. Baltimore: Johns
 //!    Hopkins University Press; 2013. Section 4.2.
 
-use epistat_simd::tiles::{BLOCK, TILE, solve_panel, update_trailing};
+use epistat_kernels::tiles::{BLOCK, TILE, solve_panel, update_trailing};
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 

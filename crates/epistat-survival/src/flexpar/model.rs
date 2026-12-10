@@ -10,7 +10,7 @@ use super::link;
 use crate::cox::moments::Gathered;
 use crate::ldl;
 use crate::par;
-use epistat_simd::math;
+use epistat_kernels::math;
 
 const BLOCK: usize = 1024;
 const WAVE: usize = 64;
@@ -180,7 +180,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 
 /// The rank-one terms $\text{coefficient}\cdot v v^\top$ of the information that have not yet
 /// been added to its lower triangle, at most [`PENDING`] of them, added as one
-/// run by [`epistat_simd::rank_one`] in the order they came.
+/// run by [`epistat_kernels::rank_one`] in the order they came.
 ///
 /// A row of the run with $\text{coefficient}\cdot v_i = 0$ adds exact zeros to row `i` of
 /// the triangle, as `v` is finite. The triangle starts at `+0.0`, and a sum
@@ -243,7 +243,7 @@ impl Model<'_> {
     /// The terms of rows `range` at `theta` in `block`, as [`Block`]
     /// describes. The logarithms of the times and the exponentials,
     /// logarithms and logistic functions of the linear predictors are formed
-    /// over the rows of the block at once, by [`epistat_simd::math`] except on
+    /// over the rows of the block at once, by [`epistat_kernels::math`] except on
     /// the probit scale, whose normal tail has no vector form.
     #[expect(
         clippy::too_many_lines,

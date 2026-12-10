@@ -58,7 +58,7 @@
 //! a small `tol` the two agree to the rounding of the sums.
 //!
 //! The terms of a sum are formed with the slice `exp` of
-//! `epistat_simd::math` and added over the fixed lanes of
+//! `epistat_kernels::math` and added over the fixed lanes of
 //! [`crate::sum::lanes`], so the results do not depend on the number of
 //! threads.
 //!
@@ -104,8 +104,8 @@
 //!    2005. Section 3.4.
 
 use epistat_core::{InputError, check};
+use epistat_kernels::math;
 use epistat_optim::root::Bisection;
-use epistat_simd::math;
 
 use crate::Error;
 use crate::moments::{Divisor, mean_sd};

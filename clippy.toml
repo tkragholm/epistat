@@ -11,7 +11,7 @@
 #
 # fearless_simd's operations whose result depends on the instruction set its
 # dispatch chooses. A kernel gives the same bits at every level, so it uses
-# the precise forms. Kernels live in epistat-simd and use vector types of a
+# the precise forms. Kernels live in epistat-kernels and use vector types of a
 # fixed width, such as f64x8, never the native width `S::f64s`, which clippy
 # cannot name; the tests at every level catch a native width.
 disallowed-methods = [

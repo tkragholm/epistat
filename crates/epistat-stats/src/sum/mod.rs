@@ -264,8 +264,8 @@ fn compensated_body(values: &[f64]) -> f64 {
 /// depend on the CPU.
 #[must_use]
 pub fn compensated_lanes(values: &[f64]) -> f64 {
-    epistat_simd::run(
-        epistat_simd::level(),
+    epistat_kernels::run(
+        epistat_kernels::level(),
         #[inline(always)]
         || compensated_body(values),
     )
@@ -1175,8 +1175,8 @@ mod tests {
                 terms[n - 1] = f64::INFINITY;
             }
             let want = lanes_reference(&terms).to_bits();
-            let got = epistat_simd::same_at_every_level(|level| {
-                epistat_simd::run(level, || compensated_body(&terms)).to_bits()
+            let got = epistat_kernels::same_at_every_level(|level| {
+                epistat_kernels::run(level, || compensated_body(&terms)).to_bits()
             });
             assert_eq!(got, want, "n = {n}");
             assert_eq!(compensated_lanes(&terms).to_bits(), want);

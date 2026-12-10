@@ -123,8 +123,8 @@ use crate::utils::{add_ridge_to_diagonal, exp_clamped_in_place, inverse_logit_in
 use crate::{Tweedie, TwoPart};
 use epistat_glm::fit::{coefficient_change, falls_short, kept_columns, promised_decrease};
 use epistat_glm::{Family, Link};
+use epistat_kernels::math;
 use epistat_linalg::{Attempt, Factor, Method};
-use epistat_simd::math;
 
 /// The most columns a compact design holds: a row's list stores column numbers in a byte.
 pub const MAX_COLUMNS: usize = 255;

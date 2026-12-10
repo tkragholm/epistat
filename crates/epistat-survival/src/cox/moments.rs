@@ -2,7 +2,7 @@
 //! them.
 //!
 //! The sums $\sum c x$ and the lower triangle of $\sum c x x^\top$ over a run of
-//! rows are added by [`epistat_simd::rank_one`], which holds the triangle in
+//! rows are added by [`epistat_kernels::rank_one`], which holds the triangle in
 //! vector registers for the whole run and adds each row's terms in row order,
 //! with no fused multiply-add. A run of consecutive rows is added in place;
 //! rows at scattered positions are first copied into a [`Gathered`] run. The
@@ -13,7 +13,7 @@
 /// each row `i` of the row-major `x`, which has `p` columns and one row per
 /// entry of `c`, in row order.
 pub(crate) fn add_rows(p: usize, x: &[f64], c: &[f64], m1: &mut [f64], m2: &mut [f64]) {
-    epistat_simd::rank_one::add_rows(p, x, c, m1, m2);
+    epistat_kernels::rank_one::add_rows(p, x, c, m1, m2);
 }
 
 /// Rows from scattered positions, copied one after another with their

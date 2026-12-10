@@ -14,7 +14,7 @@
 //! that a uniform of exactly 0 does not give an infinite radius. The sine of
 //! the same angle is an independent standard normal, which
 //! [`Stream::fill_normals`] uses for every second value of a slice. The cosine
-//! and sine are those of `epistat_simd::math::sin_cos_turns` at $u_2$, the
+//! and sine are those of `epistat_kernels::math::sin_cos_turns` at $u_2$, the
 //! angle in turns, so $2 \pi u_2$ is not rounded before them, and
 //! [`Stream::fill_normals`] forms the logarithms, sines and cosines of a run
 //! of pairs at a time.
@@ -74,7 +74,7 @@
 //! # Reproducibility
 //!
 //! The uniforms are exact (see the crate documentation). The logarithms,
-//! sines and cosines are those of `epistat_simd::math`, which give the same
+//! sines and cosines are those of `epistat_kernels::math`, which give the same
 //! bits on every platform and at every instruction set, and `sqrt` is
 //! correctly rounded, so the normal draws are the same everywhere. The gamma
 //! draws of a shape below 1, and the chi-square, Beta and Wishart draws that
@@ -93,7 +93,7 @@
 //!    1997. Section 3.4.1, exercise 22 (binomial variates by Beta splitting).
 
 use epistat_core::{Covariance, InputError, check};
-use epistat_simd::math;
+use epistat_kernels::math;
 
 use crate::{Error, Stream};
 

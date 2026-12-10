@@ -1,4 +1,4 @@
-# epistat-simd
+# epistat-kernels
 
 Vector kernels for the epistat crates: sums and dot products over eight
 fixed lanes, searches for the first value that fails a test, sign-flip sums
@@ -18,8 +18,8 @@ on every platform, which the C library's do not.
 ```rust
 let x = [0.5_f64, 1.5, -2.0, 4.0];
 let y = [1.0_f64, 2.0, 3.0, 4.0];
-assert_eq!(epistat_simd::lanes::dot(&x, &y), 13.5);
-assert_eq!(epistat_simd::finite::first_non_finite(&[1.0, f64::NAN]), Some(1));
+assert_eq!(epistat_kernels::lanes::dot(&x, &y), 13.5);
+assert_eq!(epistat_kernels::finite::first_non_finite(&[1.0, f64::NAN]), Some(1));
 ```
 
 The crates use these kernels through their own functions, such as

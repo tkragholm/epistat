@@ -15,8 +15,8 @@ use crate::error::{Error, Result};
 use crate::ldl;
 use crate::par;
 use crate::surv::SurvData;
+use epistat_kernels::math;
 use epistat_linalg::MatRef;
-use epistat_simd::math;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;

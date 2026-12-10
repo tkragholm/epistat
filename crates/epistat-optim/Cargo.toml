@@ -26,13 +26,13 @@ serde = ["dep:serde", "epistat-core/serde", "epistat-rng/serde"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.5.0" }
+epistat-kernels = { path = "../epistat-kernels", version = "0.5.0" }
 epistat-rng = { path = "../epistat-rng", version = "0.5.0" }
-epistat-simd = { path = "../epistat-simd", version = "0.5.0" }
 rayon = { version = "1.10", optional = true }
 serde = { version = "1.0.200", features = ["derive"], optional = true }
 
 [dev-dependencies]
-epistat-simd = { path = "../epistat-simd", features = ["test-levels"] }
+epistat-kernels = { path = "../epistat-kernels", features = ["test-levels"] }
 epistat-testkit = { path = "../epistat-testkit" }
 
 [lints]

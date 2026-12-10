@@ -96,8 +96,8 @@ use epistat_core::{
     Acceptances, CaseWeights, Diagnostics, Estimand, Estimator, FitError, FitPolicy, Fitted,
     Glance, Level, Missing, Table, Weights,
 };
+use epistat_kernels::math;
 use epistat_linalg::design::{Intercept, Terms};
-use epistat_simd::math;
 
 use epistat_core::check;
 

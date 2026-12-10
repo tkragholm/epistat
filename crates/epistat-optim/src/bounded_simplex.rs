@@ -1265,9 +1265,9 @@ impl BoundedSimplex {
             })
         };
         let blocked = n / 4 * 4;
-        let level = epistat_simd::level();
+        let level = epistat_kernels::level();
         let mut out = chunked(n, |start, end| {
-            epistat_simd::run(
+            epistat_kernels::run(
                 level,
                 #[inline(always)]
                 || {
@@ -1637,8 +1637,8 @@ mod tests {
             let x: Vec<f64> = (0..m).map(|i| value(i, 2)).collect();
             let y: Vec<f64> = (0..m).map(|i| value(i, 3)).collect();
             let want = (one(&block, &x), one(&block, &y));
-            let got = epistat_simd::same_at_every_level(|level| {
-                epistat_simd::run(level, || block_dots(&block, &x, &y))
+            let got = epistat_kernels::same_at_every_level(|level| {
+                epistat_kernels::run(level, || block_dots(&block, &x, &y))
             });
             assert_eq!(got.0.map(f64::to_bits), want.0.map(f64::to_bits));
             assert_eq!(got.1.map(f64::to_bits), want.1.map(f64::to_bits));

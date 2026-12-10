@@ -33,10 +33,10 @@ epistat-core = { path = "../epistat-core", version = "0.5.0" }
 # until epistat has its own cone solver.
 clarabel = "0.11.1"
 epistat-inference = { path = "../epistat-inference", version = "0.5.0", default-features = false }
+epistat-kernels = { path = "../epistat-kernels", version = "0.5.0" }
 epistat-linalg = { path = "../epistat-linalg", version = "0.5.0", default-features = false }
 epistat-optim = { path = "../epistat-optim", version = "0.5.0" }
 epistat-rng = { path = "../epistat-rng", version = "0.5.0" }
-epistat-simd = { path = "../epistat-simd", version = "0.5.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.5.0" }
 rayon = "1.11.0"
 serde = { version = "1.0.200", features = ["derive"], optional = true }
@@ -48,8 +48,8 @@ epistat-did = { path = "../epistat-did", default-features = false }
 epistat-inference = { path = "../epistat-inference", default-features = false }
 epistat-linalg = { path = "../epistat-linalg", default-features = false }
 # The unit tests draw their data through rand on an epistat-rng stream.
+epistat-kernels = { path = "../epistat-kernels", features = ["test-levels"] }
 epistat-rng = { path = "../epistat-rng", features = ["rand"] }
-epistat-simd = { path = "../epistat-simd", features = ["test-levels"] }
 epistat-testkit = { path = "../epistat-testkit" }
 criterion = { version = "0.8.2", default-features = false }
 proptest = "1.6.0"

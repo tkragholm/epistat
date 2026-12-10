@@ -115,9 +115,9 @@ use epistat_core::{
 };
 use epistat_glm::engine::MultinomData;
 use epistat_glm::{Family, Glm, Link, Multinom};
+use epistat_kernels::math;
 use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{Mat, MatRef};
-use epistat_simd::math;
 use epistat_stats::sum::Compensated;
 
 use crate::balancing::{

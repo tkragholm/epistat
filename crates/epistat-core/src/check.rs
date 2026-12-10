@@ -442,7 +442,7 @@ pub const fn non_empty(what: &'static str, len: usize) -> Result<(), InputError>
 ///
 /// [`InputError::NotFinite`] at the first NaN or infinity.
 pub fn finite(what: &'static str, values: &[f64]) -> Result<(), InputError> {
-    match epistat_simd::finite::first_non_finite(values) {
+    match epistat_kernels::finite::first_non_finite(values) {
         Some(row) => Err(InputError::NotFinite {
             what,
             row,
@@ -458,7 +458,7 @@ pub fn finite(what: &'static str, values: &[f64]) -> Result<(), InputError> {
 ///
 /// [`InputError::NotFinite`] at the first NaN or infinity, naming the column.
 pub fn finite_column(what: &'static str, column: usize, values: &[f64]) -> Result<(), InputError> {
-    match epistat_simd::finite::first_non_finite(values) {
+    match epistat_kernels::finite::first_non_finite(values) {
         Some(row) => Err(InputError::NotFinite {
             what,
             row,
@@ -503,7 +503,8 @@ fn weights_in(
         clippy::needless_bitwise_bool,
         reason = "both tests are evaluated, so a chunk of values is tested without a branch"
     )]
-    let Some(row) = epistat_simd::finite::first_failing(values, |w| allowed(w) & (w * 0.0 == 0.0))
+    let Some(row) =
+        epistat_kernels::finite::first_failing(values, |w| allowed(w) & (w * 0.0 == 0.0))
     else {
         return Ok(());
     };

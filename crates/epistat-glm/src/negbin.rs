@@ -94,7 +94,7 @@
 //! which keeps the relative error of the score at about $\theta \epsilon$.
 //! The score, the information and the log likelihood are sums over fixed
 //! blocks of 4,096 rows, formed in parallel and added in block order, with
-//! `ln1p` and `ln` from `epistat_simd::math` over each block. When the
+//! `ln1p` and `ln` from `epistat_kernels::math` over each block. When the
 //! likelihood increases in $\theta$ up to $10^7$, the data are not
 //! overdispersed, the estimate is not finite, and the fit is the Poisson fit
 //! with [`NegBinFit::poisson_limit`] true and no $\theta$, where R warns of an
@@ -456,7 +456,7 @@ fn block_sums<const K: usize>(n: usize, f: impl Fn(Range<usize>) -> [f64; K] + S
 /// $\log(1 + \mu_i/\theta)$ for the rows of a block.
 fn ln_1p_ratios(theta: f64, mu: &[f64]) -> Vec<f64> {
     let mut ratios: Vec<f64> = mu.iter().map(|m| m / theta).collect();
-    epistat_simd::math::ln_1p_in_place(&mut ratios);
+    epistat_kernels::math::ln_1p_in_place(&mut ratios);
     ratios
 }
 
@@ -466,7 +466,7 @@ fn log_likelihood(theta: f64, y: &[f64], mu: &[f64], w: &[f64]) -> f64 {
         let (y, mu, w) = (&y[rows.clone()], &mu[rows.clone()], &w[rows]);
         let ln_1p = ln_1p_ratios(theta, mu);
         let mut ln_share: Vec<f64> = mu.iter().map(|m| m / (theta + m)).collect();
-        epistat_simd::math::ln_in_place(&mut ln_share);
+        epistat_kernels::math::ln_in_place(&mut ln_share);
         let mut total = 0.0;
         for i in 0..y.len() {
             if w[i] == 0.0 {

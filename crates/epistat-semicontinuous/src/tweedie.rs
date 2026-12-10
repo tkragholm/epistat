@@ -151,8 +151,8 @@ use epistat_core::{
     Acceptances, Coefficients, Covariance, Diagnostics, EffectScale, Fitted, Glance, Level, Table,
     Tidy, VarianceKind,
 };
+use epistat_kernels::math;
 use epistat_linalg::{Attempt, Method, Ridge};
-use epistat_simd::math;
 
 pub(crate) const LINEAR_PREDICTOR_CLIP: f64 = 30.0;
 

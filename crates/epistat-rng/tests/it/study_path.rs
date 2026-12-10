@@ -11,7 +11,7 @@
 //! them and, when `EPISTAT_HASH_OUT` is set, appends them to that file. Print
 //! them with `STUDY_PATH_PRINT=1 cargo test --test it study_path:: -- --nocapture`.
 //! The normal and Dirichlet draws take their logarithms, sines and cosines
-//! from `epistat_simd::math`, which gives the same bits on every platform, so
+//! from `epistat_kernels::math`, which gives the same bits on every platform, so
 //! their hashes, recorded on x86-64 Linux, do not depend on the platform; the
 //! others were recorded on aarch64 macOS.
 

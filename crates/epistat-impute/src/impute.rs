@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 
 use epistat_core::Seed;
+use epistat_kernels::math;
 use epistat_rng::{Stream, replicate_seed, splitmix64};
-use epistat_simd::math;
 use rayon::prelude::*;
 
 use crate::data::{Column, Incomplete};

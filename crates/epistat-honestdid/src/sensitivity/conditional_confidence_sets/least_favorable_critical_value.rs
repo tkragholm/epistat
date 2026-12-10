@@ -184,7 +184,7 @@ pub(in crate::sensitivity) fn least_favorable_cv_of_vertices(
     normals: &NormalDraws,
 ) -> Vec<Result<f64, EngineError>> {
     simulate_vertices(
-        epistat_simd::level(),
+        epistat_kernels::level(),
         pairs,
         targets,
         sigma,
@@ -195,7 +195,7 @@ pub(in crate::sensitivity) fn least_favorable_cv_of_vertices(
 }
 
 fn simulate_vertices(
-    level: epistat_simd::Level,
+    level: epistat_kernels::Level,
     pairs: &[Vertex],
     targets: &[&[Vertex; 2]],
     sigma: &[Vec<f64>],
@@ -231,7 +231,7 @@ fn simulate_vertices(
         .collect::<Result<Vec<_>, _>>()?;
     for (index, block) in normals.blocks.chunks_exact(dim).enumerate() {
         let used = LANES.min(normals.sims - index * LANES);
-        epistat_simd::run(
+        epistat_kernels::run(
             level,
             #[inline(always)]
             || {
@@ -424,7 +424,7 @@ mod tests {
         };
         let targets = [[target(0), target(1)], [target(1), target(0)]];
         let normals = NormalDraws::new(dim, 777, 4);
-        let values = epistat_simd::same_at_every_level(|level| {
+        let values = epistat_kernels::same_at_every_level(|level| {
             simulate_vertices(level, &pairs, &targets.each_ref(), &sigma, 0.05, &normals)
                 .expect("positive definite")
                 .into_iter()

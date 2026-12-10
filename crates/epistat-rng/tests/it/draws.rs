@@ -3,8 +3,8 @@
 //! consumers hold.
 
 use epistat_core::{Classify, Concept, ErrorKind, InputError, Seed};
+use epistat_kernels::math;
 use epistat_rng::{Covariance, Error, Stream, dirichlet_scale, dirichlet_weights};
-use epistat_simd::math;
 use epistat_testkit::assert_within_standard_errors;
 
 const DRAWS: usize = 200_000;
@@ -256,7 +256,7 @@ fn a_refusal_names_the_parameter_and_is_an_input_error() {
 // The copies below are the consumers' functions as they are written there.
 
 /// The Box-Muller draw one value at a time, on the scalar forms of
-/// `epistat_simd::math`.
+/// `epistat_kernels::math`.
 fn box_muller(rng: &mut Stream) -> (f64, f64) {
     let u1 = rng.uniform().max(f64::MIN_POSITIVE);
     let u2 = rng.uniform();

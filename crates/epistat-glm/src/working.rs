@@ -11,10 +11,10 @@
 //! alone, by the operations of the family and the link, so it does not depend
 //! on how the rows are split into blocks. The exponentials of the link and the
 //! logarithms of the deviance are formed a run of rows at a time by the vector
-//! forms of `epistat_simd::math`, which give the bits of the forms of one value
+//! forms of `epistat_kernels::math`, which give the bits of the forms of one value
 //! that [`Link`] and [`Family`] use.
 
-use epistat_simd::math;
+use epistat_kernels::math;
 use rayon::prelude::*;
 
 use crate::columns::rows::CHUNK;

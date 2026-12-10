@@ -382,7 +382,7 @@ impl Layout {
             })
             .collect();
         let mut risk = vec![0.0; n];
-        epistat_simd::math::exp_into(&eta, &mut risk);
+        epistat_kernels::math::exp_into(&eta, &mut risk);
         for (r, &w) in risk.iter_mut().zip(&self.weight) {
             *r *= w;
             if !r.is_finite() {
@@ -849,7 +849,7 @@ impl Layout {
             .zip(&self.cluster)
             .map(|(&value, &c)| value + state.w[c as usize])
             .collect();
-        epistat_simd::math::exp_in_place(&mut exp_eta);
+        epistat_kernels::math::exp_in_place(&mut exp_eta);
         let mut q = vec![0.0; self.n_prefix()];
         let mut wk = vec![0.0; self.n_times];
         for j in 0..n {
@@ -880,9 +880,9 @@ impl Layout {
         let scale: f64 = wk.iter().map(|&d| d * d.ln() - d).sum();
         let mut lambda = vec![0.0; self.g];
         let mut events = 0.0;
-        epistat_simd::math::exp_into(&eta0, &mut exp_eta);
+        epistat_kernels::math::exp_into(&eta0, &mut exp_eta);
         let mut ln_dh = vec![0.0; self.n_times];
-        epistat_simd::math::ln_into(&dh, &mut ln_dh);
+        epistat_kernels::math::ln_into(&dh, &mut ln_dh);
         for j in 0..n {
             let base = self.weight[j] * exp_eta[j];
             lambda[self.cluster[j] as usize] +=

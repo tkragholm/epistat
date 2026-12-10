@@ -105,7 +105,7 @@ impl Sweep {
             .map(|i| self.row(i).iter().zip(beta).map(|(x, b)| x * b).sum())
             .collect();
         let mut exp_eta = vec![0.0; n];
-        epistat_simd::math::exp_into(&eta, &mut exp_eta);
+        epistat_kernels::math::exp_into(&eta, &mut exp_eta);
         let mut risk = Vec::with_capacity(n);
         for (&w, &e) in self.weight.iter().zip(&exp_eta) {
             let weighted = w * e;

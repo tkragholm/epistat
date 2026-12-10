@@ -1,8 +1,8 @@
 //! The combination of the learners' cross-validated predictions.
 
 use epistat_core::CaseWeights;
+use epistat_kernels::math;
 use epistat_linalg::{Mat, MatRef};
-use epistat_simd::math;
 
 use crate::error::{Error, Model, Result, domain, domain_at};
 use crate::shared::{check_finite, check_len, compensated};

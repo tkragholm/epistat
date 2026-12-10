@@ -154,12 +154,12 @@ use epistat_core::{
 };
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, Link};
+use epistat_kernels::math;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_linalg::design::{Coding, Intercept, Terms};
 use epistat_linalg::small::{cholesky_inverse, cholesky_solve};
 use epistat_linalg::{Mat, MatRef, matvec_into, xtv};
 use epistat_optim::bfgs::Bfgs;
-use epistat_simd::math;
 use epistat_stats::dist::gamma::ln_gamma;
 use rayon::prelude::*;
 

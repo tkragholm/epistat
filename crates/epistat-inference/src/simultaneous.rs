@@ -93,10 +93,10 @@
 //!    periods. J Econom. 2021;225(2):200-30.
 
 use epistat_core::{Bootstrap, InputError, Level};
+use epistat_kernels::signs::signed_dot;
 use epistat_linalg::MatRef;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower_in_place};
 use epistat_rng::{Stream, replicate_seed};
-use epistat_simd::signs::signed_dot;
 use epistat_stats::dist::normal;
 use epistat_stats::quantile;
 use epistat_stats::sum::lanes;
@@ -755,7 +755,7 @@ mod tests {
     /// Box-Muller pairs by hand: the cosine, then the sine, of one transform,
     /// and an odd last entry takes the cosine of its own.
     fn reference_normals(stream: &mut Stream, out: &mut [f64]) {
-        use epistat_simd::math;
+        use epistat_kernels::math;
         let transform = |stream: &mut Stream| {
             let u1 = stream.uniform().max(f64::MIN_POSITIVE);
             let u2 = stream.uniform();

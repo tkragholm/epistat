@@ -21,7 +21,7 @@ rustdoc-args = ["--cfg", "docsrs", "--html-in-header", "katex-header.html"]
 serde = ["dep:serde"]
 
 [dependencies]
-epistat-simd = { path = "../epistat-simd", version = "0.5.0" }
+epistat-kernels = { path = "../epistat-kernels", version = "0.5.0" }
 serde = { version = "1.0.200", features = ["derive"], optional = true }
 
 [dev-dependencies]

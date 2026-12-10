@@ -1,5 +1,5 @@
 [package]
-name = "epistat-simd"
+name = "epistat-kernels"
 description = "Vector kernels for the epistat crates, chosen for the CPU at run time, with the same bits at every instruction set"
 keywords = ["simd", "statistics", "reproducible", "summation"]
 categories = ["mathematics", "science"]

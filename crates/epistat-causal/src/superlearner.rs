@@ -127,8 +127,8 @@ use std::fmt;
 
 use epistat_core::{CaseWeights, Matrix};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::{Mat, MatRef};
-use epistat_simd::math;
 use rayon::prelude::*;
 
 use crate::error::{Error, Model, Result, domain_at};

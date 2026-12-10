@@ -698,8 +698,8 @@ impl SmoothnessTest<'_> {
         let (s_full, sigma_gamma_full) = (&mut self.s_full, &self.sigma_gamma_full);
         // Under the CPU's instruction set, where `mul_add` is one fused
         // instruction rather than a call into the C library.
-        epistat_simd::run(
-            epistat_simd::level(),
+        epistat_kernels::run(
+            epistat_kernels::level(),
             #[inline(always)]
             || {
                 for ((out, &sigma_gamma), &y) in s_full.iter_mut().zip(sigma_gamma_full).zip(y_full)

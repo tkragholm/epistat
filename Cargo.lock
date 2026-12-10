@@ -606,11 +606,11 @@ dependencies = [
  "epistat-core",
  "epistat-glm",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-mixed",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",
@@ -622,7 +622,7 @@ dependencies = [
 name = "epistat-core"
 version = "0.5.0"
 dependencies = [
- "epistat-simd",
+ "epistat-kernels",
  "epistat-testkit",
  "serde",
  "serde_json",
@@ -674,10 +674,10 @@ version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",
@@ -694,10 +694,10 @@ dependencies = [
  "epistat-core",
  "epistat-did",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "proptest",
@@ -716,9 +716,9 @@ dependencies = [
  "epistat-core",
  "epistat-glm",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-rng",
- "epistat-simd",
  "epistat-survival",
  "epistat-testkit",
  "rayon",
@@ -733,9 +733,9 @@ version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-epi",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",
@@ -745,12 +745,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "epistat-kernels"
+version = "0.5.0"
+dependencies = [
+ "fearless_simd",
+]
+
+[[package]]
 name = "epistat-linalg"
 version = "0.5.0"
 dependencies = [
  "dyn-stack",
  "epistat-core",
- "epistat-simd",
+ "epistat-kernels",
  "epistat-stats",
  "epistat-testkit",
  "faer",
@@ -796,9 +803,9 @@ version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-glm",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
- "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",
@@ -812,8 +819,8 @@ name = "epistat-optim"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-rng",
- "epistat-simd",
  "epistat-testkit",
  "rayon",
  "serde",
@@ -837,7 +844,7 @@ name = "epistat-rng"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
- "epistat-simd",
+ "epistat-kernels",
  "epistat-testkit",
  "rand_core 0.10.1",
  "serde",
@@ -852,9 +859,9 @@ dependencies = [
  "epistat-core",
  "epistat-glm",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",
@@ -869,9 +876,9 @@ name = "epistat-sequences"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",
@@ -880,19 +887,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "epistat-simd"
-version = "0.5.0"
-dependencies = [
- "fearless_simd",
-]
-
-[[package]]
 name = "epistat-stats"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-optim",
- "epistat-simd",
  "epistat-testkit",
  "rayon",
  "serde",
@@ -908,10 +908,10 @@ dependencies = [
  "epistat-epi",
  "epistat-glm",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
- "epistat-simd",
  "epistat-stats",
  "epistat-testkit",
  "rayon",

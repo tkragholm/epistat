@@ -116,7 +116,7 @@ const FAER_PRODUCT_FROM: usize = 16;
 /// `L z` in place for each vector of `L.nrows()` values in `vectors`, which
 /// holds them one after another. Below dimension 16 entry `r` is the fused
 /// chain `fma(L[r][r], z[r], ... fma(L[r][0], z[0], 0))` over the columns in
-/// order, eight vectors at a time ([`epistat_simd::triangular`]); from 16 it is
+/// order, eight vectors at a time ([`epistat_kernels::triangular`]); from 16 it is
 /// faer's product, one vector at a time.
 pub(super) fn lower_times_each(lower: &Mat<f64>, vectors: &mut [f64]) {
     let dim = lower.nrows();
@@ -125,7 +125,7 @@ pub(super) fn lower_times_each(lower: &Mat<f64>, vectors: &mut [f64]) {
         let by_row: Vec<f64> = (0..dim * dim)
             .map(|at| lower[(at / dim, at % dim)])
             .collect();
-        epistat_simd::triangular::lower_times(&by_row, dim, vectors);
+        epistat_kernels::triangular::lower_times(&by_row, dim, vectors);
         return;
     }
     let mut out = vec![0.0; dim];

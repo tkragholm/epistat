@@ -1373,7 +1373,7 @@ impl Model {
                 }
                 *eta = value;
             }
-            epistat_simd::math::exp_into(eta, risk);
+            epistat_kernels::math::exp_into(eta, risk);
             for (risk, &w) in risk.iter_mut().zip(&stratum.weight[at..]) {
                 *risk *= w;
                 if !risk.is_finite() {

@@ -174,7 +174,7 @@ use crate::error::{Error, Result};
 use crate::fitted::Naming;
 use crate::ldl;
 use crate::par::ordered_reduce;
-use epistat_simd::math;
+use epistat_kernels::math;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
@@ -681,7 +681,7 @@ fn sums_at(
             weight.push(n_i * (eta[r - a] / total));
             centred.extend(cols.iter().zip(&xbar).map(|(&c, &m)| x[(r, c)] - m));
         }
-        epistat_simd::rank_one::add_rows(p, &centred, &weight, &mut [], &mut sums.info);
+        epistat_kernels::rank_one::add_rows(p, &centred, &weight, &mut [], &mut sums.info);
         person_score.fill(0.0);
         for (r, row) in (a..b).zip(centred.chunks_exact(p.max(1))) {
             for (score, &d) in person_score.iter_mut().zip(row) {

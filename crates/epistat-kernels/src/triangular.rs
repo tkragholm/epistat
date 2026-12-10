@@ -36,7 +36,7 @@ const LANES: usize = 8;
 /// and `dim` columns, in the order of the [module](self).
 ///
 /// ```
-/// use epistat_simd::triangular::lower_times;
+/// use epistat_kernels::triangular::lower_times;
 ///
 /// let lower = [2.0, 0.0, 1.0, 3.0];
 /// let mut vectors = [1.0, 1.0, 0.5, -1.0];

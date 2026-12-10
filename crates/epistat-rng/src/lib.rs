@@ -93,7 +93,7 @@
 //!   It carries the bias of `below`.
 //! - [`Stream::exp1`] is $-\log(1 - u)$ for the next uniform $u$, and
 //!   [`dirichlet_weights`] scales $n$ such variates to sum to $n$. The
-//!   logarithm is `epistat_simd::math::ln`, which gives the same bits on every
+//!   logarithm is `epistat_kernels::math::ln`, which gives the same bits on every
 //!   platform; a C library's `log`, such as the one Python's `math.log` calls,
 //!   can differ from it in the last bit.
 //! - [`rademacher_sum`] takes the signs of 64 values from each output, lowest
@@ -104,7 +104,7 @@
 //!
 //! Normal, gamma, chi-square, Beta, Wishart and inverse Wishart draws, and
 //! a sign fill, are on [`Stream`] and described in the `draws` module. They
-//! too take their logarithms, sines and cosines from `epistat_simd::math`.
+//! too take their logarithms, sines and cosines from `epistat_kernels::math`.
 //!
 //! [`Folds`] deals rows, or whole clusters, to the folds of
 //! cross-validation or cross-fitting, stratum by stratum, from one stream;
@@ -162,7 +162,7 @@ mod error;
 pub mod folds;
 
 use epistat_core::Bootstrap;
-use epistat_simd::math;
+use epistat_kernels::math;
 pub use error::Error;
 pub use folds::{FoldAssignment, Folds};
 
@@ -460,9 +460,9 @@ pub fn rademacher_sum(values: &[f64], stream: &mut Stream) -> f64 {
 /// `streams[l]` where it leaves it, bit for bit: each lane adds the same
 /// values in the same order, and a clear sign bit flips the sign of the value,
 /// which is what negation does. The lanes are those of
-/// `epistat_simd::signs::lane_sums`, run with the CPU's vector instructions.
+/// `epistat_kernels::signs::lane_sums`, run with the CPU's vector instructions.
 pub fn rademacher_sums<const L: usize>(values: &[f64], streams: &mut [Stream; L]) -> [f64; L] {
-    epistat_simd::signs::lane_sums(
+    epistat_kernels::signs::lane_sums(
         values,
         #[inline(always)]
         || std::array::from_fn(|lane| streams[lane].next_u64()),

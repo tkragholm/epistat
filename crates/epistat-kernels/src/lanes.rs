@@ -234,7 +234,7 @@ pub fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// pass over `x`, and the level is chosen once for the whole product.
 ///
 /// ```
-/// use epistat_simd::lanes::column_dots;
+/// use epistat_kernels::lanes::column_dots;
 ///
 /// // Two columns of three rows.
 /// let a = [1.0, 2.0, 3.0, 0.5, 0.0, -1.0];

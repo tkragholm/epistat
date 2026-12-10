@@ -32,10 +32,10 @@ serde = ["dep:serde", "epistat-core/serde", "epistat-linalg/serde", "epistat-glm
 epistat-core = { path = "../epistat-core", version = "0.5.0" }
 epistat-glm = { path = "../epistat-glm", version = "0.5.0", default-features = false }
 epistat-inference = { path = "../epistat-inference", version = "0.5.0", default-features = false }
+epistat-kernels = { path = "../epistat-kernels", version = "0.5.0" }
 epistat-linalg = { path = "../epistat-linalg", version = "0.5.0", default-features = false }
 epistat-optim = { path = "../epistat-optim", version = "0.5.0" }
 epistat-rng = { path = "../epistat-rng", version = "0.5.0" }
-epistat-simd = { path = "../epistat-simd", version = "0.5.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.5.0" }
 rayon = "1.10"
 serde = { version = "1.0.200", features = ["derive"], optional = true }

@@ -31,17 +31,17 @@ serde = ["dep:serde", "epistat-core/serde"]
 
 [dependencies]
 epistat-core = { path = "../epistat-core", version = "0.5.0" }
+epistat-kernels = { path = "../epistat-kernels", version = "0.5.0" }
 epistat-linalg = { path = "../epistat-linalg", version = "0.5.0", default-features = false }
 epistat-rng = { path = "../epistat-rng", version = "0.5.0" }
-epistat-simd = { path = "../epistat-simd", version = "0.5.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.5.0" }
 rayon = "1.10"
 serde = { version = "1.0.200", features = ["derive"], optional = true }
 thiserror = "2"
 
 [dev-dependencies]
-epistat-simd = { path = "../epistat-simd", features = ["test-levels"] }
 epistat-epi = { path = "../epistat-epi" }
+epistat-kernels = { path = "../epistat-kernels", features = ["test-levels"] }
 epistat-testkit = { path = "../epistat-testkit" }
 serde = { version = "1.0.200", features = ["derive"] }
 # Parses floats to the nearest double, so the R reference is compared to the bit.

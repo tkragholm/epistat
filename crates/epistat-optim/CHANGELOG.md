@@ -41,7 +41,7 @@ Every solver now returns one error type with stable codes and refuses non-finite
 
 ### Changed
 
-- The bounded simplex reads each block of four columns of the pivot row once for both of its sums, and runs the scan with AVX2 where the CPU has it, through `epistat-simd`, on which the crate now depends. Results are unchanged.
+- The bounded simplex reads each block of four columns of the pivot row once for both of its sums, and runs the scan with AVX2 where the CPU has it, through `epistat-kernels`, on which the crate now depends. Results are unchanged.
 
 ### Deprecated
 

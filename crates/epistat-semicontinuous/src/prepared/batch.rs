@@ -38,8 +38,8 @@ use crate::two_part::TwoPartOptions;
 use crate::utils::add_ridge_to_diagonal;
 use epistat_glm::fit::{coefficient_change, falls_short, promised_decrease};
 use epistat_glm::{Family, Link};
+use epistat_kernels::math;
 use epistat_linalg::{Factor, Mat};
-use epistat_simd::math;
 use epistat_stats::sum::lanes;
 
 /// The weight columns that are fitted side by side.

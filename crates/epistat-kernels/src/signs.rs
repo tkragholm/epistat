@@ -49,7 +49,7 @@ fn lane_sums_body<const L: usize>(
 /// ```
 /// let values = [0.5, -1.0, 2.0];
 /// // Lane 0 has every sign +1, lane 1 every sign -1.
-/// let sums = epistat_simd::signs::lane_sums(&values, || [u64::MAX, 0]);
+/// let sums = epistat_kernels::signs::lane_sums(&values, || [u64::MAX, 0]);
 /// assert_eq!(sums, [1.5, -1.5]);
 /// ```
 #[inline]

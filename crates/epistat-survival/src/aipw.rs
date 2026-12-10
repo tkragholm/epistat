@@ -188,8 +188,8 @@ use epistat_core::Level;
 use epistat_core::{Covariance, Horizon, OpenProbability, Probability, PropensityRule};
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
+use epistat_kernels::math;
 use epistat_linalg::{Mat, MatRef};
-use epistat_simd::math;
 use epistat_stats::weighted::ProbabilityBounds;
 use rayon::prelude::*;
 

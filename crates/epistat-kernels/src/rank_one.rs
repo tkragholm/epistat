@@ -80,7 +80,7 @@ impl Run<'_> {
 /// has $p^2$ entries, row-major, or none to leave out the second.
 ///
 /// ```
-/// use epistat_simd::rank_one::add_rows;
+/// use epistat_kernels::rank_one::add_rows;
 ///
 /// let x = [1.0, 2.0, 3.0, 4.0];
 /// let (mut first, mut second) = (vec![0.0; 2], vec![0.0; 4]);

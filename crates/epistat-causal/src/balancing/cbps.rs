@@ -194,12 +194,12 @@
 //!    GMM estimators. J Bus Econ Stat. 1996;14(3):262-80.
 
 use epistat_glm::{Family, Glm, Link};
+use epistat_kernels::math;
 use epistat_linalg::{
     Attempt, Mat, MatRef, Method, Regularisation, cholesky_factor, design::independent_columns,
     inverse, matvec_into, solve, weighted_gram, xtv,
 };
 use epistat_optim::bfgs::Bfgs;
-use epistat_simd::math;
 
 use super::{BalanceWeights, Nuisance, compensated, resolve_weights, summarise};
 use epistat_core::{

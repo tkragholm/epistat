@@ -63,7 +63,7 @@ Each crate can also be used on its own, as `epistat-survival` and so on.
 | [`epistat-rng`](crates/epistat-rng) | `rng` | `SplitMix64` streams and bootstrap draws that reproduce across threads, platforms and languages | none: R's `set.seed` streams are not reproduced |
 | [`epistat-semicontinuous`](crates/epistat-semicontinuous) | `semicontinuous` | Two-part, Tweedie, log-normal and marginalised two-part models for outcomes such as costs | `glm` two-part fits, `statmod::tweedie` |
 | [`epistat-sequences`](crates/epistat-sequences) | `sequences` | Optimal-matching and Hamming distances, k-medoids, silhouettes and typology validation for state sequences | `TraMineR::seqdist`, `WeightedCluster` |
-| [`epistat-simd`](crates/epistat-simd) | | Vector kernels chosen for the CPU at run time, with the same bits at every instruction set, for the other crates | |
+| [`epistat-kernels`](crates/epistat-kernels) | | Vector kernels chosen for the CPU at run time, with the same bits at every instruction set, for the other crates | |
 | [`epistat-stats`](crates/epistat-stats) | `stats` | Distribution functions, sample quantiles, sums, weighted moments and k-means | `stats` (`pnorm`, `qt`, `quantile`, `kmeans`) |
 | [`epistat-survival`](crates/epistat-survival) | `survival` | Cox, Fine-Gray and multi-state regression, Kaplan-Meier, Aalen-Johansen, pseudo-observations and prediction metrics | `survival`, `cmprsk`, `mstate`, `riskRegression`, `flexsurv` |
 | [`epistat-testkit`](crates/epistat-testkit) | | Tolerances, bit fingerprints, thread-count checks and R reference files, for tests | |

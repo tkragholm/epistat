@@ -117,11 +117,11 @@ use epistat_core::{
     FitPolicy, Fitted, Glance, Level, Table, Tidy, VarianceKind, check,
 };
 use epistat_glm::diagnostics::{pearson_statistic, residual_df};
+use epistat_kernels::math;
 #[cfg(any(test, feature = "bench-internals"))]
 use epistat_linalg::Mat;
 use epistat_linalg::MatRef;
 use epistat_linalg::design::Coding;
-use epistat_simd::math;
 use epistat_stats::dist::gamma::ln_gamma;
 use std::collections::BTreeSet;
 

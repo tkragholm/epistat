@@ -85,7 +85,7 @@
     reason = "sequence indices are bounded by the u32 limit checked when a panel or triangle is built, symbol ranks by the alphabet, and cluster ranks by the number of labels"
 )]
 
-use epistat_simd::Level;
+use epistat_kernels::Level;
 use rayon::prelude::*;
 
 use crate::costs::OmCosts;
@@ -152,7 +152,7 @@ fn plain_costs(substitution: &[f32], indel: f32) -> bool {
 /// sequence when the costs are not [`plain_costs`], are aligned one by one.
 /// The row runs with the instruction set of `level`.
 fn align_row(level: Level, left: &[u8], rights: &[&[u8]], out: &mut [f32], costs: &Costs<'_>) {
-    epistat_simd::run(
+    epistat_kernels::run(
         level,
         #[inline(always)]
         || align_row_body(left, rights, out, costs),
@@ -832,7 +832,7 @@ pub fn condensed(
             indel,
             plain: alphabet_size > 0 && plain_costs(substitution, indel),
         };
-        let level = epistat_simd::level();
+        let level = epistat_kernels::level();
         rows.into_par_iter().enumerate().for_each(|(first, row)| {
             align_row(
                 level,
@@ -918,7 +918,7 @@ mod tests {
                     indel: *indel,
                     plain: *lanes,
                 };
-                let got = epistat_simd::same_at_every_level(|level| {
+                let got = epistat_kernels::same_at_every_level(|level| {
                     let mut out = vec![0.0f32; rights.len()];
                     super::align_row(level, &left, &rights, &mut out, &costs);
                     bits32(&out)

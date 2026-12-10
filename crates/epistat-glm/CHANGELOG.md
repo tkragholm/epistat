@@ -105,7 +105,7 @@ Deprecated items are removed in 0.4.0.
 
 Sums in the attributable fractions, the Park tests, ordinal regression, the tidy tables, the rank screen, the absorbed-effects solver and the `Feols` influence function run over eight fixed lanes, so those results move in the last bits: attributable fractions by up to 12 units in the last place, and absorbed-effects fits by about 2e-10 relative. A sparse two-way `Absorb` on the test design takes 160 conjugate-gradient iterations where it took 151. The elastic net's results change through the new defaults listed under Breaking changes, and a Tweedie fit with power 2 now accepts a zero response. The test for aliased columns in `Glm::fit` is now settled from the Cholesky factor of the first information matrix where a derived bound allows it, and falls back to the earlier Gram-Schmidt test near the tolerance. It makes the same decisions, and the coefficients do not change.
 
-`Glm::fit` and the fits built on it move in the last bits, because the links' exponentials and the deviances' logarithms are those of `epistat_simd::math`: on the test fits the coefficients move by about 1e-15 relative. The negative binomial's theta moves in the last bits as well, because its score and information are summed over fixed blocks of 4,096 rows, by at most 3e-14 relative on the benchmark.
+`Glm::fit` and the fits built on it move in the last bits, because the links' exponentials and the deviances' logarithms are those of `epistat_kernels::math`: on the test fits the coefficients move by about 1e-15 relative. The negative binomial's theta moves in the last bits as well, because its score and information are summed over fixed blocks of 4,096 rows, by at most 3e-14 relative on the benchmark.
 
 ## [0.2.0] - 2026-11-22
 
