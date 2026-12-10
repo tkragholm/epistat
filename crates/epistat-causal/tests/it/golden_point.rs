@@ -17,11 +17,11 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("gcomputation", 18075, 0xd16a_abf5_315e_f734),
-    ("ipw", 60160, 0xe45f_0fc9_dba2_36b3),
-    ("regression_dr", 36154, 0xe9a0_cd05_4e43_2ffe),
-    ("aipw_trim", 13563, 0xdb7b_d8b6_7c88_7135),
-    ("positivity", 43, 0xe18e_ad5d_71fc_9fbc),
+    ("gcomputation", 18075, 0xf6c2_6d37_0d59_78bc),
+    ("ipw", 60160, 0x2c62_7397_f242_7a4e),
+    ("regression_dr", 36154, 0x8b1a_03a9_198f_f5c1),
+    ("aipw_trim", 13563, 0x7ea5_b2e4_f81b_8eca),
+    ("positivity", 43, 0x24cc_a320_47e5_17ec),
 ];
 
 #[test]

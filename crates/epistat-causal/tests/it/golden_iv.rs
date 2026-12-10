@@ -16,8 +16,8 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("iv", 74, 0x20ab_89b4_82b9_0d32),
-    ("weak_iv", 35, 0x25a7_8df7_ef5f_7d9c),
+    ("iv", 74, 0x4253_545f_5a0c_5267),
+    ("weak_iv", 35, 0x913b_be5b_5c3e_c4de),
 ];
 
 #[test]

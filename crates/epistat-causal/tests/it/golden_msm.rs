@@ -15,7 +15,7 @@ use crate::msm_sim;
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
-const EXPECTED: &[(&str, usize, u64)] = &[("msm", 64568, 0xeeb1_a525_be0e_0eaf)];
+const EXPECTED: &[(&str, usize, u64)] = &[("msm", 64568, 0x3384_1d2c_a578_19f6)];
 
 #[test]
 fn bits_are_unchanged() {

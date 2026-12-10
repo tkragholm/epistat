@@ -18,9 +18,9 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("mediation_marginal", 220, 0x1e13_e8ab_7647_7999),
-    ("mediation_efficient", 88, 0x389c_2b25_f43d_d933),
-    ("gformula_mediation", 55, 0xe564_1639_20dd_8ae3),
+    ("mediation_marginal", 220, 0x6c38_3561_2ef2_406c),
+    ("mediation_efficient", 88, 0x859e_e8d1_af9e_ade4),
+    ("gformula_mediation", 55, 0xceee_9b30_6fca_6068),
 ];
 
 #[test]

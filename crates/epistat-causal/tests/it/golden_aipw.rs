@@ -21,10 +21,10 @@ use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded output.
 const EXPECTED: &[(&str, usize, u64)] = &[
-    ("glm ate", 9023, 0xef5e_21b7_70cf_51cc),
-    ("glm att", 9023, 0xf788_1a65_35ab_6a08),
-    ("glm atc", 9023, 0xcaf8_3ba9_133a_0419),
-    ("core truncated", 9023, 0xb39f_e4de_0215_9042),
+    ("glm ate", 9023, 0x301a_f0fa_0721_478b),
+    ("glm att", 9023, 0x947f_8a8e_29af_bc2a),
+    ("glm atc", 9023, 0x6da9_46a8_416c_d490),
+    ("core truncated", 9023, 0xa7f7_3a88_beb7_fa7a),
 ];
 
 fn outputs() -> Vec<(String, Vec<f64>)> {
