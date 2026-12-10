@@ -33,12 +33,13 @@
 //! mean and twice that for an effect. R's variances divide by `n - 1` and
 //! the crate's by `n`.
 
-use epistat_causal::ProbabilityBounds;
-use epistat_causal::mediation::{
-    EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, MarginalMediation,
-    mediate_efficient,
+use epistat_causal::engine::{
+    EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, mediate_efficient,
 };
-use epistat_causal::superlearner::{Folds, GlmLearner};
+use epistat_causal::mediation::MarginalMediation;
+use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
+use epistat_causal::{OpenProbability, PropensityRule};
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -82,17 +83,17 @@ struct Reference {
 /// The nine estimates in the order of the reference: the means y11, y10,
 /// y01 and y00, then pnde, tnie, tnde, pnie and te.
 fn estimates(fit: &MarginalMediation) -> [epistat_core::Estimate; 9] {
-    let [[y00, y01], [y10, y11]] = fit.nested;
+    let [[y00, y01], [y10, y11]] = *fit.nested();
     [
         y11,
         y10,
         y01,
         y00,
-        fit.pure_direct,
-        fit.total_indirect,
-        fit.total_direct,
-        fit.pure_indirect,
-        fit.total,
+        *fit.pure_direct(),
+        *fit.total_indirect(),
+        *fit.total_direct(),
+        *fit.pure_indirect(),
+        *fit.total(),
     ]
 }
 
@@ -133,10 +134,19 @@ fn efficient_estimators_match_medoutcon() {
             } else {
                 EfficientEstimator::OneStep
             };
+            // The family of the outcome scaled to [0, 1].
+            let family = if s.y.iter().all(|&y| y == lo || y == hi) {
+                Family::Binomial
+            } else {
+                Family::Gaussian
+            };
             let options = EfficientOptions {
                 estimator,
-                propensity_bound: Some(ProbabilityBounds::new(0.005, 0.995).unwrap()),
-                ..EfficientOptions::new(Some(Folds::Given(r.fold.clone())))
+                propensity_rule: PropensityRule::Truncate {
+                    lower: OpenProbability::new(0.005).unwrap(),
+                    upper: OpenProbability::new(0.995).unwrap(),
+                },
+                ..EfficientOptions::new(family, Some(FoldAssignment::Given(r.fold.clone())))
             };
             let fit = mediate_efficient(&input, &EfficientLearners::all(&glm), &options)
                 .expect("mediate_efficient");

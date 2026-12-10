@@ -24,9 +24,9 @@
 //! 6`).
 
 use epistat_causal::CaseWeights;
+use epistat_causal::engine::MediationInput;
 use epistat_causal::mediation::{
-    MarginalMediation, MediationInput, Regression, WeightingForm, WeightingOptions,
-    mediate_weighting,
+    ExposureLevels, MarginalMediation, MediateWeighting, Regression, WeightingForm,
 };
 use epistat_core::{Tidy, VarianceKind};
 use epistat_linalg::Mat;
@@ -88,44 +88,41 @@ fn run(r: &Reference, s: &Scenario) -> MarginalMediation {
             .map(|w| CaseWeights::new(w).expect("weights")),
         cluster: s.cluster.as_deref(),
     };
-    mediate_weighting(
-        &input,
-        &WeightingOptions {
-            form: if s.form == "ratio" {
-                WeightingForm::MediatorRatio
-            } else {
-                WeightingForm::ExposureModels
-            },
-            mediator_model: if s.mreg == "linear" {
-                Regression::Linear
-            } else {
-                Regression::Logistic
-            },
-            exposed: s.a1,
-            reference: s.a0,
-            mediator_level: s.m_cde,
-            ..WeightingOptions::default()
-        },
-    )
+    MediateWeighting::new(ExposureLevels {
+        exposed: s.a1,
+        reference: s.a0,
+    })
+    .form(if s.form == "ratio" {
+        WeightingForm::MediatorRatio
+    } else {
+        WeightingForm::ExposureModels
+    })
+    .mediator_model(if s.mreg == "linear" {
+        Regression::Linear
+    } else {
+        Regression::Logistic
+    })
+    .mediator_level(s.m_cde)
+    .fit_data(&input)
     .expect("mediate_weighting")
 }
 
 /// The eleven estimates in the order of the reference: the four means, the
 /// controlled direct effect, the five effects and the proportion mediated.
 fn estimates(fit: &MarginalMediation) -> [Option<epistat_core::Estimate>; 11] {
-    let [[y00, y01], [y10, y11]] = fit.nested;
+    let [[y00, y01], [y10, y11]] = *fit.nested();
     [
         Some(y11),
         Some(y10),
         Some(y01),
         Some(y00),
-        fit.controlled_direct,
-        Some(fit.pure_direct),
-        Some(fit.total_indirect),
-        Some(fit.total_direct),
-        Some(fit.pure_indirect),
-        Some(fit.total),
-        fit.proportion_mediated,
+        fit.controlled_direct().copied(),
+        Some(*fit.pure_direct()),
+        Some(*fit.total_indirect()),
+        Some(*fit.total_direct()),
+        Some(*fit.pure_indirect()),
+        Some(*fit.total()),
+        fit.proportion_mediated().copied(),
     ]
 }
 
@@ -142,10 +139,10 @@ fn weighting_matches_the_estimator_written_out() {
         let n = s.y.len() as f64;
         let p = (s.propensity_coef.len() + s.second_coef.len() + 1) as f64;
         let bound = 16.0 * p * s.kappa * EPS;
-        let models = &fit.models;
+        let models = fit.models();
         for (got, want) in [
-            (&models[0].coefficients, &s.propensity_coef),
-            (&models[1].coefficients, &s.second_coef),
+            (models[0].estimates(), &s.propensity_coef),
+            (models[1].estimates(), &s.second_coef),
         ] {
             for (g, w) in got.iter().zip(want) {
                 assert!(
@@ -154,7 +151,7 @@ fn weighting_matches_the_estimator_written_out() {
                 );
             }
         }
-        match (models[1].residual_variance, s.residual_variance) {
+        match (models[1].residual_variance(), s.residual_variance) {
             (Some(g), Some(w)) => assert!((g - w).abs() <= bound * w, "{name}: s2"),
             (None, None) => {}
             _ => panic!("{name}: residual variance"),

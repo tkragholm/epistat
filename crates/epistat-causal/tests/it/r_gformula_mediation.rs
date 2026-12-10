@@ -17,16 +17,15 @@
 
 use crate::mediation_sim::Layout;
 
+use epistat_causal::Concept;
 use epistat_causal::Panel;
 use epistat_causal::Seed;
-use epistat_causal::gformula::{
-    Action, Covariate, CovariateKind, GFormulaMediation, GFormulaOptions, Intervention, Mediator,
-    NaturalEffects, Outcome, PersonPeriods, Reference as Strategy, Rule, SimulatedEstimate, Term,
-    gformula_mediation,
+use epistat_causal::engine::{
+    Action, Covariate, GFormulaMediation, GFormulaOptions, Intervention, InterventionalInput,
+    Mediator, NaturalEffects, Outcome, PersonPeriods, Rule, Term, gformula_mediation,
 };
-use epistat_causal::mediation::{
-    InterventionalInput, InterventionalOptions, Regression, mediate_interventional,
-};
+use epistat_causal::gformula::{Comparison, CovariateKind, SimulatedEstimate};
+use epistat_causal::mediation::{ExposureLevels, MediateInterventional, Regression};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -91,10 +90,13 @@ fn assert_coefficients(got: &[f64], want: &[f64]) {
 /// The nested means in the order of the reference, with their Monte Carlo
 /// standard errors.
 fn nested(fit: &GFormulaMediation) -> [(f64, f64); 4] {
-    let [[y00, y01], [y10, y11]] = &fit.nested;
+    let [[y00, y01], [y10, y11]] = fit.nested();
     [y11, y10, y01, y00].map(|q| {
-        let e = q[0];
-        (e.estimate.expect("estimate"), e.monte_carlo_se.expect("se"))
+        let e = &q[0];
+        (
+            e.estimate().expect("estimate"),
+            e.monte_carlo_se().expect("se"),
+        )
     })
 }
 
@@ -104,19 +106,22 @@ fn nested_means_match_the_exact_g_formula() {
     let c = &r.confounded;
     let layout = Layout::new(&c.a, &c.l, &c.m, &c.y, &r.x, &r.g);
     let fit = layout.run(&options());
-    assert_eq!(fit.periods, vec![1]);
-    let covariates = &fit.models.covariates;
-    assert_coefficients(&covariates[0].as_ref().expect("L").coefficients, &c.coef[0]);
-    assert_coefficients(&covariates[1].as_ref().expect("M").coefficients, &c.coef[1]);
-    assert_coefficients(&fit.models.outcome.coefficients, &c.coef[2]);
+    assert_eq!(fit.periods(), [1]);
+    let covariates = fit.models().covariates();
+    assert_coefficients(covariates[0].as_ref().expect("L").estimates(), &c.coef[0]);
+    assert_coefficients(covariates[1].as_ref().expect("M").estimates(), &c.coef[1]);
+    assert_coefficients(fit.models().outcome().estimates(), &c.coef[2]);
     for ((got, se), want) in nested(&fit).into_iter().zip(&c.nested) {
         assert!(
             (got - want).abs() <= 4.0 * se,
             "{got} against {want}, se {se}"
         );
     }
-    let cde = fit.controlled_direct.as_ref().expect("cde")[0];
-    let (got, se) = (cde.estimate.expect("cde"), cde.monte_carlo_se.expect("se"));
+    let cde = &fit.controlled_direct().expect("cde")[0];
+    let (got, se) = (
+        cde.estimate().expect("cde"),
+        cde.monte_carlo_se().expect("se"),
+    );
     assert!(
         (got - c.cde).abs() <= 4.0 * se,
         "cde {got} against {}",
@@ -125,11 +130,11 @@ fn nested_means_match_the_exact_g_formula() {
     // The effects are the differences of the means, the proportion their
     // ratio.
     let [y11, y10, _, y00] = nested(&fit).map(|e| e.0);
-    let effect = |q: &[SimulatedEstimate]| q[0].estimate.expect("e");
-    assert!((effect(&fit.pure_direct) - (y10 - y00)).abs() <= 1e-13);
-    assert!((effect(&fit.total_indirect) - (y11 - y10)).abs() <= 1e-13);
-    let pm = effect(&fit.proportion_mediated);
-    assert!((pm - effect(&fit.total_indirect) / effect(&fit.total)).abs() <= 1e-15);
+    let effect = |q: &[SimulatedEstimate]| q[0].estimate().expect("e");
+    assert!((effect(fit.pure_direct()) - (y10 - y00)).abs() <= 1e-13);
+    assert!((effect(fit.total_indirect()) - (y11 - y10)).abs() <= 1e-13);
+    let pm = effect(fit.proportion_mediated());
+    assert!((pm - effect(fit.total_indirect()) / effect(fit.total())).abs() <= 1e-15);
 }
 
 #[test]
@@ -176,15 +181,15 @@ fn a_normal_mediator_matches_the_mediation_formula() {
             periods: Some(vec![0]),
         }],
     };
-    let effects = NaturalEffects {
-        exposed: 0,
-        reference: 1,
-        mediators: vec![Mediator {
+    let effects = NaturalEffects::new(
+        0,
+        1,
+        vec![Mediator {
             variable: 0,
             periods: Some(vec![1]),
         }],
-        controlled: None,
-    };
+        None,
+    );
     // Without the cut to the observed range the normal draws are those of
     // the model, whose mean the exact formula takes.
     let options = GFormulaOptions {
@@ -200,11 +205,11 @@ fn a_normal_mediator_matches_the_mediation_formula() {
         &options,
     )
     .expect("gformula_mediation");
-    let model = fit.models.covariates[0].as_ref().expect("M");
-    assert_coefficients(&model.coefficients, &p.coef[0]);
-    assert!((model.rmse.expect("rmse") - p.rmse).abs() <= 1e-11 * p.rmse);
-    assert_coefficients(&fit.models.outcome.coefficients, &p.coef[1]);
-    assert!(fit.controlled_direct.is_none());
+    let model = fit.models().covariates()[0].as_ref().expect("M");
+    assert_coefficients(model.estimates(), &p.coef[0]);
+    assert!((model.rmse().expect("rmse") - p.rmse).abs() <= 1e-11 * p.rmse);
+    assert_coefficients(fit.models().outcome().estimates(), &p.coef[1]);
+    assert!(fit.controlled_direct().is_none());
     for ((got, se), want) in nested(&fit).into_iter().zip(&p.nested) {
         assert!(
             (got - want).abs() <= 4.0 * se,
@@ -226,14 +231,14 @@ fn the_controlled_direct_effect_is_that_of_gformula() {
     // The strategies of the controlled direct effect, run by gformula with
     // the same models, seed and persons.
     let plain = layout.controlled(&GFormulaOptions {
-        reference: Strategy::Intervention(1),
+        comparison: Comparison::Intervention(1),
         ..options
     });
-    let want = plain.strategies[1].difference[0]
-        .estimate
+    let want = plain.strategies()[1].difference()[0]
+        .estimate()
         .expect("difference");
-    let got = fit.controlled_direct.as_ref().expect("cde")[0]
-        .estimate
+    let got = fit.controlled_direct().expect("cde")[0]
+        .estimate()
         .expect("cde");
     assert!((got - want).abs() <= 1e-13, "{got} against {want}");
 }
@@ -249,26 +254,25 @@ fn the_nested_means_match_the_interventional_estimator() {
     let fit = layout.run(&options());
     let n = c.y.len();
     let cov = Mat::from_fn(n, 2, |i, j| if j == 0 { r.x[i] } else { r.g[i] });
-    let interventional = mediate_interventional(
-        &InterventionalInput {
-            outcome: &c.y,
-            exposure: &c.a,
-            mediator: &c.m,
-            confounder: &c.l,
-            covariates: cov.as_ref(),
-            weight: None,
-            cluster: None,
-        },
-        &InterventionalOptions {
-            confounder_model: Regression::Logistic,
-            mediator_model: Regression::Logistic,
-            outcome_model: Regression::Logistic,
-            mediator_level: 1.0,
-            ..InterventionalOptions::default()
-        },
-    )
+    let interventional = MediateInterventional::new(ExposureLevels {
+        exposed: 1.0,
+        reference: 0.0,
+    })
+    .confounder_model(Regression::Logistic)
+    .mediator_model(Regression::Logistic)
+    .outcome_model(Regression::Logistic)
+    .mediator_level(1.0)
+    .fit_data(&InterventionalInput {
+        outcome: &c.y,
+        exposure: &c.a,
+        mediator: &c.m,
+        confounder: &c.l,
+        covariates: cov.as_ref(),
+        weight: None,
+        cluster: None,
+    })
     .expect("interventional");
-    let [[y00, y01], [y10, y11]] = interventional.nested;
+    let [[y00, y01], [y10, y11]] = *interventional.nested();
     for ((got, se), want) in nested(&fit).into_iter().zip([y11, y10, y01, y00]) {
         let want = want.estimate;
         assert!(
@@ -287,7 +291,7 @@ fn natural_effects_are_refused_without_a_valid_plan() {
         let error = layout.run_with(&effects, &options()).unwrap_err();
         assert_eq!(
             epistat_core::Classify::code(&error),
-            "causal.invalid",
+            Concept::Domain,
             "{what}: {error}"
         );
     }

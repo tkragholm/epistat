@@ -8,10 +8,10 @@ use epistat_causal::engine::{
     EfficientEstimator, EfficientInput, EfficientLearners, EfficientOptions, InterventionalInput,
     mediate_efficient,
 };
-use epistat_causal::mediation::{ExposureLevels, MarginalMediation, MediateInterventional, Regression};
-use epistat_causal::superlearner::{
-    FoldAssignment, GlmLearner, Learner, LearnerData, Predictor,
+use epistat_causal::mediation::{
+    ExposureLevels, MarginalMediation, MediateInterventional, Regression,
 };
+use epistat_causal::superlearner::{FoldAssignment, GlmLearner, Learner, LearnerData, Predictor};
 use epistat_causal::{CaseWeights, Concept, Error, Model, Result, Seed};
 use epistat_core::Classify;
 use epistat_glm::Family;
@@ -51,7 +51,11 @@ fn family_of(outcome: &[f64]) -> Family {
     }
 }
 
-fn options(family: Family, estimator: EfficientEstimator, folds: Option<FoldAssignment>) -> EfficientOptions {
+fn options(
+    family: Family,
+    estimator: EfficientEstimator,
+    folds: Option<FoldAssignment>,
+) -> EfficientOptions {
     EfficientOptions {
         estimator,
         ..EfficientOptions::new(family, folds)
@@ -195,7 +199,13 @@ fn rules_of_the_method_are_refused() {
         assert_eq!(code(run(&base, &bad)), Concept::Domain);
     }
     // Folds of another length, and a fold without a person.
-    assert!(run(&base, &one_step(fam, Some(FoldAssignment::Given(vec![0; n - 1])))).is_err());
+    assert!(
+        run(
+            &base,
+            &one_step(fam, Some(FoldAssignment::Given(vec![0; n - 1])))
+        )
+        .is_err()
+    );
     let gap: Vec<usize> = (0..n).map(|i| 2 * (i % 2)).collect();
     assert_eq!(
         code(run(&base, &one_step(fam, Some(FoldAssignment::Given(gap))))),
@@ -254,11 +264,8 @@ fn agrees_with_g_computation_where_both_are_consistent() {
     })
     .expect("mediate_interventional");
     for estimator in [EfficientEstimator::OneStep, EfficientEstimator::Tmle] {
-        let fit = run(
-            &input(&d, &c),
-            &options(family(&d), estimator, None),
-        )
-        .expect("mediate_efficient");
+        let fit =
+            run(&input(&d, &c), &options(family(&d), estimator, None)).expect("mediate_efficient");
         let pairs = [
             (*fit.pure_direct(), *g.pure_direct()),
             (*fit.total_indirect(), *g.total_indirect()),

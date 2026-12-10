@@ -21,8 +21,9 @@
 //! within four Monte Carlo errors of their difference, `4 sqrt(2) se /
 //! sqrt(2 (B - 1))`.
 
+use epistat_causal::engine::MediationInput;
 use epistat_causal::mediation::{
-    Mediation, MediationInput, MediationOptions, MediationVariance, Regression, mediate_regression,
+    ExposureLevels, MediateRegression, Mediation, MediationModels, MediationVariance, Regression,
 };
 use epistat_causal::{Bootstrap, CaseWeights, Seed};
 use epistat_core::{Tidy, VarianceKind};
@@ -96,49 +97,50 @@ fn run(r: &Reference, s: &Scenario, variance: MediationVariance) -> Mediation {
             .map(|w| CaseWeights::new(w).expect("weights")),
         cluster: s.cluster.as_deref(),
     };
-    mediate_regression(
-        &input,
-        &MediationOptions {
-            mediator_model: model(&s.mreg),
-            outcome_model: model(&s.yreg),
-            interaction: s.interaction,
+    MediateRegression::new(
+        MediationModels {
+            mediator: model(&s.mreg),
+            outcome: model(&s.yreg),
+        },
+        ExposureLevels {
             exposed: s.a1,
             reference: s.a0,
-            mediator_level: s.m_cde,
-            variance,
-            ..MediationOptions::default()
         },
     )
+    .interaction(s.interaction)
+    .mediator_level(s.m_cde)
+    .variance(variance)
+    .fit_data(&input)
     .expect("mediate_regression")
 }
 
 /// The seven estimates on the outcome model's scale, `pm` last, NaN when it is
 /// undefined.
 fn effects(fit: &Mediation) -> [f64; 7] {
-    let log = fit.scale.is_log();
+    let log = fit.scale().is_log();
     let value = |e: &epistat_core::Estimate| {
         if log { e.estimate.ln() } else { e.estimate }
     };
     [
-        value(&fit.controlled_direct),
-        value(&fit.pure_direct),
-        value(&fit.total_indirect),
-        value(&fit.total_direct),
-        value(&fit.pure_indirect),
-        value(&fit.total),
-        fit.proportion_mediated.map_or(f64::NAN, |e| e.estimate),
+        value(fit.controlled_direct()),
+        value(fit.pure_direct()),
+        value(fit.total_indirect()),
+        value(fit.total_direct()),
+        value(fit.pure_indirect()),
+        value(fit.total()),
+        fit.proportion_mediated().map_or(f64::NAN, |e| e.estimate),
     ]
 }
 
 fn ses(fit: &Mediation) -> [Option<f64>; 7] {
     [
-        fit.controlled_direct.se,
-        fit.pure_direct.se,
-        fit.total_indirect.se,
-        fit.total_direct.se,
-        fit.pure_indirect.se,
-        fit.total.se,
-        fit.proportion_mediated.and_then(|e| e.se),
+        fit.controlled_direct().se,
+        fit.pure_direct().se,
+        fit.total_indirect().se,
+        fit.total_direct().se,
+        fit.pure_indirect().se,
+        fit.total().se,
+        fit.proportion_mediated().and_then(|e| e.se),
     ]
 }
 
@@ -159,8 +161,8 @@ fn delta_method_matches_regmedint() {
         let fit = run(&r, s, MediationVariance::ModelBased);
         let bound = 16.0 * parameters(s) * s.kappa * EPS;
         for (got, want) in [
-            (&fit.mediator_coefficients, s.mreg_coef.as_ref().unwrap()),
-            (&fit.outcome_coefficients, s.yreg_coef.as_ref().unwrap()),
+            (fit.mediator_coefficients(), s.mreg_coef.as_ref().unwrap()),
+            (fit.outcome_coefficients(), s.yreg_coef.as_ref().unwrap()),
         ] {
             for (g, w) in got.iter().zip(want) {
                 assert!(
@@ -269,7 +271,7 @@ fn bootstrap_agrees_with_regmedint_refits() {
         s,
         MediationVariance::Bootstrap(Bootstrap::new(b, Seed(20_261_205))),
     );
-    assert_eq!(fit.failed_replicates, 0);
+    assert_eq!(fit.failed_replicates(), 0);
     let got = ses(&fit);
     for (j, &want) in s.boot_se.as_ref().unwrap().iter().enumerate() {
         let g = got[j].expect("se");

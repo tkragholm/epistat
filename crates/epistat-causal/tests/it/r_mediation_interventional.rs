@@ -22,9 +22,9 @@
 //! halve the step five times with `r = 6`).
 
 use epistat_causal::CaseWeights;
+use epistat_causal::engine::InterventionalInput;
 use epistat_causal::mediation::{
-    InterventionalInput, InterventionalOptions, MarginalMediation, Regression,
-    mediate_interventional,
+    ExposureLevels, MarginalMediation, MediateInterventional, Regression,
 };
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -97,19 +97,16 @@ fn run(r: &Reference, s: &Scenario) -> MarginalMediation {
             .map(|w| CaseWeights::new(w).expect("weights")),
         cluster: s.cluster.as_deref(),
     };
-    mediate_interventional(
-        &input,
-        &InterventionalOptions {
-            confounder_model: model(&s.lreg),
-            mediator_model: model(&s.mreg),
-            outcome_model: model(&s.yreg),
-            interaction: s.interaction,
-            exposed: s.a1,
-            reference: s.a0,
-            mediator_level: s.m_cde,
-            ..InterventionalOptions::default()
-        },
-    )
+    MediateInterventional::new(ExposureLevels {
+        exposed: s.a1,
+        reference: s.a0,
+    })
+    .confounder_model(model(&s.lreg))
+    .mediator_model(model(&s.mreg))
+    .outcome_model(model(&s.yreg))
+    .interaction(s.interaction)
+    .mediator_level(s.m_cde)
+    .fit_data(&input)
     .expect("mediate_interventional")
 }
 
@@ -117,19 +114,19 @@ fn run(r: &Reference, s: &Scenario) -> MarginalMediation {
 /// mediated `None` where the direct and indirect effects have opposite
 /// signs.
 fn estimates(fit: &MarginalMediation) -> [Option<epistat_core::Estimate>; 11] {
-    let [[y00, y01], [y10, y11]] = fit.nested;
+    let [[y00, y01], [y10, y11]] = *fit.nested();
     [
         Some(y11),
         Some(y10),
         Some(y01),
         Some(y00),
-        fit.controlled_direct,
-        Some(fit.pure_direct),
-        Some(fit.total_indirect),
-        Some(fit.total_direct),
-        Some(fit.pure_indirect),
-        Some(fit.total),
-        fit.proportion_mediated,
+        fit.controlled_direct().copied(),
+        Some(*fit.pure_direct()),
+        Some(*fit.total_indirect()),
+        Some(*fit.total_direct()),
+        Some(*fit.pure_indirect()),
+        Some(*fit.total()),
+        fit.proportion_mediated().copied(),
     ]
 }
 
@@ -149,11 +146,11 @@ fn interventional_effects_match_g_computation_written_out() {
         let p = (s.confounder_coef.len() + s.mediator_coef.len() + s.outcome_coef.len() + 3) as f64;
         let bound = 16.0 * p * s.kappa * EPS;
         for (got, want) in
-            fit.models
+            fit.models()
                 .iter()
                 .zip([&s.confounder_coef, &s.mediator_coef, &s.outcome_coef])
         {
-            for (g, w) in got.coefficients.iter().zip(want) {
+            for (g, w) in got.estimates().iter().zip(want) {
                 assert!(
                     (g - w).abs() <= bound * w.abs().max(1.0),
                     "{name}: {g} against {w}"
