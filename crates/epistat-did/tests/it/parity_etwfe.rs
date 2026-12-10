@@ -5,10 +5,9 @@
 
 use crate::feols_bound;
 
-use epistat_did::{
-    EtwfeControl, EtwfeEffects, EtwfeOptions, EtwfeTerm, EtwfeType, EtwfeVcov, StaggeredPanel,
-    StaggeredPanelBuilder, etwfe,
-};
+use epistat_core::{FitError, InputError, Vcov};
+use epistat_did::engine::{StaggeredPanel, StaggeredPanelBuilder};
+use epistat_did::{Etwfe, EtwfeComparison, EtwfeEffects, EtwfeTerm, EtwfeType};
 use epistat_glm::{Absorb, Ssc};
 use epistat_inference::{ClusterRule, Influence};
 use epistat_linalg::Mat;
@@ -110,30 +109,39 @@ fn columns<'a>(
     if let Some(x) = x {
         panel = panel.covariates(x.as_ref());
     }
+    // etwfe's clustered covariance is by unit, which the cluster role names.
+    if clustered(case) {
+        panel = panel.cluster(&case.unit);
+    }
     panel
 }
 
-fn config(case: &Case) -> EtwfeOptions {
-    EtwfeOptions {
-        control: if case.spec.control == "never" {
-            EtwfeControl::NeverTreated
-        } else {
-            EtwfeControl::NotYetTreated
-        },
-        effects: if case.spec.effects == "unit" {
-            EtwfeEffects::Unit
-        } else {
-            EtwfeEffects::Cohort
-        },
-        vcov: match case.spec.vcov.as_str() {
-            "iid" => EtwfeVcov::Iid,
-            "hetero" => EtwfeVcov::Hetero,
-            _ => EtwfeVcov::Clustered,
-        },
-        absorb: TIGHT,
-        ssc: Ssc::new(),
-        ..EtwfeOptions::default()
-    }
+/// Whether the case's covariance is clustered.
+fn clustered(case: &Case) -> bool {
+    !matches!(case.spec.vcov.as_str(), "iid" | "hetero")
+}
+
+fn config(case: &Case) -> Etwfe {
+    let comparison = if case.spec.control == "never" {
+        EtwfeComparison::NeverTreated
+    } else {
+        EtwfeComparison::NotYetTreated
+    };
+    let effects = if case.spec.effects == "unit" {
+        EtwfeEffects::Unit
+    } else {
+        EtwfeEffects::Cohort
+    };
+    let vcov = match case.spec.vcov.as_str() {
+        "iid" => Vcov::ModelBased,
+        "hetero" => Vcov::Robust,
+        _ => Vcov::Cluster,
+    };
+    Etwfe::new(comparison)
+        .effects(effects)
+        .vcov(vcov)
+        .absorb(TIGHT)
+        .ssc(Ssc::new())
 }
 
 /// fixest's name of a column.
@@ -158,11 +166,11 @@ fn name(term: EtwfeTerm) -> String {
 fn etwfe_matches_the_package() {
     for case in &reference().cases {
         let x = covariates(case);
-        let result = etwfe::fit(&panel(case, x.as_ref()), &config(case)).unwrap();
-        assert_eq!(result.n_rows, case.nobs, "{}", case.name);
-        assert_eq!(result.df_k, case.df_k, "{}", case.name);
-        let labels: Vec<String> = result.coefficients.iter().map(|c| name(c.term)).collect();
-        assert!(result.coefficients.iter().all(|c| c.estimate.is_some()));
+        let result = config(case).fit_data(&panel(case, x.as_ref())).unwrap();
+        assert_eq!(result.n_rows(), case.nobs, "{}", case.name);
+        assert_eq!(result.df_k(), case.df_k, "{}", case.name);
+        let labels: Vec<String> = result.estimates().iter().map(|c| name(c.term)).collect();
+        assert!(result.estimates().iter().all(|c| c.estimate.is_some()));
         // fixest's columns are these and the all-zero cells it drops.
         assert_eq!(labels, case.names, "{}", case.name);
         assert!(case.collinear.iter().all(|c| !labels.contains(c)));
@@ -206,7 +214,7 @@ fn etwfe_matches_the_package() {
             let cell = |cohort: i64, period: i64| {
                 case.first_treated[i] == Some(cohort) && case.time[i] == period
             };
-            match result.coefficients[j].term {
+            match result.estimates()[j].term {
                 EtwfeTerm::Covariate(k) => xv(i, k),
                 EtwfeTerm::CohortSlope { cohort, covariate } => {
                     if case.first_treated[i] == Some(cohort) {
@@ -261,7 +269,7 @@ fn etwfe_matches_the_package() {
         };
         let nobs = case.nobs as f64;
         let k_df = case.df_k as f64;
-        let units = result.n_units as f64;
+        let units = result.n_units() as f64;
         let rows: Vec<u32> = (0..u32::try_from(n).unwrap()).collect();
         let (kind, factor) = match case.spec.vcov.as_str() {
             "iid" => (Meat::Iid, 1.0 / (nobs - k_df)),
@@ -289,16 +297,14 @@ fn etwfe_matches_the_package() {
         for (j, c) in b.coefficients.iter().enumerate() {
             assert_eq!(
                 c.map(f64::to_bits),
-                result.coefficients[j]
-                    .estimate
-                    .map(|e| e.estimate.to_bits()),
+                result.estimates()[j].estimate.map(|e| e.estimate.to_bits()),
                 "{} {}",
                 case.name,
                 labels[j]
             );
         }
         for j in 0..q {
-            let got = result.coefficients[j].estimate.unwrap().estimate;
+            let got = result.estimates()[j].estimate.unwrap().estimate;
             assert!(
                 (got - case.coef[j]).abs() <= b.beta,
                 "{} {}: {got} {}",
@@ -307,7 +313,7 @@ fn etwfe_matches_the_package() {
                 case.coef[j]
             );
             for k in 0..q {
-                let got = result.covariance.get(j, k).unwrap();
+                let got = result.covariance().get(j, k).unwrap();
                 let want = case.vcov[j * q + k];
                 assert!(
                     (got - want).abs() <= b.covariance[j * q + k],
@@ -322,7 +328,7 @@ fn etwfe_matches_the_package() {
         // small-sample factors.
         let unit_factor = units / (units - 1.0) * (nobs - 1.0) / (nobs - k_df);
         let bu = bound(Meat::Cluster(&case.unit), unit_factor);
-        let influence = result.influence.as_ref().unwrap();
+        let influence = result.influence().unwrap();
         assert_eq!(influence.n_columns(), q);
         let raw = influence
             .variance_with(None, ClusterRule::NoSmallSample)
@@ -356,11 +362,11 @@ fn etwfe_matches_the_package() {
             for (r, &key) in keys.iter().enumerate() {
                 let term = kind(key);
                 let a = result
-                    .effects
+                    .effects()
                     .iter()
-                    .position(|e| e.term == term)
+                    .position(|e| e.term() == term)
                     .unwrap_or_else(|| panic!("{} {term:?}", case.name));
-                let effect = &result.effects[a];
+                let effect = &result.effects()[a];
                 checked += 1;
                 // R's analytic Jacobian, rebuilt here from the coefficient
                 // estimates: J beta is the estimate.
@@ -370,11 +376,11 @@ fn etwfe_matches_the_package() {
                 // most K + 2 terms, each rounded to (K + 2) eps M.
                 let round = 2.0 * (q as f64 + 2.0) * EPS * table.terms;
                 assert!(
-                    (effect.estimate.estimate - table.estimate[r]).abs()
-                        <= j_abs * b.beta + round + 16.0 * EPS * effect.estimate.estimate.abs(),
+                    (effect.estimate().estimate - table.estimate[r]).abs()
+                        <= j_abs * b.beta + round + 16.0 * EPS * effect.estimate().estimate.abs(),
                     "{} {term:?}: {} {}",
                     case.name,
-                    effect.estimate.estimate,
+                    effect.estimate().estimate,
                     table.estimate[r]
                 );
                 // J from means over at most n rows of values at most max_x.
@@ -396,7 +402,7 @@ fn etwfe_matches_the_package() {
                 let tol_v = quad(&abs_j, &abs_j, &|ij| b.covariance[ij])
                     + 2.0 * quad(&dj_v, &abs_j, &v_abs)
                     + quad(&dj_v, &dj_v, &v_abs);
-                let Some(se) = effect.estimate.se else {
+                let Some(se) = effect.estimate().se else {
                     assert!(table.se[r].is_none(), "{} {term:?}", case.name);
                     assert!(j_r.iter().all(|&v| v == 0.0));
                     continue;
@@ -427,7 +433,7 @@ fn etwfe_matches_the_package() {
                 // The influence function of the effect gives J V_unit J'
                 // without the small-sample factors.
                 let v = result
-                    .effect_influence
+                    .effect_influence()
                     .as_ref()
                     .unwrap()
                     .variance_with(None, ClusterRule::NoSmallSample)
@@ -444,7 +450,7 @@ fn etwfe_matches_the_package() {
                 );
             }
         }
-        assert_eq!(checked, result.effects.len(), "{}", case.name);
+        assert_eq!(checked, result.effects().len(), "{}", case.name);
     }
 }
 
@@ -456,13 +462,33 @@ fn never_treated_controls_need_never_treated_units() {
         .iter()
         .find(|c| c.name == "notyet_last_hetero")
         .unwrap();
-    let config = EtwfeOptions {
-        control: EtwfeControl::NeverTreated,
-        ..config(case)
-    };
+    let config = config(case).comparison(EtwfeComparison::NeverTreated);
     assert!(matches!(
-        etwfe::fit(&panel(case, None), &config),
-        Err(epistat_did::Error::NoNeverTreated)
+        config.fit_data(&panel(case, None)),
+        Err(FitError::Failed(epistat_did::Error::NoNeverTreated))
+    ));
+}
+
+/// A clustered covariance needs the cluster role: it is not taken to be the
+/// unit.
+#[test]
+fn a_clustered_covariance_without_clusters_is_refused() {
+    let reference = reference();
+    let case = reference.cases.iter().find(|&c| clustered(c)).unwrap();
+    let x = covariates(case);
+    let mut unclustered =
+        StaggeredPanel::builder(&case.unit, &case.time, &case.first_treated, &case.outcome);
+    if let Some(w) = case.weights.as_deref() {
+        unclustered = unclustered.weights(epistat_core::CaseWeights::new(w).unwrap());
+    }
+    if let Some(x) = x.as_ref() {
+        unclustered = unclustered.covariates(x.as_ref());
+    }
+    assert!(matches!(
+        config(case).fit_data(&unclustered.build().unwrap()),
+        Err(FitError::Failed(epistat_did::Error::Input(
+            InputError::RoleNotSet { role: "cluster" }
+        )))
     ));
 }
 
@@ -478,20 +504,19 @@ fn etwfe_bits() -> Vec<f64> {
     let mut out = Vec::new();
     for case in &reference.cases {
         let x = covariates(case);
-        let mut c = config(case);
-        c.absorb = Absorb::new();
-        let result = etwfe::fit(&panel(case, x.as_ref()), &c).unwrap();
+        let c = config(case).absorb(Absorb::new());
+        let result = c.fit_data(&panel(case, x.as_ref())).unwrap();
         out.extend(
             result
-                .coefficients
+                .estimates()
                 .iter()
                 .filter_map(|t| t.estimate.map(|e| e.estimate)),
         );
-        out.extend(result.effects.iter().map(|e| e.estimate.estimate));
-        out.extend(result.effects.iter().filter_map(|e| e.estimate.se));
-        out.extend(result.covariance.as_slice().iter().flatten().take(400));
-        out.extend(influence_values(result.effect_influence.as_ref()).take(40));
-        out.extend(influence_values(result.influence.as_ref()).take(40));
+        out.extend(result.effects().iter().map(|e| e.estimate().estimate));
+        out.extend(result.effects().iter().filter_map(|e| e.estimate().se));
+        out.extend(result.covariance().as_slice().iter().flatten().take(400));
+        out.extend(influence_values(result.effect_influence()).take(40));
+        out.extend(influence_values(result.influence()).take(40));
     }
     out
 }

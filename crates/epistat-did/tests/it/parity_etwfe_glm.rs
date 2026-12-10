@@ -45,16 +45,10 @@
 //! - The normal equations of either side round to `8 kappa eps`, with
 //!   `kappa` the condition number of `I`.
 
-#![expect(
-    deprecated,
-    reason = "the fits take their data as separate arguments, the epistat-glm 0.2 form"
-)]
-
-use epistat_core::InputError;
-use epistat_did::{
-    EtwfeControl, EtwfeEffects, EtwfeFamily, EtwfeOptions, EtwfeTerm, EtwfeType, EtwfeVcov,
-    StaggeredPanel, StaggeredPanelBuilder, etwfe,
-};
+use epistat_core::{CaseWeights, FitError, FitPolicy, InputError, Vcov};
+use epistat_did::engine::{StaggeredPanel, StaggeredPanelBuilder};
+use epistat_did::{Etwfe, EtwfeComparison, EtwfeEffects, EtwfeFamily, EtwfeTerm, EtwfeType};
+use epistat_glm::engine::GlmData;
 use epistat_glm::{Error as GlmError, Family, Glm, Link, Ssc};
 use epistat_inference::{ClusterRule, Influence};
 use epistat_linalg::Mat;
@@ -158,26 +152,34 @@ fn columns<'a>(
     if let Some(x) = x {
         panel = panel.covariates(x.as_ref());
     }
+    // etwfe's clustered covariance is by unit, which the cluster role names.
+    if clustered(case) {
+        panel = panel.cluster(&case.unit);
+    }
     panel
 }
 
-fn config(case: &Case) -> EtwfeOptions {
-    EtwfeOptions {
-        family: family(case),
-        control: if case.spec.control == "never" {
-            EtwfeControl::NeverTreated
-        } else {
-            EtwfeControl::NotYetTreated
-        },
-        vcov: match case.spec.vcov.as_str() {
-            "iid" => EtwfeVcov::Iid,
-            "hetero" => EtwfeVcov::Hetero,
-            _ => EtwfeVcov::Clustered,
-        },
-        tolerance: case.tolerance,
-        max_iterations: 100,
-        ..EtwfeOptions::default()
-    }
+/// Whether the case's covariance is clustered.
+fn clustered(case: &Case) -> bool {
+    !matches!(case.spec.vcov.as_str(), "iid" | "hetero")
+}
+
+fn config(case: &Case) -> Etwfe {
+    let comparison = if case.spec.control == "never" {
+        EtwfeComparison::NeverTreated
+    } else {
+        EtwfeComparison::NotYetTreated
+    };
+    let vcov = match case.spec.vcov.as_str() {
+        "iid" => Vcov::ModelBased,
+        "hetero" => Vcov::Robust,
+        _ => Vcov::Cluster,
+    };
+    Etwfe::new(comparison)
+        .family(family(case))
+        .vcov(vcov)
+        .tolerance(case.tolerance)
+        .max_iterations(100)
 }
 
 fn family(case: &Case) -> EtwfeFamily {
@@ -318,12 +320,12 @@ fn etwfe_glm_matches_the_package() {
     for case in &reference().cases {
         let x = covariates(case);
         let config = config(case);
-        let result = etwfe::fit(&panel(case, x.as_ref()), &config).unwrap();
-        assert!(result.converged, "{}", case.name);
-        assert_eq!(result.n_rows, case.nobs, "{}", case.name);
-        assert_eq!(result.df_k, case.df_k, "{}", case.name);
-        let labels: Vec<String> = result.coefficients.iter().map(|c| name(c.term)).collect();
-        assert!(result.coefficients.iter().all(|c| c.estimate.is_some()));
+        let result = config.fit_data(&panel(case, x.as_ref())).unwrap();
+        assert!(result.converged(), "{}", case.name);
+        assert_eq!(result.n_rows(), case.nobs, "{}", case.name);
+        assert_eq!(result.df_k(), case.df_k, "{}", case.name);
+        let labels: Vec<String> = result.estimates().iter().map(|c| name(c.term)).collect();
+        assert!(result.estimates().iter().all(|c| c.estimate.is_some()));
         // fixest's columns are these and the all-zero cells it drops.
         assert_eq!(labels, case.names, "{}", case.name);
         assert!(case.collinear.iter().all(|c| !labels.contains(c)));
@@ -331,7 +333,7 @@ fn etwfe_glm_matches_the_package() {
 
         // The fit is that of Glm::fit on the design the documentation
         // defines, to the bit.
-        let terms: Vec<EtwfeTerm> = result.coefficients.iter().map(|c| c.term).collect();
+        let terms: Vec<EtwfeTerm> = result.estimates().iter().map(|c| c.term).collect();
         let design = plain(case, x.as_ref(), terms);
         let n = case.unit.len();
         let t_first = *case.time.iter().min().unwrap();
@@ -360,27 +362,27 @@ fn etwfe_glm_matches_the_package() {
         } else {
             (Family::Binomial, Link::Logit)
         };
-        let glm = Glm {
-            tolerance: case.tolerance,
-            max_iterations: 100,
-            ..Glm::new(fam, link)
-        };
-        let plain_fit = glm
-            .fit_slices(dense.as_ref(), &y, w.as_deref(), None, None)
-            .unwrap();
-        for j in 0..q {
+        // Etwfe fits with non-convergence accepted and settles it by its own
+        // policy, so the plain fit does the same.
+        let glm = Glm::new(fam, link)
+            .tolerance(case.tolerance)
+            .max_iterations(100)
+            .policy(FitPolicy::strict().accept_non_convergence());
+        let mut data = GlmData::builder(dense.as_ref(), &y);
+        if let Some(w) = &w {
+            data = data.weights(CaseWeights::new(w).unwrap());
+        }
+        let plain_fit = glm.fit_data(&data.build().unwrap()).unwrap();
+        for (j, label) in labels.iter().enumerate() {
             assert_eq!(
-                plain_fit.coefficients[j].map(f64::to_bits),
-                result.coefficients[j]
-                    .estimate
-                    .map(|e| e.estimate.to_bits()),
-                "{} {}",
-                case.name,
-                labels[j]
+                plain_fit.estimates()[j].map(f64::to_bits),
+                result.estimates()[j].estimate.map(|e| e.estimate.to_bits()),
+                "{} {label}",
+                case.name
             );
         }
-        let deviance = result.deviance.unwrap();
-        assert_eq!(plain_fit.deviance.to_bits(), deviance.to_bits());
+        let deviance = result.deviance().unwrap();
+        assert_eq!(plain_fit.deviance().to_bits(), deviance.to_bits());
 
         // The distances of the module.
         let tol = case.tolerance;
@@ -391,7 +393,7 @@ fn etwfe_glm_matches_the_package() {
         let grow = m.exp();
         let nobs = case.nobs as f64;
         let k_df = case.df_k as f64;
-        let units = result.n_units as f64;
+        let units = result.n_units() as f64;
         let ssc = match case.spec.vcov.as_str() {
             "iid" => (nobs - 1.0) / (nobs - k_df),
             "hetero" => nobs / (nobs - k_df),
@@ -409,7 +411,7 @@ fn etwfe_glm_matches_the_package() {
         let max_beta = case.coef.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
         let mut worst = [0.0_f64; 3];
         for j in 0..q {
-            let got = result.coefficients[j].estimate.unwrap().estimate;
+            let got = result.estimates()[j].estimate.unwrap().estimate;
             let bound = dist * case.b_diag[j].sqrt() + round * max_beta;
             assert!(
                 (got - case.coef[j]).abs() <= bound,
@@ -419,7 +421,7 @@ fn etwfe_glm_matches_the_package() {
                 case.coef[j]
             );
             worst[0] = worst[0].max((got - case.coef[j]).abs() / case.b_diag[j].sqrt());
-            let v = result.covariance.get(j, j).unwrap();
+            let v = result.covariance().get(j, j).unwrap();
             let want = case.vcov[j * q + j];
             let bound = dvar(want, case.sens[j]) + round * want;
             assert!(
@@ -433,13 +435,13 @@ fn etwfe_glm_matches_the_package() {
         // The influence functions give the unit-clustered covariance without
         // small-sample factors.
         let unit_variance = result
-            .influence
+            .influence()
             .as_ref()
             .unwrap()
             .variance_with(None, ClusterRule::NoSmallSample)
             .unwrap();
         let effect_variance = result
-            .effect_influence
+            .effect_influence()
             .as_ref()
             .unwrap()
             .variance_with(None, ClusterRule::NoSmallSample)
@@ -469,13 +471,13 @@ fn etwfe_glm_matches_the_package() {
             for (r, &key) in keys.iter().enumerate() {
                 let term = kind(key);
                 let a = result
-                    .effects
+                    .effects()
                     .iter()
-                    .position(|e| e.term == term)
+                    .position(|e| e.term() == term)
                     .unwrap_or_else(|| panic!("{} {term:?}", case.name));
-                let effect = &result.effects[a];
+                let effect = &result.effects()[a];
                 checked += 1;
-                assert_eq!(effect.n_rows, table.n[r], "{} {term:?}", case.name);
+                assert_eq!(effect.n_rows(), table.n[r], "{} {term:?}", case.name);
                 let row = |v: &[f64]| v[r * q..(r + 1) * q].to_vec();
                 let (j_r, jabs, curv, xmax) = (
                     row(&table.jacobian),
@@ -487,15 +489,15 @@ fn etwfe_glm_matches_the_package() {
                     + 0.5 * m * m * grow * table.slope[r]
                     + 2.0 * EPS * table.round[r];
                 assert!(
-                    (effect.estimate.estimate - table.estimate[r]).abs() <= bound,
+                    (effect.estimate().estimate - table.estimate[r]).abs() <= bound,
                     "{} {term:?}: {} {} {bound:e}",
                     case.name,
-                    effect.estimate.estimate,
+                    effect.estimate().estimate,
                     table.estimate[r]
                 );
                 worst[2] =
-                    worst[2].max((effect.estimate.estimate - table.estimate[r]).abs() / bound);
-                let Some(se) = effect.estimate.se else {
+                    worst[2].max((effect.estimate().estimate - table.estimate[r]).abs() / bound);
+                let Some(se) = effect.estimate().se else {
                     assert!(table.se[r].is_none(), "{} {term:?}", case.name);
                     continue;
                 };
@@ -550,7 +552,7 @@ fn etwfe_glm_matches_the_package() {
                 );
             }
         }
-        assert_eq!(checked, result.effects.len(), "{}", case.name);
+        assert_eq!(checked, result.effects().len(), "{}", case.name);
         eprintln!(
             "{}: coefficients {:e} se, variances {:e} relative, effects {:e} of their bound",
             case.name, worst[0], worst[1], worst[2]
@@ -563,12 +565,12 @@ fn etwfe_glm_matches_the_package() {
             Link::Logit
         };
         let beta: Vec<f64> = result
-            .coefficients
+            .estimates()
             .iter()
             .map(|c| c.estimate.unwrap().estimate)
             .collect();
         let eta = |row: &[f64]| row.iter().zip(&beta).map(|(x, b)| x * b).sum::<f64>();
-        let simple = &result.effects[0];
+        let simple = &result.effects()[0];
         let rows: Vec<usize> = (0..n)
             .filter(|&i| {
                 design.indicator[i]
@@ -587,9 +589,9 @@ fn etwfe_glm_matches_the_package() {
         }
         // Two orders of summation of the contrasts and of the predictors.
         let bound = 4.0 * (q as f64 + rows.len() as f64) * EPS * size / rows.len() as f64;
-        assert_eq!(simple.n_rows, rows.len());
+        assert_eq!(simple.n_rows(), rows.len());
         assert!(
-            (simple.estimate.estimate - total / rows.len() as f64).abs() <= bound,
+            (simple.estimate().estimate - total / rows.len() as f64).abs() <= bound,
             "{} plain simple",
             case.name
         );
@@ -606,20 +608,17 @@ fn unusable_inputs_are_errors() {
         .unwrap();
     let x = covariates(case);
     let base = config(case);
-    let unit_effects = EtwfeOptions {
-        effects: EtwfeEffects::Unit,
-        ..base
-    };
+    let unit_effects = base.clone().effects(EtwfeEffects::Unit);
     assert!(matches!(
-        etwfe::fit(&panel(case, x.as_ref()), &unit_effects),
-        Err(epistat_did::Error::Unsupported { .. })
+        unit_effects.fit_data(&panel(case, x.as_ref())),
+        Err(FitError::Failed(epistat_did::Error::Unsupported { .. }))
     ));
-    let never = EtwfeOptions {
-        control: EtwfeControl::NeverTreated,
-        ..base
-    };
+    let never = base.clone().comparison(EtwfeComparison::NeverTreated);
     assert_eq!(
-        etwfe::fit(&panel(case, x.as_ref()), &never).unwrap_err(),
+        never
+            .fit_data(&panel(case, x.as_ref()))
+            .map_err(FitError::into_error)
+            .unwrap_err(),
         epistat_did::Error::NoNeverTreated
     );
     let mut weights = case.weights.clone().unwrap();
@@ -645,7 +644,9 @@ fn unusable_inputs_are_errors() {
         .build()
         .unwrap();
     assert_eq!(
-        etwfe::fit(&bad, &base).unwrap_err(),
+        base.fit_data(&bad)
+            .map_err(FitError::into_error)
+            .unwrap_err(),
         epistat_did::Error::Glm(GlmError::Response { row, value: 2.0 })
     );
 }
@@ -662,26 +663,24 @@ fn etwfe_glm_bits() -> Vec<f64> {
     let mut out = Vec::new();
     for case in &reference.cases {
         let x = covariates(case);
-        let c = EtwfeOptions {
-            tolerance: 1e-8,
-            max_iterations: 25,
-            ssc: Ssc::new(),
-            ..config(case)
-        };
-        let result = etwfe::fit(&panel(case, x.as_ref()), &c).unwrap();
+        let c = config(case)
+            .tolerance(1e-8)
+            .max_iterations(25)
+            .ssc(Ssc::new());
+        let result = c.fit_data(&panel(case, x.as_ref())).unwrap();
         out.extend(
             result
-                .coefficients
+                .estimates()
                 .iter()
                 .filter_map(|t| t.estimate.map(|e| e.estimate)),
         );
-        out.extend(result.effects.iter().map(|e| e.estimate.estimate));
-        out.extend(result.effects.iter().filter_map(|e| e.estimate.se));
-        out.extend(result.covariance.as_slice().iter().flatten().take(400));
-        out.extend(result.effect_covariance.as_slice().iter().flatten());
-        out.extend(influence_values(result.effect_influence.as_ref()).take(40));
-        out.extend(influence_values(result.influence.as_ref()).take(40));
-        out.extend(result.deviance);
+        out.extend(result.effects().iter().map(|e| e.estimate().estimate));
+        out.extend(result.effects().iter().filter_map(|e| e.estimate().se));
+        out.extend(result.covariance().as_slice().iter().flatten().take(400));
+        out.extend(result.effect_covariance().as_slice().iter().flatten());
+        out.extend(influence_values(result.effect_influence()).take(40));
+        out.extend(influence_values(result.influence()).take(40));
+        out.extend(result.deviance());
     }
     out
 }
