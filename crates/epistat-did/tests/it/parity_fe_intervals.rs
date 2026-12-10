@@ -15,11 +15,11 @@
 //! again in R's own width. The quantiles of `epistat_stats::dist` agree with
 //! R's to about `1e-13` relative. The bound is twice the sum of the two.
 
-use epistat_core::Estimate;
+use epistat_core::{Estimate, Vcov};
+use epistat_did::engine::StaggeredPanel;
 use epistat_did::{
-    EtwfeFamily, EtwfeOptions, EtwfeVcov, ImputationOptions, ImputationTarget, StaggeredPanel,
-    SunabOptions, TwfeOptions, TwoStageOptions, TwoStageSpec, etwfe, imputation, sunab, twfe,
-    two_stage,
+    Etwfe, EtwfeComparison, EtwfeFamily, Imputation, Sunab, SunabComparison, Twfe, TwoStage,
+    TwoStageForm,
 };
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -58,7 +58,7 @@ fn reference() -> Reference {
 impl Reference {
     fn panel<'a>(&'a self, outcome: &'a [f64]) -> StaggeredPanel<'a> {
         StaggeredPanel::builder(&self.unit, &self.time, &self.first_treated, outcome)
-            .clusters(&self.clusters)
+            .cluster(&self.clusters)
             .build()
             .expect("a valid panel")
     }
@@ -87,21 +87,23 @@ fn assert_quantile<'a>(what: &str, estimates: impl Iterator<Item = &'a Estimate>
 fn fixest_intervals_use_t_with_its_degrees_of_freedom() {
     let r = reference();
     let panel = r.panel(&r.outcome);
-    let fit = twfe::fit(&panel, &TwfeOptions::default()).unwrap();
+    let fit = Twfe::new().fit_data(&panel).unwrap();
     assert_quantile(
         "twfe",
-        fit.terms.iter().filter_map(|t| t.estimate.as_ref()),
+        fit.terms().iter().filter_map(|t| t.estimate.as_ref()),
         r.twfe,
     );
-    let fit = sunab::fit(&panel, &SunabOptions::default()).unwrap();
+    let fit = Sunab::new(SunabComparison::NeverTreated)
+        .fit_data(&panel)
+        .unwrap();
     assert_quantile(
         "sunab cells",
-        fit.cells.iter().filter_map(|c| c.estimate.as_ref()),
+        fit.cells().iter().filter_map(|c| c.estimate.as_ref()),
         r.sunab,
     );
     assert_quantile(
         "sunab aggregates",
-        fit.aggregates.iter().map(|a| &a.estimate),
+        fit.aggregates().iter().map(|a| &a.estimate),
         r.sunab_aggregate,
     );
 }
@@ -111,50 +113,42 @@ fn etwfe_coefficients_follow_fixest_and_effects_marginaleffects() {
     let r = reference();
     let panel = r.panel(&r.outcome);
     for (vcov, q, q_effects, what) in [
-        (EtwfeVcov::Iid, r.etwfe_iid, r.etwfe_iid_effects, "iid"),
+        (Vcov::ModelBased, r.etwfe_iid, r.etwfe_iid_effects, "iid"),
         (
-            EtwfeVcov::Clustered,
+            Vcov::Cluster,
             r.etwfe_cluster,
             r.etwfe_cluster_effects,
             "clustered",
         ),
     ] {
-        let fit = etwfe::fit(
-            &panel,
-            &EtwfeOptions {
-                vcov,
-                ..EtwfeOptions::default()
-            },
-        )
-        .unwrap();
+        let fit = Etwfe::new(EtwfeComparison::NotYetTreated)
+            .vcov(vcov)
+            .fit_data(&panel)
+            .unwrap();
         assert_quantile(
             &format!("etwfe {what}"),
-            fit.coefficients.iter().filter_map(|c| c.estimate.as_ref()),
+            fit.estimates().iter().filter_map(|c| c.estimate.as_ref()),
             q,
         );
         assert_quantile(
             &format!("etwfe {what} effects"),
-            fit.effects.iter().map(|e| &e.estimate),
+            fit.effects().iter().map(epistat_did::EtwfeEffect::estimate),
             q_effects,
         );
     }
     let counts = r.panel(&r.count);
-    let fit = etwfe::fit(
-        &counts,
-        &EtwfeOptions {
-            family: EtwfeFamily::Poisson,
-            ..EtwfeOptions::default()
-        },
-    )
-    .unwrap();
+    let fit = Etwfe::new(EtwfeComparison::NotYetTreated)
+        .family(EtwfeFamily::Poisson)
+        .fit_data(&counts)
+        .unwrap();
     assert_quantile(
         "etwfe poisson",
-        fit.coefficients.iter().filter_map(|c| c.estimate.as_ref()),
+        fit.estimates().iter().filter_map(|c| c.estimate.as_ref()),
         r.etwfe_poisson,
     );
     assert_quantile(
         "etwfe poisson effects",
-        fit.effects.iter().map(|e| &e.estimate),
+        fit.effects().iter().map(epistat_did::EtwfeEffect::estimate),
         r.etwfe_poisson_effects,
     );
 }
@@ -164,26 +158,19 @@ fn did2s_intervals_use_t_with_the_residual_degrees_of_freedom() {
     let r = reference();
     let panel = r.panel(&r.outcome);
     for (spec, q, what) in [
-        (TwoStageSpec::Static, r.did2s_static, "static"),
+        (TwoStageForm::Static, r.did2s_static, "static"),
         (
-            TwoStageSpec::EventStudy {
+            TwoStageForm::EventStudy {
                 references: vec![-1],
             },
             r.did2s_event,
             "event study",
         ),
     ] {
-        let fit = two_stage::estimate(
-            &panel,
-            &TwoStageOptions {
-                spec,
-                ..TwoStageOptions::default()
-            },
-        )
-        .unwrap();
+        let fit = TwoStage::new().form(spec).fit_data(&panel).unwrap();
         assert_quantile(
             &format!("did2s {what}"),
-            fit.terms.iter().filter_map(|t| t.estimate.as_ref()),
+            fit.terms().iter().filter_map(|t| t.estimate.as_ref()),
             q,
         );
     }
@@ -196,18 +183,16 @@ fn imputation_intervals_use_the_normal_quantile() {
     let r = reference();
     assert_eq!((r.imputation, r.imputation_horizons), (1.96, 1.96));
     let panel = r.panel(&r.outcome);
-    for target in [ImputationTarget::Static, ImputationTarget::Horizons(None)] {
-        let fit = imputation::estimate(
-            &panel,
-            &ImputationOptions {
-                target,
-                ..ImputationOptions::default()
-            },
-        )
-        .unwrap();
+    // The static effect, then every horizon.
+    for horizons in [None, Some(Vec::<i64>::new())] {
+        let spec = match horizons {
+            None => Imputation::new(),
+            Some(h) => Imputation::new().horizons(h),
+        };
+        let fit = spec.fit_data(&panel).unwrap();
         assert_quantile(
             "imputation",
-            fit.effects.iter().filter_map(|e| e.estimate.as_ref()),
+            fit.effects().iter().filter_map(|e| e.estimate()),
             r.normal,
         );
     }

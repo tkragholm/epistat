@@ -5,11 +5,12 @@
 
 use crate::feols_bound;
 
-use epistat_core::InputError;
-use epistat_did::att_gt;
-use epistat_did::{
-    StaggeredPanel, SunabBins, SunabControl, SunabOptions, SunabReference, SunabTerm, sunab,
+use epistat_core::{CellFailure, FitError, InputError};
+use epistat_did::att_gt::{
+    self, Aggregation, AggteType, AttGt, Comparison, PoorOverlap, SmallNeverTreated,
 };
+use epistat_did::engine::StaggeredPanel;
+use epistat_did::{Sunab, SunabBins, SunabComparison, SunabReference, SunabTerm};
 use epistat_glm::{Absorb, Ssc};
 use epistat_inference::{ClusterRule, Clusters};
 use epistat_linalg::Mat;
@@ -124,19 +125,17 @@ fn setting(case: &Case) -> Setting {
     }
 }
 
-fn config(case: &Case, s: &Setting) -> SunabOptions {
-    SunabOptions {
-        control: match case.spec.control.as_str() {
-            "never" => SunabControl::NeverTreated,
-            "last" => SunabControl::LastTreated,
-            _ => SunabControl::Cohorts(s.cohorts.clone()),
-        },
-        references: s.references.clone(),
-        bins: s.bins,
-        absorb: TIGHT,
-        ssc: Ssc::new(),
-        ..SunabOptions::default()
-    }
+fn config(case: &Case, s: &Setting) -> Sunab {
+    let comparison = match case.spec.control.as_str() {
+        "never" => SunabComparison::NeverTreated,
+        "last" => SunabComparison::LastTreated,
+        _ => SunabComparison::Cohorts(s.cohorts.clone()),
+    };
+    Sunab::new(comparison)
+        .references(s.references.clone())
+        .bins(s.bins)
+        .absorb(TIGHT)
+        .ssc(Ssc::new())
 }
 
 fn covariate(case: &Case) -> Option<Mat<f64>> {
@@ -155,7 +154,7 @@ fn panel<'a>(case: &'a Case, x: Option<&'a Mat<f64>>) -> StaggeredPanel<'a> {
         panel = panel.covariates(x.as_ref());
     }
     if let Some(c) = &case.clusters {
-        panel = panel.clusters(c);
+        panel = panel.cluster(c);
     }
     panel.build().expect("a valid panel")
 }
@@ -174,13 +173,13 @@ fn sunab_matches_fixest() {
     for case in &reference().cases {
         let s = setting(case);
         let x = covariate(case);
-        let result = sunab::fit(&panel(case, x.as_ref()), &config(case, &s)).unwrap();
-        assert_eq!(result.n_rows, case.nobs, "{}", case.name);
-        assert_eq!(result.df_k, case.df_k, "{}", case.name);
+        let result = config(case, &s).fit_data(&panel(case, x.as_ref())).unwrap();
+        assert_eq!(result.n_rows(), case.nobs, "{}", case.name);
+        assert_eq!(result.df_k(), case.df_k, "{}", case.name);
         assert!(case.collinear.is_empty(), "{}", case.name);
         // The cells in fixest's order and names.
         let mut labels: Vec<String> = result
-            .cells
+            .cells()
             .iter()
             .map(|c| format!("t::{}:cohort::{}", c.relative_period, c.cohort))
             .collect();
@@ -189,7 +188,7 @@ fn sunab_matches_fixest() {
         }
         assert_eq!(labels, case.names, "{}", case.name);
         let p = labels.len();
-        let k_cells = result.cells.len();
+        let k_cells = result.cells().len();
 
         // The design as the module documentation defines it, fitted plainly.
         // The last cohort of the panel without never-treated units.
@@ -202,7 +201,7 @@ fn sunab_matches_fixest() {
             let Some(g) = case.first_treated[i] else {
                 return 0.0;
             };
-            let cell = &result.cells[j];
+            let cell = &result.cells()[j];
             let e = case.time[i] - g;
             let referenced = s.references.iter().any(|r| match *r {
                 SunabReference::Period(q) => q == e,
@@ -235,7 +234,7 @@ fn sunab_matches_fixest() {
             .map(|&t| u32::try_from(t - t_min).unwrap())
             .collect();
         let clusters = case.clusters.as_deref().unwrap_or(&case.unit);
-        let g_count = result.n_clusters as f64;
+        let g_count = result.n_clusters() as f64;
         let nobs = case.nobs as f64;
         let factor = g_count / (g_count - 1.0) * (nobs - 1.0) / (nobs - case.df_k as f64);
         let bound = feols_bound(
@@ -252,10 +251,10 @@ fn sunab_matches_fixest() {
         // The estimator is the plain fit.
         for (j, c) in bound.coefficients.iter().enumerate() {
             let mine = result
-                .cells
+                .cells()
                 .get(j)
                 .map_or_else(
-                    || result.covariate_coefficients[j - k_cells],
+                    || result.covariate_coefficients()[j - k_cells],
                     |c| c.estimate,
                 )
                 .map(|e| e.estimate);
@@ -272,7 +271,7 @@ fn sunab_matches_fixest() {
                 case.coef[j]
             );
             for k in 0..p {
-                let got = result.covariance.get(j, k).unwrap();
+                let got = result.covariance().get(j, k).unwrap();
                 let want = case.vcov[j * p + k];
                 assert!(
                     (got - want).abs() <= bound.covariance[j * p + k],
@@ -286,7 +285,7 @@ fn sunab_matches_fixest() {
         // The shares: sums of the same weights over the same rows, in
         // different orders.
         let total_weight: f64 = weights.iter().sum();
-        for (j, cell) in result.cells.iter().enumerate() {
+        for (j, cell) in result.cells().iter().enumerate() {
             assert!(
                 (cell.weight - case.shares[j]).abs() <= 2.0 * n as f64 * EPS * total_weight,
                 "{} share {}",
@@ -297,7 +296,7 @@ fn sunab_matches_fixest() {
 
         // The influence functions give fixest's covariance without its
         // small-sample factors.
-        let influence = result.influence.as_ref().unwrap();
+        let influence = result.influence().unwrap();
         let unit_cluster: Vec<u32> = influence
             .units()
             .expect("keyed by units")
@@ -330,11 +329,11 @@ fn sunab_matches_fixest() {
         // off by at most s' |dV| s.
         let check = |term: SunabTerm, table: &Table, row: usize| {
             let a = result
-                .aggregates
+                .aggregates()
                 .iter()
                 .position(|e| e.term == term)
                 .unwrap();
-            let est = &result.aggregates[a].estimate;
+            let est = &result.aggregates()[a].estimate;
             assert!(
                 (est.estimate - table.estimate[row]).abs()
                     <= bound.beta + 16.0 * EPS * est.estimate.abs(),
@@ -344,7 +343,7 @@ fn sunab_matches_fixest() {
                 table.estimate[row]
             );
             let members: Vec<(usize, f64)> = result
-                .cells
+                .cells()
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| match term {
@@ -373,14 +372,13 @@ fn sunab_matches_fixest() {
             // without the small-sample factors, up to the rounding of sums
             // over the units in another order.
             let v = result
-                .aggregate_influence
-                .as_ref()
+                .aggregate_influence()
                 .unwrap()
                 .variance_with(Some(&of), ClusterRule::NoSmallSample)
                 .unwrap()
                 .get(a, a)
                 .unwrap();
-            let units = result.n_units as f64;
+            let units = result.n_units() as f64;
             assert!(
                 (v * factor - se * se).abs() <= 64.0 * units * EPS * se * se,
                 "{} {term:?} influence {} {}",
@@ -390,7 +388,7 @@ fn sunab_matches_fixest() {
             );
         };
         let periods: Vec<i64> = result
-            .aggregates
+            .aggregates()
             .iter()
             .filter_map(|e| match e.term {
                 SunabTerm::Period(r) => Some(r),
@@ -405,7 +403,7 @@ fn sunab_matches_fixest() {
             check(SunabTerm::Period(r), &case.period, *row);
         }
         let cohorts: Vec<i64> = result
-            .aggregates
+            .aggregates()
             .iter()
             .filter_map(|e| match e.term {
                 SunabTerm::Cohort(g) => Some(g),
@@ -422,12 +420,12 @@ fn sunab_matches_fixest() {
         check(SunabTerm::Att, &case.att, 0);
         // The covariance of the summaries has their variances on its
         // diagonal.
-        let m = result.aggregates.len();
+        let m = result.aggregates().len();
         for a in 0..m {
-            let se = result.aggregates[a].estimate.se.unwrap();
+            let se = result.aggregates()[a].estimate.se.unwrap();
             assert_eq!(
                 result
-                    .aggregate_covariance
+                    .aggregate_covariance()
                     .get(a, a)
                     .unwrap()
                     .sqrt()
@@ -473,23 +471,17 @@ fn sunab_is_att_gt_aggregated_by_treated_counts() {
     let panel = StaggeredPanel::builder(&unit, &time, &first, &outcome)
         .build()
         .unwrap();
-    let result = sunab::fit(
-        &panel,
-        &SunabOptions {
-            absorb: TIGHT,
-            ..SunabOptions::default()
-        },
-    )
-    .unwrap();
+    let result = Sunab::new(SunabComparison::NeverTreated)
+        .absorb(TIGHT)
+        .fit_data(&panel)
+        .unwrap();
 
-    let options = att_gt::AttGtOptions {
-        base_period: att_gt::BasePeriod::Universal,
-        skip_failed_cells: false,
-        refuse_small_never_treated: false,
-        refuse_poor_overlap: false,
-        ..att_gt::AttGtOptions::default()
-    };
-    let fitted = att_gt::estimate(&panel, &options).unwrap();
+    let options = AttGt::new(Comparison::NeverTreated)
+        .base_period(att_gt::BasePeriod::Universal)
+        .cells(CellFailure::Error)
+        .small_never_treated(SmallNeverTreated::Accept)
+        .poor_overlap(PoorOverlap::Accept);
+    let fitted = options.fit_data(&panel).unwrap();
     // The tolerance: the regression's bound from its criterion (the
     // smallest positive eigenvalue of D'D for a balanced panel of N units and
     // T < N periods is T), and the rounding of the four means of ATT(g,t),
@@ -499,8 +491,8 @@ fn sunab_is_att_gt_aggregated_by_treated_counts() {
         .iter()
         .map(|&t| u32::try_from(t - 1).unwrap())
         .collect();
-    let design = Mat::from_fn(n, result.cells.len(), |i, j| {
-        let c = &result.cells[j];
+    let design = Mat::from_fn(n, result.cells().len(), |i, j| {
+        let c = &result.cells()[j];
         let hit = first[i] == Some(c.cohort) && time[i] - c.cohort == c.relative_period;
         f64::from(u8::from(hit))
     });
@@ -517,7 +509,7 @@ fn sunab_is_att_gt_aggregated_by_treated_counts() {
     );
     let y_max = outcome.iter().fold(0.0_f64, |a, &b| a.max(b.abs()));
     let scale = bound.beta + 8.0 * n as f64 * EPS * y_max;
-    for cell in &result.cells {
+    for cell in result.cells() {
         let att = fitted
             .cells()
             .iter()
@@ -534,25 +526,20 @@ fn sunab_is_att_gt_aggregated_by_treated_counts() {
         );
     }
     for (aggregation, term) in [
-        (att_gt::AggteType::Dynamic, None),
-        (att_gt::AggteType::Simple, Some(SunabTerm::Att)),
+        (AggteType::Dynamic, None),
+        (AggteType::Simple, Some(SunabTerm::Att)),
     ] {
-        let agg = fitted
-            .aggregate(&att_gt::AggteOptions {
-                aggregation,
-                ..att_gt::AggteOptions::default()
-            })
-            .unwrap();
+        let agg = fitted.aggregate(&Aggregation::new(aggregation)).unwrap();
         match term {
             Some(t) => {
-                let mine = result.aggregates.iter().find(|e| e.term == t).unwrap();
-                let overall = agg.overall.unwrap().estimate.estimate;
+                let mine = result.aggregates().iter().find(|e| e.term == t).unwrap();
+                let overall = agg.overall().unwrap().estimate;
                 assert!((mine.estimate.estimate - overall).abs() <= scale);
             }
             None => {
-                for point in &agg.points {
+                for point in agg.points() {
                     let mine = result
-                        .aggregates
+                        .aggregates()
                         .iter()
                         .find(|e| e.term == SunabTerm::Period(point.key));
                     if point.key == -1 {
@@ -579,13 +566,10 @@ fn unusable_bins_are_an_error() {
     let case = &reference.cases[0];
     let s = setting(case);
     for bins in [SunabBins::Clamp { lo: 2, hi: 1 }, SunabBins::Width(0)] {
-        let config = SunabOptions {
-            bins,
-            ..config(case, &s)
-        };
+        let config = config(case, &s).bins(bins);
         assert!(matches!(
-            sunab::fit(&panel(case, None), &config),
-            Err(epistat_did::Error::Bins)
+            config.fit_data(&panel(case, None)),
+            Err(FitError::Failed(epistat_did::Error::Bins))
         ));
     }
 }
@@ -597,7 +581,7 @@ fn always_treated_rows_are_removed() {
     let reference = reference();
     let case = &reference.cases[0];
     let s = setting(case);
-    let base = sunab::fit(&panel(case, None), &config(case, &s)).unwrap();
+    let base = config(case, &s).fit_data(&panel(case, None)).unwrap();
     // Units 0 to 4 become always treated: first treated in period 1.
     let first: Vec<Option<i64>> = case
         .unit
@@ -610,11 +594,11 @@ fn always_treated_rows_are_removed() {
         changed = changed.weights(epistat_core::CaseWeights::new(w).expect("weights"));
     }
     let changed = changed.build().unwrap();
-    let result = sunab::fit(&changed, &config(case, &s)).unwrap();
+    let result = config(case, &s).fit_data(&changed).unwrap();
     let removed = case.unit.iter().filter(|&&u| u < 5).count();
-    assert_eq!(result.excluded_rows, removed);
-    assert!(result.cells.iter().all(|c| c.cohort != 1));
-    assert!(result.n_rows < base.n_rows);
+    assert_eq!(result.excluded_rows(), removed);
+    assert!(result.cells().iter().all(|c| c.cohort != 1));
+    assert!(result.n_rows() < base.n_rows());
     // The rows come in the panel's order, so reversed rows are refused
     // rather than classified again.
     let order: Vec<usize> = (0..case.unit.len()).rev().collect();
@@ -644,20 +628,19 @@ fn sunab_bits() -> Vec<f64> {
     for case in &reference.cases {
         let s = setting(case);
         let x = covariate(case);
-        let mut c = config(case, &s);
-        c.absorb = Absorb::new();
-        let result = sunab::fit(&panel(case, x.as_ref()), &c).unwrap();
+        let c = config(case, &s).absorb(Absorb::new());
+        let result = c.fit_data(&panel(case, x.as_ref())).unwrap();
         out.extend(
             result
-                .cells
+                .cells()
                 .iter()
                 .filter_map(|t| t.estimate.map(|e| e.estimate)),
         );
-        out.extend(result.aggregates.iter().map(|e| e.estimate.estimate));
-        out.extend(result.aggregates.iter().filter_map(|e| e.estimate.se));
-        out.extend(result.covariance.as_slice().iter().flatten());
-        out.extend(influence_values(result.aggregate_influence.as_ref()).take(40));
-        out.extend(influence_values(result.influence.as_ref()).take(40));
+        out.extend(result.aggregates().iter().map(|e| e.estimate.estimate));
+        out.extend(result.aggregates().iter().filter_map(|e| e.estimate.se));
+        out.extend(result.covariance().as_slice().iter().flatten());
+        out.extend(influence_values(result.aggregate_influence()).take(40));
+        out.extend(influence_values(result.influence()).take(40));
     }
     out
 }
@@ -684,15 +667,15 @@ fn the_event_study_holds_the_aggregates_by_relative_period() {
     for case in &reference.cases {
         let s = setting(case);
         let x = covariate(case);
-        let fit = sunab::fit(&panel(case, x.as_ref()), &config(case, &s)).unwrap();
-        let Some(&before) = fit.references.iter().rev().find(|&&r| r < 0) else {
+        let fit = config(case, &s).fit_data(&panel(case, x.as_ref())).unwrap();
+        let Some(&before) = fit.references().iter().rev().find(|&&r| r < 0) else {
             assert!(fit.event_study().is_err(), "{}", case.name);
             continue;
         };
         let study = fit.event_study().unwrap();
         assert_eq!(study.reference(), before, "{}", case.name);
         let periods: Vec<(usize, i64)> = fit
-            .aggregates
+            .aggregates()
             .iter()
             .enumerate()
             .filter_map(|(a, g)| match g.term {
@@ -709,12 +692,12 @@ fn the_event_study_holds_the_aggregates_by_relative_period() {
         for (k, &(a, _)) in periods.iter().enumerate() {
             assert_eq!(
                 study.coefficients()[k].to_bits(),
-                fit.aggregates[a].estimate.estimate.to_bits()
+                fit.aggregates()[a].estimate.estimate.to_bits()
             );
             for (l, &(b, _)) in periods.iter().enumerate() {
                 assert_eq!(
                     study.covariance().get(k, l),
-                    fit.aggregate_covariance.get(a, b)
+                    fit.aggregate_covariance().get(a, b)
                 );
             }
         }
