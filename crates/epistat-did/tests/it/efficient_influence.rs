@@ -29,9 +29,10 @@
 
 use crate::rows;
 
+use epistat_core::CellFailure;
 use epistat_core::InputError;
 use epistat_did::Error;
-use epistat_did::att_gt::{AggteOptions, AggteType, AggteWeights, AttGt, AttGtOptions, Estimator};
+use epistat_did::att_gt::{Aggregation, AggteType, AttGt, AttGtFit, CellWeights};
 use epistat_testkit::{SplitMix64, on_threads};
 use rows::Obs;
 
@@ -119,20 +120,22 @@ fn reweighted(rows: &[Obs], unit_id: i64, factor: f64) -> Vec<Obs> {
         .collect()
 }
 
-fn efficient(rows: &[Obs]) -> AttGt {
-    let options = AttGtOptions {
-        estimator: Estimator::Efficient,
-        ..AttGtOptions::default()
-    };
-    rows::fit(rows, &options).expect("cells")
+/// The efficient estimator with `att_gt`'s handling of a cell it cannot
+/// estimate, which it skips; the estimator refuses one by default.
+fn spec() -> AttGt {
+    AttGt::efficient().cells(CellFailure::Skip)
+}
+
+fn efficient(rows: &[Obs]) -> AttGtFit {
+    rows::fit(rows, &spec()).expect("cells")
 }
 
 /// Each summary under the equal and the treated-count weights: the event
 /// times, cohorts and periods, then the overall effect, with the standard
 /// error and the influence function of each.
-fn aggregates(fit: &AttGt) -> Vec<(f64, f64, Vec<f64>)> {
+fn aggregates(fit: &AttGtFit) -> Vec<(f64, f64, Vec<f64>)> {
     let mut out = Vec::new();
-    for weights in [AggteWeights::Equal, AggteWeights::TreatedCount] {
+    for weights in [CellWeights::Equal, CellWeights::TreatedCount] {
         for aggregation in [
             AggteType::Dynamic,
             AggteType::Group,
@@ -140,18 +143,14 @@ fn aggregates(fit: &AttGt) -> Vec<(f64, f64, Vec<f64>)> {
             AggteType::Simple,
         ] {
             let result = fit
-                .aggregate(&AggteOptions {
-                    aggregation,
-                    weights,
-                    ..AggteOptions::default()
-                })
+                .aggregate(&Aggregation::new(aggregation).cell_weights(weights))
                 .expect("aggregate");
             let influence = result.influence();
             let estimates = result
-                .points
+                .points()
                 .iter()
                 .map(|p| p.estimate)
-                .chain(result.overall.map(|o| o.estimate));
+                .chain(result.overall().copied());
             for (j, estimate) in estimates.enumerate() {
                 out.push((
                     estimate.estimate,
@@ -172,7 +171,7 @@ fn summaries(rows: &[Obs]) -> Vec<f64> {
 }
 
 /// The influence function and the standard error of every cell and summary.
-fn reported(fit: &AttGt) -> (Vec<Option<Vec<f64>>>, Vec<f64>) {
+fn reported(fit: &AttGtFit) -> (Vec<Option<Vec<f64>>>, Vec<f64>) {
     let mut influence: Vec<Option<Vec<f64>>> = rows::influence(fit).into_iter().map(Some).collect();
     let mut se: Vec<f64> = rows::cells(fit).iter().map(|c| c.se).collect();
     for (_, s, psi) in aggregates(fit) {
@@ -205,7 +204,7 @@ fn influence_functions_match_the_jackknife_on_an_unbalanced_weighted_panel() {
         let nonzero = column.iter().filter(|v| **v != 0.0).count();
         assert!(nonzero <= cell.treated_n + cell.control_n);
         assert_eq!(
-            full.efficient.as_ref().unwrap().baselines.len(),
+            full.efficient.as_ref().unwrap().baselines().len(),
             usize::try_from(cell.group - 1).unwrap()
         );
     }
@@ -260,11 +259,7 @@ fn independent_combination_understates_the_variance_of_correlated_cells() {
     let k = cohort_two.len() as f64;
     let naive = (cohort_two.iter().map(|c| c.se * c.se).sum::<f64>() / (k * k)).sqrt();
     let group = fit
-        .aggregate(&AggteOptions {
-            aggregation: AggteType::Group,
-            weights: AggteWeights::Equal,
-            ..AggteOptions::default()
-        })
+        .aggregate(&Aggregation::new(AggteType::Group).cell_weights(CellWeights::Equal))
         .unwrap();
     let se = group.point(2).unwrap().estimate.se.unwrap();
     // The shared period-1 shock makes the cells of cohort 2 nearly perfectly
@@ -366,10 +361,7 @@ fn inconsistent_panels_are_errors() {
         row(2, None, 1, 1.0),
         row(2, None, 2, 1.0),
     ];
-    let options = AttGtOptions {
-        estimator: Estimator::Efficient,
-        ..AttGtOptions::default()
-    };
+    let options = spec();
     let refused = |rows: &[Obs]| rows::fit(rows, &options).map(|_| ()).unwrap_err();
 
     let mut duplicate = base.clone();

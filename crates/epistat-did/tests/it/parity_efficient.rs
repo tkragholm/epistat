@@ -20,9 +20,10 @@
 
 use crate::rows;
 
+use epistat_core::CellFailure;
 use epistat_did::att_gt::{
-    AggteOptions, AggteType, AggteWeights, AttGt, AttGtCell, AttGtOptions, EfficientWeights,
-    Estimator,
+    Aggregation, AggteType, AttGt, AttGtCell, AttGtFit, CellEstimator, CellWeights, Comparison,
+    EfficientWeights,
 };
 use epistat_testkit::{Tolerance, load_json};
 use rows::Obs;
@@ -161,7 +162,7 @@ struct Efficient<'a> {
     influence: &'a [f64],
 }
 
-fn efficient(fit: &AttGt) -> Vec<Efficient<'_>> {
+fn efficient(fit: &AttGtFit) -> Vec<Efficient<'_>> {
     let influence = fit.influence().expect("influence");
     fit.cells()
         .iter()
@@ -204,11 +205,11 @@ fn find<'a>(estimates: &'a [Efficient<'a>], group: i32, time: i32) -> &'a Effici
         .unwrap_or_else(|| panic!("no cell ({group}, {time})"))
 }
 
-fn weights(name: &str) -> AggteWeights {
+fn weights(name: &str) -> CellWeights {
     match name {
-        "equal" => AggteWeights::Equal,
-        "treated_count" => AggteWeights::TreatedCount,
-        "total_weight" => AggteWeights::TotalWeight,
+        "equal" => CellWeights::Equal,
+        "treated_count" => CellWeights::TreatedCount,
+        "total_weight" => CellWeights::TotalWeight,
         other => panic!("unknown weighting {other}"),
     }
 }
@@ -216,10 +217,10 @@ fn weights(name: &str) -> AggteWeights {
 /// The fixed-weight summary `kind` at `key`: its estimate, standard error and
 /// number of cells, and for the event time its influence vector.
 fn ours_aggregate(
-    fit: &AttGt,
+    fit: &AttGtFit,
     kind: &str,
     key: i32,
-    weights: AggteWeights,
+    weights: CellWeights,
 ) -> ((f64, f64, usize), Option<Vec<f64>>) {
     let aggregation = match kind {
         "event_time" => AggteType::Dynamic,
@@ -229,23 +230,19 @@ fn ours_aggregate(
         other => panic!("unknown aggregation {other}"),
     };
     let result = fit
-        .aggregate(&AggteOptions {
-            aggregation,
-            weights,
-            ..AggteOptions::default()
-        })
+        .aggregate(&Aggregation::new(aggregation).cell_weights(weights))
         .expect("aggregate");
     if aggregation == AggteType::Simple {
-        let overall = result.overall.expect("overall");
+        let overall = result.overall_summary().expect("overall");
         let e = overall.estimate;
         return ((e.estimate, e.se.expect("se"), overall.n_cells), None);
     }
     let index = result
-        .points
+        .points()
         .iter()
         .position(|p| p.key == i64::from(key))
         .expect("key present");
-    let point = &result.points[index];
+    let point = &result.points()[index];
     let summary = (
         point.estimate.estimate,
         point.estimate.se.expect("se"),
@@ -261,14 +258,12 @@ fn efficient_cells_and_aggregates_match_r() {
     let reference = load();
     for case in &reference.cases {
         let rows = observations(&case.rows);
-        let fit = rows::fit(
-            &rows,
-            &AttGtOptions {
-                estimator: Estimator::Efficient,
-                ..AttGtOptions::default()
-            },
-        )
-        .expect("estimates");
+        // did skips a cell it cannot estimate; the estimator refuses one by
+        // default.
+        let spec = AttGt::new(Comparison::NeverTreated)
+            .estimator(CellEstimator::Efficient)
+            .cells(CellFailure::Skip);
+        let fit = rows::fit(&rows, &spec).expect("estimates");
         let estimates = efficient(&fit);
         assert_eq!(estimates.len(), case.cells.len(), "{}", case.name);
         let n = case.ids.len();
@@ -306,12 +301,12 @@ fn efficient_cells_and_aggregates_match_r() {
             );
             let baselines = ours
                 .weights
-                .baselines
+                .baselines()
                 .iter()
                 .map(|b| i32::try_from(b.base).expect("a period"))
                 .collect::<Vec<_>>();
             assert_eq!(baselines, cell.baselines, "{label}");
-            for (j, baseline) in ours.weights.baselines.iter().enumerate() {
+            for (j, baseline) in ours.weights.baselines().iter().enumerate() {
                 assert_within(
                     &format!("{label} theta_{}", baseline.base),
                     baseline.estimate,
@@ -387,12 +382,12 @@ fn efficient_cells_and_aggregates_match_r() {
                 let label = format!("{} did ({}, {})", case.name, cell.group, cell.time);
                 let at_previous = ours
                     .weights
-                    .baselines
+                    .baselines()
                     .iter()
                     .find(|b| b.base == i64::from(cell.group - 1))
                     .expect("baseline g - 1");
                 assert_within(&label, at_previous.estimate, cell.att, rounding * change);
-                if ours.weights.baselines.len() == 1 {
+                if ours.weights.baselines().len() == 1 {
                     let psi = largest(&cell.influence);
                     assert_within(
                         &format!("{label} se"),
@@ -405,7 +400,7 @@ fn efficient_cells_and_aggregates_match_r() {
                     }
                 }
             }
-            let ((estimate, se, _), _) = ours_aggregate(&fit, "cohort", 2, AggteWeights::Equal);
+            let ((estimate, se, _), _) = ours_aggregate(&fit, "cohort", 2, CellWeights::Equal);
             assert_within(
                 "did cohort 2 estimate",
                 estimate,
