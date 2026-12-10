@@ -9,62 +9,50 @@
 //!   written inside the repository.
 //! * `N`: number of units, for example 100000.
 //! * `METHOD`: `gen` writes the cohort file and stops. `load` reads the cohort
-//!   and stops, which gives the memory of the data alone. Any other name is
-//!   one of the methods below.
+//!   into the matching's views and stops, which gives the memory of the data
+//!   alone. Any other name is one of the methods below.
 //! * `REPS`: timed repetitions, default 3. The median is reported.
 //! * `OUT`: directory for the results, default `SCRATCH/out`.
-//! * `RECORDS`: `owned` builds a `BalanceRecord` per unit, with its strata,
-//!   numeric fields and covariates in hash maps. Any other value, or none,
-//!   builds one columnar `Cohort` and matches its rows. Both give the same
-//!   results.
 //!
 //! The cohort is simulated from a fixed seed by `gen` and written to
 //! `SCRATCH/cohort_N.csv`. Every later run, in Rust and in R, reads that file,
 //! so both sides match identical numbers. Each run writes `SCRATCH/out/rust_METHOD_N.csv`
 //! with its pairs or subclasses and appends a line to `SCRATCH/out/rust_times.csv`.
 //!
-//! Only the matching is timed: the propensity fit, the distances and the
-//! selection, as one call of `run_spec`. Reading the file and building the
-//! records are not.
-
-#![expect(
-    deprecated,
-    reason = "the benchmark times the deprecated items until they are removed"
-)]
+//! Only the matching is timed: for treatment-group matching one call of
+//! [`treatment::match_groups`] on a [`TreatmentData`] built beforehand, which
+//! fits the propensity score, computes the distances and selects. Reading the
+//! file and building the views are not timed. `optimal_cal` matches on the
+//! propensity score of `nn_ps`, fitted beforehand, with the caliper as a
+//! constraint on that score, since optimal matching takes no caliper of its
+//! own; its time leaves out the fit.
 
 #[path = "../tests/common/trial_panel.rs"]
 mod trial_panel;
-use epistat_core::Day;
-use epistat_core::{Bootstrap, Seed};
-use epistat_matching::CbpsConfig;
+use epistat_core::{Bootstrap, Day, Estimand, Seed};
 use epistat_matching::abadie_imbens::{AbadieImbensData, AbadieImbensSpec, abadie_imbens};
 use epistat_matching::effects::{
     BootstrapOptions, Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, bootstrap,
     estimate_effects,
 };
-use epistat_matching::imputation::{
-    CompleteDataDf, ImputationApproach, ImputedSet, estimate_pooled, match_imputed,
+use epistat_matching::engine::{
+    AgeLimitYears, BirthDateWindowDays, CbpsConfig, Cohort, CohortRow, CovariateEncodingConfig,
+    DateCol, ElasticNetCvConfig, FineBalance, LogisticRegressionConfig,
+    PropensityEstimator, PropensityLink, PropensityScoreConfig, RiskSetCohort, TreatmentData,
+    TrialMatching, TrialOptions, match_trials, prepare_propensity_distance_config, trial_seed,
 };
 use epistat_matching::multigroup::{VectorMatchSpec, vector_match};
-use epistat_matching::output::{MatchDataOptions, Units, get_matches, match_data};
+use epistat_matching::risk_set::{self, AgeLimit, Pass, Ratio};
 use epistat_matching::sensitivity::{
-    MScore, WilcoxonDistribution, hodges_lehmann_bounds, m_statistic_bounds, matched_sets,
+    MScore, WilcoxonDistribution, hodges_lehmann_bounds, m_statistic_bounds, matched_sets_from,
     wilcoxon_bounds,
 };
-use epistat_matching::spec::{
-    BinningSpec, CardinalitySpec, CemSpec, CemVariableSpec, CovarianceSpec, CovariatesSpec,
-    DistanceSpec, EstimatorSpec, GeneticSpec, LinkSpec, MatchMethod, MatchMode, MissingSpec,
-    ScaleSpec, StdCaliperSpec, SubclassSpec, TransformSpec,
+use epistat_matching::treatment::{
+    self, Bins, Cardinality, Cem, Covariates, Distance, Full, Genetic, Mahalanobis, Method,
+    Nearest, Optimal, Options, Quick, Subclass, Tolerance,
 };
 use epistat_matching::{
-    BalanceRecord, CovariateEncodingConfig, CovariateRecord, CovariateValue, ElasticNetCvConfig,
-    FineBalance, LogisticRegressionConfig, MatchingCriteria, NearestSelection, PropensityEstimator,
-    PropensityLink, PropensityScoreConfig, SpecOutput, balance_report,
-    prepare_propensity_distance_config,
-};
-use epistat_matching::{Cohort, CohortRow};
-use epistat_matching::{
-    MatchOutcome, MatchSpec, MatchingRecord, RoleTransitionRecord, SpecInput, run_spec,
+    BalanceOptions, Caliper, Constraint, ControlReuse, Matched,
 };
 use std::fmt::Write as _;
 use std::fs;
@@ -72,6 +60,7 @@ use std::io::{BufRead, Write as _};
 use std::path::PathBuf;
 use std::time::Instant;
 use trial_panel::{PanelPeriod, PanelPerson, PanelRows};
+
 
 const SEED: u64 = 20_261_121;
 const COVARIATES: [&str; 5] = ["x1", "x2", "x3", "x4", "x5"];
@@ -86,8 +75,6 @@ const TRIAL_PERIODS: usize = 6;
 const TRIAL_SPACING: u64 = 300;
 /// Bootstrap replicates of the `effects_boot` method.
 const BOOT_REPLICATES: usize = 100;
-/// Imputed data sets of the `impute` method.
-const IMPUTED_SETS: usize = 3;
 
 fn caliper_raw() -> f64 {
     std::env::var("CALIPER_RAW")
@@ -238,28 +225,66 @@ fn read_cohort(path: &std::path::Path) -> Vec<Row> {
 }
 
 fn origin() -> Day {
-    Day::from_civil(2000, 1, 1).expect("valid date")
+    Day::civil(2000, 1, 1).expect("valid date")
 }
 
-fn record(row: &Row) -> BalanceRecord {
-    let mut r = BalanceRecord::new(row_code(row.id), origin());
-    for (name, value) in COVARIATES.iter().zip(row.x) {
-        r.covariates
-            .insert((*name).to_string(), CovariateValue::Numeric(value));
-        r.core.numerics.insert((*name).to_string(), value);
+/// 2000-01-01, the common birth date, in days since 1970-01-01.
+const ORIGIN_UNIX_DAYS: i64 = 10_957;
+
+/// The cohort as the columns the views read: the five covariates as
+/// numbers, the strata and the family as categories, and `x3` and `x5` once
+/// more as categories for exact and coarsened exact matching.
+struct Columns {
+    number: Vec<u64>,
+    ids: Vec<String>,
+    treat: Vec<bool>,
+    ctreat: Vec<bool>,
+    x: [Vec<f64>; 5],
+    s: Vec<String>,
+    g: Vec<String>,
+    fam: Vec<String>,
+    x3: Vec<String>,
+    x5: Vec<String>,
+    y: Vec<f64>,
+}
+
+impl Columns {
+    fn of(rows: &[Row]) -> Self {
+        let x = std::array::from_fn(|k| rows.iter().map(|row| row.x[k]).collect());
+        Self {
+            number: rows.iter().map(|row| row.id).collect(),
+            ids: rows.iter().map(|row| row.id.to_string()).collect(),
+            treat: rows.iter().map(|row| row.treat).collect(),
+            ctreat: rows.iter().map(|row| row.ctreat).collect(),
+            x,
+            s: rows.iter().map(|row| format!("s{}", row.s)).collect(),
+            g: rows.iter().map(|row| format!("g{}", row.g)).collect(),
+            fam: rows.iter().map(|row| format!("f{}", row.fam)).collect(),
+            x3: rows.iter().map(|row| format!("{}", row.x[2])).collect(),
+            x5: rows.iter().map(|row| format!("{}", row.x[4])).collect(),
+            y: rows.iter().map(|row| row.y).collect(),
+        }
     }
-    r.core.strata.insert("s".into(), format!("s{}", row.s));
-    r.core.strata.insert("g".into(), format!("g{}", row.g));
-    r.core.strata.insert("x3".into(), format!("{}", row.x[2]));
-    r.core.strata.insert("x5".into(), format!("{}", row.x[4]));
-    r.core.strata.insert("fam".into(), format!("f{}", row.fam));
-    r
-}
 
-/// Whether the records are owned `BalanceRecord`s rather than rows of a
-/// columnar `Cohort`.
-fn owned_records() -> bool {
-    std::env::var("RECORDS").is_ok_and(|v| v == "owned")
+    /// The view of treatment-group matching, on the treatment that binds
+    /// balance when `hard`, with one more numeric column when given.
+    fn treatment_data(&self, hard: bool, extra: Option<(&str, &[f64])>) -> TreatmentData {
+        let treated = if hard { &self.ctreat } else { &self.treat };
+        let mut builder = TreatmentData::builder(&self.ids, treated);
+        for (name, values) in COVARIATES.iter().zip(&self.x) {
+            builder = builder.numeric(name, &values[..]);
+        }
+        builder = builder
+            .categorical("s", &self.s)
+            .categorical("g", &self.g)
+            .categorical("fam", &self.fam)
+            .categorical("x3_level", &self.x3)
+            .categorical("x5_level", &self.x5);
+        if let Some((name, values)) = extra {
+            builder = builder.numeric(name, values);
+        }
+        builder.build().expect("treatment data")
+    }
 }
 
 const STRATA: [&str; 5] = ["s", "g", "x3", "x5", "fam"];
@@ -274,19 +299,16 @@ fn stratum_value(row: &Row, key: &str) -> String {
     }
 }
 
-/// The units of `rows` as one columnar cohort holding what [`record`] puts in
-/// each record, with `x` in place of the rows' covariates when given. With
-/// `dates`, the death and case dates of [`cohort_of`] too.
-fn columns(rows: &[Row], x: Option<&[[f64; 5]]>, dates: bool) -> Cohort {
+/// The units of `rows` as one columnar cohort of the engine, for the methods
+/// that read records: the propensity fits, the sequential trials and vector
+/// matching. With `dates`, the death and case dates too.
+fn cohort_columns(rows: &[Row], dates: bool) -> Cohort {
     let mut builder = Cohort::builder(
         rows.iter().map(|row| row.id.to_string()),
         vec![origin(); rows.len()],
     );
     for (k, name) in COVARIATES.iter().enumerate() {
-        let values: Vec<Option<f64>> = match x {
-            Some(x) => x.iter().map(|x| Some(x[k])).collect(),
-            None => rows.iter().map(|row| Some(row.x[k])).collect(),
-        };
+        let values: Vec<Option<f64>> = rows.iter().map(|row| Some(row.x[k])).collect();
         builder = builder.numeric_field_and_covariate(*name, values);
     }
     for key in STRATA {
@@ -296,7 +318,7 @@ fn columns(rows: &[Row], x: Option<&[[f64; 5]]>, dates: bool) -> Cohort {
         let day = |d: Option<u32>| {
             d.map(|d| {
                 origin()
-                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
+                    .checked_add_days(i64::from(d))
                     .expect("a day in range")
             })
         };
@@ -307,288 +329,184 @@ fn columns(rows: &[Row], x: Option<&[[f64; 5]]>, dates: bool) -> Cohort {
     builder.build().expect("valid cohort")
 }
 
-/// The two groups of a standard match, with the outcome of each anchor and
-/// then of each candidate, in their order.
-struct Inputs<R> {
-    anchors: Vec<R>,
-    candidates: Vec<R>,
-    y: Vec<f64>,
+/// The two groups of a standard match as rows of `cohort`, which holds the
+/// units of `rows` in order.
+struct Groups<'a> {
+    anchors: Vec<CohortRow<'a>>,
+    candidates: Vec<CohortRow<'a>>,
 }
 
-impl<R> Inputs<R> {
-    /// The groups of `units`, in order, split by `treated`, with the outcomes
-    /// `y` of the units.
-    fn split(units: impl Iterator<Item = (R, bool)>, y: impl Iterator<Item = f64>) -> Self {
-        let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
-        let (mut anchor_y, mut candidate_y) = (Vec::new(), Vec::new());
-        for ((unit, treated), y) in units.zip(y) {
-            if treated {
-                anchors.push(unit);
-                anchor_y.push(y);
-            } else {
-                candidates.push(unit);
-                candidate_y.push(y);
-            }
-        }
-        anchor_y.append(&mut candidate_y);
-        Self {
-            anchors,
-            candidates,
-            y: anchor_y,
+fn groups<'a>(rows: &[Row], cohort: &'a Cohort) -> Groups<'a> {
+    let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
+    for (row, unit) in rows.iter().zip(cohort.rows()) {
+        if row.treat {
+            anchors.push(unit);
+        } else {
+            candidates.push(unit);
         }
     }
+    Groups {
+        anchors,
+        candidates,
+    }
 }
 
-/// The two groups as rows of `cohort`, which holds the units of `rows` in
-/// order.
-fn standard_rows<'a>(rows: &[Row], hard: bool, cohort: &'a Cohort) -> Inputs<CohortRow<'a>> {
-    Inputs::split(
-        rows.iter()
-            .zip(cohort.rows())
-            .map(|(row, unit)| (unit, if hard { row.ctreat } else { row.treat })),
-        rows.iter().map(|row| row.y),
-    )
+fn covariates() -> Covariates {
+    Covariates::Named(COVARIATES.iter().map(|s| (*s).to_string()).collect())
 }
 
-/// The two groups as owned records, built from the rows, which are consumed.
-fn standard_inputs(rows: &[Row], hard: bool) -> Inputs<BalanceRecord> {
-    let y: Vec<f64> = rows.iter().map(|row| row.y).collect();
-    Inputs::split(
-        rows.iter()
-            .map(|row| (record(row), if hard { row.ctreat } else { row.treat })),
-        y.into_iter(),
-    )
+fn named(columns: &[&str]) -> Covariates {
+    Covariates::Named(columns.iter().map(|s| (*s).to_string()).collect())
 }
 
-fn propensity(caliper: Option<f64>) -> DistanceSpec {
-    DistanceSpec::Propensity {
+/// The options of a method of treatment-group matching, or `None` for a
+/// name that is not one.
+fn options_for(method: &str) -> Option<Options> {
+    // A seed is given only to the methods that draw.
+    let base = Options {
         covariates: covariates(),
-        link: LinkSpec::Logit,
-        estimator: EstimatorSpec::Glm,
-        scale: ScaleSpec::Probability,
-        sampling_weights: None,
-        caliper,
-    }
-}
-
-fn covariates() -> CovariatesSpec {
-    CovariatesSpec {
-        names: COVARIATES.iter().map(|s| (*s).to_string()).collect(),
-        missing: MissingSpec::Error,
-    }
-}
-
-fn mahalanobis() -> DistanceSpec {
-    DistanceSpec::Mahalanobis {
-        covariates: covariates(),
-        covariance: CovarianceSpec::default(),
-        transform: TransformSpec::default(),
-        caliper: None,
-    }
-}
-
-fn euclidean() -> DistanceSpec {
-    DistanceSpec::Euclidean {
-        covariates: covariates(),
-        scaled: true,
-        caliper: None,
-    }
-}
-
-/// The window of methods that do not read one.
-fn unwindowed() -> i32 {
-    MatchSpec {
-        seed: Some(0),
-        ..MatchSpec::default()
-    }
-    .birth_window_days
-}
-
-fn wide() -> i32 {
-    36_500
-}
-
-/// The spec of a method name, or `None` for a name that is not a spec method
-/// of standard matching.
-fn spec_for(method: &str) -> Option<MatchSpec> {
-    let base = MatchSpec {
-        method: MatchMethod::Nearest,
-        distance: propensity(None),
-        birth_window_days: wide(),
-        seed: Some(0),
-        ..MatchSpec::default()
+        ..Options::new(Estimand::Att)
     };
-    let strata = vec!["s".to_string()];
+    let strata = || vec![Constraint::exact("s")];
+    let nearest = Method::Nearest;
+    let calipered = || Nearest::new().caliper(Caliper::Sd(CALIPER_STD));
+    let mahalanobis = || Distance::Mahalanobis(Mahalanobis::default());
+    let euclidean = || Distance::Euclidean { scaled: true };
     Some(match method {
         "nn_ps" => base,
-        "nn_ps_cal" => MatchSpec {
-            distance: propensity(Some(CALIPER_STD)),
-            std_caliper: StdCaliperSpec::All(true),
+        "nn_ps_cal" => Options {
+            method: nearest(calipered()),
             ..base
         },
-        "nn_strata" => MatchSpec {
-            exact: strata,
+        "nn_strata" => Options {
+            constraints: strata(),
             ..base
         },
-        "nn_cal_strata" => MatchSpec {
-            distance: propensity(Some(CALIPER_STD)),
-            std_caliper: StdCaliperSpec::All(true),
-            exact: strata,
+        "nn_cal_strata" => Options {
+            method: nearest(calipered()),
+            constraints: strata(),
             ..base
         },
-        "nn_1to3" => MatchSpec { ratio: 3, ..base },
-        "nn_ps_r4" => MatchSpec { ratio: 4, ..base },
-        "nn_strata_r4" => MatchSpec {
-            ratio: 4,
-            exact: strata,
+        "nn_1to3" => Options {
+            method: nearest(Nearest::new().ratio(3)),
             ..base
         },
-        "nn_replace" => MatchSpec {
-            replace: true,
+        "nn_ps_r4" => Options {
+            method: nearest(Nearest::new().ratio(4)),
             ..base
         },
-        "nn_unique" => MatchSpec {
-            unique_by_key: Some("fam".into()),
+        "nn_strata_r4" => Options {
+            method: nearest(Nearest::new().ratio(4)),
+            constraints: strata(),
             ..base
         },
-        "nn_mahal" => MatchSpec {
+        "nn_replace" => Options {
+            method: nearest(Nearest::new().replace(true)),
+            ..base
+        },
+        "nn_mahal" => Options {
             distance: mahalanobis(),
             ..base
         },
-        "nn_mahal_strata" => MatchSpec {
+        "nn_mahal_strata" => Options {
             distance: mahalanobis(),
-            exact: strata,
+            constraints: strata(),
             ..base
         },
-        "nn_euclid" => MatchSpec {
+        "nn_euclid" => Options {
             distance: euclidean(),
             ..base
         },
-        "nn_euclid_strata" => MatchSpec {
+        "nn_euclid_strata" => Options {
             distance: euclidean(),
-            exact: strata,
+            constraints: strata(),
             ..base
         },
-        "subclass" => MatchSpec {
-            method: MatchMethod::Subclass,
-            subclass: SubclassSpec {
+        "subclass" => Options {
+            method: Method::Subclass(Subclass {
                 n: 6,
                 min_n: 1,
                 reference: None,
-            },
-            birth_window_days: unwindowed(),
+            }),
             ..base
         },
-        "exact" => MatchSpec {
-            method: MatchMethod::Exact,
-            distance: DistanceSpec::default(),
-            exact: vec!["s".into(), "x3".into(), "x5".into()],
-            birth_window_days: unwindowed(),
+        "exact" => Options {
+            method: Method::Exact,
+            distance: Distance::None,
+            covariates: named(&["s", "x3_level", "x5_level"]),
             ..base
         },
-        "cem" => MatchSpec {
-            method: MatchMethod::Cem,
-            distance: DistanceSpec::default(),
-            cem: CemSpec {
-                variables: vec![
-                    CemVariableSpec::Numeric {
-                        name: "x1".into(),
-                        binning: BinningSpec::Quantiles { n: 5 },
-                    },
-                    CemVariableSpec::Numeric {
-                        name: "x2".into(),
-                        binning: BinningSpec::Quantiles { n: 5 },
-                    },
-                    CemVariableSpec::Categorical {
-                        name: "x3".into(),
-                        groups: vec![],
-                    },
-                    CemVariableSpec::Categorical {
-                        name: "x5".into(),
-                        groups: vec![],
-                    },
+        "cem" => Options {
+            method: Method::Cem(Cem {
+                cutpoints: vec![
+                    ("x1".into(), Bins::Quantiles(5)),
+                    ("x2".into(), Bins::Quantiles(5)),
                 ],
-                k2k: None,
+                ..Cem::default()
+            }),
+            distance: Distance::None,
+            covariates: named(&["x1", "x2", "x3_level", "x5_level"]),
+            ..base
+        },
+        "quick" => Options {
+            method: Method::Quick(Quick::default()),
+            ..base
+        },
+        "optimal_cal" => Options {
+            method: Method::Optimal(Optimal::default()),
+            distance: Distance::Score {
+                column: "ps".into(),
             },
-            birth_window_days: unwindowed(),
+            constraints: vec![
+                Constraint::exact("g"),
+                Constraint::within("ps", caliper_raw()),
+            ],
             ..base
         },
-        "quick" => MatchSpec {
-            method: MatchMethod::Quick,
-            birth_window_days: unwindowed(),
+        "full_cal" => Options {
+            method: Method::Full(Full {
+                caliper: Some(Caliper::Units(caliper_raw())),
+                ..Full::default()
+            }),
+            constraints: vec![Constraint::exact("g")],
             ..base
         },
-        "optimal_cal" => MatchSpec {
-            method: MatchMethod::Optimal,
-            distance: propensity(Some(caliper_raw())),
-            exact: vec!["g".into()],
-            ..base
-        },
-        "full_cal" => MatchSpec {
-            method: MatchMethod::Full,
-            distance: propensity(Some(caliper_raw())),
-            exact: vec!["g".into()],
-            ..base
-        },
-        "fine_balance" => MatchSpec {
-            method: MatchMethod::Optimal,
-            distance: propensity(None),
-            exact: vec!["g".into()],
-            fine_balance: Some(FineBalance::on_keys(["x5"])),
+        "fine_balance" => Options {
+            method: Method::Optimal(Optimal {
+                fine_balance: Some(FineBalance::on_keys(["x5_level"])),
+                ..Optimal::default()
+            }),
+            constraints: vec![Constraint::exact("g")],
             ..base
         },
         // Balance binds in the next two: the treatment depends on x1 and x2
         // so strongly that the controls the tolerance asks for are scarcer
         // than the treated units.
-        "cardinality" => MatchSpec {
-            method: MatchMethod::Cardinality,
-            distance: DistanceSpec::default(),
-            cardinality: CardinalitySpec {
-                covariates: covariates(),
-                ratio: Some(1.0),
-                tols: vec![0.05],
-                std_tols: vec![true],
-                ..CardinalitySpec::default()
-            },
-            birth_window_days: unwindowed(),
+        "cardinality" | "profile" => Options {
+            method: Method::Cardinality(Cardinality {
+                ratio: (method == "cardinality").then_some(1.0),
+                tols: vec![Tolerance::Sd(0.05)],
+                ..Cardinality::default()
+            }),
+            distance: Distance::None,
             ..base
         },
-        "profile" => MatchSpec {
-            method: MatchMethod::Cardinality,
-            distance: DistanceSpec::default(),
-            cardinality: CardinalitySpec {
-                covariates: covariates(),
-                ratio: None,
-                tols: vec![0.05],
-                std_tols: vec![true],
-                ..CardinalitySpec::default()
-            },
-            birth_window_days: unwindowed(),
+        "genetic_eval" => Options {
+            method: Method::Genetic(Genetic {
+                population: 0,
+                ..Genetic::default()
+            }),
             ..base
         },
-        "genetic_eval" => MatchSpec {
-            method: MatchMethod::Genetic,
-            genetic: GeneticSpec {
-                covariates: covariates(),
-                pop_size: 0,
-                ..GeneticSpec::default()
-            },
-            seed: Some(7),
-            birth_window_days: unwindowed(),
-            ..base
-        },
-        "genetic_short" => MatchSpec {
-            method: MatchMethod::Genetic,
-            genetic: GeneticSpec {
-                covariates: covariates(),
-                pop_size: 10,
+        "genetic_short" => Options {
+            method: Method::Genetic(Genetic {
+                population: 10,
                 max_generations: 2,
                 wait_generations: 1,
                 hard_generation_limit: true,
-                ..GeneticSpec::default()
-            },
-            seed: Some(7),
-            birth_window_days: unwindowed(),
+                ..Genetic::default()
+            }),
+            seed: Some(Seed(7)),
             ..base
         },
         _ => return None,
@@ -612,6 +530,17 @@ struct Timed {
     header: &'static str,
 }
 
+impl Timed {
+    const fn bare(times: Vec<f64>, matched: usize) -> Self {
+        Self {
+            times,
+            matched,
+            lines: Vec::new(),
+            header: "",
+        }
+    }
+}
+
 fn write_lines(path: &std::path::Path, header: &str, lines: &[(u64, u64)]) {
     let mut out = std::io::BufWriter::new(fs::File::create(path).expect("create output"));
     writeln!(out, "{header}").expect("write");
@@ -620,91 +549,31 @@ fn write_lines(path: &std::path::Path, header: &str, lines: &[(u64, u64)]) {
     }
 }
 
-/// The code of the id `n.to_string()`: the digits plus one in base 11, padded
-/// with zeros to nine places, so that codes order as the decimal texts do.
-fn row_code(n: u64) -> u32 {
-    let digits = n.to_string();
-    let mut code = 0_u32;
-    for place in 0..9 {
-        let digit = digits
-            .as_bytes()
-            .get(place)
-            .map_or(0, |&b| u32::from(b - b'0') + 1);
-        code = code * 11 + digit;
-    }
-    code
+/// The matched sets as (focal, control) ids, sorted, and their number.
+fn pair_lines(matched: &Matched, number: &[u64]) -> (usize, Vec<(u64, u64)>) {
+    let id = |row: u32| number[row as usize];
+    let mut lines: Vec<(u64, u64)> = matched
+        .sets()
+        .flat_map(|set| {
+            let focal = id(set.focal());
+            set.controls().iter().map(move |&c| (focal, id(c)))
+        })
+        .collect();
+    lines.sort_unstable();
+    (matched.n_sets(), lines)
 }
 
-/// The number whose id [`row_code`] coded.
-fn id_number(code: u32) -> u64 {
-    let mut places = [0_u32; 9];
-    let mut rest = code;
-    for place in (0..9).rev() {
-        places[place] = rest % 11;
-        rest /= 11;
-    }
-    places
+/// Each unit in a subclass as (id, subclass), sorted, and their number.
+fn subclass_lines(matched: &Matched, number: &[u64]) -> (usize, Vec<(u64, u64)>) {
+    let units = matched.unit_table();
+    let mut lines: Vec<(u64, u64)> = units
+        .row()
         .iter()
-        .take_while(|&&digit| digit > 0)
-        .fold(0, |n, &digit| n * 10 + u64::from(digit - 1))
-}
-
-fn subclass_lines(rows: impl Iterator<Item = (u32, usize)>) -> Vec<(u64, u64)> {
-    let mut v: Vec<(u64, u64)> = rows.map(|(k, v)| (id_number(k), v as u64)).collect();
-    v.sort_unstable();
-    v
-}
-
-fn output_lines(out: &SpecOutput) -> (usize, Vec<(u64, u64)>, &'static str) {
-    match out {
-        SpecOutput::Pairs { outcome, .. } | SpecOutput::Genetic { outcome, .. } => {
-            let mut lines: Vec<(u64, u64)> = outcome
-                .pairs
-                .iter()
-                .map(|p| (id_number(p.case_id), id_number(p.control_id)))
-                .collect();
-            lines.sort_unstable();
-            (outcome.matched_cases, lines, "anchor,control")
-        }
-        SpecOutput::Exact(o) | SpecOutput::Quick(o) | SpecOutput::Full(o) => (
-            o.retained_units(),
-            subclass_lines(o.assignments()),
-            "id,subclass",
-        ),
-
-        SpecOutput::Subclass { outcome, .. } => (
-            outcome.retained_units(),
-            subclass_lines(outcome.assignments()),
-            "id,subclass",
-        ),
-        SpecOutput::Cardinality(m) => {
-            for report in &m.outcome.strata {
-                println!(
-                    "stratum {}: units {}, treated kept {}, controls kept {}, proven {}, bound {}, nodes {}, pivots {}",
-                    report.key,
-                    report.units,
-                    report.selected_treated,
-                    report.selected_control,
-                    report.proven_optimal,
-                    report.bound,
-                    report.nodes,
-                    report.pivots
-                );
-            }
-            (
-                m.outcome.selected.iter().filter(|s| **s).count(),
-                Vec::new(),
-                "",
-            )
-        }
-        SpecOutput::ExposureDensity(o) => (o.exposed.len(), Vec::new(), ""),
-        SpecOutput::Trials(o) => (
-            o.trials.iter().map(|t| t.outcome.pairs.len()).sum(),
-            Vec::new(),
-            "",
-        ),
-        _ => (0, Vec::new(), ""),
-    }
+        .zip(units.set())
+        .filter_map(|(&row, set)| set.map(|set| (number[row as usize], u64::from(set))))
+        .collect();
+    lines.sort_unstable();
+    (lines.len(), lines)
 }
 
 /// Repetitions stop once the total passes this many seconds.
@@ -725,92 +594,81 @@ fn time_reps<T>(reps: usize, mut f: impl FnMut() -> T) -> (Vec<f64>, T) {
     (times, last.expect("one repetition"))
 }
 
-fn run_standard<R: CovariateRecord>(
-    method: &str,
-    spec: &MatchSpec,
-    input: &Inputs<R>,
-    reps: usize,
-) -> Timed {
-    let (times, out) = time_reps(reps, || {
-        run_spec(
-            spec,
-            SpecInput::Standard {
-                cases: &input.anchors,
-                controls: &input.candidates,
-            },
-        )
-        .unwrap_or_else(|e| panic!("{method}: {e}"))
+fn match_groups(method: &str, options: &Options, data: &TreatmentData) -> Matched {
+    treatment::match_groups(data, options).unwrap_or_else(|e| panic!("{method}: {e}"))
+}
+
+/// The 1:1 nearest-neighbour match on the propensity score that balance,
+/// effects and sensitivity read.
+fn nearest_pairs(data: &TreatmentData) -> Matched {
+    match_groups("nn_ps", &options_for("nn_ps").expect("options"), data)
+}
+
+fn run_standard(method: &str, columns: &Columns, reps: usize) -> Timed {
+    let options = options_for(method).unwrap_or_else(|| panic!("unknown method {method}"));
+    let hard = matches!(method, "cardinality" | "profile");
+    let score: Option<Vec<f64>> = (method == "optimal_cal").then(|| {
+        let first = nearest_pairs(&columns.treatment_data(false, None));
+        first.distance().expect("a propensity score").to_vec()
     });
-    let (matched, lines, header) = output_lines(&out);
+    let data = columns.treatment_data(hard, score.as_deref().map(|ps| ("ps", ps)));
+    let (times, matched) = time_reps(reps, || match_groups(method, &options, &data));
+    let (count, lines, header) = match options.method {
+        Method::Nearest(_) | Method::Optimal(_) | Method::Genetic(_) => {
+            let (count, lines) = pair_lines(&matched, &columns.number);
+            (count, lines, "anchor,control")
+        }
+        Method::Cardinality(_) => (
+            matched.unit_table().weight().iter().filter(|&&w| w > 0.0).count(),
+            Vec::new(),
+            "",
+        ),
+        _ => {
+            let (count, lines) = subclass_lines(&matched, &columns.number);
+            (count, lines, "id,subclass")
+        }
+    };
     Timed {
         times,
-        matched,
+        matched: count,
         lines,
         header,
     }
 }
 
-fn cohort_of(rows: &[Row]) -> Vec<RoleTransitionRecord<BalanceRecord>> {
-    rows.iter()
-        .map(|row| {
-            let mut r = record(row);
-            r.core.death_date = row.t_death.map(|d| {
-                origin()
-                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
-                    .expect("a day in range")
-            });
-            let when = row.t_case.map(|d| {
-                origin()
-                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
-                    .expect("a day in range")
-            });
-            RoleTransitionRecord::from_record(r, when)
-        })
-        .collect()
-}
-
-fn risk_set_spec(mode: MatchMode, replace: bool) -> MatchSpec {
-    MatchSpec {
-        mode,
-        method: MatchMethod::Random,
-        exact: vec!["s".into()],
-        birth_window_days: wide(),
-        require_alive: true,
-        age_limit_years: Some(6),
-        replace,
-        seed: Some(7),
-        ..MatchSpec::default()
-    }
-}
-
-fn run_risk_set(rows: Vec<Row>, reps: usize, mode: MatchMode, replace: bool) -> Timed {
-    if owned_records() {
-        let cohort = cohort_of(&rows);
-        drop(rows);
-        run_risk_set_on(&cohort, reps, mode, replace)
-    } else {
-        let columns = columns(&rows, None, true);
-        drop(rows);
-        run_risk_set_on(&columns.risk_set_rows(), reps, mode, replace)
-    }
-}
-
-fn run_risk_set_on<R: CovariateRecord>(
-    cohort: &[RoleTransitionRecord<R>],
-    reps: usize,
-    mode: MatchMode,
-    replace: bool,
-) -> Timed {
-    let spec = risk_set_spec(mode, replace);
-    let (times, out) = time_reps(reps, || {
-        run_spec(&spec, SpecInput::RiskSet { cohort }).unwrap_or_else(|e| panic!("risk set: {e}"))
+fn run_risk_set(rows: &[Row], reps: usize, replace: bool) -> Timed {
+    let columns = Columns::of(rows);
+    let day = |d: Option<u32>| d.map(|d| ORIGIN_UNIX_DAYS + i64::from(d));
+    let birth = vec![ORIGIN_UNIX_DAYS; rows.len()];
+    let case: Vec<Option<i64>> = rows.iter().map(|row| day(row.t_case)).collect();
+    let death: Vec<Option<i64>> = rows.iter().map(|row| day(row.t_death)).collect();
+    let cohort = RiskSetCohort::builder(&columns.ids, DateCol::unix_days(&birth))
+        .index_date(DateCol::unix_days(&case))
+        .death_date(DateCol::unix_days(&death))
+        .categorical("s", &columns.s)
+        .build()
+        .expect("a risk-set cohort");
+    let options = risk_set::Options {
+        passes: vec![Pass::new("s", ["s"])],
+        // The cohort has no residence spells.
+        resident: false,
+        age_limit: Some(AgeLimit::civil_years(6)),
+        control_reuse: if replace {
+            ControlReuse::Replace
+        } else {
+            ControlReuse::Once
+        },
+        ..risk_set::Options::new(Seed(7), Ratio::up_to(1).expect("a ratio"))
+    };
+    let (times, matched) = time_reps(reps, || {
+        risk_set::match_cases(&cohort, &options).unwrap_or_else(|e| panic!("risk set: {e}"))
     });
-    let (matched, lines, header) = output_lines(&out);
+    let (count, lines) = pair_lines(&matched, &columns.number);
     Timed {
         times,
-        matched,
+        matched: count,
         lines,
-        header,
+        header: "anchor,control",
     }
 }
 
@@ -847,94 +705,34 @@ fn trial_panel<R>(
         .collect()
 }
 
-fn run_trials(rows: Vec<Row>, reps: usize) -> Timed {
-    if owned_records() {
-        let panel = trial_panel(&rows, |_, row| {
-            let mut r = record(row);
-            r.core.death_date = row.t_death.map(|d| {
-                origin()
-                    .checked_add_days(i64::try_from(u64::from(d)).expect("a day count"))
-                    .expect("a day in range")
-            });
-            r
-        });
-        drop(rows);
-        run_trials_on(&panel, reps)
-    } else {
-        let columns = columns(&rows, None, true);
-        let panel = trial_panel(&rows, |i, _| columns.row(i).expect("row"));
-        drop(rows);
-        run_trials_on(&panel, reps)
-    }
-}
-
 /// The cohort's case dates are not read: the panel's periods set the trials.
-fn run_trials_on<R: CovariateRecord + Clone>(panel: &[PanelPerson<R>], reps: usize) -> Timed {
-    let rows = PanelRows::of(panel);
-    let panel = &rows.panel();
-    let spec = MatchSpec {
-        mode: MatchMode::SequentialTrials,
-        method: MatchMethod::Random,
-        exact: vec!["s".into()],
-        birth_window_days: wide(),
-        require_alive: true,
-        age_limit_years: Some(6),
-        seed: Some(7),
-        ..MatchSpec::default()
-    };
-    let (times, out) = time_reps(reps, || {
-        run_spec(&spec, SpecInput::Trials { panel }).unwrap_or_else(|e| panic!("trials: {e}"))
+fn run_trials(rows: &[Row], reps: usize) -> Timed {
+    let columns = cohort_columns(rows, true);
+    let people = trial_panel(rows, |i, _| columns.row(i).expect("row"));
+    let panel_rows = PanelRows::of(&people);
+    let panel = panel_rows.panel();
+    let (times, outcome) = time_reps(reps, || {
+        match_trials(
+            &panel,
+            &TrialOptions::default(),
+            &TrialMatching::default(),
+            |pool| {
+                pool.job(trial_seed(Seed(7), pool.period()))
+                    .with_birth_window(BirthDateWindowDays::new(36_500).expect("a window"))
+                    .with_age_limit(AgeLimitYears::new(6).expect("an age"))
+                    .with_exact_matches(["s"])
+                    .with_alive_check()
+                    .run()
+            },
+        )
+        .unwrap_or_else(|e| panic!("trials: {e}"))
     });
-    let (matched, lines, header) = output_lines(&out);
-    Timed {
-        times,
-        matched,
-        lines,
-        header,
-    }
-}
-
-fn units_of<R: MatchingRecord>(input: &Inputs<R>) -> Units {
-    let ids = input
-        .anchors
+    let pairs = outcome
+        .trials()
         .iter()
-        .chain(&input.candidates)
-        .map(epistat_matching::MatchingRecord::id)
-        .collect();
-    let anchor = (0..input.anchors.len() + input.candidates.len())
-        .map(|i| i < input.anchors.len())
-        .collect();
-    Units::new(ids, anchor).expect("distinct ids")
-}
-
-fn unit_data_of<R: MatchingRecord>(input: &Inputs<R>) -> UnitData {
-    let all = || input.anchors.iter().chain(&input.candidates);
-    let ids: Vec<u32> = all().map(epistat_matching::MatchingRecord::id).collect();
-    let treated: Vec<bool> = (0..ids.len()).map(|i| i < input.anchors.len()).collect();
-    let mut data = UnitData::new(ids, treated, input.y.clone()).expect("unit data");
-    for name in ["x1", "x2"] {
-        let column = all()
-            .map(|r| r.numeric(name).expect("numeric field"))
-            .collect();
-        data = data.with_covariate(name, column).expect("covariate");
-    }
-    data
-}
-
-fn nearest_pairs<R: CovariateRecord>(input: &Inputs<R>) -> MatchOutcome {
-    let spec = spec_for("nn_ps").expect("spec");
-    match run_spec(
-        &spec,
-        SpecInput::Standard {
-            cases: &input.anchors,
-            controls: &input.candidates,
-        },
-    )
-    .expect("match")
-    {
-        SpecOutput::Pairs { outcome, .. } => *outcome,
-        _ => panic!("pairs"),
-    }
+        .map(|trial| trial.outcome().pairs().len())
+        .sum();
+    Timed::bare(times, pairs)
 }
 
 fn fit_config(link: PropensityLink, estimator: PropensityEstimator) -> PropensityScoreConfig {
@@ -953,67 +751,60 @@ fn fit_config(link: PropensityLink, estimator: PropensityEstimator) -> Propensit
     }
 }
 
-fn run_fit<R: CovariateRecord>(
-    input: &Inputs<R>,
-    reps: usize,
-    config: &PropensityScoreConfig,
-) -> Timed {
+fn run_fit(input: &Groups<'_>, reps: usize, config: &PropensityScoreConfig) -> Timed {
     let (times, prepared) = time_reps(reps, || {
         prepare_propensity_distance_config(&input.anchors, &input.candidates, config, None)
             .unwrap_or_else(|e| panic!("fit: {e}"))
     });
-    Timed {
-        times,
-        matched: prepared.estimate.probabilities.len(),
-        lines: Vec::new(),
-        header: "",
-    }
+    Timed::bare(times, prepared.estimate.probabilities().len())
 }
 
-fn run_balance<R: CovariateRecord>(input: &Inputs<R>, reps: usize) -> (Timed, String) {
-    let outcome = nearest_pairs(input);
-    let mut smd = String::new();
-    let (times, report) = time_reps(reps, || {
-        balance_report(
-            &input.anchors,
-            &input.candidates,
-            &outcome,
-            &epistat_matching::BalanceReportOptions::default(),
-        )
-        .expect("a matched estimand")
+fn run_balance(columns: &Columns, reps: usize) -> (Timed, String) {
+    let data = columns.treatment_data(false, None);
+    let matched = nearest_pairs(&data);
+    let (times, balance) = time_reps(reps, || {
+        matched
+            .balance_data(&data, &BalanceOptions::default())
+            .expect("a balance table")
     });
-    for row in &report.numeric {
+    let mut smd = String::new();
+    for row in balance.rows() {
+        if !COVARIATES.contains(&row.term()) {
+            continue;
+        }
         writeln!(
             smd,
             "{},{},{},{},{}",
-            row.name,
-            row.smd_pre.unwrap_or(f64::NAN),
-            row.smd_post.unwrap_or(f64::NAN),
-            row.var_ratio_post.unwrap_or(f64::NAN),
-            row.ecdf_mean_diff_post.unwrap_or(f64::NAN)
+            row.term(),
+            row.before().smd().unwrap_or(f64::NAN),
+            row.after().smd().unwrap_or(f64::NAN),
+            row.after().var_ratio().unwrap_or(f64::NAN),
+            row.after().ecdf_mean().unwrap_or(f64::NAN)
         )
         .expect("write");
     }
-    (
-        Timed {
-            times,
-            matched: outcome.matched_cases,
-            lines: Vec::new(),
-            header: "",
-        },
-        smd,
-    )
+    (Timed::bare(times, matched.n_sets()), smd)
 }
 
-fn run_effects<R: CovariateRecord>(input: &Inputs<R>, reps: usize, boot: bool) -> Timed {
-    let outcome = nearest_pairs(input);
-    let units = units_of(input);
-    let data = unit_data_of(input);
-    let md = match_data(&outcome, &units, MatchDataOptions::default()).expect("match data");
-    let mut spec = EffectSpec::new(OutcomeModel::Linear);
+/// The outcome of every unit, in row order, with x1 and x2 as covariates.
+fn unit_data(columns: &Columns) -> UnitData {
+    let n = u32::try_from(columns.ids.len()).expect("fewer than 2^32 units");
+    let mut data =
+        UnitData::new((0..n).collect(), columns.treat.clone(), columns.y.clone()).expect("units");
+    for (name, values) in ["x1", "x2"].into_iter().zip(&columns.x) {
+        data = data.with_covariate(name, values.clone()).expect("covariate");
+    }
+    data
+}
+
+fn run_effects(columns: &Columns, reps: usize, boot: bool) -> Timed {
+    let data = columns.treatment_data(false, None);
+    let matched = nearest_pairs(&data);
+    let units = unit_data(columns);
+    let mut spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
     spec.clustering = Clustering::Pair;
     let (times, rows) = time_reps(reps, || {
-        let sample = MatchedSample::from_match_data(&md, &data).expect("sample");
+        let sample = MatchedSample::from_matched(&matched, &units).expect("sample");
         if boot {
             bootstrap(
                 &sample,
@@ -1026,45 +817,36 @@ fn run_effects<R: CovariateRecord>(input: &Inputs<R>, reps: usize, boot: bool) -
         }
         sample.len()
     });
-    Timed {
-        times,
-        matched: rows,
-        lines: Vec::new(),
-        header: "",
-    }
+    Timed::bare(times, rows)
 }
 
-fn run_abadie<R: MatchingRecord>(input: &Inputs<R>, reps: usize) -> Timed {
-    let data = unit_data_of(input);
-    let mut spec = AbadieImbensSpec::new();
-    spec.bias_adjust = true;
-    spec.var_calc = 2;
-    let (times, est) = time_reps(reps, || {
-        let units = AbadieImbensData::from_unit_data(&data).expect("data");
+fn run_abadie(columns: &Columns, reps: usize) -> Timed {
+    let spec = AbadieImbensSpec {
+        bias_adjust: true,
+        var_calc: 2,
+        ..AbadieImbensSpec::new()
+    };
+    let (times, estimate) = time_reps(reps, || {
+        let units = AbadieImbensData::new(
+            columns.treat.clone(),
+            columns.y.clone(),
+            vec![columns.x[0].clone(), columns.x[1].clone()],
+        )
+        .expect("data");
         abadie_imbens(&units, &spec).expect("estimate")
     });
-    Timed {
-        times,
-        matched: est.units,
-        lines: Vec::new(),
-        header: "",
-    }
+    Timed::bare(times, estimate.units())
 }
 
-fn run_sensitivity<R: CovariateRecord>(input: &Inputs<R>, reps: usize, which: &str) -> Timed {
-    let outcome = nearest_pairs(input);
-    let units = units_of(input);
-    let data = unit_data_of(input);
-    let long = get_matches(&outcome, &units, false).expect("long matches");
+fn run_sensitivity(columns: &Columns, reps: usize, which: &str) -> Timed {
+    let data = columns.treatment_data(false, None);
+    let matched = nearest_pairs(&data);
     let gammas = [1.0, 1.5, 2.0, 2.5, 3.0];
-    let (times, sets) = time_reps(reps, || matched_sets(&long, &data).expect("sets"));
+    let (times, sets) = time_reps(reps, || {
+        matched_sets_from(&matched, &columns.y).expect("sets")
+    });
     if which == "sens_sets" {
-        return Timed {
-            times,
-            matched: sets.len(),
-            lines: Vec::new(),
-            header: "",
-        };
+        return Timed::bare(times, sets.len());
     }
     let (times, ()) = time_reps(reps, || match which {
         "sens_wilcoxon" => {
@@ -1077,204 +859,67 @@ fn run_sensitivity<R: CovariateRecord>(input: &Inputs<R>, reps: usize, which: &s
             m_statistic_bounds(&sets, &gammas, &MScore::default()).expect("bounds");
         }
     });
-    Timed {
-        times,
-        matched: sets.len(),
-        lines: Vec::new(),
-        header: "",
-    }
+    Timed::bare(times, sets.len())
 }
 
-/// The covariates of each imputed data set: its own jitter on x1 and x2, as
-/// imputed values differ.
-fn imputed_covariates(rows: &[Row]) -> Vec<Vec<[f64; 5]>> {
-    (0..IMPUTED_SETS)
-        .map(|m| {
-            let mut jitter = Rng(SEED ^ (m as u64 + 1));
-            rows.iter()
-                .map(|row| {
-                    let mut x = row.x;
-                    for value in &mut x[..2] {
-                        *value += 0.05 * jitter.normal();
-                    }
-                    x
-                })
-                .collect()
-        })
-        .collect()
-}
-
-fn run_impute(rows: Vec<Row>, reps: usize) -> Timed {
-    let xs = imputed_covariates(&rows);
-    if owned_records() {
-        let sets_data: Vec<Inputs<BalanceRecord>> = xs
-            .iter()
-            .map(|x| {
-                let units = rows.iter().zip(x).map(|(row, x)| {
-                    let mut r = record(row);
-                    for (name, v) in ["x1", "x2"].into_iter().zip(x) {
-                        r.core.numerics.insert(name.to_string(), *v);
-                        r.covariates
-                            .insert(name.to_string(), CovariateValue::Numeric(*v));
-                    }
-                    (r, row.treat)
-                });
-                Inputs::split(units, rows.iter().map(|row| row.y))
-            })
-            .collect();
-        drop(rows);
-        run_impute_on(&sets_data, reps)
-    } else {
-        let cohorts: Vec<Cohort> = xs.iter().map(|x| columns(&rows, Some(x), false)).collect();
-        let sets_data: Vec<Inputs<CohortRow<'_>>> = cohorts
-            .iter()
-            .map(|cohort| standard_rows(&rows, false, cohort))
-            .collect();
-        drop(rows);
-        run_impute_on(&sets_data, reps)
-    }
-}
-
-fn run_impute_on<R: CovariateRecord>(sets_data: &[Inputs<R>], reps: usize) -> Timed {
-    let sets: Vec<ImputedSet<'_, R>> = sets_data
-        .iter()
-        .map(|s| ImputedSet {
-            cases: &s.anchors,
-            controls: &s.candidates,
-        })
-        .collect();
-    let data: Vec<UnitData> = sets_data.iter().map(unit_data_of).collect();
-    let criteria = MatchingCriteria {
-        match_ratio: 1,
-        ..MatchingCriteria::default()
-    };
-    let config = PropensityScoreConfig::default();
-    let effect = EffectSpec::new(OutcomeModel::Linear);
-    let (times, pooled) = time_reps(reps, || {
-        let matches = match_imputed(
-            &sets,
-            ImputationApproach::Within,
-            &criteria,
-            &NearestSelection::new(Seed(0)),
-            &[],
-            &(),
-            &config,
-        )
-        .expect("matches");
-        estimate_pooled(
-            &sets,
-            &matches,
-            &data,
-            MatchDataOptions::default(),
-            &effect,
-            CompleteDataDf::Residual,
-        )
-        .expect("pooled")
-    });
-    Timed {
-        times,
-        matched: pooled.per_set.len(),
-        lines: Vec::new(),
-        header: "",
-    }
-}
-
-fn run_multigroup(rows: Vec<Row>, reps: usize) -> Timed {
+fn run_multigroup(rows: &[Row], reps: usize) -> Timed {
     let groups: Vec<usize> = rows.iter().map(|r| usize::from(r.grp)).collect();
-    if owned_records() {
-        let records: Vec<BalanceRecord> = rows.iter().map(record).collect();
-        drop(rows);
-        run_multigroup_on(&records, &groups, reps)
-    } else {
-        let cohort = columns(&rows, None, false);
-        drop(rows);
-        let records: Vec<CohortRow<'_>> = cohort.rows().collect();
-        run_multigroup_on(&records, &groups, reps)
-    }
-}
-
-fn run_multigroup_on<R: CovariateRecord>(records: &[R], groups: &[usize], reps: usize) -> Timed {
+    let cohort = cohort_columns(rows, false);
+    let records: Vec<CohortRow<'_>> = cohort.rows().collect();
     let spec = VectorMatchSpec::new(0, 5);
     let (times, out) = time_reps(reps, || {
-        vector_match(records, groups, 3, &spec).unwrap_or_else(|e| panic!("vector: {e}"))
+        vector_match(&records, &groups, 3, &spec).unwrap_or_else(|e| panic!("vector: {e}"))
     });
-    Timed {
-        times,
-        matched: out.matched_focal.len(),
-        lines: Vec::new(),
-        header: "",
-    }
+    Timed::bare(times, out.matched_focal().len())
 }
 
-/// Runs a method of standard matching on the two groups, or on the units for
-/// the methods that take one sample.
-fn run_on_groups<R: CovariateRecord>(
-    m: &str,
-    input: &Inputs<R>,
-    reps: usize,
-) -> (Timed, Option<String>) {
+fn run_method(m: &str, rows: &[Row], reps: usize) -> (Timed, Option<String>) {
+    let fit = |config: PropensityScoreConfig| {
+        let cohort = cohort_columns(rows, false);
+        let input = groups(rows, &cohort);
+        run_fit(&input, reps, &config)
+    };
     let timed = match m {
-        "cardinality" | "profile" => run_standard(m, &spec_for(m).expect("spec"), input, reps),
-        "balance" => {
-            let (timed, table) = run_balance(input, reps);
-            return (timed, Some(table));
-        }
-        "fit_logit" => run_fit(
-            input,
-            reps,
-            &fit_config(PropensityLink::Logit, PropensityEstimator::GlmLogit),
-        ),
-        "fit_probit" => run_fit(
-            input,
-            reps,
-            &fit_config(PropensityLink::Probit, PropensityEstimator::GlmLogit),
-        ),
-        "fit_enet_cv" => run_fit(
-            input,
-            reps,
-            &fit_config(
-                PropensityLink::Logit,
-                PropensityEstimator::ElasticNetCv(ElasticNetCvConfig {
-                    alpha: 1.0,
-                    ..ElasticNetCvConfig::new(Seed(3))
-                }),
-            ),
-        ),
-        "fit_cbps" => run_fit(
-            input,
-            reps,
-            &fit_config(
-                PropensityLink::Logit,
-                PropensityEstimator::Cbps(CbpsConfig::default()),
-            ),
-        ),
-        "effects" => run_effects(input, reps, false),
-        "effects_boot" => run_effects(input, reps, true),
-        "abadie" => run_abadie(input, reps),
-        "sens_sets" | "sens_wilcoxon" | "sens_hl" | "sens_mscore" => {
-            run_sensitivity(input, reps, m)
-        }
-        name => {
-            let spec = spec_for(name).unwrap_or_else(|| panic!("unknown method {name}"));
-            run_standard(name, &spec, input, reps)
+        "riskset" | "riskset_replace" => run_risk_set(rows, reps, m == "riskset_replace"),
+        "trials" => run_trials(rows, reps),
+        "multigroup" => run_multigroup(rows, reps),
+        "fit_logit" => fit(fit_config(
+            PropensityLink::Logit,
+            PropensityEstimator::GlmLogit,
+        )),
+        "fit_probit" => fit(fit_config(
+            PropensityLink::Probit,
+            PropensityEstimator::GlmLogit,
+        )),
+        "fit_enet_cv" => fit(fit_config(
+            PropensityLink::Logit,
+            PropensityEstimator::ElasticNetCv(ElasticNetCvConfig {
+                mixing: 1.0,
+                ..ElasticNetCvConfig::new(Seed(3))
+            }),
+        )),
+        "fit_cbps" => fit(fit_config(
+            PropensityLink::Logit,
+            PropensityEstimator::Cbps(CbpsConfig::default()),
+        )),
+        _ => {
+            let columns = Columns::of(rows);
+            match m {
+                "balance" => {
+                    let (timed, table) = run_balance(&columns, reps);
+                    return (timed, Some(table));
+                }
+                "effects" => run_effects(&columns, reps, false),
+                "effects_boot" => run_effects(&columns, reps, true),
+                "abadie" => run_abadie(&columns, reps),
+                "sens_sets" | "sens_wilcoxon" | "sens_hl" | "sens_mscore" => {
+                    run_sensitivity(&columns, reps, m)
+                }
+                name => run_standard(name, &columns, reps),
+            }
         }
     };
     (timed, None)
-}
-
-/// Builds the two groups of a standard match from the rows, which are
-/// consumed, and runs `m` on them.
-fn run_standard_method(m: &str, rows: Vec<Row>, reps: usize) -> (Timed, Option<String>) {
-    let hard = m == "cardinality" || m == "profile";
-    if owned_records() {
-        let input = standard_inputs(&rows, hard);
-        run_on_groups(m, &input, reps)
-    } else {
-        let cohort = columns(&rows, None, false);
-        let input = standard_rows(&rows, hard, &cohort);
-        drop(rows);
-        run_on_groups(m, &input, reps)
-    }
 }
 
 fn main() {
@@ -1297,34 +942,16 @@ fn main() {
     }
     let rows = read_cohort(&cohort_path);
     let m = method.as_str();
-    let mut balance_table = None;
-    let result = match m {
-        "load" => {
-            let (treated, others) = if owned_records() {
-                let input = standard_inputs(&rows, false);
-                (input.anchors.len(), input.candidates.len())
-            } else {
-                let cohort = columns(&rows, None, false);
-                let input = standard_rows(&rows, false, &cohort);
-                drop(rows);
-                (input.anchors.len(), input.candidates.len())
-            };
-            println!("loaded {treated} treated, {others} others");
-            return;
-        }
-        "riskset" | "riskset_replace" => {
-            run_risk_set(rows, reps, MatchMode::RiskSet, m == "riskset_replace")
-        }
-        "expdens" => run_risk_set(rows, reps, MatchMode::ExposureDensity, false),
-        "trials" => run_trials(rows, reps),
-        "impute" => run_impute(rows, reps),
-        "multigroup" => run_multigroup(rows, reps),
-        _ => {
-            let (timed, table) = run_standard_method(m, rows, reps);
-            balance_table = table;
-            timed
-        }
-    };
+    if m == "load" {
+        let columns = Columns::of(&rows);
+        drop(rows);
+        let data = columns.treatment_data(false, None);
+        let treated = data.treated().iter().filter(|&&t| t).count();
+        println!("loaded {treated} treated, {} others", data.len() - treated);
+        return;
+    }
+    let (result, balance_table) = run_method(m, &rows, reps);
+    drop(rows);
     if let Some(table) = balance_table {
         fs::write(
             out.join(format!("rust_balance_{n}.csv")),
