@@ -157,7 +157,7 @@ struct ExposedPerson {
 /// set and the day the control is itself exposed, if ever.
 struct Control {
     exposed_id: u32,
-    control_id: u32,
+    id: u32,
     index_date: Day,
     exposure_date: Option<Day>,
 }
@@ -181,7 +181,7 @@ fn run(reference: &Reference, recs: &[Rec], k: usize, replacement: bool, seed: u
         .iter()
         .map(|pair| Control {
             exposed_id: pair.case_id,
-            control_id: pair.control_id,
+            id: pair.control_id,
             index_date: exposure[&pair.case_id].expect("a case is exposed"),
             exposure_date: exposure[&pair.control_id],
         })
@@ -211,7 +211,7 @@ fn by_exposed(sets: &Sets) -> BTreeMap<String, Vec<String>> {
     for control in &sets.controls {
         map.entry(codes::label(control.exposed_id))
             .or_default()
-            .push(codes::label(control.control_id));
+            .push(codes::label(control.id));
     }
     map
 }
@@ -277,7 +277,7 @@ fn sets_carry_index_dates_and_later_exposure() {
             control.index_date,
             day(people.exposure[exposed].expect("exposed"))
         );
-        let own = position[codes::label(control.control_id).as_str()];
+        let own = position[codes::label(control.id).as_str()];
         assert_eq!(control.exposure_date, people.exposure[own].map(day));
         match control.exposure_date.map(|date| date - control.index_date) {
             Some(days) => {
@@ -323,10 +323,10 @@ fn controls_are_exposed_later_and_reused_with_replacement() {
     let mut uses: HashMap<u32, usize> = HashMap::new();
     let mut future_cases = 0;
     for control in &with.controls {
-        *uses.entry(control.control_id).or_default() += 1;
-        if cases.contains(&control.control_id) {
+        *uses.entry(control.id).or_default() += 1;
+        if cases.contains(&control.id) {
             future_cases += 1;
-            assert!(exposed_ids.contains(&control.control_id));
+            assert!(exposed_ids.contains(&control.id));
         }
     }
     assert!(uses.values().any(|n| *n > 1));
@@ -335,14 +335,14 @@ fn controls_are_exposed_later_and_reused_with_replacement() {
     let without = run(&reference, &recs, 3, false, 11);
     let mut uses: HashMap<u32, usize> = HashMap::new();
     for control in &without.controls {
-        *uses.entry(control.control_id).or_default() += 1;
+        *uses.entry(control.id).or_default() += 1;
     }
     assert!(uses.values().all(|n| *n == 1));
     assert!(
         without
             .controls
             .iter()
-            .any(|c| cases.contains(&c.control_id)),
+            .any(|c| cases.contains(&c.id)),
         "an exposed person is a control without replacement too"
     );
 }
