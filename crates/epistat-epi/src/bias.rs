@@ -14,9 +14,9 @@
 //! # Algorithm
 //!
 //! Exposure misclassification, with sensitivity $\mathrm{Se}$ and specificity
-//! $\mathrm{Sp}$ of the exposure classification among the cases (subscript
-//! 1) and among the non-cases (subscript 0). The true numbers of exposed and
-//! unexposed cases and non-cases are
+//! $\mathrm{Sp}$ of the exposure classification among the cases
+//! (subscript 1) and among the non-cases (subscript 0). The true numbers of
+//! exposed and unexposed cases and non-cases are
 //!
 //! $$
 //! \begin{aligned}

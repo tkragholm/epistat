@@ -1422,7 +1422,7 @@ mod tests {
             .ok();
             assert_eq!(*replicate, expected);
         }
-        let gap = out.replicated(|d| d.gap());
+        let gap = out.replicated(super::LevelDecomposition::gap);
         assert_eq!(gap.point(), Some(out.point.gap()));
         assert_eq!(gap.draws().len(), 50);
     }

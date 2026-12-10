@@ -1112,7 +1112,7 @@ impl ExactLogistic {
         for (j, name) in term_names.iter().enumerate() {
             view = view.term(name, term_columns.col_as_slice(j));
         }
-        let nuisance_names = nuisance.as_ref().map(|n| n.names().to_vec()).unwrap_or_default();
+        let nuisance_names = nuisance.as_ref().map_or_default(|n| n.names().to_vec());
         let nuisance_columns = nuisance.map(|n| n.into_parts().0);
         if let Some(columns) = &nuisance_columns {
             for (j, name) in nuisance_names.iter().enumerate() {

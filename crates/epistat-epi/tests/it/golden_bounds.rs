@@ -105,7 +105,7 @@ fn iv_bounds_bits_are_recorded() {
             let got = iv_bounds(&case.tables(), options).unwrap();
             for bounds in [got.natural(), got.sharp()] {
                 match bounds {
-                    Some(b) => push(&mut values, &b),
+                    Some(b) => push(&mut values, b),
                     None => values.push(f64::INFINITY),
                 }
             }
@@ -157,7 +157,7 @@ fn risk_ratio_bits_are_recorded() {
                         .as_deref()
                         .map_or(StratumShares::Observed, StratumShares::Given));
                 let got = ate_bounds(&strata, &options).unwrap();
-                push_ratio(&mut values, got.as_ref().map(|g| g.bounds()));
+                push_ratio(&mut values, got.as_ref().map(epistat_epi::bounds::AteBounds::bounds));
             }
         }
     }

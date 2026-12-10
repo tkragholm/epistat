@@ -103,7 +103,7 @@ fn ratio_and_difference_of_standardised_rates() {
             (RatioInterval::F, &case.fay),
             (RatioInterval::ModifiedF, &case.tcz),
         ] {
-            let r = standardised_ratio(StrataPair { group: group, reference: reference }, &case.weights, level, interval)
+            let r = standardised_ratio(StrataPair { group, reference }, &case.weights, level, interval)
                 .unwrap();
             check(&mut worst, r.estimate, case.ratio, 1e-13);
             if limits[0] == 0.0 {
@@ -114,7 +114,7 @@ fn ratio_and_difference_of_standardised_rates() {
             check(&mut worst, r.upper().unwrap(), limits[1], 1e-12);
             assert_eq!(r.p_value, None);
         }
-        let log = standardised_ratio(StrataPair { group: group, reference: reference }, &case.weights, level, RatioInterval::Log)
+        let log = standardised_ratio(StrataPair { group, reference }, &case.weights, level, RatioInterval::Log)
             .unwrap();
         match &case.log_limits {
             Some(l) => {
@@ -124,7 +124,7 @@ fn ratio_and_difference_of_standardised_rates() {
             }
             None => assert_eq!((log.estimate, log.lower()), (0.0, None), "{name}"),
         }
-        let d = standardised_difference(StrataPair { group: group, reference: reference }, &case.weights, level, Per::new(1.0, TimeUnit::Years), TimeUnit::Years)
+        let d = standardised_difference(StrataPair { group, reference }, &case.weights, level, Per::new(1.0, TimeUnit::Years), TimeUnit::Years)
             .unwrap();
         // The difference is a difference of two sums: its error is relative to
         // the rates, not to the difference.

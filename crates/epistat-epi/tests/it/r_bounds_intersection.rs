@@ -205,9 +205,9 @@ fn compare(label: &str, got: &IntersectionBounds, want: &Want, tolerance: f64) -
 
 fn compare_all(label: &str, got: &ClrBounds, want: [&Want; 3], tolerance: f64) -> f64 {
     [
-        compare(&format!("{label} effect"), &got.effect(), want[0], tolerance),
-        compare(&format!("{label} risk1"), &got.risk1(), want[1], tolerance),
-        compare(&format!("{label} risk0"), &got.risk0(), want[2], tolerance),
+        compare(&format!("{label} effect"), got.effect(), want[0], tolerance),
+        compare(&format!("{label} risk1"), got.risk1(), want[1], tolerance),
+        compare(&format!("{label} risk0"), got.risk0(), want[2], tolerance),
     ]
     .into_iter()
     .fold(0.0, f64::max)

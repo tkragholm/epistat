@@ -501,6 +501,10 @@ impl Balances {
     /// `mean_treated`, `mean_untreated`, `smd`, `variance_ratio`,
     /// `ecdf_mean`, `ecdf_max`, `eqq_mean`, `eqq_max` and `cramers_v`, null
     /// where a statistic is undefined or does not apply.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
     #[must_use]
     pub fn to_table(&self) -> Table<'static> {
         let column = |f: fn(&CovariateRow) -> Option<f64>| -> Col<'static, f64> {
@@ -644,7 +648,6 @@ fn covariate<'a>(variable: &Variable, data: &Table<'a>) -> Result<Covariate<'a>,
         },
         Variable::Factor(_) => factor(&role),
         Variable::Column(_) => match role.column(data)? {
-            Column::F64(_) => Ok(Covariate::Numeric(role.numeric(data)?)),
             Column::Text(_) | Column::Factor(_) | Column::Bool(_) => factor(&role),
             Column::I32(_) | Column::I64(_) | Column::U32(_) | Column::U64(_) => {
                 Err(Error::Invalid {
@@ -692,7 +695,7 @@ impl<'a> Groups<'a> {
                 .iter()
                 .zip(w)
                 .any(|(&t, &weight)| t == first && weight > 0.0),
-            None => treated.iter().any(|&t| t == first),
+            None => treated.contains(&first),
         };
         if positive(true) && positive(false) {
             Ok(groups)
@@ -727,12 +730,11 @@ impl<'a> Groups<'a> {
             .zip(weights)
             .map(|(x, w)| w * (x - mean) * (x - mean))
             .collect();
-        let divisor = match self.kind {
-            WeightKind::Frequency => total - 1.0,
-            _ => {
-                let squared: Vec<f64> = weights.iter().map(|w| w * w).collect();
-                total - lanes::sum(&squared) / total
-            }
+        let divisor = if matches!(self.kind, WeightKind::Frequency) {
+            total - 1.0
+        } else {
+            let weight_squares: Vec<f64> = weights.iter().map(|w| w * w).collect();
+            total - lanes::sum(&weight_squares) / total
         };
         GroupMoments {
             mean: Some(mean),
@@ -818,12 +820,12 @@ impl<'a> Groups<'a> {
         rows: &mut Vec<CovariateRow>,
     ) -> Result<(), Error> {
         let levels = coded.n_codes();
-        let codes = coded.codes().values();
+        let row_codes = coded.codes().values();
         let mut weight_treated = vec![0.0_f64; levels];
         let mut weight_untreated = vec![0.0_f64; levels];
         let mut count_treated = vec![0_usize; levels];
         let mut count_untreated = vec![0_usize; levels];
-        for (row, (&code, &is_treated)) in codes.iter().zip(self.treated).enumerate() {
+        for (row, (&code, &is_treated)) in row_codes.iter().zip(self.treated).enumerate() {
             let level = code as usize;
             let weight = self.weights.map_or(1.0, |w| w[row]);
             if is_treated {

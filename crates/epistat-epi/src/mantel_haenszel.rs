@@ -788,7 +788,7 @@ pub fn rate_ratio_homogeneity(strata: &[PersonTime2]) -> Result<RateHomogeneity,
         return Err(one_arm);
     }
     let psi = rate_ratio(strata, Level::default())?.estimate.estimate;
-    if !(psi > 0.0) {
+    if psi.partial_cmp(&0.0) != Some(core::cmp::Ordering::Greater) {
         return Err(one_arm);
     }
     let log_likelihood = |beta: f64| {

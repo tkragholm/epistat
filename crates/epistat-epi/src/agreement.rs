@@ -329,7 +329,7 @@ pub fn cluster_bootstrap_from_table(
         .iter()
         .map(|name| Role::new("classification", name).binary(table))
         .collect::<Result<Vec<_>, _>>()?;
-    let views: Vec<&[bool]> = held.iter().map(|c| c.values()).collect();
+    let views: Vec<&[bool]> = held.iter().map(epistat_core::Col::values).collect();
     cluster_bootstrap(column.values(), reference.values(), &views, bootstrap)
 }
 

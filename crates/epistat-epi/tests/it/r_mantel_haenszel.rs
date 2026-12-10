@@ -177,13 +177,13 @@ fn table_estimators_and_tests() {
         let cmh = crate::common::defined(cmh_test(&tables, Continuity::None));
         worst.check(
             &format!("{name} CMH"),
-            cmh.as_ref().and_then(|t| t.statistic()),
+            cmh.as_ref().and_then(epistat_core::Test::statistic),
             case.test_uncorrected.stat,
             1e-12,
         );
         worst.check(
             &format!("{name} CMH p"),
-            cmh.as_ref().and_then(|t| t.p_value()),
+            cmh.as_ref().and_then(epistat_core::Test::p_value),
             case.test_uncorrected.p,
             1e-8,
         );
@@ -200,26 +200,26 @@ fn table_estimators_and_tests() {
             }
             worst.check(
                 &format!("{name} mh stat"),
-                cmh.as_ref().and_then(|t| t.statistic()),
+                cmh.as_ref().and_then(epistat_core::Test::statistic),
                 hh.stat,
                 1e-12,
             );
             worst.check(
                 &format!("{name} mh p"),
-                cmh.as_ref().and_then(|t| t.p_value()),
+                cmh.as_ref().and_then(epistat_core::Test::p_value),
                 hh.p,
                 1e-8,
             );
             let corrected = crate::common::defined(cmh_test(&tables, Continuity::Yates));
             worst.check(
                 &format!("{name} cc stat"),
-                corrected.as_ref().and_then(|t| t.statistic()),
+                corrected.as_ref().and_then(epistat_core::Test::statistic),
                 hh.stat_corrected,
                 1e-12,
             );
             worst.check(
                 &format!("{name} cc p"),
-                corrected.as_ref().and_then(|t| t.p_value()),
+                corrected.as_ref().and_then(epistat_core::Test::p_value),
                 hh.p_corrected,
                 1e-8,
             );
@@ -233,13 +233,13 @@ fn table_estimators_and_tests() {
         }
         worst.check(
             &format!("{name} BD"),
-            bd.as_ref().and_then(|t| t.statistic()),
+            bd.as_ref().and_then(epistat_core::Test::statistic),
             case.bd.stat,
             1e-9,
         );
         worst.check(
             &format!("{name} BD p"),
-            bd.as_ref().and_then(|t| t.p_value()),
+            bd.as_ref().and_then(epistat_core::Test::p_value),
             case.bd.p,
             1e-7,
         );
@@ -249,13 +249,13 @@ fn table_estimators_and_tests() {
         let ta = crate::common::defined(breslow_day(&tables, BreslowDay::Tarone));
         worst.check(
             &format!("{name} TA"),
-            ta.as_ref().and_then(|t| t.statistic()),
+            ta.as_ref().and_then(epistat_core::Test::statistic),
             case.ta.stat,
             1e-9,
         );
         worst.check(
             &format!("{name} TA p"),
-            ta.as_ref().and_then(|t| t.p_value()),
+            ta.as_ref().and_then(epistat_core::Test::p_value),
             case.ta.p,
             1e-7,
         );
@@ -289,13 +289,13 @@ fn rate_estimators_and_tests() {
         let plain = crate::common::defined(rate_ratio_test(&strata, Continuity::None));
         worst.check(
             &format!("{name} MH"),
-            plain.as_ref().and_then(|t| t.statistic()),
+            plain.as_ref().and_then(epistat_core::Test::statistic),
             case.test_uncorrected.stat,
             1e-12,
         );
         worst.check(
             &format!("{name} MH p"),
-            plain.as_ref().and_then(|t| t.p_value()),
+            plain.as_ref().and_then(epistat_core::Test::p_value),
             case.test_uncorrected.p,
             1e-8,
         );
@@ -304,7 +304,7 @@ fn rate_estimators_and_tests() {
         let corrected = crate::common::defined(rate_ratio_test(&strata, Continuity::Yates));
         worst.check(
             &format!("{name} MH cc"),
-            corrected.as_ref().and_then(|t| t.statistic()),
+            corrected.as_ref().and_then(epistat_core::Test::statistic),
             case.test_corrected.stat,
             1e-12,
         );
