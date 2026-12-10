@@ -149,6 +149,7 @@ use epistat_core::{
 use epistat_inference::Clusters;
 use epistat_inference::sandwich::{meat, sandwich_with_inverse};
 use epistat_inference::wald;
+use epistat_kernels::math;
 use epistat_linalg::design::{Design, Intercept, Terms, independent_columns};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method, weighted_gram};
 use epistat_stats::dist::normal;
@@ -186,8 +187,8 @@ impl OrdinalLink {
         match self {
             Self::Logit => expit(z),
             Self::Probit => normal::cdf(z),
-            Self::Cloglog => -(-z.exp()).exp_m1(),
-            Self::LogLog => (-(-z).exp()).exp(),
+            Self::Cloglog => -math::exp_m1(-math::exp(z)),
+            Self::LogLog => math::exp(-math::exp(-z)),
         }
     }
 
@@ -198,12 +199,12 @@ impl OrdinalLink {
         }
         match self {
             Self::Logit => {
-                let e = (-z.abs()).exp();
+                let e = math::exp(-z.abs());
                 e / ((1.0 + e) * (1.0 + e))
             }
             Self::Probit => normal::pdf(z),
-            Self::Cloglog => (z - z.exp()).exp(),
-            Self::LogLog => (-z - (-z).exp()).exp(),
+            Self::Cloglog => math::exp(z - math::exp(z)),
+            Self::LogLog => math::exp(-z - math::exp(-z)),
         }
     }
 
@@ -216,17 +217,17 @@ impl OrdinalLink {
         match self {
             Self::Logit => f * (1.0 - 2.0 * expit(z)),
             Self::Probit => -z * f,
-            Self::Cloglog => f * (1.0 - z.exp()),
-            Self::LogLog => f * ((-z).exp() - 1.0),
+            Self::Cloglog => f * (1.0 - math::exp(z)),
+            Self::LogLog => f * (math::exp(-z) - 1.0),
         }
     }
 
     fn quantile(self, p: f64) -> f64 {
         match self {
-            Self::Logit => (p / (1.0 - p)).ln(),
+            Self::Logit => math::ln(p / (1.0 - p)),
             Self::Probit => normal::quantile(p),
-            Self::Cloglog => (-(1.0 - p).ln()).ln(),
-            Self::LogLog => -(-p.ln()).ln(),
+            Self::Cloglog => math::ln(-math::ln(1.0 - p)),
+            Self::LogLog => -math::ln(-math::ln(p)),
         }
     }
 
@@ -240,8 +241,10 @@ impl OrdinalLink {
                     self.cdf(u) - self.cdf(v)
                 }
             }
-            Self::Cloglog => (-v.exp()).exp() * -(v.exp() - u.exp()).exp_m1(),
-            Self::LogLog => (-(-u).exp()).exp() * -((-u).exp() - (-v).exp()).exp_m1(),
+            Self::Cloglog => math::exp(-math::exp(v)) * -math::exp_m1(math::exp(v) - math::exp(u)),
+            Self::LogLog => {
+                math::exp(-math::exp(-u)) * -math::exp_m1(math::exp(-u) - math::exp(-v))
+            }
         }
     }
 }
@@ -571,7 +574,7 @@ impl Spec<'_> {
             a: 0.0,
             b: 0.0,
             m: 0.0,
-            log_probability: w * p.ln(),
+            log_probability: w * math::ln(p),
         };
         if derivatives {
             let (fu, fv) = (self.link.density(u), self.link.density(v));
@@ -1096,7 +1099,7 @@ impl Ordinal {
         for (r, &j) in kept.iter().enumerate() {
             coefficients[j] = Some(theta[k1 + r]);
         }
-        let null = lanes::sum_map(&totals, |c| c * (c / total).ln());
+        let null = lanes::sum_map(&totals, |c| c * math::ln(c / total));
         let mut violations = 0;
         if q > 0 {
             violations = count_violations(&spec, &theta);
@@ -1200,7 +1203,7 @@ fn row_at_boundary(spec: &Spec<'_>, theta: &[f64], i: usize) -> bool {
         && match spec.row(i, theta, false) {
             None => true,
             Some(row) => {
-                let p = (row.log_probability / spec.weight[i]).exp();
+                let p = math::exp(row.log_probability / spec.weight[i]);
                 !(p > 10.0 * f64::EPSILON && p < 1.0 - 10.0 * f64::EPSILON)
             }
         }

@@ -19,6 +19,8 @@
     reason = "a benchmark program: sizes and codes are small whole numbers"
 )]
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -48,7 +50,7 @@ fn generate(n: usize) {
         let f = rng.below(3);
         let t = 0.5 + 2.0 * rng.uniform();
         let eta = 0.2 + 0.3 * x1 - 0.2 * x2 + 0.25 * f64::from(u8::from(f == 1));
-        let y = rng.poisson(t * eta.exp());
+        let y = rng.poisson(t * math::exp(eta));
         out.row(&[x1, x2, f as f64, t, y]);
     }
 }
@@ -67,7 +69,7 @@ fn main() {
         3 => f64::from(u8::from(f[i] as u8 == 1)),
         _ => f64::from(u8::from(f[i] as u8 == 2)),
     });
-    let offset: Vec<f64> = t.col("t").iter().map(|v| v.ln()).collect();
+    let offset: Vec<f64> = t.col("t").iter().map(|&v| math::ln(v)).collect();
     let y = t.col("y");
     let data = GlmData::builder(x.as_ref(), y)
         .offset(&offset)

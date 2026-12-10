@@ -6,6 +6,7 @@
 use epistat_core::{CaseWeights, Tidy};
 use epistat_glm::LogBinomial;
 use epistat_glm::engine::GlmData;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -53,7 +54,7 @@ fn log_likelihood(x: &Mat<f64>, y: &[f64], beta: &[f64]) -> Option<f64> {
         }
         total += yi * eta
             + if yi < 1.0 {
-                (1.0 - yi) * (-eta.exp_m1()).ln()
+                (1.0 - yi) * math::ln(-math::exp_m1(eta))
             } else {
                 0.0
             };

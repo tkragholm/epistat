@@ -139,6 +139,7 @@ use epistat_core::{
     CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, FitPolicy, Glance,
     Level, Missing, Table, Tidy, VarianceKind, WeightKind, Weights,
 };
+use epistat_kernels::math;
 use std::ops::Range;
 
 use epistat_linalg::design::{Design, Intercept, Terms};
@@ -499,12 +500,12 @@ impl ZeroCountFit {
             probability_zero: Vec::with_capacity(n),
         };
         for i in 0..n {
-            let mu = eta[i].exp();
+            let mu = math::exp(eta[i]);
             let a = log_f0(self.theta, mu);
             let p = expit(zeta[i]);
             let (mean, p0) = match self.model {
-                ZeroModel::Hurdle => (p * mu / -a.exp_m1(), 1.0 - p),
-                ZeroModel::ZeroInflated => ((1.0 - p) * mu, p + (1.0 - p) * a.exp()),
+                ZeroModel::Hurdle => (p * mu / -math::exp_m1(a), 1.0 - p),
+                ZeroModel::ZeroInflated => ((1.0 - p) * mu, p + (1.0 - p) * math::exp(a)),
             };
             out.mean.push(mean);
             out.count_mean.push(mu);
@@ -531,7 +532,7 @@ fn linear(x: MatRef<'_, f64>, beta: &[f64], offset: Option<&[f64]>) -> Vec<f64> 
 /// $\log f(0; \mu, \theta)$: $-\mu$ for the Poisson,
 /// $-\theta \log(1 + \mu/\theta)$ for the negative binomial.
 fn log_f0(theta: Option<f64>, mu: f64) -> f64 {
-    theta.map_or(-mu, |t| -t * (mu / t).ln_1p())
+    theta.map_or(-mu, |t| -t * math::ln_1p(mu / t))
 }
 
 /// The derivatives of $a = \log f_0$ and $b = \log f(y)$ with respect to
@@ -555,7 +556,7 @@ struct CountTerms {
 /// The count terms at $y$, $\eta$ and $\theta$ (`None` for the Poisson). The
 /// $b$ terms are those of $y \gt 0$ only when `positive`.
 fn count_terms(y: f64, eta: f64, theta: Option<f64>, positive: bool) -> CountTerms {
-    let mu = eta.exp();
+    let mu = math::exp(eta);
     let Some(t) = theta else {
         return CountTerms {
             a: -mu,
@@ -572,7 +573,7 @@ fn count_terms(y: f64, eta: f64, theta: Option<f64>, positive: bool) -> CountTer
         };
     };
     let s = t + mu;
-    let l1p = (mu / t).ln_1p();
+    let l1p = math::ln_1p(mu / t);
     let a_t = -l1p + mu / s;
     let a_tt = mu * mu / (t * s * s);
     let a_cross = -mu * mu / (s * s);
@@ -589,7 +590,7 @@ fn count_terms(y: f64, eta: f64, theta: Option<f64>, positive: bool) -> CountTer
         let b_t = psi_difference(t, y) - l1p + (mu - y) / s;
         let b_tt = -trigamma_difference(t, y) + mu / (t * s) + (y - mu) / (s * s);
         let b_cross = mu * (y - mu) / (s * s);
-        terms.b = ln_gamma_difference(t, y) - ln_gamma(y + 1.0) - t * l1p + y * (eta - s.ln());
+        terms.b = ln_gamma_difference(t, y) - ln_gamma(y + 1.0) - t * l1p + y * (eta - math::ln(s));
         terms.b_e = t * (y - mu) / s;
         terms.b_ee = -t * mu * (t + y) / (s * s);
         terms.b_a = t * b_t;
@@ -613,10 +614,10 @@ struct RowTerms {
 fn truncated_row(y: f64, eta: f64, theta: Option<f64>) -> RowTerms {
     let c = count_terms(y, eta, theta, true);
     // q = f0 / (1 - f0) = 1 / expm1(-a); ln(1 - f0) = ln(-expm1(a)).
-    let q = 1.0 / (-c.a).exp_m1();
+    let q = 1.0 / math::exp_m1(-c.a);
     let q2 = q * (1.0 + q);
     RowTerms {
-        value: c.b - (-c.a.exp_m1()).ln(),
+        value: c.b - math::ln(-math::exp_m1(c.a)),
         gradient: [c.b_e + q * c.a_e, 0.0, c.b_a + q * c.a_a],
         hessian: [
             c.b_ee + q2 * c.a_e * c.a_e + q * c.a_ee,
@@ -643,7 +644,7 @@ fn inflated_row(y: f64, eta: f64, zeta: f64, theta: Option<f64>) -> RowTerms {
     }
     let c = count_terms(0.0, eta, theta, false);
     let (m, other) = if zeta > c.a { (zeta, c.a) } else { (c.a, zeta) };
-    let value = m + (other - m).exp().ln_1p() - softplus;
+    let value = m + math::log1p_exp(other - m) - softplus;
     let r = expit(zeta - c.a);
     let v = r * (1.0 - r);
     let s = 1.0 - r;
@@ -720,7 +721,7 @@ impl Problem<'_> {
         if !self.negbin {
             return Some(None);
         }
-        let t = params[self.p() + self.q()].exp();
+        let t = math::exp(params[self.p() + self.q()]);
         (t.is_finite() && t > 0.0).then_some(Some(t))
     }
 
@@ -1178,7 +1179,7 @@ impl Hurdle {
                 cov[(p + b) * k + a] = Some(0.0);
             }
         }
-        let theta = negbin.then(|| max.parameters[p].exp());
+        let theta = negbin.then(|| math::exp(max.parameters[p]));
         let log_theta_se = if negbin {
             count_cov
                 .map(|c| c[d * d - 1])
@@ -1318,7 +1319,7 @@ impl ZeroInfl {
                 max.covariance.as_ref().map(|c| c[a * d + b])
             })
             .collect();
-        let theta = negbin.then(|| max.parameters[k].exp());
+        let theta = negbin.then(|| math::exp(max.parameters[k]));
         let log_theta_se = if negbin {
             max.covariance
                 .as_ref()
@@ -1439,7 +1440,7 @@ impl epistat_core::Fitted for ZeroCountFit {
             .with_log_likelihood(Some(ll), None)
             .with_information(
                 Some(2.0 * k - 2.0 * ll),
-                Some(k * (self.n_used as f64).ln() - 2.0 * ll),
+                Some(k * math::ln(self.n_used as f64) - 2.0 * ll),
             )
             .with_iterations(Some(self.iterations))
     }
@@ -1471,14 +1472,14 @@ mod tests {
         for theta in [None, Some(0.7), Some(4.0)] {
             for (model, y) in [(0, 0.0), (0, 3.0), (1, 2.0), (1, 7.0)] {
                 let row = |eta: f64, zeta: f64, alpha: f64| {
-                    let t = theta.map(|_| alpha.exp());
+                    let t = theta.map(|_| math::exp(alpha));
                     if model == 0 {
                         inflated_row(y, eta, zeta, t)
                     } else {
                         truncated_row(y, eta, t)
                     }
                 };
-                let (e, z, a) = (0.4, -0.3, theta.map_or(0.0, f64::ln));
+                let (e, z, a) = (0.4, -0.3, theta.map_or(0.0, math::ln));
                 let base = row(e, z, a);
                 let d_e = numeric(|v| row(v, z, a).value, e, h);
                 let d_z = numeric(|v| row(e, v, a).value, z, h);

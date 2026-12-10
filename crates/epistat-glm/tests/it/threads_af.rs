@@ -4,6 +4,7 @@
 use epistat_glm::attributable::{AfOptions, Design, attributable_logistic};
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
 
@@ -17,16 +18,16 @@ fn attributable_fraction_does_not_depend_on_the_number_of_threads() {
     let z: Vec<f64> = (0..n)
         .map(|_| {
             let (a, b) = (1.0 - rng.unit(), rng.unit());
-            (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()
+            (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos()
         })
         .collect();
     let e: Vec<f64> = (0..n)
-        .map(|i| f64::from(u8::from(rng.unit() < 1.0 / (1.0 + (-0.4 * z[i]).exp()))))
+        .map(|i| f64::from(u8::from(rng.unit() < math::expit(0.4 * z[i]))))
         .collect();
     let y: Vec<f64> = (0..n)
         .map(|i| {
             let eta = -1.0 + 0.8 * e[i] + 0.5 * z[i];
-            f64::from(u8::from(rng.unit() < 1.0 / (1.0 + (-eta).exp())))
+            f64::from(u8::from(rng.unit() < math::expit(eta)))
         })
         .collect();
     let w: Vec<f64> = (0..n).map(|_| 0.5 + rng.unit()).collect();

@@ -18,6 +18,8 @@
     reason = "a benchmark program: sizes, codes and waves are small whole numbers"
 )]
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -46,8 +48,8 @@ fn generate_panel(n: usize) {
         for &wave in &chosen {
             let (x1, x2) = (rng.normal(), rng.normal());
             let x3 = f64::from(u8::from(rng.bernoulli(0.45)));
-            let y = rng.poisson((0.2 + 0.3 * x1 - 0.2 * x2 + 0.4 * x3 + u).exp());
-            let p = 1.0 / (1.0 + (-(-0.5 + 0.4 * x1 + 0.3 * x3 + u)).exp());
+            let y = rng.poisson(math::exp(0.2 + 0.3 * x1 - 0.2 * x2 + 0.4 * x3 + u));
+            let p = math::expit(-0.5 + 0.4 * x1 + 0.3 * x3 + u);
             let b = f64::from(u8::from(rng.bernoulli(p)));
             out.row(&[id, f64::from(wave), x1, x2, x3, y, b]);
         }
@@ -70,7 +72,7 @@ fn generate_ordinal(n: usize) {
         let x3 = f64::from(u8::from(rng.bernoulli(0.4)));
         let z2 = f64::from(u8::from(rng.bernoulli(0.5)));
         let u = rng.uniform();
-        let noise = (u / (1.0 - u)).ln();
+        let noise = math::ln(u / (1.0 - u));
         let latent = 0.5 * x1 - 0.4 * x2 + 0.6 * x3 + 0.2 * x4 + 0.5 * z1 + 0.8 * z2 + noise;
         let y = [-1.5, -0.3, 0.8, 2.0]
             .iter()

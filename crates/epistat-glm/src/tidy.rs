@@ -30,6 +30,7 @@
 
 use epistat_core::{Coefficients, EffectScale, Glance, Level, Tidy, VarianceKind, WeightKind};
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use epistat_stats::dist::{binomial, poisson};
 use epistat_stats::likelihood;
 
@@ -246,10 +247,10 @@ impl GlmFit {
                 let log_w: f64 = if frequency {
                     0.0
                 } else {
-                    sum_over_used(&|i| w(i).ln())
+                    sum_over_used(&|i| math::ln(w(i)))
                 };
                 let ll = -nobs / 2.0
-                    * ((2.0 * std::f64::consts::PI * self.deviance / nobs).ln() + 1.0)
+                    * (math::ln(2.0 * std::f64::consts::PI * self.deviance / nobs) + 1.0)
                     + log_w / 2.0;
                 (Some(ll), rank + 1)
             }
@@ -666,7 +667,7 @@ impl epistat_core::Fitted for MultinomFit {
             .with_deviance(Some(self.deviance()), None)
             .with_information(
                 Some(self.deviance() + 2.0 * k),
-                Some(self.deviance() + k * (n as f64).ln()),
+                Some(self.deviance() + k * math::ln(n as f64)),
             )
             .with_iterations(Some(self.iterations()))
     }

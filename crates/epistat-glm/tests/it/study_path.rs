@@ -15,6 +15,7 @@
 //! `STUDY_PATH_PRINT=1 cargo test --test it study_path:: -- --nocapture`.
 
 use epistat_glm::engine::modified_park_test;
+use epistat_kernels::math;
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 /// A fingerprint that hashes NaN and `None` alike, so a value that becomes
@@ -57,9 +58,9 @@ fn slice(n: usize, seed: u64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
             stream.uniform(0.0, 2.0),
         ];
         let eta: f64 = (0..4).map(|j| x[j] * beta[j]).sum();
-        let mean = eta.exp();
+        let mean = math::exp(eta);
         // A gamma draw of shape 2 as the sum of two unit exponentials.
-        let draw = -(1.0 - stream.unit()).ln() - (1.0 - stream.unit()).ln();
+        let draw = -math::ln(1.0 - stream.unit()) - math::ln(1.0 - stream.unit());
         fitted.push(mean);
         outcome.push(mean * draw / 2.0);
         weight.push(0.25 * f64::from(1 + u32::try_from(stream.below(4)).expect("small")));

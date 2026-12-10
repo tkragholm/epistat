@@ -17,6 +17,8 @@
     reason = "a benchmark program: sizes, codes and days are small whole numbers"
 )]
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -45,10 +47,10 @@ fn generate(n: usize) {
             let (x1, x2) = (rng.normal(), rng.normal());
             let x3 = f64::from(u8::from(rng.bernoulli(0.45)));
             let off = 0.1 * rng.normal();
-            let lambda = (0.3 + 0.4 * x1 - 0.3 * x2 + 0.5 * x3 + off + u).exp();
+            let lambda = math::exp(0.3 + 0.4 * x1 - 0.3 * x2 + 0.5 * x3 + off + u);
             let shape = rng.gamma(2.0) / 2.0;
             let y = rng.poisson(lambda * shape);
-            let p = (-2.2 + 0.35 * x1 + 0.4 * x3 + u).exp().min(0.9);
+            let p = math::exp(-2.2 + 0.35 * x1 + 0.4 * x3 + u).min(0.9);
             let b = f64::from(u8::from(rng.bernoulli(p)));
             let c = 1.0 + 0.5 * x1 - 0.8 * x2 + x3 + u + rng.normal();
             out.row(&[fam, x1, x2, x3, off, y, b, c]);

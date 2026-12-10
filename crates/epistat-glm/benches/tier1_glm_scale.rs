@@ -13,6 +13,8 @@
 //! of the fitted means, the linear predictor and the working weights, so two
 //! builds can be compared for equality.
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -59,7 +61,7 @@ fn data(n: usize, p: usize) -> (Mat<f64>, Vec<f64>) {
                     .filter(|&j| j < 2 || !j.is_multiple_of(50))
                     .map(|j| slope(j) * x[(i, j)])
                     .sum::<f64>();
-            f64::from(u8::from(rng.uniform() < 1.0 / (1.0 + (-eta).exp())))
+            f64::from(u8::from(rng.uniform() < math::expit(eta)))
         })
         .collect();
     (x, y)

@@ -20,6 +20,8 @@
     reason = "a benchmark program: sizes and codes are small whole numbers"
 )]
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -41,12 +43,12 @@ fn generate(n: usize) {
         let x1 = rng.normal();
         let x2 = f64::from(u8::from(rng.bernoulli(0.4)));
         let t = 0.5 + 2.0 * rng.uniform();
-        let pi = 1.0 / (1.0 + (0.8 - 0.6 * x1).exp());
+        let pi = math::expit(0.6 * x1 - 0.8);
         let y = if rng.bernoulli(pi) {
             0.0
         } else {
             let eta = 0.4 + 0.3 * x1 - 0.5 * x2 + 0.5 * rng.normal();
-            rng.poisson(t * eta.exp())
+            rng.poisson(t * math::exp(eta))
         };
         out.row(&[x1, x2, t, y]);
     }
@@ -64,7 +66,7 @@ fn main() {
         1 => x1[i],
         _ => x2[i],
     });
-    let offset: Vec<f64> = t.col("t").iter().map(|v| v.ln()).collect();
+    let offset: Vec<f64> = t.col("t").iter().map(|&v| math::ln(v)).collect();
     let y = t.col("y");
     let count = GlmData::builder(x.as_ref(), y)
         .offset(&offset)
@@ -113,7 +115,7 @@ fn main() {
         "quantreg" => {
             let tt = t.col("t");
             let outcome: Vec<f64> = (0..t.len())
-                .map(|i| tt[i].ln() + x1[i] + (1.0 + x2[i]) * (y[i] - 1.0))
+                .map(|i| math::ln(tt[i]) + x1[i] + (1.0 + x2[i]) * (y[i] - 1.0))
                 .collect();
             let data = GlmData::builder(x.as_ref(), &outcome)
                 .build()

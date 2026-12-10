@@ -70,6 +70,7 @@ use core::fmt;
 
 use epistat_core::role::Role;
 use epistat_core::{Missing, Table, Test, WeightKind, Weights};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_stats::dist::t;
 use epistat_stats::sum::lanes;
@@ -394,7 +395,11 @@ impl Park {
             return Ok(None);
         }
         let design = Mat::from_fn(rows.len(), 2, |i, j| {
-            if j == 0 { 1.0 } else { fitted[rows[i]].ln() }
+            if j == 0 {
+                1.0
+            } else {
+                math::ln(fitted[rows[i]])
+            }
         });
         let squared: Vec<f64> = rows
             .iter()
@@ -412,7 +417,7 @@ impl Park {
                     Some(w) => lanes::sum_map2(w, &squared, |w, r| w * r) / lanes::sum(w),
                     None => lanes::sum(&squared) / squared.len() as f64,
                 };
-                Some([mean.ln(), 0.0])
+                Some([math::ln(mean), 0.0])
             }
         };
         let data = GlmData::from_parts(
@@ -477,12 +482,12 @@ impl ClassicPark {
             return Ok(None);
         }
         let n = rows.len() as f64;
-        let x: Vec<f64> = rows.iter().map(|&i| fitted[i].ln()).collect();
+        let x: Vec<f64> = rows.iter().map(|&i| math::ln(fitted[i])).collect();
         let y: Vec<f64> = rows
             .iter()
             .map(|&i| {
                 let r = outcome[i] - fitted[i];
-                (r * r).ln()
+                math::ln(r * r)
             })
             .collect();
         let mean_x = lanes::sum(&x) / n;

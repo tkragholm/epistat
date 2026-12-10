@@ -93,6 +93,7 @@
 //!    2015. Section 4.3.
 
 use epistat_core::{NullDistribution, Test, WeightKind};
+use epistat_kernels::math;
 use epistat_linalg::MatRef;
 use epistat_linalg::design::select_columns;
 use epistat_stats::dist::{chi_square, f};
@@ -850,7 +851,7 @@ fn penalty(criterion: Criterion, data: &GlmData<'_>) -> Result<f64, Error> {
                 (_, Some(w)) => w.iter().filter(|&&v| v > 0.0).count() as f64,
                 (_, None) => data.n_rows() as f64,
             };
-            Ok(n.ln())
+            Ok(math::ln(n))
         }
         Criterion::Penalty(k) if k.is_finite() && k >= 0.0 => Ok(k),
         Criterion::Penalty(k) => Err(epistat_core::InputError::Domain {

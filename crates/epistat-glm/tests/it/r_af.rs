@@ -20,6 +20,7 @@ use epistat_core::Level;
 use epistat_glm::attributable::{AfOptions, Design, IntervalScale, attributable_logistic};
 use epistat_glm::{Family, Glm, Link};
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -139,8 +140,8 @@ fn logistic_fractions_match_af_and_the_stacked_sandwich() {
         if af < 1.0 {
             let half = c.z * se / (1.0 - af);
             let (lo, hi) = (
-                1.0 - (1.0 - af) * half.exp(),
-                1.0 - (1.0 - af) * (-half).exp(),
+                1.0 - (1.0 - af) * math::exp(half),
+                1.0 - (1.0 - af) * math::exp(-half),
             );
             assert!((log.lower().unwrap() - lo).abs() <= 1e-14, "{}", c.label);
             assert!((log.upper().unwrap() - hi).abs() <= 1e-14, "{}", c.label);

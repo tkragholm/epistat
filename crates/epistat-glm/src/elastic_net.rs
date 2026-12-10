@@ -172,6 +172,7 @@
 
 use epistat_core::Missing;
 use epistat_core::{CodeOrder, Estimator, FitError, FitPolicy, InputError, Level, Table, Weights};
+use epistat_kernels::math;
 use epistat_linalg::MatRef;
 use epistat_linalg::design::{Intercept, Terms};
 use epistat_stats::sum::lanes;
@@ -545,7 +546,7 @@ impl Problem<'_> {
     /// The prior-weighted mean log-loss plus the penalty.
     fn binomial_objective(&self, eta: &[f64], y: &[f64], beta: &[f64]) -> f64 {
         let loss = lanes::sum_map3(&self.prior, eta, y, |prior, eta, y| {
-            prior * (eta.max(0.0) + (-eta.abs()).exp().ln_1p() - y * eta)
+            prior * (eta.max(0.0) + math::log1p_exp(-eta.abs()) - y * eta)
         }) * self.n_inv;
         loss + self.penalty(beta)
     }
@@ -813,14 +814,14 @@ impl Covariance<'_> {
         fitted: &mut f64,
     ) -> (f64, f64) {
         if self.binomial {
-            let decay = (-eta.abs()).exp();
+            let decay = math::exp(-eta.abs());
             let probability = if eta >= 0.0 {
                 1.0 / (1.0 + decay)
             } else {
                 decay / (1.0 + decay)
             }
             .clamp(self.clip, 1.0 - self.clip);
-            *loss += prior * (eta.max(0.0) + decay.ln_1p() - y * eta);
+            *loss += prior * (eta.max(0.0) + math::ln_1p(decay) - y * eta);
             *fitted = probability;
             let variance = (probability * (1.0 - probability)).max(self.clip);
             (prior * variance, (y - probability) / variance)
@@ -1745,9 +1746,7 @@ mod tests {
                     + 0.01 * (x[(i, 3.min(p - 1))]);
                 let noise = rng.next() - 0.5;
                 if binomial {
-                    f64::from(u8::from(
-                        rng.next() < 1.0 / (1.0 + (-(signal + noise)).exp()),
-                    ))
+                    f64::from(u8::from(rng.next() < math::expit(signal + noise)))
                 } else {
                     signal + noise
                 }

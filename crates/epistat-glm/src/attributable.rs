@@ -118,6 +118,7 @@
 
 use epistat_core::{Estimate, Interval, Level, Scale};
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use epistat_linalg::MatRef;
 use epistat_stats::dist::normal;
 use epistat_stats::sum::lanes;
@@ -289,7 +290,7 @@ pub fn attributable_logistic(
         let (mut num, mut den) = (0.0, 0.0);
         for i in 0..n {
             if event[i] {
-                num += w[i] * (-delta[i]).exp();
+                num += w[i] * math::exp(-delta[i]);
                 den += w[i];
             }
         }
@@ -301,7 +302,7 @@ pub fn attributable_logistic(
         let mut h = vec![0.0; q];
         for i in 0..n {
             if event[i] {
-                let e = w[i] * (-delta[i]).exp();
+                let e = w[i] * math::exp(-delta[i]);
                 for (a, &j) in kept.iter().enumerate() {
                     h[a] += e * (x_unexposed[(i, j)] - x[(i, j)]);
                 }
@@ -352,7 +353,7 @@ pub fn attributable_logistic(
             gu += grad[a] * n_f * vs;
         }
         z.push(if case_control {
-            (w[i] * y[i] * ((-delta[i]).exp() - af) + gu) / ybar
+            (w[i] * y[i] * (math::exp(-delta[i]) - af) + gu) / ybar
         } else {
             (scale_a * w[i] * (y[i] - p_obs) - scale_b * (w[i] * (p0[i] - p_unexposed) + gu)) / wbar
         });
@@ -388,7 +389,7 @@ pub fn attributable_logistic(
                 let r = 1.0 - af;
                 (r > 0.0).then(|| {
                     let half = zq * se / r;
-                    (1.0 - r * half.exp(), 1.0 - r * (-half).exp())
+                    (1.0 - r * math::exp(half), 1.0 - r * math::exp(-half))
                 })
             }
         };

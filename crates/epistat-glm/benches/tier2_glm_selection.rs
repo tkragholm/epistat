@@ -22,6 +22,8 @@
     reason = "a benchmark program: sizes and codes are small whole numbers"
 )]
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -48,7 +50,7 @@ fn generate(n: usize) {
         let x: [f64; 4] = std::array::from_fn(|_| rng.normal());
         let f = rng.below(3);
         let eta = -0.3 + 0.5 * x[0] - 0.4 * x[2] + 0.3 * f64::from(u8::from(f == 1));
-        let y = f64::from(u8::from(rng.bernoulli(1.0 / (1.0 + (-eta).exp()))));
+        let y = f64::from(u8::from(rng.bernoulli(math::expit(eta))));
         out.row(&[x[0], x[1], x[2], x[3], f as f64, y]);
     }
 }

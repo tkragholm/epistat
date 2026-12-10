@@ -10,17 +10,18 @@ use epistat_glm::engine::step;
 use epistat_glm::nested::NestedTest;
 use epistat_glm::stepwise::Step;
 use epistat_glm::{Family, Glm, Link, SandwichType};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
 /// A Poisson draw by inversion, for small means.
 fn poisson(rng: &mut SplitMix64, mean: f64) -> f64 {
-    let (mut k, mut p, u) = (0.0, (-mean).exp(), rng.unit());
+    let (mut k, mut p, u) = (0.0, math::exp(-mean), rng.unit());
     let mut total = p;
     while u > total && k < 1000.0 {
         k += 1.0;
@@ -44,7 +45,7 @@ fn sample(n: usize) -> (Mat<f64>, Vec<f64>) {
         transposed[(1, i)] = z;
         transposed[(2, i)] = e;
         transposed[(3, i)] = noise;
-        y[i] = poisson(&mut rng, (0.3 * z + 0.5 * e).exp());
+        y[i] = poisson(&mut rng, math::exp(0.3 * z + 0.5 * e));
     }
     (transposed, y)
 }

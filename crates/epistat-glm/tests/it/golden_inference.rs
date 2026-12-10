@@ -18,6 +18,7 @@ use epistat_glm::hypotheses::{WaldReference, WaldVcov};
 use epistat_glm::nested::NestedTest;
 use epistat_glm::overdispersion::{Alternative, Trafo};
 use epistat_glm::{Family, Glm, Link, SandwichType};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
@@ -82,12 +83,12 @@ const EXPECTED: &[(&str, usize, u64)] = &[
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
 /// A Poisson draw by inversion, for small means.
 fn poisson(rng: &mut SplitMix64, mean: f64) -> f64 {
-    let (mut k, mut p, u) = (0.0, (-mean).exp(), rng.unit());
+    let (mut k, mut p, u) = (0.0, math::exp(-mean), rng.unit());
     let mut total = p;
     while u > total && k < 1000.0 {
         k += 1.0;
@@ -115,7 +116,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     let y: Vec<f64> = (0..n)
         .map(|i| {
             let eta = 0.2 + 0.3 * x[(i, 1)] - 0.2 * x[(i, 2)] + 0.4 * x[(i, 3)] + offset[i];
-            poisson(&mut rng, eta.exp())
+            poisson(&mut rng, math::exp(eta))
         })
         .collect();
     let data = GlmData::builder(x.as_ref(), &y)

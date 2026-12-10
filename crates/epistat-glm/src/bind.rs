@@ -7,6 +7,7 @@ use epistat_core::{
     Missing, Table, WeightKind,
 };
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use epistat_linalg::design::{Design, Intercept, Terms};
 
 use crate::error::ORIGIN;
@@ -278,9 +279,9 @@ pub(crate) fn offset<'t>(
                 .into());
             }
             let log = if column.null_count() == 0 {
-                Col::from_vec(column.values().iter().map(|v| v.ln()).collect())
+                Col::from_vec(column.values().iter().map(|&v| math::ln(v)).collect())
             } else {
-                let rows: Vec<Option<f64>> = column.iter().map(|v| v.map(f64::ln)).collect();
+                let rows: Vec<Option<f64>> = column.iter().map(|v| v.map(math::ln)).collect();
                 Col::from_options(&rows)
             };
             Ok(Some(log))

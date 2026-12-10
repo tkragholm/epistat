@@ -18,6 +18,7 @@ use epistat_glm::nested::NestedTest;
 use epistat_glm::selection_bootstrap::{Draw, bootstrap_selection};
 use epistat_glm::stepwise::{Criterion, Direction, Elimination, Selection, Step};
 use epistat_glm::{Family, Glm, Link};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_linalg::design::{Design, Factor, Intercept, Terms};
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
@@ -49,7 +50,7 @@ const EXPECTED: &[(&str, usize, u64)] = &[
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
 /// A seeded design of `n` rows: an intercept, two normal columns, a binary
@@ -71,7 +72,7 @@ fn sample(n: usize) -> (Mat<f64>, Vec<f64>, Vec<f64>) {
     let y: Vec<f64> = (0..n)
         .map(|i| {
             let eta = -0.4 + 0.6 * x[(i, 1)] + 0.5 * x[(i, 3)] + 0.3 * x[(i, 4)];
-            f64::from(u8::from(rng.unit() < 1.0 / (1.0 + (-eta).exp())))
+            f64::from(u8::from(rng.unit() < math::expit(eta)))
         })
         .collect();
     let weights: Vec<f64> = (0..n).map(|i| [1.0, 2.0, 0.0, 1.0][i % 4]).collect();
@@ -114,7 +115,7 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     let risk: Vec<f64> = fit
         .linear_predictor()
         .iter()
-        .map(|eta| 1.0 / (1.0 + (-(0.2 + 1.3 * eta)).exp()))
+        .map(|eta| math::expit(0.2 + 1.3 * eta))
         .collect();
     for grouping in [Grouping::Quantiles(10), Grouping::EqualSize(10)] {
         let hl = hosmer_lemeshow(&y_used, &risk, grouping).unwrap();

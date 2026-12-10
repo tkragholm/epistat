@@ -8,6 +8,7 @@ use epistat_glm::firth::Firth;
 use epistat_glm::profile::Profile;
 use epistat_glm::separation;
 use epistat_glm::{Family, Glm, Link};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
 
@@ -18,7 +19,7 @@ fn sample(n: usize) -> (Mat<f64>, Vec<f64>) {
     let rows: Vec<[f64; 4]> = (0..n)
         .map(|_| {
             let (a, b) = (1.0 - rng.unit(), rng.unit());
-            let z = (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos();
+            let z = (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos();
             let e = f64::from(u8::from(rng.unit() < 0.4));
             let d = f64::from(u8::from(rng.unit() < 0.05));
             [1.0, z, e, d]
@@ -28,7 +29,7 @@ fn sample(n: usize) -> (Mat<f64>, Vec<f64>) {
         .iter()
         .map(|r| {
             let eta = -0.5 + 0.6 * r[1] + 0.4 * r[2];
-            let event = rng.unit() < 1.0 / (1.0 + (-eta).exp());
+            let event = rng.unit() < math::expit(eta);
             f64::from(u8::from(event && r[3] == 0.0))
         })
         .collect();

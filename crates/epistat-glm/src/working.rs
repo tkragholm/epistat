@@ -275,7 +275,7 @@ mod tests {
                 if u < 0.1 {
                     0.3
                 } else {
-                    f64::from(u8::from(u < 1.0 / (1.0 + (-eta).exp())))
+                    f64::from(u8::from(u < math::expit(eta)))
                 }
             }
             Family::Gaussian => eta + u - 0.5,

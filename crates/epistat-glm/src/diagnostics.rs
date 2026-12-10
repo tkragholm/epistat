@@ -115,6 +115,7 @@
 //!    and single case deletions. J R Stat Soc Ser C. 1987;36(2):181-91.
 
 use epistat_core::{Test, WeightKind};
+use epistat_kernels::math;
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::dist::gamma::ln_gamma;
 use epistat_stats::dist::{beta, chi_square};
@@ -308,7 +309,7 @@ fn prior(data: &GlmData<'_>, i: usize) -> f64 {
 
 /// $B(2/3, 2/3)$, the scale of the binomial Anscombe transform.
 fn beta_two_thirds() -> f64 {
-    (2.0 * ln_gamma(2.0 / 3.0) - ln_gamma(4.0 / 3.0)).exp()
+    math::exp(2.0 * ln_gamma(2.0 / 3.0) - ln_gamma(4.0 / 3.0))
 }
 
 /// The Anscombe residual of `y` at `mu` with prior weight `w` under the
@@ -317,7 +318,7 @@ fn anscombe_power(y: f64, mu: f64, w: f64, power: f64) -> f64 {
     let exponent = 1.0 - power / 3.0;
     let transform = |t: f64| {
         if exponent == 0.0 {
-            t.ln()
+            math::ln(t)
         } else {
             t.powf(exponent) / exponent
         }

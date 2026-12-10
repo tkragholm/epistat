@@ -14,6 +14,7 @@ use epistat_glm::{
     Bandwidth, Clusters, ConditionalPoisson, CountDist, Hurdle, LogBinomial, QrVariance, QuantReg,
     ZeroCountFit, ZeroInfl,
 };
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
@@ -55,12 +56,12 @@ const EXPECTED: &[(&str, usize, u64)] = &[
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
 /// A Poisson draw by inversion, for small means.
 fn poisson(rng: &mut SplitMix64, mean: f64) -> f64 {
-    let (mut k, mut p, u) = (0.0, (-mean).exp(), rng.unit());
+    let (mut k, mut p, u) = (0.0, math::exp(-mean), rng.unit());
     let mut total = p;
     while u > total && k < 1000.0 {
         k += 1.0;
@@ -89,12 +90,12 @@ fn rows(n: usize) -> Rows {
     let offset: Vec<f64> = (0..n).map(|_| 0.5 * rng.unit()).collect();
     let counts = (0..n)
         .map(|i| {
-            let pi = 1.0 / (1.0 + (0.8 - 0.6 * x[(i, 1)]).exp());
+            let pi = math::expit(0.6 * x[(i, 1)] - 0.8);
             if rng.unit() < pi {
                 return 0.0;
             }
             let eta = 0.4 + 0.3 * x[(i, 1)] - 0.5 * x[(i, 2)] + offset[i] + 0.5 * normal(&mut rng);
-            poisson(&mut rng, eta.exp())
+            poisson(&mut rng, math::exp(eta))
         })
         .collect();
     let continuous = (0..n)

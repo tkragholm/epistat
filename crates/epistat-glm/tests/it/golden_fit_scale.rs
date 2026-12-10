@@ -15,6 +15,7 @@
 use epistat_core::{Concern, FitPolicy};
 use epistat_glm::GlmFit;
 use epistat_glm::{Error, Family, Glm, Link};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
@@ -23,7 +24,7 @@ use common::*;
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
 fn hash_options(h: Fingerprint, values: &[Option<f64>]) -> Fingerprint {
@@ -81,11 +82,7 @@ fn fits() -> Vec<u64> {
     // Logistic, with an aliased column.
     let x = design(n, 8, &mut rng);
     let y: Vec<f64> = (0..n)
-        .map(|i| {
-            f64::from(u8::from(
-                rng.unit() < 1.0 / (1.0 + (-eta(&x, i, -0.8)).exp()),
-            ))
-        })
+        .map(|i| f64::from(u8::from(rng.unit() < math::expit(eta(&x, i, -0.8)))))
         .collect();
     let logit = Glm::new(Family::Binomial, Link::Logit);
     let fit = logit.fit5(x.as_ref(), &y, None, None, None).unwrap();
@@ -112,9 +109,9 @@ fn fits() -> Vec<u64> {
         .collect();
     let y: Vec<f64> = (0..n)
         .map(|i| {
-            let mean = (eta(&x, i, 0.3) + offset[i]).exp();
+            let mean = math::exp(eta(&x, i, 0.3) + offset[i]);
             // Inversion of the Poisson distribution function.
-            let (mut k, mut p, u) = (0.0, (-mean).exp(), rng.unit());
+            let (mut k, mut p, u) = (0.0, math::exp(-mean), rng.unit());
             let mut cdf = p;
             while u > cdf && k < 60.0 {
                 k += 1.0;
@@ -134,7 +131,7 @@ fn fits() -> Vec<u64> {
     // Gamma with a log link from starting coefficients, dispersion estimated.
     let x = design(n, 5, &mut rng);
     let y: Vec<f64> = (0..n)
-        .map(|i| eta(&x, i, 1.0).exp() * (0.2 + 1.6 * rng.unit()))
+        .map(|i| math::exp(eta(&x, i, 1.0)) * (0.2 + 1.6 * rng.unit()))
         .collect();
     let start = [0.5, 0.0, 0.0, 0.0, 0.0];
     let gamma = Glm::new(Family::Gamma, Link::Log);
@@ -149,7 +146,7 @@ fn fits() -> Vec<u64> {
     let y: Vec<f64> = (0..n)
         .map(|i| {
             f64::from(u8::from(
-                rng.unit() < (eta(&x, i, -0.4) + 0.4 * x[(i, 1)]).exp().min(0.97),
+                rng.unit() < math::exp(eta(&x, i, -0.4) + 0.4 * x[(i, 1)]).min(0.97),
             ))
         })
         .collect();

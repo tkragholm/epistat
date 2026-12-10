@@ -13,6 +13,8 @@
     reason = "a benchmark program: row numbers are small whole numbers"
 )]
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -30,9 +32,9 @@ fn generate(n: usize) {
     let mut out = Writer::create(&common::data_path("afd", n), "cluster,e,z,y");
     for i in 0..n {
         let z = rng.normal();
-        let e = f64::from(u8::from(rng.bernoulli(1.0 / (1.0 + (-0.4 * z).exp()))));
+        let e = f64::from(u8::from(rng.bernoulli(math::expit(0.4 * z))));
         let eta = -1.0 + 0.8 * e + 0.5 * z + 0.3 * e * z;
-        let y = f64::from(u8::from(rng.bernoulli(1.0 / (1.0 + (-eta).exp()))));
+        let y = f64::from(u8::from(rng.bernoulli(math::expit(eta))));
         out.row(&[(i / 4) as f64, e, z, y]);
     }
 }

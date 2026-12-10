@@ -78,6 +78,7 @@ use epistat_core::{
     CodeOrder, Coefficients, Covariance, EffectScale, Estimator, FitError, FitPolicy, Glance,
     Level, Table, Tidy, VarianceKind, Weights,
 };
+use epistat_kernels::math;
 use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{weighted_gram, xtv};
 
@@ -359,7 +360,7 @@ impl Barrier<'_> {
         let mut terms = 0;
         for i in 0..eta.len() {
             if self.w[i] > 0.0 {
-                let term = self.w[i] * (-eta[i]).ln();
+                let term = self.w[i] * math::ln(-eta[i]);
                 barrier += term;
                 size += term.abs();
                 terms += 2;
@@ -383,7 +384,7 @@ impl Barrier<'_> {
             }
             let (y, e) = (self.y[i], eta[i]);
             // p / (1 - p) = 1 / expm1(-η).
-            let odds = 1.0 / (-e).exp_m1();
+            let odds = 1.0 / math::exp_m1(-e);
             g[i] = w * (y - (1.0 - y) * odds + self.mu / e);
             h[i] = w * ((1.0 - y) * odds * (1.0 + odds) + self.mu / (e * e));
         }
@@ -429,7 +430,7 @@ fn interior_fit(
 fn row_log_likelihood(y: f64, eta: f64) -> f64 {
     let mut term = y * eta;
     if y < 1.0 {
-        term += (1.0 - y) * (-eta.exp_m1()).ln();
+        term += (1.0 - y) * math::ln(-math::exp_m1(eta));
     }
     term
 }
@@ -510,7 +511,7 @@ impl LogBinomial {
             return interior_fit(&barrier, interior, converged, names, n_used);
         }
         let eta = barrier.eta(&beta).ok_or(Error::StepHalving)?;
-        let fitted: Vec<f64> = eta.iter().map(|e| e.exp()).collect();
+        let fitted: Vec<f64> = eta.iter().map(|&e| math::exp(e)).collect();
         let n_active = (0..n)
             .filter(|&i| barrier.w[i] > 0.0 && fitted[i] >= 1.0 - ACTIVE)
             .count();
@@ -630,7 +631,7 @@ impl epistat_core::Fitted for LogBinomialFit {
             .with_log_likelihood(Some(ll), None)
             .with_information(
                 Some(2.0 * k - 2.0 * ll),
-                Some(k * (self.n_used as f64).ln() - 2.0 * ll),
+                Some(k * math::ln(self.n_used as f64) - 2.0 * ll),
             )
             .with_iterations(Some(self.iterations))
     }

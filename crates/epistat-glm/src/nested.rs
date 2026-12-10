@@ -79,6 +79,7 @@ use std::sync::{Mutex, PoisonError};
 use core::fmt;
 
 use epistat_core::{NullDistribution, Table, Test, WeightKind};
+use epistat_kernels::math;
 use epistat_linalg::MatRef;
 use epistat_linalg::design::select_columns;
 use epistat_stats::dist::{chi_square, f};
@@ -561,7 +562,7 @@ impl GlmFit {
         let used = self.n_used() as f64;
         move |deviance: f64| {
             if gaussian {
-                used * (deviance / used).ln()
+                used * math::ln(deviance / used)
             } else {
                 deviance / dispersion
             }

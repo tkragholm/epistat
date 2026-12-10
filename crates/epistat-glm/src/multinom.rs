@@ -74,6 +74,7 @@ use epistat_core::{
     CaseWeights, CodeOrder, Covariance, Diagnostics, Estimator, FitError, FitPolicy, InputError,
     Level, Missing, Table, WeightKind, Weights,
 };
+use epistat_kernels::math;
 use epistat_linalg::design::{Intercept, Terms};
 use epistat_linalg::{Attempt, Factor, Mat, MatRef, Method};
 use rayon::prelude::*;
@@ -523,11 +524,11 @@ fn evaluate(
         eta[0] = 0.0;
         let mut sum = 0.0;
         for e in eta.iter() {
-            sum += (e - top).exp();
+            sum += math::exp(e - top);
         }
-        let log_sum = top + sum.ln();
+        let log_sum = top + math::ln(sum);
         for k in 0..classes {
-            probs[k] = (eta[k] - log_sum).exp();
+            probs[k] = math::exp(eta[k] - log_sum);
         }
         *term = w[i] * (eta[y[i]] - log_sum);
     };
@@ -719,11 +720,11 @@ mod tests {
             eta[0] = 0.0;
             let mut sum = 0.0;
             for e in &eta {
-                sum += (e - top).exp();
+                sum += math::exp(e - top);
             }
-            let log_sum = top + sum.ln();
+            let log_sum = top + math::ln(sum);
             for k in 0..classes {
-                probs[i * classes + k] = (eta[k] - log_sum).exp();
+                probs[i * classes + k] = math::exp(eta[k] - log_sum);
             }
             loglik += w[i] * (eta[y[i]] - log_sum);
         }

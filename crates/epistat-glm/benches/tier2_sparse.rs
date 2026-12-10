@@ -16,6 +16,8 @@
     reason = "a benchmark program: row numbers are small whole numbers"
 )]
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -38,7 +40,7 @@ fn generate(n: usize) {
         let e = f64::from(u8::from(rng.bernoulli(0.4)));
         let d = f64::from(u8::from(rng.bernoulli(0.02)));
         let eta = -3.0 + 0.7 * e + 0.5 * z;
-        let event = rng.bernoulli(1.0 / (1.0 + (-eta).exp()));
+        let event = rng.bernoulli(math::expit(eta));
         let y = f64::from(u8::from(event && d == 0.0));
         out.row(&[e, z, d, y]);
     }

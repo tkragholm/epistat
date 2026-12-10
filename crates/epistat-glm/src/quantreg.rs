@@ -1345,6 +1345,7 @@ impl core::fmt::Display for QuantRegFit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
     use epistat_testkit::{POOLS, SplitMix64, assert_same_on_pools};
 
     /// `n` rows of an intercept, a uniform covariate and a dummy, which is 1
@@ -1363,7 +1364,7 @@ mod tests {
                 None => f64::from(u8::from(rng.unit() < 0.4)),
             };
             let (a, b) = (1.0 - rng.unit(), rng.unit());
-            let z = (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos();
+            let z = (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos();
             x[(i, 1)] = u;
             x[(i, 2)] = d;
             y[i] = ((1.0 + 0.5 * u - 0.3 * d + (0.5 + 0.4 * u) * z) * scale).round() / scale;

@@ -11,6 +11,7 @@ use epistat_glm::robust::SandwichType;
 use epistat_glm::rows::{Block, Rows};
 use epistat_glm::{Error, Family, Glm, Link};
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{SplitMix64, assert_same_on_pools};
 
@@ -47,7 +48,7 @@ impl Rows for Held {
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
 }
 
 /// `n` rows of an intercept, two covariates and, with `aliased`, a column
@@ -74,17 +75,17 @@ fn problem(n: usize, family: Family, aliased: bool, scattered: bool, seed: u64) 
         }
         let eta = 0.3 * a - 0.5 * b;
         y.push(match family {
-            Family::Binomial => f64::from(u8::from(rng.unit() < 1.0 / (1.0 + (-eta).exp()))),
+            Family::Binomial => f64::from(u8::from(rng.unit() < math::expit(eta))),
             Family::Poisson => {
-                let mean = (0.5 + eta).exp();
-                let (mut k, mut t) = (0.0, -rng.unit().ln());
+                let mean = math::exp(0.5 + eta);
+                let (mut k, mut t) = (0.0, -math::ln(rng.unit()));
                 while t < mean {
                     k += 1.0;
-                    t -= rng.unit().ln();
+                    t -= math::ln(rng.unit());
                 }
                 k
             }
-            Family::Gamma => (1.0 + eta).exp() * (0.5 + rng.unit()),
+            Family::Gamma => math::exp(1.0 + eta) * (0.5 + rng.unit()),
             _ => 1.0 + eta + normal(&mut rng),
         });
         w.push(if i % 11 == 5 { 0.0 } else { 0.5 + rng.unit() });

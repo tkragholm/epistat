@@ -86,6 +86,7 @@ use epistat_core::{
     InputError, Level, Missing, Table, Tidy, VarianceKind, WeightKind, Weights,
 };
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use std::ops::Range;
 
 use epistat_linalg::design::{Intercept, Terms};
@@ -335,15 +336,15 @@ impl Problem<'_> {
         let mut total_mu = 0.0;
         let mut total_y = 0.0;
         for (r, &i) in rows.iter().enumerate() {
-            let m = self.w[i] * (eta[r] - top).exp();
+            let m = self.w[i] * math::exp(eta[r] - top);
             pi.push(m);
             total_mu += m;
             total_y += self.w[i] * self.y[i];
             *value += self.w[i] * self.y[i] * eta[r];
             *size += (self.w[i] * self.y[i] * eta[r]).abs();
         }
-        *value -= total_y * (top + total_mu.ln());
-        *size += (total_y * (top + total_mu.ln())).abs();
+        *value -= total_y * (top + math::ln(total_mu));
+        *size += (total_y * (top + math::ln(total_mu))).abs();
         Softmax { total_mu, total_y }
     }
 

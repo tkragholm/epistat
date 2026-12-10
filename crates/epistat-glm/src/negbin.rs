@@ -120,6 +120,7 @@
 
 use std::ops::Range;
 
+use epistat_kernels::math;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::dist::gamma::{digamma, ln_gamma, trigamma};
 use rayon::prelude::*;
@@ -429,7 +430,7 @@ pub(crate) fn trigamma_difference(theta: f64, y: f64) -> f64 {
 /// $\log\Gamma(\theta + y) - \log\Gamma(\theta)$.
 pub(crate) fn ln_gamma_difference(theta: f64, y: f64) -> f64 {
     match small_integer(y) {
-        Some(count) => (0..count).map(|j| (theta + j as f64).ln()).sum(),
+        Some(count) => (0..count).map(|j| math::ln(theta + j as f64)).sum(),
         None => ln_gamma(theta + y) - ln_gamma(theta),
     }
 }
@@ -493,7 +494,7 @@ fn poisson_log_likelihood(y: &[f64], mu: &[f64], w: &[f64]) -> f64 {
         }
         let mut term = -mu[i] - ln_gamma(y[i] + 1.0);
         if y[i] != 0.0 {
-            term += y[i] * mu[i].ln();
+            term += y[i] * math::ln(mu[i]);
         }
         total += w[i] * term;
     }
@@ -915,14 +916,16 @@ mod tests {
             }
             let (yi, mi) = (y[i], mu[i]);
             let total = theta + mi;
-            score += w[i] * (psi_difference(theta, yi) - (mi / theta).ln_1p() + (mi - yi) / total);
+            score +=
+                w[i] * (psi_difference(theta, yi) - math::ln_1p(mi / theta) + (mi - yi) / total);
             information += w[i]
                 * (trigamma_difference(theta, yi) - mi / (theta * total)
                     + (mi - yi) / (total * total));
-            let mut term =
-                ln_gamma_difference(theta, yi) - ln_gamma(yi + 1.0) - theta * (mi / theta).ln_1p();
+            let mut term = ln_gamma_difference(theta, yi)
+                - ln_gamma(yi + 1.0)
+                - theta * math::ln_1p(mi / theta);
             if yi != 0.0 {
-                term += yi * (mi / (theta + mi)).ln();
+                term += yi * math::ln(mi / (theta + mi));
             }
             ll += w[i] * term;
         }

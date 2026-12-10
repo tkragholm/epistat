@@ -1828,6 +1828,7 @@ fn norm(v: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
     use epistat_linalg::weighted_gram;
 
     /// A stream of standard normal draws from a fixed seed.
@@ -1843,7 +1844,7 @@ mod tests {
                 ((z ^ (z >> 31)) >> 11) as f64 / (1_u64 << 53) as f64
             };
             let (a, b) = (1.0 - unit(), unit());
-            (-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()
+            (-2.0 * math::ln(a)).sqrt() * (std::f64::consts::TAU * b).cos()
         }
     }
 
@@ -2354,7 +2355,7 @@ mod tests {
         assert!(estimate.converged);
         let eta = estimate.linear_predictor[0];
         let share = 37.0 * 0.05 / (6.0 + 37.0 * 0.05);
-        assert!((1.0 / (1.0 + (-eta).exp()) - share).abs() < 1e-3);
+        assert!((math::expit(eta) - share).abs() < 1e-3);
 
         // From the unpenalised estimates a strong ridge raises the deviance, and the
         // penalised criterion still lets the steps through.
@@ -2377,7 +2378,7 @@ mod tests {
         let y: Vec<f64> = (0..n)
             .map(|i| if i < 3 { 400.0 } else { 1.0 } * (1.0 + (i % 5) as f64))
             .collect();
-        let start = [y.iter().sum::<f64>().ln() - (n as f64).ln(), 0.0];
+        let start = [math::ln(y.iter().sum::<f64>()) - math::ln(n as f64), 0.0];
         let rising = Glm::new(Family::Gamma, Link::Log)
             .max_iterations(50)
             .step_halving(StepHalving::Rising)
@@ -2390,7 +2391,7 @@ mod tests {
         let estimate = fit(&model).unwrap();
         assert!(estimate.converged);
         // One indicator: each group's fitted mean is its mean outcome, 800 in the three.
-        assert!((estimate.linear_predictor[0] - 800.0_f64.ln()).abs() < 1e-4);
+        assert!((estimate.linear_predictor[0] - math::ln(800.0_f64)).abs() < 1e-4);
 
         for share in [0.0, 0.5, f64::NAN] {
             let bad = model

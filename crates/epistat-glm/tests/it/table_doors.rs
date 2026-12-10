@@ -10,6 +10,7 @@ use epistat_glm::profile::Profile;
 use epistat_glm::wild::{Hypothesis, WildBootstrap};
 use epistat_glm::{Error, Family, Glm, GoodnessOfFit, Link, Residual, WaldReference, WaldVcov};
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_linalg::design::Terms;
 use epistat_testkit::SplitMix64;
@@ -31,10 +32,10 @@ fn sample() -> Sample {
     let x1: Vec<f64> = (0..n).map(|_| rng.unit() * 2.0 - 1.0).collect();
     let x2: Vec<f64> = (0..n).map(|_| rng.unit()).collect();
     let count = (0..n)
-        .map(|i| ((0.4 + 0.5 * x1[i] - 0.3 * x2[i]).exp() * 2.0 * rng.unit()).floor())
+        .map(|i| (math::exp(0.4 + 0.5 * x1[i] - 0.3 * x2[i]) * 2.0 * rng.unit()).floor())
         .collect();
     let event = (0..n)
-        .map(|i| f64::from(u8::from(rng.unit() < 1.0 / (1.0 + (-0.6 * x1[i]).exp()))))
+        .map(|i| f64::from(u8::from(rng.unit() < math::expit(0.6 * x1[i]))))
         .collect();
     let level = (0..n)
         .map(|i| 1.0 + 0.3 * x1[i] + 0.2 * x2[i] + rng.unit())

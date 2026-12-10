@@ -5,6 +5,7 @@ use epistat_core::Level;
 use epistat_glm::attributable::{AfOptions, Design, IntervalScale, attributable_logistic};
 use epistat_glm::{Error, Family, Glm, Link};
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input};
 
@@ -27,7 +28,7 @@ fn data(protective: bool) -> (Mat<f64>, Mat<f64>, Vec<f64>) {
             let eta = -0.5 + if protective { -0.9 } else { 0.9 } * e + 0.4 * z;
             // A fixed quasi-random draw.
             let u = ((i * 2_654_435_761) % 1000) as f64 / 1000.0;
-            f64::from(u8::from(u < 1.0 / (1.0 + (-eta).exp())))
+            f64::from(u8::from(u < math::expit(eta)))
         })
         .collect();
     (x, x0, y)
