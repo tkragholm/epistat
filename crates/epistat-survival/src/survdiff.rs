@@ -92,6 +92,7 @@ use crate::check::check_lengths;
 use crate::error::{Error, Result};
 use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
+use epistat_kernels::math;
 
 /// Strata handled by one task. The partial sums of the variance matrix are
 /// formed per block of this many strata and added in block order, so the
@@ -678,12 +679,12 @@ fn one_sample_values(
         }
         let d = f64::from(status[row as usize]);
         observed += d;
-        expected -= s.ln();
+        expected -= math::ln(s);
         if rho == 0.0 {
-            variance -= s.ln();
+            variance -= math::ln(s);
         } else {
-            num += 1.0 / rho - (1.0 / rho + d) * s.powf(rho);
-            variance += (1.0 - s.powf(2.0 * rho)) / (2.0 * rho);
+            num += 1.0 / rho - (1.0 / rho + d) * math::pow(s, rho);
+            variance += (1.0 - math::pow(s, 2.0 * rho)) / (2.0 * rho);
         }
     }
     if rho == 0.0 {
@@ -782,7 +783,7 @@ fn one_stratum(
         }
         if deaths > 0.0 {
             event_times += 1;
-            let w = if rho == 0.0 { 1.0 } else { km.powf(rho) };
+            let w = if rho == 0.0 { 1.0 } else { math::pow(km, rho) };
             for idx in i..j {
                 if status[rows[idx] as usize] != 0 {
                     observed[grp[idx] as usize] += w;

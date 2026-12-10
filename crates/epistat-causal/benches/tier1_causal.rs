@@ -17,6 +17,7 @@ use common::{Lines, Rng, Table, Writer};
 use epistat_causal::Estimand;
 use epistat_causal::aipw::{Aipw, GlmInput};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_207;
@@ -27,7 +28,7 @@ fn generate(n: usize) {
     for _ in 0..n {
         let x1 = rng.normal();
         let x2 = f64::from(u8::from(rng.bernoulli(0.4)));
-        let p = 1.0 / (1.0 + (-(0.4 * x1 - 0.5 * x2 - 0.1)).exp());
+        let p = math::expit(0.4 * x1 - 0.5 * x2 - 0.1);
         let a = f64::from(u8::from(rng.bernoulli(p)));
         let y = 1.0 + 0.5 * x1 - 0.8 * x2 + 1.2 * a + rng.normal();
         out.row(&[a, x1, x2, y]);

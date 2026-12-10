@@ -9,6 +9,7 @@ use super::design::Design;
 use crate::error::{Error, Result};
 use crate::ldl;
 use crate::par;
+use epistat_kernels::math;
 
 /// `df + 1` knots on the log scale: the smallest and largest of `events` and the
 /// quantiles (type 7) at `j / df` between them. `events` is sorted.
@@ -172,13 +173,13 @@ pub(super) fn starting_values(
     let df = design.baseline.len();
     let points = nelson_aalen(stop, start, event, weight);
     let g = |h: f64| match scale {
-        FlexparScale::Hazard => h.ln(),
-        FlexparScale::Odds => h.exp_m1().ln(),
-        FlexparScale::Probit => -normal::quantile((-h).exp()),
+        FlexparScale::Hazard => math::ln(h),
+        FlexparScale::Odds => math::ln(math::exp_m1(h)),
+        FlexparScale::Probit => -normal::quantile(math::exp(-h)),
     };
     let usable: Vec<(f64, f64, f64)> = points
         .iter()
-        .map(|&(t, h, d)| (t.ln(), g(h), d))
+        .map(|&(t, h, d)| (math::ln(t), g(h), d))
         .filter(|p| p.1.is_finite())
         .collect();
     let mut theta = vec![0.0; q];
@@ -209,7 +210,7 @@ pub(super) fn starting_values(
         (0..stop.len())
             .filter(|&i| event[i] != 0 && weight.is_none_or(|c| c[i] > 0.0))
             .all(|i| {
-                design.baseline.derivatives_into(stop[i].ln(), &mut w);
+                design.baseline.derivatives_into(math::ln(stop[i]), &mut w);
                 epistat_stats::sum::compensated(w.iter().zip(&gamma[1..]).map(|(a, b)| a * b)) > 0.0
             })
     };

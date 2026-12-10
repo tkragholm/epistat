@@ -1,6 +1,7 @@
 //! Confidence limits of a survival probability from its standard error.
 
 use super::{ConfLower, ConfType};
+use epistat_kernels::math;
 
 /// Which scale a standard error is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,50 +79,50 @@ pub(crate) fn limits(
             let lower = if se == 0.0 {
                 p
             } else {
-                (positive.ln() - half * stretch).exp()
+                math::exp(math::ln(positive) - half * stretch)
             };
             let upper = if se == 0.0 {
                 p
             } else {
-                (positive.ln() + half).exp()
+                math::exp(math::ln(positive) + half)
             };
             (lower, min(upper, 1.0))
         }
         ConfType::LogLog => {
-            let half = z * se / interior.ln();
-            let base = (-interior.ln()).ln();
+            let half = z * se / math::ln(interior);
+            let base = math::ln(-math::ln(interior));
             let lower = if se == 0.0 {
                 p
             } else {
-                (-(base - half * stretch).exp()).exp()
+                math::exp(-math::exp(base - half * stretch))
             };
             let upper = if se == 0.0 {
                 p
             } else {
-                (-(base + half).exp()).exp()
+                math::exp(-math::exp(base + half))
             };
             (lower, upper)
         }
         ConfType::Logit => {
             let half = z * se * (1.0 + positive / (1.0 - positive));
-            let centre = (p / (1.0 - p)).ln();
+            let centre = math::ln(p / (1.0 - p));
             let lower = if se == 0.0 {
                 p
             } else {
-                1.0 - 1.0 / (1.0 + (centre - half * stretch).exp())
+                1.0 - 1.0 / (1.0 + math::exp(centre - half * stretch))
             };
             let upper = if se == 0.0 {
                 p
             } else {
-                1.0 - 1.0 / (1.0 + (centre + half).exp())
+                1.0 - 1.0 / (1.0 + math::exp(centre + half))
             };
             (lower, upper)
         }
         ConfType::Arcsin => {
             let half = 0.5 * z * se * (positive / (1.0 - positive)).sqrt();
-            let centre = positive.sqrt().asin();
-            let lower = max(0.0, centre - half * stretch).sin();
-            let upper = min(std::f64::consts::FRAC_PI_2, centre + half).sin();
+            let centre = math::asin(positive.sqrt());
+            let lower = math::sin(max(0.0, centre - half * stretch));
+            let upper = math::sin(min(std::f64::consts::FRAC_PI_2, centre + half));
             (lower * lower, upper * upper)
         }
         ConfType::None => (f64::NAN, f64::NAN),

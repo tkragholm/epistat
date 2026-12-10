@@ -63,6 +63,7 @@
 use std::collections::HashMap;
 
 use epistat_core::Vcov;
+use epistat_kernels::math;
 use epistat_survival::Level;
 use epistat_survival::engine::SurvData;
 use epistat_survival::survfit::{ConfLower, ConfType, HazardType, SurvfitVariance, SurvivalType};
@@ -485,50 +486,50 @@ fn limits_ref(
             let lo = if se == 0.0 {
                 p
             } else {
-                (positive.ln() - half * stretch).exp()
+                math::exp(math::ln(positive) - half * stretch)
             };
             let hi = if se == 0.0 {
                 p
             } else {
-                (positive.ln() + half).exp()
+                math::exp(math::ln(positive) + half)
             };
             (lo, nan_to(hi.min(1.0)))
         }
         "log-log" => {
-            let half = z * se / interior.ln();
-            let base = (-interior.ln()).ln();
+            let half = z * se / math::ln(interior);
+            let base = math::ln(-math::ln(interior));
             let lo = if se == 0.0 {
                 p
             } else {
-                (-(base - half * stretch).exp()).exp()
+                math::exp(-math::exp(base - half * stretch))
             };
             let hi = if se == 0.0 {
                 p
             } else {
-                (-(base + half).exp()).exp()
+                math::exp(-math::exp(base + half))
             };
             (lo, hi)
         }
         "logit" => {
             let half = z * se * (1.0 + positive / (1.0 - positive));
-            let centre = (p / (1.0 - p)).ln();
+            let centre = math::ln(p / (1.0 - p));
             let lo = if se == 0.0 {
                 p
             } else {
-                1.0 - 1.0 / (1.0 + (centre - half * stretch).exp())
+                1.0 - 1.0 / (1.0 + math::exp(centre - half * stretch))
             };
             let hi = if se == 0.0 {
                 p
             } else {
-                1.0 - 1.0 / (1.0 + (centre + half).exp())
+                1.0 - 1.0 / (1.0 + math::exp(centre + half))
             };
             (lo, hi)
         }
         "arcsin" => {
             let half = 0.5 * z * se * (positive / (1.0 - positive)).sqrt();
-            let centre = positive.sqrt().asin();
-            let lo = (centre - half * stretch).max(0.0).sin();
-            let hi = (centre + half).min(std::f64::consts::FRAC_PI_2).sin();
+            let centre = math::asin(positive.sqrt());
+            let lo = math::sin((centre - half * stretch).max(0.0));
+            let hi = math::sin((centre + half).min(std::f64::consts::FRAC_PI_2));
             (lo * lo, hi * hi)
         }
         other => panic!("conf type {other}"),

@@ -1,5 +1,6 @@
 use crate::fits;
 use epistat_core::Seed;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_semicontinuous::engine::LongitudinalData;
@@ -45,18 +46,13 @@ fn usize_to_f64(value: usize) -> f64 {
 }
 
 fn logistic(value: f64) -> f64 {
-    if value >= 0.0 {
-        1.0 / (1.0 + (-value).exp())
-    } else {
-        let exp_value = value.exp();
-        exp_value / (1.0 + exp_value)
-    }
+    math::expit(value)
 }
 
 fn sample_standard_normal(rng: &mut Stream) -> f64 {
     let u1 = (1.0_f64 - rng.uniform()).max(f64::MIN_POSITIVE);
     let u2 = rng.uniform();
-    (-2.0_f64 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
+    (-2.0_f64 * math::ln(u1)).sqrt() * math::sin_cos_turns(u2).1
 }
 
 fn centered_time(period: usize, periods: usize) -> f64 {
@@ -91,10 +87,10 @@ fn simulate_mtp_panel(
             let eta_binary = alpha[1].mul_add(t, alpha[0]);
             let p_positive = logistic(eta_binary);
             let marginal_log_mean = beta[1].mul_add(t, beta[0]);
-            let xi = (-0.5 * omega_sq).mul_add(1.0, marginal_log_mean - p_positive.ln());
+            let xi = (-0.5 * omega_sq).mul_add(1.0, marginal_log_mean - math::ln(p_positive));
 
             let y = if rng.uniform() < p_positive {
-                (omega.mul_add(sample_standard_normal(&mut rng), xi)).exp()
+                math::exp(omega.mul_add(sample_standard_normal(&mut rng), xi))
             } else {
                 0.0
             };

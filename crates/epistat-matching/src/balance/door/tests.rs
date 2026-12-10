@@ -2,6 +2,7 @@ use super::*;
 use crate::risk_set::{self, ControlReuse, Ratio};
 use crate::treatment::{self, Distance, Mahalanobis, Method, Options};
 use crate::{DateCol, MatchedPair, Seed};
+use epistat_kernels::math;
 
 fn close(got: Option<f64>, want: f64) -> bool {
     got.is_some_and(|got| (got - want).abs() < 1e-12)
@@ -364,7 +365,8 @@ fn improvement_is_none_where_the_statistic_is_zero_before_matching() {
     assert_eq!(a.ecdf_mean, None);
     assert_eq!(a.ecdf_max, None);
     // A ratio of 0.5 is as far from 1 as a ratio of 2, so 1.25 is closer.
-    let expected = 100.0 * (0.5_f64.ln().abs() - 1.25_f64.ln().abs()) / 0.5_f64.ln().abs();
+    let expected =
+        100.0 * (math::ln(0.5_f64).abs() - math::ln(1.25_f64).abs()) / math::ln(0.5_f64).abs();
     assert!((improvement[1].var_ratio.unwrap() - expected).abs() < 1e-12);
 }
 

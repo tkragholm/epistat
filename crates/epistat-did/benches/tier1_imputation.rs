@@ -36,6 +36,7 @@ use epistat_did::{
     Etwfe, EtwfeComparison, EtwfeFamily, EtwfeType, Imputation, ImputationTerm, Sunab,
     SunabComparison, SunabTerm, TwoStage, TwoStageForm,
 };
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_125;
@@ -89,8 +90,8 @@ fn generate_counts(n: usize) {
             let effect = if treated { 0.2 + 0.05 * (t - g) } else { 0.0 };
             let x1 = rng.normal() + if treated { 0.3 } else { 0.0 };
             let eta = u + period + 0.2 * x1 + effect;
-            let yc = rng.poisson((0.5 + eta).exp());
-            let yb = f64::from(u8::from(rng.bernoulli(1.0 / (1.0 + (0.2 - eta).exp()))));
+            let yc = rng.poisson(math::exp(0.5 + eta));
+            let yb = f64::from(u8::from(rng.bernoulli(math::expit(eta - 0.2))));
             out.row(&[id as f64, t, g, (id / 50) as f64, x1, yc, yb]);
         }
     }

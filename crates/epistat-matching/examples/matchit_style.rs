@@ -12,6 +12,7 @@
 //! and its balance, as `print(m)` and `summary(m)` would.
 
 use epistat_core::Estimand;
+use epistat_kernels::math;
 use epistat_matching::Error;
 use epistat_matching::engine::TreatmentData;
 use epistat_matching::prelude::*;
@@ -30,7 +31,7 @@ fn main() -> Result<(), Error> {
         let female = draws.uniform() < 0.5;
         let y = (10.0 + 0.2 * a + 3.0 * draws.normal()).max(0.0);
         let logit = -6.0 + 0.06 * a + 0.1 * y - 0.3 * f64::from(u8::from(female));
-        treated.push(draws.uniform() < 1.0 / (1.0 + (-logit).exp()));
+        treated.push(draws.uniform() < math::expit(logit));
         age.push(a);
         income.push(y);
         sex.push(if female { "f" } else { "m" });

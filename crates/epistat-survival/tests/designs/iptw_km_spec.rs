@@ -17,6 +17,7 @@
 
 use epistat_core::{InputError, Table};
 use epistat_glm::propensity::{Propensity, PropensityWeights};
+use epistat_kernels::math;
 use epistat_rng::Stream;
 use epistat_survival::aipw::CensoringModel;
 use epistat_survival::engine::SurvData;
@@ -51,8 +52,8 @@ fn persons() -> Persons {
     };
     for i in 0..n {
         let x = 2.0 * rng.uniform() - 1.0;
-        let arm = i64::from(rng.uniform() < 1.0 / (1.0 + (-0.8 * x).exp()));
-        let event = rng.exp1() * 4.0 / (1.0 + 0.3 * arm as f64 + 0.4 * x).exp();
+        let arm = i64::from(rng.uniform() < math::expit(0.8 * x));
+        let event = rng.exp1() * 4.0 / math::exp(1.0 + 0.3 * arm as f64 + 0.4 * x);
         let censoring = rng.exp1() * 9.0;
         let time = (event.min(censoring).min(8.0) * 10.0).ceil() / 10.0;
         p.id.push(1000 + i);

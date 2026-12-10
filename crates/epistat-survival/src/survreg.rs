@@ -257,6 +257,7 @@ use crate::error::{Error, Result};
 use crate::fitted::{Naming, StrataLabels, TableBasis};
 use crate::ldl;
 use crate::surv::{Followup, IntervalCensored, IntervalKind, Outcome, OutcomeKind, Surv, SurvData};
+use epistat_kernels::math;
 
 /// The distribution of the error term, and with it the transformation of the
 /// times. See the [module documentation](self) for the list.
@@ -769,7 +770,7 @@ impl SurvregFit {
     /// The scale of each stratum, $\exp(\log\sigma)$ of its log scale.
     #[must_use]
     pub fn scale(&self) -> Vec<f64> {
-        self.log_scale.iter().map(|ls| ls.exp()).collect()
+        self.log_scale.iter().map(|ls| math::exp(*ls)).collect()
     }
 
     /// The degrees of freedom of the model: the coefficients that are not
@@ -870,9 +871,9 @@ pub(super) fn times_of<K: OutcomeKind>(
         for row in 0..n {
             let positive = times.y1[row] > 0.0 && (times.status[row] != 3 || times.y2[row] > 0.0);
             if positive {
-                times.y1[row] = times.y1[row].ln();
+                times.y1[row] = math::ln(times.y1[row]);
                 times.y2[row] = if times.status[row] == 3 {
-                    times.y2[row].ln()
+                    math::ln(times.y2[row])
                 } else {
                     0.0
                 };
@@ -1040,7 +1041,7 @@ pub(crate) fn fit<K: OutcomeKind>(
             ));
         }
     }
-    let fixed_ls = fixed_scale.map(f64::ln);
+    let fixed_ls = fixed_scale.map(math::ln);
     let n_scale = if fixed_ls.is_some() { 0 } else { n_strata };
 
     let times = times_of(data, dist)?;
@@ -1137,7 +1138,7 @@ pub(crate) fn fit<K: OutcomeKind>(
     }
     variance /= total_weight;
     let (_, scale_start) = base.start(mean, variance);
-    let start_ls = fixed_ls.unwrap_or_else(|| (4.0 * scale_start).ln() / 2.0);
+    let start_ls = fixed_ls.unwrap_or_else(|| math::ln(4.0 * scale_start) / 2.0);
     // One weighted least squares step on the working response, at the times.
     let working_step = |x_rows: &[f64], pp: usize, ls: &[f64]| -> Result<Vec<f64>> {
         let mut a = vec![0.0_f64; pp * pp];

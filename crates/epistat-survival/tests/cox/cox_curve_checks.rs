@@ -10,6 +10,7 @@
 )]
 
 use crate::common::fit;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::Covariance;
 use epistat_survival::CoxTies;
@@ -46,7 +47,7 @@ fn zero_coefficients_give_kaplan_meier() {
     let stop = [2.0, 2.0, 2.0, 3.0, 3.0, 4.0, 5.0, 5.0, 6.0, 7.0];
     let status = [1, 1, 1, 1, 0, 0, 1, 1, 0, 0];
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let x = Mat::from_fn(10, 1, |i, _| (i as f64 * 0.37).sin());
+    let x = Mat::from_fn(10, 1, |i, _| math::sin(i as f64 * 0.37));
     let opts = crate::common::cox();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[0.0], &[0.0]);
     let fitted = FittedModel::new(&model, &data, x.as_ref()).unwrap();
@@ -96,7 +97,7 @@ fn tied_increment_solves_the_estimating_equation() {
     // Two rows with the events at time 1, risks 0.5 and 2, a third row alive.
     let stop = [1.0, 1.0, 2.0];
     let status = [1, 1, 0];
-    let x = Mat::from_fn(3, 1, |i, _| [(0.5f64).ln(), (2.0f64).ln(), 0.0][i]);
+    let x = Mat::from_fn(3, 1, |i, _| [math::ln(0.5f64), math::ln(2.0f64), 0.0][i]);
     let data = SurvData::builder(&stop, &status).build().unwrap();
     let opts = crate::common::cox();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &[1.0], &[1.0]);
@@ -121,7 +122,7 @@ fn tied_increment_solves_the_estimating_equation() {
     .unwrap();
     let a = c.curves()[0].survival()[0];
     // The risk set at time 1 is 0.5 + 2 + 1 = 3.5.
-    let f = 0.5 / (1.0 - a.powf(0.5)) + 2.0 / (1.0 - a.powf(2.0));
+    let f = 0.5 / (1.0 - math::pow(a, 0.5)) + 2.0 / (1.0 - math::pow(a, 2.0));
     assert!((f - 3.5).abs() < 1e-12 * 3.5, "{f}");
 }
 

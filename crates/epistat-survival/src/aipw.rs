@@ -803,7 +803,7 @@ impl Model {
                 let score: Vec<f64> = (0..n)
                     .map(|i| {
                         let eta: f64 = (0..x.ncols()).map(|j| x[(i, j)] * c[j]).sum();
-                        eta.exp()
+                        math::exp(eta)
                     })
                     .collect();
                 let hb: Vec<f64> = jump.iter().map(|&u| hc.before(u)).collect();
@@ -860,8 +860,8 @@ impl Model {
     fn g_before(&self, i: usize, t: f64) -> f64 {
         match &self.tables.cens {
             CensTables::None => 1.0,
-            CensTables::Km { group, curve, .. } => curve[group[i] as usize].before(t).exp(),
-            CensTables::Cox { score, base, .. } => (-score[i] * base.before(t)).exp(),
+            CensTables::Km { group, curve, .. } => math::exp(curve[group[i] as usize].before(t)),
+            CensTables::Cox { score, base, .. } => math::exp(-score[i] * base.before(t)),
         }
     }
 
@@ -882,9 +882,9 @@ impl Model {
         let (t_i, d_i) = (self.stop[i], self.status[i]);
         // The risk at each time under each level.
         for l in 0..2 {
-            let theta = self.lp[l][i].exp();
+            let theta = math::exp(self.lp[l][i]);
             for (s, &tau) in self.times.iter().enumerate() {
-                scratch.f[l][s] = 1.0 - (-theta * self.base.at(tau)).exp();
+                scratch.f[l][s] = 1.0 - math::exp(-theta * self.base.at(tau));
             }
         }
         // The weight of the event at each time.
@@ -941,7 +941,7 @@ impl Model {
     /// with the risk `f` at each time, summed over the censoring times one by
     /// one.
     fn augmentation(&self, i: usize, a: usize, f: &[f64], aug: &mut [f64]) {
-        let theta = self.lp[a][i].exp();
+        let theta = math::exp(self.lp[a][i]);
         let t_i = self.stop[i];
         let last = *self.times.last().unwrap_or(&0.0);
         let reach = t_i.min(last);
@@ -971,15 +971,15 @@ impl Model {
                     h_before,
                     d_h,
                     ..
-                } => ((-score[i] * h_before[j]).exp(), score[i] * d_h[j]),
+                } => (math::exp(-score[i] * h_before[j]), score[i] * d_h[j]),
             };
-            let surv = (-theta * self.tables.h_before[j]).exp();
+            let surv = math::exp(-theta * self.tables.h_before[j]);
             let mut d_m = -d_lambda;
             if censored_here && u.total_cmp(&t_i).is_eq() {
                 d_m += 1.0;
             }
             let term = d_m / (g * surv);
-            let f_u = 1.0 - (-theta * self.tables.h_at[j]).exp();
+            let f_u = 1.0 - math::exp(-theta * self.tables.h_at[j]);
             sum_a += term;
             sum_b += f_u * term;
         }
@@ -1002,7 +1002,7 @@ impl Model {
         cells: &[(usize, usize)],
         scratch: &mut Scratch,
     ) {
-        let theta = self.lp[a][i].exp();
+        let theta = math::exp(self.lp[a][i]);
         let t_i = self.stop[i];
         let last = *self.times.last().unwrap_or(&0.0);
         let reach = t_i.min(last);
@@ -1029,7 +1029,7 @@ impl Model {
                 } => g_before[group[i] as usize][j],
                 CensTables::Cox {
                     score, h_before, ..
-                } => (-score[i] * h_before[j]).exp(),
+                } => math::exp(-score[i] * h_before[j]),
             };
             let d_lambda = match &self.tables.cens {
                 CensTables::None => 0.0,
@@ -1049,8 +1049,8 @@ impl Model {
                     ..
                 } => score[i] * (h_at[j_e] - h_before[j0]),
             };
-            let inv = |j: usize| 1.0 / (g_at(j) * (-theta * self.tables.h_before[j]).exp());
-            let f_at = |j: usize| 1.0 - (-theta * self.tables.h_at[j]).exp();
+            let inv = |j: usize| 1.0 / (g_at(j) * math::exp(-theta * self.tables.h_before[j]));
+            let f_at = |j: usize| 1.0 - math::exp(-theta * self.tables.h_at[j]);
             // The compensator by the trapezoid rule over the cell, the jump of
             // the person's own censoring at its own time.
             let (i0, ie) = (inv(j0), inv(j_e));
@@ -1082,7 +1082,7 @@ impl Model {
         }
         let theta: Vec<f64> = (0..n)
             .into_par_iter()
-            .map(|i| self.lp[usize::from(self.treated[i])][i].exp())
+            .map(|i| math::exp(self.lp[usize::from(self.treated[i])][i]))
             .collect();
         let j_max: Vec<usize> = (0..n)
             .into_par_iter()
@@ -1191,7 +1191,7 @@ impl Model {
                 let f: Vec<f64> = ctx
                     .h_tau
                     .iter()
-                    .map(|&h| 1.0 - (-ctx.theta[i] * h).exp())
+                    .map(|&h| 1.0 - math::exp(-ctx.theta[i] * h))
                     .collect();
                 self.augmentation(i, a, &f, row);
             });
@@ -1302,7 +1302,7 @@ impl Model {
                         sa += w;
                         sb += f_own * w;
                     }
-                    let f = 1.0 - (-who.theta * ctx.h_tau[t]).exp();
+                    let f = 1.0 - math::exp(-who.theta * ctx.h_tau[t]);
                     v.push(f * sa - sb);
                 }
                 v
@@ -1327,10 +1327,10 @@ impl Model {
             } => g_before[group[i] as usize][own],
             CensTables::Cox {
                 score, h_before, ..
-            } => (-score[i] * h_before[own]).exp(),
+            } => math::exp(-score[i] * h_before[own]),
         };
-        let surv = (-theta * self.tables.h_before[own]).exp();
-        let f = 1.0 - (-theta * self.tables.h_at[own]).exp();
+        let surv = math::exp(-theta * self.tables.h_before[own]);
+        let f = 1.0 - math::exp(-theta * self.tables.h_at[own]);
         (1.0 / (g * surv), f)
     }
 
@@ -1866,7 +1866,7 @@ fn degree(r: f64) -> usize {
     if r <= 0.0 || !r.is_finite() {
         return 0;
     }
-    let mut bound = r.exp();
+    let mut bound = math::exp(r);
     let mut m = 0;
     loop {
         bound *= r / (m + 1) as f64;
@@ -1978,7 +1978,7 @@ fn km_tables(
                 steps.time.push(u);
                 steps
                     .value
-                    .push(if product_limit { surv.ln() } else { -cum });
+                    .push(if product_limit { math::ln(surv) } else { -cum });
             }
             la[j] = cum;
         }
@@ -2002,6 +2002,7 @@ fn km_tables(
 mod tests {
     use super::*;
     use epistat_core::Seed;
+    use epistat_kernels::math;
     use epistat_linalg::Mat;
     use epistat_rng::Stream;
 
@@ -2025,8 +2026,8 @@ mod tests {
             let x2 = f64::from(u8::from(rng.uniform() < 0.4));
             let a = rng.uniform() < epistat_stats::logistic::expit(0.5 * x1 - 0.4 * x2);
             let af = f64::from(u8::from(a));
-            let te = -rng.uniform().ln() / (0.12 * (0.5 * x1 - 0.4 * x2 - 0.6 * af).exp());
-            let tc = (-rng.uniform().ln() / (0.06 * (0.3 * x1 + 0.3 * af).exp())).min(12.0);
+            let te = -math::ln(rng.uniform()) / (0.12 * math::exp(0.5 * x1 - 0.4 * x2 - 0.6 * af));
+            let tc = (-math::ln(rng.uniform()) / (0.06 * math::exp(0.3 * x1 + 0.3 * af))).min(12.0);
             let t = te.min(tc);
             time.push(if rounded { (t * 4.0).ceil() / 4.0 } else { t });
             status.push(i32::from(te <= tc));
@@ -2069,7 +2070,7 @@ mod tests {
     /// The sum of the absolute terms of the integral of person `i` over the
     /// first `p` censoring times, the scale of the rounding error of both sums.
     fn absolute_terms(m: &Model, i: usize, p: usize) -> f64 {
-        let theta = m.lp[usize::from(m.treated[i])][i].exp();
+        let theta = math::exp(m.lp[usize::from(m.treated[i])][i]);
         (0..p)
             .map(|j| {
                 let (g, d_lambda) = match &m.tables.cens {
@@ -2087,11 +2088,12 @@ mod tests {
                         h_before,
                         d_h,
                         ..
-                    } => ((-score[i] * h_before[j]).exp(), score[i] * d_h[j]),
+                    } => (math::exp(-score[i] * h_before[j]), score[i] * d_h[j]),
                     CensTables::None => (1.0, 0.0),
                 };
                 let own = m.status[i] == 0 && m.tables.jump[j].total_cmp(&m.stop[i]).is_eq();
-                (d_lambda + f64::from(u8::from(own))) / (g * (-theta * m.tables.h_before[j]).exp())
+                (d_lambda + f64::from(u8::from(own)))
+                    / (g * math::exp(-theta * m.tables.h_before[j]))
             })
             .sum()
     }
@@ -2124,10 +2126,10 @@ mod tests {
                         .jump
                         .partition_point(|&u| u <= m.stop[i])
                         .min(reach);
-                    let theta = m.lp[usize::from(m.treated[i])][i].exp();
+                    let theta = math::exp(m.lp[usize::from(m.treated[i])][i]);
                     for (t, &tau) in times.iter().enumerate() {
                         let p = m.tables.jump.partition_point(|&u| u <= tau).min(j_max);
-                        let f = 1.0 - (-theta * m.base.at(tau)).exp();
+                        let f = 1.0 - math::exp(-theta * m.base.at(tau));
                         let scale = absolute_terms(&m, i, p);
                         let tol = (f + 2.0) * (2.0 * p as f64 + 2520.0) * f64::EPSILON * scale;
                         let (a, b) = (by_moments[i * 3 + t], direct[i * 3 + t]);
@@ -2176,8 +2178,8 @@ mod tests {
                         .partition_point(|&u| u <= m.stop[i])
                         .min(reach);
                     let p = m.tables.jump.partition_point(|&u| u <= tau).min(j_max);
-                    let theta = m.lp[usize::from(m.treated[i])][i].exp();
-                    let f = 1.0 - (-theta * m.base.at(tau)).exp();
+                    let theta = math::exp(m.lp[usize::from(m.treated[i])][i]);
+                    let f = 1.0 - math::exp(-theta * m.base.at(tau));
                     let tol = (f + 2.0) * (2.0 * p as f64 + 2520.0) * f64::EPSILON;
                     // The rounding of `phi` itself, which both routes share up
                     // to the augmentation.
@@ -2231,7 +2233,7 @@ mod tests {
         assert_eq!(degree(0.0), 0);
         let m = degree(RADIUS);
         assert!(m <= 25, "{m}");
-        let mut bound = RADIUS.exp();
+        let mut bound = math::exp(RADIUS);
         for d in 1..=m + 1 {
             bound *= RADIUS / d as f64;
         }

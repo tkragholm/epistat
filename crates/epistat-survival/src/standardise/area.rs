@@ -23,6 +23,7 @@ use epistat_stats::dist::normal;
 
 use crate::error::{Error, Result};
 use crate::rmst::contrast;
+use epistat_kernels::math;
 
 /// The restricted mean survival time of each level up to `tau`.
 #[derive(Debug, Clone, PartialEq)]
@@ -111,7 +112,7 @@ impl StandardisedRmst {
         let mut mean0 = mean(b, vb);
         let mut difference =
             contrast(a - b, d_se, z, false, level).unwrap_or_else(|| Estimate::point(a - b));
-        let mut ratio = contrast((a / b).ln(), r_se, z, true, level);
+        let mut ratio = contrast(math::ln(a / b), r_se, z, true, level);
         if self.covariance.is_none() {
             let bare = |e: &Estimate| Estimate::point(e.estimate).with_scale(e.scale);
             mean1 = bare(&mean1);

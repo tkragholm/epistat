@@ -51,6 +51,7 @@
 use std::collections::BTreeMap;
 
 use crate::common::fit;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::cox::predict::CoxPredictType;
 use epistat_survival::engine::SurvData;
@@ -309,9 +310,9 @@ fn from_fit_matches_r() {
             let e = |l: f64| 2.0 * nf * f64::EPSILON * l.abs();
             let dx = 2.0 * (e(l0) + e(l1)) / nf;
             let dy = 2.0 * e(l0) / nf;
-            let num = 1.0 - (-x_lr).exp();
-            let den = 1.0 - (2.0 * l0 / nf).exp();
-            let rel = dx * (-x_lr).exp() / num + dy * (2.0 * l0 / nf).exp() / den;
+            let num = 1.0 - math::exp(-x_lr);
+            let den = 1.0 - math::exp(2.0 * l0 / nf);
+            let rel = dx * math::exp(-x_lr) / num + dy * math::exp(2.0 * l0 / nf) / den;
             worst.put(
                 "R.N",
                 got.r_n().unwrap(),

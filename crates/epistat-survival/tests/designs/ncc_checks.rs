@@ -8,6 +8,7 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::Clogit;
@@ -143,7 +144,7 @@ fn prefix_sums_match_a_direct_loop() {
             if stratum[j] != stratum[i] || !(entry[i] < exit[j] && exit[j] <= exit[i]) {
                 continue;
             }
-            let term = (-(m as f64) / (size[j] - 1) as f64).ln_1p();
+            let term = math::ln_1p(-(m as f64) / (size[j] - 1) as f64);
             // Neumaier summation.
             let t = sum + term;
             comp += if sum.abs() >= term.abs() {
@@ -153,7 +154,7 @@ fn prefix_sums_match_a_direct_loop() {
             };
             sum = t;
         }
-        let p = -(sum + comp).exp_m1();
+        let p = -math::exp_m1(sum + comp);
         if p > 0.0 {
             worst = worst.max((inc.probability()[i] - p).abs() / p);
         } else {
@@ -215,7 +216,7 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
         for _ in 0..n {
             let a = rng.normal();
             let b = f64::from(u8::from(rng.below(10) < 4));
-            let t = rng.exp1() / (0.1 * (0.5 * a - 0.4 * b).exp());
+            let t = rng.exp1() / (0.1 * math::exp(0.5 * a - 0.4 * b));
             let c = rng.exp1() / 0.04;
             exit.push(t.min(c).min(6.0));
             entry.push(if rng.below(3) == 0 {
@@ -283,7 +284,7 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
     }
     let check = |name: &str, d: &[f64]| {
         let mean = d.iter().sum::<f64>() / d.len() as f64;
-        let var = d.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (d.len() - 1) as f64;
+        let var = d.iter().map(|v| math::powi(v - mean, 2)).sum::<f64>() / (d.len() - 1) as f64;
         let se = (var / d.len() as f64).sqrt();
         eprintln!(
             "{name}: mean difference {mean:.5}, Monte Carlo SE {se:.5}, ratio {:.2}",

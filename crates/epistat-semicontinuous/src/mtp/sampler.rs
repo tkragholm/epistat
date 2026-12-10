@@ -638,6 +638,7 @@ mod tests {
     use crate::mtp::types::MtpProposalTuning;
     use crate::mtp::types::{MtpFitOptions, test_config, test_fit_options};
     use crate::utils::{matrix_is_finite, usize_to_f64, weighted_xtx, weighted_xtz};
+    use epistat_kernels::math;
     use epistat_linalg::Mat;
 
     fn basic_input() -> LongitudinalInput {
@@ -650,7 +651,7 @@ mod tests {
                 if row % 3 == 0 {
                     0.0
                 } else {
-                    (2.0f64 + subj_intercept + subj_slope * time).exp()
+                    math::exp(2.0f64 + subj_intercept + subj_slope * time)
                 }
             }),
             Mat::from_fn(
@@ -1041,10 +1042,10 @@ mod tests {
         let x = Mat::from_fn(n, p, |row, col| {
             let row_f = usize_to_f64(row);
             let col_f = usize_to_f64(col);
-            (0.3f64 * row_f + (0.7 * col_f)).sin()
+            math::sin(0.3f64 * row_f + (0.7 * col_f))
         });
         let weights = Mat::from_fn(n, 1, |row, _| {
-            0.9f64 * (0.2f64 * usize_to_f64(row)).cos().abs() + 0.1
+            0.9f64 * math::cos(0.2f64 * usize_to_f64(row)).abs() + 0.1
         });
 
         let optimized = weighted_xtx(&x, &weights).expect("weights are valid");
@@ -1069,12 +1070,12 @@ mod tests {
         let x = Mat::from_fn(n, p, |row, col| {
             let row_f = usize_to_f64(row);
             let col_f = usize_to_f64(col);
-            (0.1f64 * row_f + (-(0.4 * col_f))).cos()
+            math::cos(0.1f64 * row_f + (-(0.4 * col_f)))
         });
         let weights = Mat::from_fn(n, 1, |row, _| {
-            0.8f64 * (0.15f64 * usize_to_f64(row)).sin().abs() + 0.2
+            0.8f64 * math::sin(0.15f64 * usize_to_f64(row)).abs() + 0.2
         });
-        let response = Mat::from_fn(n, 1, |row, _| (0.25f64 * usize_to_f64(row)).sin());
+        let response = Mat::from_fn(n, 1, |row, _| math::sin(0.25f64 * usize_to_f64(row)));
 
         let optimized = weighted_xtz(&x, &weights, &response).expect("weights are valid");
         let diagonal = Mat::from_fn(
@@ -1095,12 +1096,12 @@ mod tests {
         let p = 3usize;
         let x = Mat::from_fn(n, p, |row, col| match col {
             0 => 1.0,
-            1 => (0.17f64 * usize_to_f64(row)).sin(),
-            _ => (0.11f64 * usize_to_f64(row)).cos(),
+            1 => math::sin(0.17f64 * usize_to_f64(row)),
+            _ => math::cos(0.11f64 * usize_to_f64(row)),
         });
         let y = Mat::from_fn(n, 1, |row, _| if row % 5 < 2 { 1.0 } else { 0.0 });
         let offset = (0..n)
-            .map(|row| 0.05 * (0.09f64 * usize_to_f64(row)).sin())
+            .map(|row| 0.05 * math::sin(0.09f64 * usize_to_f64(row)))
             .collect::<Vec<_>>();
 
         let max_iterations = 80usize;

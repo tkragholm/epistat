@@ -17,6 +17,7 @@ use epistat_causal::snm::{BlipScale, GEstimation, StageTerms};
 use epistat_causal::{Concept, Error, FitError};
 use epistat_core::Classify;
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -272,7 +273,7 @@ fn saturated() -> Mat<f64> {
 
 #[test]
 fn the_log_and_logit_blips_refuse_what_they_do_not_take() {
-    let positive: Vec<f64> = dose().iter().map(|y| y.exp()).collect();
+    let positive: Vec<f64> = dose().iter().map(|y| math::exp(*y)).collect();
     let binary = binary_outcome();
     let association = saturated();
     let short = Mat::from_fn(N - 1, 2, |i, j| [1.0, x(i)][j]);
@@ -326,7 +327,7 @@ fn the_log_and_logit_blips_refuse_what_they_do_not_take() {
 
 #[test]
 fn the_log_blip_does_not_move_when_the_outcome_is_scaled() {
-    let positive: Vec<f64> = dose().iter().map(|y| y.exp()).collect();
+    let positive: Vec<f64> = dose().iter().map(|y| math::exp(*y)).collect();
     let scaled: Vec<f64> = positive.iter().map(|y| 8.0 * y).collect();
     let fit = gest_scale(&positive, None, BlipScale::Log, 1).expect("g_estimation");
     let times = gest_scale(&scaled, None, BlipScale::Log, 1).expect("g_estimation");
@@ -336,7 +337,7 @@ fn the_log_blip_does_not_move_when_the_outcome_is_scaled() {
         assert!((a - b).abs() < 1e-12, "{a} against {b}");
     }
     let shift = times.stages()[0].treatment_free()[0] - fit.stages()[0].treatment_free()[0];
-    assert!((shift - 8.0_f64.ln()).abs() < 1e-12, "{shift}");
+    assert!((shift - math::ln(8.0_f64)).abs() < 1e-12, "{shift}");
     assert_eq!(fit.covariance().dim(), times.covariance().dim());
     for i in 0..2 {
         let (a, b) = (

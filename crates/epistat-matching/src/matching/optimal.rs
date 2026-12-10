@@ -95,6 +95,7 @@ use crate::constraints::{ConstraintContext, ConstraintGroup, UsedControlsVec};
 use crate::types::{
     ControlIdx, Estimand, MatchDiagnostics, MatchedPair, MatchingCriteria, PassOutcome,
 };
+use epistat_kernels::math;
 use epistat_optim::Error as OptimError;
 use epistat_optim::min_cost_flow::MinCostFlow;
 use rapidhash::RapidHashMap;
@@ -328,8 +329,9 @@ fn cost_scale(max_distance: f64, nodes: usize) -> f64 {
     if max_distance <= 0.0 || !max_distance.is_finite() {
         return 1.0;
     }
-    let exponent = f64::from(bits) - max_distance.log2();
-    2.0_f64.powi(
+    let exponent = f64::from(bits) - math::log2(max_distance);
+    math::powi(
+        2.0_f64,
         to_i64(exponent.floor())
             .clamp(-1000, 1000)
             .try_into()

@@ -2,6 +2,7 @@
 //! rows of weight zero.
 
 use crate::common::survreg_fit;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::{IntervalKind, Outcome, SurvBuf, SurvData};
 use epistat_survival::survreg::{Distribution, Survreg};
@@ -76,14 +77,16 @@ fn impossible_bounds_are_refused() {
 
 fn sample() -> (Vec<f64>, Vec<i32>, Mat<f64>) {
     let time: Vec<f64> = (1..=20)
-        .map(|i| f64::from(i) * 0.7 + (f64::from(i) * 1.3).sin())
+        .map(|i| f64::from(i) * 0.7 + math::sin(f64::from(i) * 1.3))
         .collect();
     let status: Vec<i32> = (0..20).map(|i| i32::from(i % 4 != 0)).collect();
-    let x = Mat::from_fn(
-        20,
-        2,
-        |i, j| if j == 0 { 1.0 } else { (i as f64 * 0.37).cos() },
-    );
+    let x = Mat::from_fn(20, 2, |i, j| {
+        if j == 0 {
+            1.0
+        } else {
+            math::cos(i as f64 * 0.37)
+        }
+    });
     (time, status, x)
 }
 

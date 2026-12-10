@@ -2,6 +2,7 @@
 //! cases `coxph` refuses, and `clogit`'s input rules.
 
 use crate::common::fit;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
 use epistat_survival::clogit::ClogitMethod;
@@ -48,14 +49,15 @@ fn enumerated_loglik(
             let mut d0 = 0.0;
             for mask in 0u32..(1 << risk.len()) {
                 if mask.count_ones() as usize == d {
-                    d0 += (0..risk.len())
-                        .filter(|k| mask >> k & 1 == 1)
-                        .map(|k| eta(risk[k]))
-                        .sum::<f64>()
-                        .exp();
+                    d0 += math::exp(
+                        (0..risk.len())
+                            .filter(|k| mask >> k & 1 == 1)
+                            .map(|k| eta(risk[k]))
+                            .sum::<f64>(),
+                    );
                 }
             }
-            total += dying.iter().map(|&i| eta(i)).sum::<f64>() - d0.ln();
+            total += dying.iter().map(|&i| eta(i)).sum::<f64>() - math::ln(d0);
         }
     }
     total
@@ -79,7 +81,7 @@ fn loglik_equals_the_enumeration() {
     ];
     let stratum = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2];
     let x = Mat::from_fn(20, 2, |i, j| {
-        let v = (i as f64 * 0.7 + j as f64 * 1.3).sin();
+        let v = math::sin(i as f64 * 0.7 + j as f64 * 1.3);
         if j == 0 { v } else { v * 0.5 + (i % 3) as f64 }
     });
     let status: Vec<i32> = event.iter().map(|&e| i32::from(e)).collect();

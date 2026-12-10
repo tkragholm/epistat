@@ -13,6 +13,7 @@ use epistat_causal::{CaseWeights, PropensityRule};
 use epistat_glm::Family;
 
 use crate::sim::{Simulated, push_estimate};
+use epistat_kernels::math;
 
 /// `(name, target, fitted, model)`.
 pub type Case = (&'static str, Estimand, bool, OutcomeModel);
@@ -152,7 +153,7 @@ pub fn run_survival(s: &Simulated, horizon: usize) -> Vec<f64> {
     use epistat_rng::Stream;
     let n = s.y.len();
     let k = 5;
-    let expit = |z: f64| 1.0 / (1.0 + (-z).exp());
+    let expit = |z: f64| math::expit(z);
     let hazard = |arm: f64| {
         Mat::from_fn(n, k, |i, j| {
             expit(-2.0 + 0.1 * j as f64 + 0.6 * s.x[(i, 1)] + 0.4 * s.x[(i, 2)] - 0.5 * arm)

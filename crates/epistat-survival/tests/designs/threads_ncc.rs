@@ -7,6 +7,7 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::engine::SurvData;
@@ -25,7 +26,7 @@ fn nested_case_control_pipeline() {
     for _ in 0..n {
         let x1 = rng.normal();
         let x2 = f64::from(u8::from(rng.below(3) == 0));
-        let t = rng.exp1() / (0.1 * (0.5 * x1 - 0.4 * x2).exp());
+        let t = rng.exp1() / (0.1 * math::exp(0.5 * x1 - 0.4 * x2));
         let c = rng.exp1() / 0.04;
         let e = t.min(c).min(6.0);
         entry.push(if rng.below(3) == 0 {

@@ -10,6 +10,7 @@ use epistat_did::two_period::{NuisanceOptions, TwoPeriod, TwoPeriodEstimator};
 use epistat_did::{
     CrossFitting, Error, MissingAssumption, MissingDid, MissingDidFit, NuisanceModels,
 };
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_linalg::MatRef;
 use epistat_rng::Stream;
@@ -28,7 +29,7 @@ fn dr_panel(data: &TwoPeriodData<'_>, nuisance: NuisanceOptions) -> (f64, Vec<f6
 }
 
 fn expit(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
+    math::expit(x)
 }
 
 fn neumaier(values: impl Iterator<Item = f64>) -> f64 {

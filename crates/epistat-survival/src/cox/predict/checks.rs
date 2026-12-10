@@ -11,6 +11,7 @@ use crate::cox::predict::{
 use crate::cox::{Cox, CoxModelFit, CoxTies, fit};
 use crate::engine::SurvData;
 use epistat_core::{Classify, ErrorKind};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 fn with_coefficients(mut model: CoxModelFit, beta: &[f64], variance: &[f64]) -> CoxModelFit {
@@ -59,7 +60,7 @@ fn worked_case() {
     new.stratum = None;
     let curves = survfit(&fitted, &new, &CoxSurvfitOptions::default()).unwrap();
     let c = &curves.curves[1];
-    assert!((c.survival[1] - (-5.0f64 / 6.0).exp()).abs() < 4.0 * f64::EPSILON);
+    assert!((c.survival[1] - math::exp(-5.0f64 / 6.0)).abs() < 4.0 * f64::EPSILON);
     // z = 0 for the middle row. xbar(1) = (1/3) (mean of z over rows 0,1,2 =
     // 0), xbar(2) = (1/2) (mean over rows 1,2 = 0.5).
     let g: f64 = 0.0 - (0.0 + 0.5 * 0.5);

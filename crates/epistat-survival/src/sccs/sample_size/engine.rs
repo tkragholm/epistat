@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// The design of a self-controlled case series whose size [`sample_size`]
 /// computes.
@@ -129,10 +130,10 @@ pub fn sample_size(spec: &SampleSizeSpec<'_>) -> Result<f64> {
         .zip(&odds)
         .map(|(p, o)| p * o / denominator)
         .collect();
-    let log_rho = rho.ln();
+    let log_rho = math::ln(rho);
     let a = 2.0
         * epistat_stats::sum::compensated(
-            (0..bands).map(|j| v[j] * (pi[j] * log_rho - odds[j].ln())),
+            (0..bands).map(|j| v[j] * (pi[j] * log_rho - math::ln(odds[j]))),
         );
     let b = log_rho * log_rho / a
         * epistat_stats::sum::compensated((0..bands).map(|j| v[j] * pi[j] * (1.0 - pi[j])));

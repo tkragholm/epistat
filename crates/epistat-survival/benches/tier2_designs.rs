@@ -30,6 +30,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_glm::attributable::IntervalScale;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::Day;
 use epistat_survival::Sccs;
@@ -104,8 +105,8 @@ fn generate_af_cox(n: usize) {
     let mut out = Writer::create(&common::data_path("afc", n), "time,status,e,z");
     for _ in 0..n {
         let z = rng.normal();
-        let e = f64::from(u8::from(rng.bernoulli(1.0 / (1.0 + (-0.4 * z).exp()))));
-        let t = -rng.uniform().ln() / (0.1 * (0.6 * e + 0.4 * z).exp());
+        let e = f64::from(u8::from(rng.bernoulli(math::expit(0.4 * z))));
+        let t = -math::ln(rng.uniform()) / (0.1 * math::exp(0.6 * e + 0.4 * z));
         let time = t.min(3.0 + 30.0 * rng.uniform());
         let status = f64::from(u8::from(rng.bernoulli(0.7)));
         out.row(&[time, status, e, z]);

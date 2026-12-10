@@ -609,7 +609,7 @@ fn excess_unchecked(
             fixed[s] = true;
             theta[s] = f64::NEG_INFINITY;
         } else {
-            theta[s] = ((events[k] - dstar[k]).max(0.5) / years[k]).ln();
+            theta[s] = math::ln((events[k] - dstar[k]).max(0.5) / years[k]);
         }
     }
     let mut current = setup.pass(&units, &theta, true).ok_or_else(|| {

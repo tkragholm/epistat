@@ -29,12 +29,13 @@ mod common;
 use common::{Lines, Rng, Table, Writer};
 use epistat_did::engine::MissingData;
 use epistat_did::{CrossFitting, MissingAssumption, MissingDid};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_125;
 
 fn expit(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
+    math::expit(x)
 }
 
 fn generate(n: usize) {

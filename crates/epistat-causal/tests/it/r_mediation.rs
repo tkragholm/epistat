@@ -27,6 +27,7 @@ use epistat_causal::mediation::{
 };
 use epistat_causal::{Bootstrap, CaseWeights, Seed};
 use epistat_core::{Tidy, VarianceKind};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -119,7 +120,11 @@ fn run(r: &Reference, s: &Scenario, variance: MediationVariance) -> Mediation {
 fn effects(fit: &Mediation) -> [f64; 7] {
     let log = fit.scale().is_log();
     let value = |e: &epistat_core::Estimate| {
-        if log { e.estimate.ln() } else { e.estimate }
+        if log {
+            math::ln(e.estimate)
+        } else {
+            e.estimate
+        }
     };
     [
         value(fit.controlled_direct()),

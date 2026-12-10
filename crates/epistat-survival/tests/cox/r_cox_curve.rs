@@ -54,6 +54,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::common::fit;
+use epistat_kernels::math;
 use epistat_linalg::{Mat, Side};
 use epistat_survival::CoxTies;
 use epistat_survival::cox::predict::{ConfType, CurveType};
@@ -208,7 +209,7 @@ fn product_limit_root(w: &[f64], r: &[f64], s0: f64) -> f64 {
         let f: f64 = w
             .iter()
             .zip(r)
-            .map(|(w, r)| w * r / (1.0 - mid.powf(*r)))
+            .map(|(w, r)| w * r / (1.0 - math::pow(mid, *r)))
             .sum();
         if f < s0 {
             lo = mid;
@@ -344,11 +345,11 @@ fn compare(
         for k in 0..len {
             let key = (got.stratum_code[k], got.time[k].to_bits());
             match table.kind[&key] {
-                Time::Tied(a) => tied += theta[k] * 2f64.powi(-36) / a,
+                Time::Tied(a) => tied += theta[k] * math::powi(2f64, -36) / a,
                 Time::Exhausted if cut == len => cut = k,
                 _ => {}
             }
-            let ln_s = want.surv[k].ln().abs();
+            let ln_s = math::ln(want.surv[k]).abs();
             d_ln[k] = b.b_ln * ln_s + tied;
         }
     } else {
@@ -367,9 +368,9 @@ fn compare(
         worst_surv = worst_surv.max((g - w).abs() / allowed);
     }
     note(&what("surv"), worst_surv);
-    let noise = (16.0 * eps).max(2f64.powi(-35));
+    let noise = (16.0 * eps).max(math::powi(2f64, -35));
     for ((g, w), t) in got.surv.iter().zip(&want.surv).zip(theta).skip(cut) {
-        let limit = noise.powf(*t);
+        let limit = math::pow(noise, *t);
         assert!(
             *g <= limit && *w <= limit,
             "{tag}: survival at an exhausted risk set is {g} and {w}"
@@ -390,10 +391,10 @@ fn compare(
                 let extra = if s <= 0.0 || s >= 1.0 {
                     0.0
                 } else if key == "log" {
-                    let upper = (s.ln() + b.z * se).exp();
+                    let upper = math::exp(math::ln(s) + b.z * se);
                     upper * (d_ln[k] + b.z * b_se * se)
                 } else {
-                    let ln_s = s.ln().abs();
+                    let ln_s = math::ln(s).abs();
                     let v = b.z * se / ln_s;
                     (1.0 + v) * d_ln[k] / ln_s / std::f64::consts::E
                         + b.z * b_se * se / ln_s / std::f64::consts::E
@@ -570,7 +571,7 @@ fn curves_match_r() {
             let eta: f64 = (0..p)
                 .map(|a| (row[a] - r.means[a]) * r.coefficients[a])
                 .sum();
-            (eta + off - offset_mean).exp()
+            math::exp(eta + off - offset_mean)
         };
         let theta: Vec<f64> = (0..n)
             .map(|i| theta_of(&r.x[i], if r.offset { r.offset_values[i] } else { 0.0 }))

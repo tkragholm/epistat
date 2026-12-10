@@ -12,6 +12,7 @@ use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 use crate::relsurv_sim;
+use epistat_kernels::math;
 use relsurv_sim::{cohort, table};
 
 #[test]
@@ -117,7 +118,7 @@ fn the_conditional_curve_is_the_expected_part_of_ederer_two() {
         for k in 0..curve.times().len() {
             observed += curve.events()[k] / curve.n_at_risk()[k];
             let lambda_expected = observed - curve.cumulative_excess_hazard()[k];
-            let got = -mine.survival()[k].unwrap().ln();
+            let got = -math::ln(mine.survival()[k].unwrap());
             // Both are sums of the same increments over at most a few
             // thousand steps, grouped differently, so they agree to a few
             // thousand eps of the observed hazard.
@@ -177,5 +178,5 @@ fn refusals() {
     let open = ExpectedHazard::from_table(&short.extend_ends(), &d, &[&[0.0, 0.0]], &[]).unwrap();
     assert!((open.cumulative(0, 12.0).unwrap() - 1.2).abs() < 1e-15);
     let curve = expected_survival(&d, &open, &[12.0], ExpectedMethod::EdererI).unwrap();
-    assert!((curve[0].survival()[0].unwrap() - (-1.2_f64).exp()).abs() < 1e-15);
+    assert!((curve[0].survival()[0].unwrap() - math::exp(-1.2_f64)).abs() < 1e-15);
 }

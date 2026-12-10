@@ -51,6 +51,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::FitPolicy;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
 use epistat_survival::frailty::lognormal::{LogDeterminant, Variance};
@@ -75,9 +76,9 @@ fn generate(n: usize) {
         let x2 = f64::from(u8::from(rng.bernoulli(0.4)));
         for _ in 0..size {
             let x1 = rng.normal();
-            let rate = 0.2 * z * (0.5 * x1 - 0.4 * x2).exp();
-            let t = -rng.uniform().ln() / rate;
-            let c = -rng.uniform().ln() / 0.1;
+            let rate = 0.2 * z * math::exp(0.5 * x1 - 0.4 * x2);
+            let t = -math::ln(rng.uniform()) / rate;
+            let c = -math::ln(rng.uniform()) / 0.1;
             let stop = (t.min(c) * 100.0).ceil() / 100.0;
             let entry = if rng.bernoulli(1.0 / 3.0) {
                 (0.5 * stop * rng.uniform() * 100.0).floor() / 100.0

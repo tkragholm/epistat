@@ -146,6 +146,7 @@ use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// The horizon $\tau$ of the restricted means, `tau` of `rmst2`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -625,7 +626,7 @@ pub(crate) fn contrast(
     exponentiate: bool,
     level: Level,
 ) -> Option<Estimate> {
-    let map = |v: f64| if exponentiate { v.exp() } else { v };
+    let map = |v: f64| if exponentiate { math::exp(v) } else { v };
     let defined = |v: f64| Some(v).filter(|v| !v.is_nan());
     let estimate = defined(map(centre))?;
     let statistic = centre / se;
@@ -691,7 +692,7 @@ fn estimate(
     let log_ratio = |a: f64, b: f64| {
         if a > 0.0 && b > 0.0 {
             let se = (v1 / (a * a) + v0 / (b * b)).sqrt();
-            contrast((a / b).ln(), se, z, true, level)
+            contrast(math::ln(a / b), se, z, true, level)
         } else {
             None
         }

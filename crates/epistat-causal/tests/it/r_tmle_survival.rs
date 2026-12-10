@@ -33,6 +33,7 @@ use epistat_testkit::load_json;
 use serde::Deserialize;
 
 use crate::rule;
+use epistat_kernels::math;
 
 const EPS: f64 = f64::EPSILON;
 
@@ -163,7 +164,7 @@ fn matches_the_hand_written_estimator() {
             }
         }
         // Targeting stopped by its rule, at the mean R found.
-        let stop = (n as f64).sqrt() * (n as f64).ln();
+        let stop = (n as f64).sqrt() * math::ln(n as f64);
         for ((g, w), se) in got
             .score()
             .iter()

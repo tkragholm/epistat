@@ -3,6 +3,7 @@
 
 use core::ops::{Add, Mul, Sub};
 
+use epistat_kernels::math;
 use epistat_stats::logistic::expit;
 
 /// A value and its gradient with respect to a vector of parameters, for exact
@@ -35,7 +36,7 @@ impl Dual {
     }
 
     pub fn exp(&self) -> Self {
-        let e = self.value.exp();
+        let e = math::exp(self.value);
         self.map(e, e)
     }
 
@@ -47,12 +48,7 @@ impl Dual {
     /// $\log(1 + e^x)$, whose derivative is $\operatorname{expit}(x)$.
     pub fn softplus(&self) -> Self {
         let x = self.value;
-        let value = if x > 0.0 {
-            x + (-x).exp().ln_1p()
-        } else {
-            x.exp().ln_1p()
-        };
-        self.map(value, expit(x))
+        self.map(math::log1p_exp(x), expit(x))
     }
 }
 

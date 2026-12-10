@@ -1,6 +1,7 @@
 //! A simulated cohort with confounded treatment and covariate-dependent
 //! censoring, for the bit checks of the augmented risk.
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::aipw::{AipwCensoring, AipwEstimator, AipwSurv, Nuisance};
@@ -25,11 +26,11 @@ pub fn simulate(n: usize, seed: u64) -> Simulated {
     for _ in 0..n {
         let x1 = rng.normal();
         let x2 = f64::from(u8::from(rng.uniform() < 0.4));
-        let p = 1.0 / (1.0 + (-(0.5 * x1 - 0.4 * x2)).exp());
+        let p = math::expit(0.5 * x1 - 0.4 * x2);
         let a = rng.uniform() < p;
         let a_f = f64::from(u8::from(a));
-        let te = -rng.uniform().ln() / (0.12 * (0.5 * x1 - 0.4 * x2 - 0.6 * a_f).exp());
-        let tc = (-rng.uniform().ln() / (0.06 * (0.3 * x1 + 0.3 * a_f).exp())).min(12.0);
+        let te = -math::ln(rng.uniform()) / (0.12 * math::exp(0.5 * x1 - 0.4 * x2 - 0.6 * a_f));
+        let tc = (-math::ln(rng.uniform()) / (0.06 * math::exp(0.3 * x1 + 0.3 * a_f))).min(12.0);
         // Rounded to a quarter, so that there are ties.
         let t = (te.min(tc) * 4.0).ceil() / 4.0;
         time.push(t);

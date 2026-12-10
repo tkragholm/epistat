@@ -5,6 +5,7 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -29,7 +30,7 @@ pub fn simulate() -> Simulated {
     let (mut row_treated, mut design_rows) = (Vec::new(), Vec::new());
     for i in 0..n {
         let (a, b) = (rng.normal(), f64::from(u8::from(rng.uniform() < 0.4)));
-        let p = 1.0 / (1.0 + (-(0.3 * a + 0.5 * b - 0.2)).exp());
+        let p = math::expit(0.3 * a + 0.5 * b - 0.2);
         treat.push(rng.uniform() < p);
         cols[0].push(a);
         cols[1].push(b);
@@ -37,8 +38,7 @@ pub fn simulate() -> Simulated {
         let mut prev = false;
         for k in 0..6 {
             l = 0.5 * l + 0.8 * rng.normal() + 0.3 * f64::from(u8::from(prev));
-            let pa =
-                1.0 / (1.0 + (-(-1.0 + 0.7 * l + 0.3 * a + 1.0 * f64::from(u8::from(prev)))).exp());
+            let pa = math::expit(-1.0 + 0.7 * l + 0.3 * a + 1.0 * f64::from(u8::from(prev)));
             let t = rng.uniform() < pa;
             let ev = rng.uniform() < 0.06;
             start.push(f64::from(k));

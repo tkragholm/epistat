@@ -211,6 +211,7 @@ pub use limits::RiskLimits;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// How the event-free survival is formed from the cause-specific hazards,
 /// `product.limit` of `predict.CauseSpecificCox`.
@@ -1100,7 +1101,7 @@ impl CauseSpecificCox<'_> {
                 if self.data.offset().is_some() {
                     eta += new.offset.map_or(0.0, |o| o[r]) - model.offset_centre;
                 }
-                let value = eta.exp();
+                let value = math::exp(eta);
                 if !value.is_finite() {
                     return Err(Error::undefined(
                         "risk score",

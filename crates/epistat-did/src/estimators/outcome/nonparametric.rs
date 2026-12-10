@@ -18,6 +18,7 @@ use epistat_linalg::{Mat, MatRef};
 use std::collections::HashMap;
 
 use crate::estimators::common::linalg::{SpdCholeskyScratch, solve_spd_system};
+use epistat_kernels::math;
 use epistat_stats::sum::{compensated, lanes};
 
 /// Local-linear nonparametric outcome regression with Gaussian kernel weights.
@@ -103,8 +104,10 @@ impl LocalLinearOutcome {
     fn refill_bandwidths(self, train_design: MatRef<'_, f64>, out: &mut Vec<f64>) {
         let row_count = train_design.nrows();
         let feature_count = train_design.ncols().saturating_sub(1);
-        let sample_scale = crate::util::usize_to_f64(row_count)
-            .powf(-1.0 / (crate::util::usize_to_f64(feature_count) + 4.0));
+        let sample_scale = math::pow(
+            crate::util::usize_to_f64(row_count),
+            -1.0 / (crate::util::usize_to_f64(feature_count) + 4.0),
+        );
         out.clear();
         out.reserve(feature_count.saturating_sub(out.capacity()));
 
@@ -463,7 +466,7 @@ fn gaussian_kernel_weight(
         .zip(bandwidths.iter())
         .map(|((train_value, query_value), bandwidth)| {
             let distance = (train_value - query_value) / bandwidth.max(f64::EPSILON);
-            (-0.5 * distance * distance).exp()
+            math::exp(-0.5 * distance * distance)
         })
         .product()
 }

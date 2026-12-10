@@ -197,6 +197,7 @@ mod tests {
         })
     }
 
+    use epistat_kernels::math;
     use proptest::prelude::*;
 
     proptest! {
@@ -239,7 +240,7 @@ mod tests {
         let influence = (0..257usize)
             .map(|index| {
                 let index_f = usize_to_f64(index);
-                0.4f64 * (0.13 * index_f).cos() + (0.07 * index_f).sin()
+                0.4f64 * math::cos(0.13 * index_f) + math::sin(0.07 * index_f)
             })
             .collect::<Vec<_>>();
         for bootstrap in [
@@ -294,7 +295,7 @@ mod tests {
         let influence = (0..251usize)
             .map(|index| {
                 let index_f = usize_to_f64(index);
-                0.3f64 * (0.07 * index_f).cos() + (0.11 * index_f).sin()
+                0.3f64 * math::cos(0.07 * index_f) + math::sin(0.11 * index_f)
             })
             .collect::<Vec<_>>();
         let reps = 20_000usize;

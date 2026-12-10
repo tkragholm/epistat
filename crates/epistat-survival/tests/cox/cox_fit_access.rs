@@ -5,6 +5,7 @@
 
 use crate::common::fit;
 use epistat_core::{EffectScale, Fitted, Level, Scale, Tidy, VarianceKind};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::cox::CoxModel;
 use epistat_survival::cox::residuals::CoxResidualKind;
@@ -44,7 +45,7 @@ fn a_cox_fit_reports_hazard_ratios_and_the_variance_it_has() {
     let ratio = table.exp().unwrap();
     let hr = ratio.get("dose").and_then(|t| t.estimate).unwrap();
     assert_eq!(hr.scale, Scale::Log);
-    assert_eq!(hr.estimate, term.estimate.exp());
+    assert_eq!(hr.estimate, math::exp(term.estimate));
     assert!(model.with_names(["a", "b"]).is_err());
 
     // With clusters the robust variance is the default, as coxph prints it.

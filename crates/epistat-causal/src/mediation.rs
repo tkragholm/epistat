@@ -555,6 +555,7 @@ macro_rules! mediation_roles {
         }
     };
 }
+use epistat_kernels::math;
 pub(crate) use mediation_roles;
 
 epistat_core::spec! {
@@ -1102,9 +1103,9 @@ fn bootstrap_estimate(value: f64, draws: &[f64], level: Level, log: bool) -> Res
     let interval = percentile(&mut sorted, level, Percentile::Type7)?;
     let p = epistat_inference::bootstrap::p_value(draws, 0.0);
     let (point, interval, scale) = if log {
-        let limit = |x: Option<f64>| x.map(f64::exp);
+        let limit = |x: Option<f64>| x.map(math::exp);
         (
-            value.exp(),
+            math::exp(value),
             epistat_core::Interval::new(limit(interval.lower), limit(interval.upper), level),
             Scale::Log,
         )

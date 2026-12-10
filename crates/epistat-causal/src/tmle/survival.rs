@@ -153,6 +153,7 @@ use crate::shared::{
     case_weights, check_arms, check_design, check_finite, check_len, clusters, compensated,
     contrast, fit_glm, glm_data, influence, row_keys, rule, step_policy,
 };
+use epistat_kernels::math;
 
 /// The data and the predictions of [`TmleSurvival::fit_predictions`]. Column $k - 1$ of a
 /// matrix of predictions is interval $k$; columns after those used are ignored.
@@ -333,7 +334,7 @@ fn target_arm(c: &Common<'_>, treated: bool) -> Result<Arm> {
             }
         }
     }
-    let rule = (n as f64).sqrt() * (n as f64).ln();
+    let rule = (n as f64).sqrt() * math::ln(n as f64);
     let mut epsilon = Vec::new();
     let mut roots = 0;
     let mut initial = None;

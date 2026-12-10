@@ -39,6 +39,7 @@ use crate::common::pseudo_glm_fit as fit;
 use epistat_core::Fitted;
 use epistat_glm::Link;
 use epistat_glm::robust::SandwichType;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -120,7 +121,7 @@ fn run(case: &Case, worst: &mut (f64, f64, String, f64)) {
             .y
             .iter()
             .zip(got.fitted())
-            .map(|(y, m)| (y - m).powi(2))
+            .map(|(y, m)| math::powi(y - m, 2))
             .sum();
         tc += 9.0 * (1e-13 * (ss + 0.1) / (2.0 * lambda_min)).sqrt();
     }
@@ -176,7 +177,7 @@ fn run(case: &Case, worst: &mut (f64, f64, String, f64)) {
             .unwrap()
             .iter()
             .fold(0.0f64, |m, &h| m.max(h));
-        let amplification = (1.0 + 2.0 * h_max / (1.0 - h_max)) / (1.0 - h_max).powi(2);
+        let amplification = (1.0 + 2.0 * h_max / (1.0 - h_max)) / math::powi(1.0 - h_max, 2);
         for i in 0..p {
             for j in 0..p {
                 let tv = (32.0 * kappa * (n + p) as f64 * EPS + 8.0 * tc)

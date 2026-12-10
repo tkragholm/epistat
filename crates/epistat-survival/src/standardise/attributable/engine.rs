@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// $\mathrm{AF}(t) = 1 - F_0(t) / F(t)$ from the standardised risks of the level
 /// `unexposed` and the level `observed` at each of `times`, the times of the
@@ -61,7 +62,7 @@ pub fn af_from_standardised(
                 IntervalScale::Identity => Some((af - z * se, af + z * se)),
                 IntervalScale::LogComplement if r > 0.0 => {
                     let half = z * se / r;
-                    Some((1.0 - r * half.exp(), 1.0 - r * (-half).exp()))
+                    Some((1.0 - r * math::exp(half), 1.0 - r * math::exp(-half)))
                 }
                 _ => None,
             },

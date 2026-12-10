@@ -10,6 +10,7 @@ use epistat_causal::tmle::Tmle;
 use epistat_causal::{Error, Estimand, FitError, OpenProbability, PredictionRange, PropensityRule};
 use epistat_core::{InputError, Level, Tidy, VarianceKind};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const N: usize = 60;
@@ -32,7 +33,7 @@ fn data() -> (Vec<f64>, Vec<bool>, Vec<f64>, Vec<f64>) {
 fn predictions_of_a_binary_outcome_outside_zero_one_are_refused() {
     let (y, a, e, mu) = data();
     // Log odds passed where probabilities belong.
-    let log_odds: Vec<f64> = mu.iter().map(|&p| (p / (1.0 - p)).ln()).collect();
+    let log_odds: Vec<f64> = mu.iter().map(|&p| math::ln(p / (1.0 - p))).collect();
     let input = AipwInput {
         outcome: &y,
         treatment: &a,

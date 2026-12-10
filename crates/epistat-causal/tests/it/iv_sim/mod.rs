@@ -10,6 +10,7 @@ use epistat_causal::weak_iv::{AndersonRubin, Clr, ConfidenceSet};
 use epistat_core::Covariance;
 use epistat_core::{Test, Vcov};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -44,7 +45,7 @@ pub fn simulate_n(n: usize) -> Simulated {
         let a1 = 0.8 * zi[0] + 0.4 * zi[2] + 0.3 * xi + u + rng.normal();
         let a2 = 0.6 * zi[1] - 0.5 * zi[0] + 0.5 * u + rng.normal();
         y.push(1.0 + 0.7 * a1 - 0.4 * a2 + 0.5 * xi + 1.5 * u + rng.normal());
-        let p = 1.0 / (1.0 + (-(-0.5 + 0.6 * a1 + 0.4 * xi + 0.8 * u)).exp());
+        let p = math::expit(-0.5 + 0.6 * a1 + 0.4 * xi + 0.8 * u);
         yb.push(f64::from(u8::from(rng.uniform() < p)));
         weight.push(0.5 + 1.5 * rng.uniform());
         cluster.push(u32::try_from(i % 300).unwrap());

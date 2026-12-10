@@ -98,6 +98,7 @@ use crate::error::{Error, Result};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// The inverse of a link function: how the linear predictor becomes the
 /// quantity averaged.
@@ -129,20 +130,20 @@ impl InverseLink {
         match self {
             Self::Identity => (eta, 1.0),
             Self::Exp => {
-                let e = eta.exp();
+                let e = math::exp(eta);
                 (e, e)
             }
             Self::Logistic => {
-                let m = 1.0 / (1.0 + (-eta).exp());
+                let m = math::expit(eta);
                 (m, m * (1.0 - m))
             }
             Self::Probit => (
                 normal::cdf(eta),
-                (-0.5 * eta * eta).exp() / (2.0 * std::f64::consts::PI).sqrt(),
+                math::exp(-0.5 * eta * eta) / (2.0 * std::f64::consts::PI).sqrt(),
             ),
             Self::Cloglog => {
-                let e = eta.exp();
-                (-(-e).exp_m1(), e * (-e).exp())
+                let e = math::exp(eta);
+                (-math::exp_m1(-e), e * math::exp(-e))
             }
             Self::Inverse => (1.0 / eta, -1.0 / (eta * eta)),
             Self::Square => (eta * eta, 2.0 * eta),

@@ -14,6 +14,7 @@ use epistat_causal::{CaseWeights, Concept, Error, Estimand, FitError, Propensity
 use epistat_core::{Classify, Level, OpenProbability, Table, Tidy, VarianceKind};
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, Link};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_linalg::design::Terms;
 
@@ -433,7 +434,7 @@ fn the_clever_covariates_solve_the_augmented_estimating_equation() {
         } else {
             beta[k + 1] / (1.0 - e[i])
         };
-        1.0 / (1.0 + (-eta).exp())
+        math::expit(eta)
     };
     let mu1: Vec<f64> = (0..d.n).map(|i| predict(i, true)).collect();
     let mu0: Vec<f64> = (0..d.n).map(|i| predict(i, false)).collect();

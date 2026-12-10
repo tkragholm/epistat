@@ -99,6 +99,7 @@ use crate::surv::SurvData;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// The transform of time that the coefficients are tested against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -295,7 +296,7 @@ impl Transformer {
     fn at(&self, t: f64) -> f64 {
         match self {
             Self::Identity => t,
-            Self::Log => t.ln(),
+            Self::Log => math::ln(t),
             Self::Rank(sorted) => {
                 let below = sorted.partition_point(|&s| s < t) as f64;
                 let through = sorted.partition_point(|&s| s <= t) as f64;

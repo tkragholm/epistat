@@ -131,6 +131,7 @@ use crate::surv::SurvData;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// The kinds of residual of [`residuals`], named as in `residuals.coxph`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -533,7 +534,7 @@ pub(crate) fn prepare(
                     s.varies[c] = true;
                 }
             }
-            let theta = (eta_of(i) - eta_mean).exp();
+            let theta = math::exp(eta_of(i) - eta_mean);
             let risk = weight[i] * theta;
             if !risk.is_finite() {
                 return Err(not_finite_risk());
@@ -793,7 +794,7 @@ fn deviance(m: f64, status: f64) -> Result<f64> {
                 "the martingale residual is not below the status, so its deviance residual is not defined",
             ));
         }
-        m + status * (-m / status).ln_1p()
+        m + status * math::ln_1p(-m / status)
     };
     let magnitude = (-2.0 * inner).max(0.0).sqrt();
     Ok(if m > 0.0 {

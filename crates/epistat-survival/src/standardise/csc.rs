@@ -15,6 +15,7 @@ use crate::absrisk::influence::{
     Acc, Baselines, Influence, InfluenceForm, ModelInput, Scratch, Shape,
 };
 use crate::error::{Error, Result};
+use epistat_kernels::math;
 
 /// What the evaluation reads.
 pub(super) struct Csc<'a> {
@@ -83,7 +84,7 @@ impl Csc<'_> {
             if let Some(offset) = model.data.offset() {
                 eta += offset[row] - self.base.models[m].offset_centre;
             }
-            let value = f64::exp(eta);
+            let value = math::exp(eta);
             if !value.is_finite() {
                 return Err(Error::undefined(
                     "risk score",

@@ -4,6 +4,7 @@ use super::confint::{Scale, limits, lower_se};
 use super::jackknife::{Rows, sum_of_squares};
 use super::{ConfLower, ConfType, GroupCurve, HazardType, SurvfitVariance, SurvivalType};
 use crate::order::by_key;
+use epistat_kernels::math;
 
 /// The rows of one group, with the columns the curve needs.
 pub(super) struct GroupRows {
@@ -238,7 +239,7 @@ pub(super) fn fit(rows: &GroupRows, s: &Settings, origin: f64) -> GroupCurve {
         greenwood.push(v1);
         surv.push(match s.survival {
             SurvivalType::KaplanMeier => km,
-            SurvivalType::ExpCumulativeHazard => (-nelson).exp(),
+            SurvivalType::ExpCumulativeHazard => math::exp(-nelson),
         });
     }
 

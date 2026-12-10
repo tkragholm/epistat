@@ -467,8 +467,10 @@ pub fn balance_columns(
                 cols.push(
                     (0..n)
                         .map(|i| {
-                            (covariates[(i, j)] - mean[j])
-                                .powi(i32::try_from(k).unwrap_or(i32::MAX))
+                            math::powi(
+                                covariates[(i, j)] - mean[j],
+                                i32::try_from(k).unwrap_or(i32::MAX),
+                            )
                         })
                         .collect(),
                 );
@@ -525,7 +527,7 @@ fn evaluate(u: MatRef<'_, f64>, a: &[f64], lambda: &[f64]) -> (f64, Vec<f64>, f6
         .map(|(&ex, &ai)| if ai > 0.0 { ai * ex } else { 0.0 })
         .collect();
     let z = compensated(e.iter().copied());
-    (mx + z.ln(), e, z)
+    (mx + math::ln(z), e, z)
 }
 
 fn solve_arm(u: MatRef<'_, f64>, a: &[f64], opts: &EntropyOptions) -> Result<Armsolve> {
@@ -661,7 +663,7 @@ pub(crate) fn entropy_balance(
             (compensated(
                 target_rows
                     .iter()
-                    .map(|&i| s[i] * (c[(i, j)] - mean[j]).powi(2)),
+                    .map(|&i| s[i] * math::powi(c[(i, j)] - mean[j], 2)),
             ) / size)
                 .sqrt()
         })

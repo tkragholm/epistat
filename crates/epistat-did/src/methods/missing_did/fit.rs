@@ -19,6 +19,7 @@ use super::{
     MissingAssumption, MissingData, MissingDid, MissingNuisance, NestedOutcome, compensated_sum,
 };
 use crate::error::Error;
+use epistat_kernels::math;
 
 /// A Cholesky pivot that leaves at most this share of a column's squared norm
 /// marks the column as collinear with those before it.
@@ -232,7 +233,7 @@ fn evaluate(
                 if fit_rows[i] {
                     let e = design.predict(i, beta);
                     eta[k] = e;
-                    damped[k] = (-e.abs()).exp();
+                    damped[k] = math::exp(-e.abs());
                 } else {
                     eta[k] = 0.0;
                     damped[k] = 0.0;
@@ -242,7 +243,7 @@ fn evaluate(
                 range
                     .enumerate()
                     .filter(|&(_, i)| fit_rows[i])
-                    .map(|(k, i)| y[i] * eta[k] - (eta[k].max(0.0) + damped[k].ln_1p())),
+                    .map(|(k, i)| y[i] * eta[k] - (eta[k].max(0.0) + math::ln_1p(damped[k]))),
             )
         })
         .collect();

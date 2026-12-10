@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// The fitting controls of [`fit_rates`], as `glm.control`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -83,7 +84,7 @@ pub fn fit_rates(
     }
     let x = Mat::from_fn(keep.len(), columns.len(), |r, j| columns[j][keep[r]]);
     let y: Vec<f64> = keep.iter().map(|&i| events[i]).collect();
-    let offset: Vec<f64> = keep.iter().map(|&i| length[i].ln()).collect();
+    let offset: Vec<f64> = keep.iter().map(|&i| math::ln(length[i])).collect();
     let glm = crate::logistic::accept_all(
         Glm::new(Family::Poisson, Link::Log)
             .tolerance(options.tolerance)

@@ -13,6 +13,7 @@ use super::math::{
     add_scaled_basis, add_scaled_outer_product, column_to_vec, dot_basis_effect,
     random_binary_basis, random_binary_component, random_mean_basis, random_mean_component,
 };
+use epistat_kernels::math;
 
 impl SubjectUpdateContext<'_> {
     pub(super) fn optimize(
@@ -47,7 +48,7 @@ impl SubjectUpdateContext<'_> {
                 if outcome > 0.0 {
                     let eta_mean = dot_row(&self.input.x_mean, *row, self.beta)
                         + dot_basis_effect(&mean_basis, &subject_effect, dim);
-                    let residual = outcome.ln() - eta_mean;
+                    let residual = math::ln(outcome) - eta_mean;
                     add_scaled_basis(&mut gradient, &mean_basis, residual / self.omega_sq, dim);
                     add_scaled_outer_product(
                         &mut hessian,
@@ -211,12 +212,12 @@ impl SamplerContext<'_> {
                 let xi = 0.5f64 * (-omega_sq)
                     + (marginal_log_mean
                         - std::f64::consts::LN_2
-                        - probability.ln()
+                        - math::ln(probability)
                         - log_phi_omega_delta);
                 likelihood::positive_branch_log_likelihood(outcome, xi, omega, kappa, probability)
             }
             PositivePartDistribution::LogNormal => {
-                let xi = -0.5 * omega_sq + (marginal_log_mean - probability.ln());
+                let xi = -0.5 * omega_sq + (marginal_log_mean - math::ln(probability));
                 likelihood::positive_branch_log_likelihood_lognormal(
                     outcome,
                     xi,

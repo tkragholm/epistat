@@ -3,6 +3,7 @@
 
 #![allow(dead_code, reason = "each test file uses part of the cohort")]
 
+use epistat_kernels::math;
 use epistat_rng::Stream;
 use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
@@ -25,7 +26,7 @@ pub fn table() -> RateTable {
             for a in 0..age.len() - 1 {
                 let log =
                     -10.5 + 0.09 * a as f64 + if s == 0 { 0.35 } else { 0.0 } - 0.012 * y as f64;
-                rates.push(log.exp() / 365.0);
+                rates.push(math::exp(log) / 365.0);
             }
         }
     }
@@ -72,7 +73,7 @@ pub fn cohort(n: usize, seed: u64, entry: bool) -> Cohort {
     for _ in 0..n {
         let x1 = rng.normal();
         let x2 = f64::from(u8::from(rng.uniform() < 0.4));
-        let t = 1.0 + (2000.0 * (-(0.4 * x1 + 0.3 * x2)).exp() * rng.exp1()).floor();
+        let t = 1.0 + (2000.0 * math::exp(-(0.4 * x1 + 0.3 * x2)) * rng.exp1()).floor();
         let cens = 150.5 + (rng.uniform() * 2500.0).floor();
         let time = t.min(cens);
         let start = if entry && rng.below(3) == 0 {

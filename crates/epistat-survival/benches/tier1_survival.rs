@@ -29,6 +29,7 @@ use epistat_epi::sir::{SirInterval, sir};
 use epistat_glm::ConvergenceRule;
 use epistat_glm::engine::GlmData;
 use epistat_glm::propensity::Propensity;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::pyears::PyearsOptions;
@@ -55,7 +56,7 @@ fn age_cuts(bands: usize, years_per_band: f64) -> Vec<f64> {
 }
 
 fn expit(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
+    math::expit(x)
 }
 
 fn generate_pyr(n: usize) {
@@ -110,7 +111,7 @@ fn generate_ppw(n: usize) {
 /// The daily rate of the table of the benchmark, by age in years, sex (0 or 1)
 /// and calendar years since 1990.
 fn table_rate(age: usize, sex: usize, year: usize) -> f64 {
-    1e-6 * (0.09 * age as f64).exp() * (1.0 + 0.3 * sex as f64) * (1.0 - 0.01 * year as f64)
+    1e-6 * math::exp(0.09 * age as f64) * (1.0 + 0.3 * sex as f64) * (1.0 - 0.01 * year as f64)
 }
 
 fn rate_table() -> RateTable {

@@ -47,6 +47,7 @@ use codes::code;
 use crate::balance::{BalanceWeights, balance_summary};
 use epistat_core::Day;
 use epistat_core::Estimand;
+use epistat_kernels::math;
 use epistat_matching::PassOutcome;
 use epistat_matching::engine::MatchedPair;
 use epistat_matching::engine::{
@@ -534,8 +535,8 @@ fn compare_improvement(label: &str, report: &BalanceReport, fit: &Fit) {
         );
         let (vr_before, vr_after) = (pre["Var. Ratio"].0, post["Var. Ratio"].0);
         if vr_before.is_finite() && vr_after.is_finite() && vr_before > 0.0 && vr_after > 0.0 {
-            let logged =
-                100.0 * (vr_before.ln().abs() - vr_after.ln().abs()) / vr_before.ln().abs();
+            let logged = 100.0 * (math::ln(vr_before).abs() - math::ln(vr_after).abs())
+                / math::ln(vr_before).abs();
             let plain = 100.0 * (vr_before - vr_after) / vr_before;
             if subclass_formula {
                 // MatchIt's subclass summary has no logarithm; this crate does.
@@ -546,7 +547,7 @@ fn compare_improvement(label: &str, report: &BalanceReport, fit: &Fit) {
                     "{label}: R's variance ratio improvement {} is not {plain}",
                     reduction["Var. Ratio"].0
                 );
-                if vr_before.ln().abs() > 0.0 {
+                if math::ln(vr_before).abs() > 0.0 {
                     assert!(
                         improvement_tolerance().accepts(row.var_ratio.unwrap(), logged),
                         "{label}: {:?} against {logged}",

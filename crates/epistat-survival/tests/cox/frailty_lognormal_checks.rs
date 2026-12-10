@@ -4,6 +4,7 @@
 
 use crate::common::lognormal_fit as fit;
 use epistat_core::{Classify, ErrorKind, Tidy};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_stats::dist::chi_square::quantile as chi_square_quantile;
@@ -33,7 +34,7 @@ fn simulate(g: usize, sd: f64, seed: u64) -> Sim {
         let x2 = f64::from(u8::from(rng.below(2) == 0));
         for _ in 0..size {
             let x1 = rng.normal();
-            let t = rng.exp1() / (0.2 * (b + 0.5 * x1 - 0.4 * x2).exp());
+            let t = rng.exp1() / (0.2 * math::exp(b + 0.5 * x1 - 0.4 * x2));
             let cens = rng.exp1() * 10.0;
             time.push((t.min(cens) * 10.0).ceil() / 10.0);
             status.push(i32::from(t <= cens));

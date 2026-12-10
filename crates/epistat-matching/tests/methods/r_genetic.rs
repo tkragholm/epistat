@@ -59,6 +59,7 @@
 use crate::r_reference;
 
 use epistat_core::Seed;
+use epistat_kernels::math;
 use epistat_matching::engine::{
     BalanceMeasure, GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, LossRule,
 };
@@ -313,7 +314,8 @@ const LOSS_BOUND: f64 = 1e-12;
 /// The largest error of R's asymptotic Kolmogorov-Smirnov p-value, the
 /// omitted term of the theta series at a scaled statistic of 1.
 fn r_limit_error_bound() -> f64 {
-    (2.0 * std::f64::consts::PI).sqrt() * (-9.0 * std::f64::consts::PI.powi(2) / 8.0).exp()
+    (2.0 * std::f64::consts::PI).sqrt()
+        * math::exp(-9.0 * (std::f64::consts::PI * std::f64::consts::PI) / 8.0)
 }
 
 /// Whether a fit's p-values include an asymptotic Kolmogorov-Smirnov test for
@@ -470,7 +472,9 @@ fn r_asymptotic_p_value_is_off_below_one() {
         worst_r = worst_r.max(r_error.abs());
         if case.x < 1.0 {
             let omitted = (2.0 * std::f64::consts::PI).sqrt() / case.x
-                * (-9.0 * std::f64::consts::PI.powi(2) / (8.0 * case.x * case.x)).exp();
+                * math::exp(
+                    -9.0 * (std::f64::consts::PI * std::f64::consts::PI) / (8.0 * case.x * case.x),
+                );
             assert!(
                 (r_error - omitted).abs() <= 1e-9,
                 "x {}: R's error {r_error:e}, omitted term {omitted:e}",
@@ -514,7 +518,7 @@ fn bootstrap_p_values_agree_in_distribution() {
     let stats = |rows: &[Vec<f64>], i: usize| {
         let n = rows.len() as f64;
         let mean = rows.iter().map(|r| r[i]).sum::<f64>() / n;
-        let var = rows.iter().map(|r| (r[i] - mean).powi(2)).sum::<f64>() / (n - 1.0);
+        let var = rows.iter().map(|r| math::powi(r[i] - mean, 2)).sum::<f64>() / (n - 1.0);
         (mean, (var / n).sqrt())
     };
     for i in 0..entries {
@@ -580,7 +584,7 @@ fn search_is_as_good_as_genmatch() {
         let stats = |rows: &[Vec<f64>], i: usize| {
             let n = rows.len() as f64;
             let mean = rows.iter().map(|r| r[i]).sum::<f64>() / n;
-            let var = rows.iter().map(|r| (r[i] - mean).powi(2)).sum::<f64>() / (n - 1.0);
+            let var = rows.iter().map(|r| math::powi(r[i] - mean, 2)).sum::<f64>() / (n - 1.0);
             (mean, (var / n).sqrt())
         };
         // Compared as the fitness compares: from the smallest p-value up, the
@@ -593,7 +597,7 @@ fn search_is_as_good_as_genmatch() {
             let (a, se_a) = stats(&ours, i);
             let (b, se_b) = stats(&sr.values, i);
             let gap = a - b;
-            if gap.abs() > 2.0 * se_a.hypot(se_b) && gap.abs() > LOSS_BOUND {
+            if gap.abs() > 2.0 * math::hypot(se_a, se_b) && gap.abs() > LOSS_BOUND {
                 verdict = format!(
                     "entry {i}: ours {a:.4} (se {se_a:.4}), GenMatch {b:.4} (se {se_b:.4})"
                 );

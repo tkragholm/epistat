@@ -4,6 +4,7 @@ use epistat_causal::CaseWeights;
 use epistat_causal::aipw::AipwFit;
 use epistat_causal::engine::GlmInput;
 use epistat_causal::{Estimate, Seed};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -22,9 +23,9 @@ pub fn simulate() -> Simulated {
     let mut cols = [Vec::new(), Vec::new()];
     for i in 0..n {
         let (u, v) = (rng.normal(), f64::from(u8::from(rng.uniform() < 0.4)));
-        let e = 1.0 / (1.0 + (-(0.4 * u - 0.5 * v - 0.1)).exp());
+        let e = math::expit(0.4 * u - 0.5 * v - 0.1);
         let t = rng.uniform() < e;
-        let p = 1.0 / (1.0 + (-(-0.5 + 0.8 * u + 0.6 * v + 0.7 * f64::from(u8::from(t)))).exp());
+        let p = math::expit(-0.5 + 0.8 * u + 0.6 * v + 0.7 * f64::from(u8::from(t)));
         y.push(f64::from(u8::from(rng.uniform() < p)));
         a.push(t);
         weight.push(0.5 + 1.5 * rng.uniform());
@@ -58,7 +59,7 @@ impl Simulated {
     pub fn models(&self) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
         let n = self.y.len();
         let eta = |i: usize| 0.8 * self.x[(i, 1)] + 0.6 * self.x[(i, 2)] - 0.5;
-        let expit = |z: f64| 1.0 / (1.0 + (-z).exp());
+        let expit = |z: f64| math::expit(z);
         (
             (0..n).map(|i| expit(eta(i) + 0.7)).collect(),
             (0..n).map(|i| expit(eta(i))).collect(),

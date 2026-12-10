@@ -9,6 +9,7 @@
 
 use crate::common::fit;
 use epistat_core::{Classify, ErrorKind};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::Cox;
@@ -45,7 +46,7 @@ fn sample(n: usize, seed: u64) -> Sample {
         s.x[(i, 0)] = a;
         s.x[(i, 1)] = b;
         s.x[(i, 2)] = a + b;
-        let t = (rng.exp1() * (-0.4 * a).exp() * 8.0).ceil() / 10.0 + 0.1;
+        let t = (rng.exp1() * math::exp(-0.4 * a) * 8.0).ceil() / 10.0 + 0.1;
         s.stop.push(t);
         s.start.push((rng.uniform() * t * 8.0).floor() / 10.0 * 0.9);
         s.status.push(match rng.below(8) {

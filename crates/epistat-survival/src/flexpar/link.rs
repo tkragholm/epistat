@@ -37,9 +37,10 @@ const TAIL_START: f64 = 5.0;
 
 /// $\log(1 + e^x)$ without overflow or cancellation.
 pub(super) fn softplus(x: f64) -> f64 {
-    x.max(0.0) + (-x.abs()).exp().ln_1p()
+    math::log1p_exp(x)
 }
 
+use epistat_kernels::math;
 pub(super) use epistat_stats::logistic::expit;
 
 /// $\Phi(-y) / \phi(y)$ by the continued fraction
@@ -58,13 +59,13 @@ fn mills_ratio(y: f64) -> f64 {
 pub(super) fn log_upper_tail(y: f64) -> (f64, f64) {
     if y > TAIL_START {
         let ratio = mills_ratio(y);
-        (-0.5 * y * y - HALF_LN_2PI + ratio.ln(), 1.0 / ratio)
+        (-0.5 * y * y - HALF_LN_2PI + math::ln(ratio), 1.0 / ratio)
     } else if y < 0.0 {
         let lower = normal::cdf(y);
-        ((-lower).ln_1p(), normal::pdf(y) / (1.0 - lower))
+        (math::ln_1p(-lower), normal::pdf(y) / (1.0 - lower))
     } else {
         let tail = normal::cdf(-y);
-        (tail.ln(), normal::pdf(y) / tail)
+        (math::ln(tail), normal::pdf(y) / tail)
     }
 }
 
@@ -72,7 +73,7 @@ pub(super) fn log_upper_tail(y: f64) -> (f64, f64) {
 pub(super) fn cumulative(scale: FlexparScale, eta: f64) -> (f64, f64, f64) {
     match scale {
         FlexparScale::Hazard => {
-            let h = eta.exp();
+            let h = math::exp(eta);
             (h, h, h)
         }
         FlexparScale::Odds => {
@@ -109,7 +110,7 @@ pub(super) fn log_hazard_factor(scale: FlexparScale, eta: f64) -> (f64, f64, f64
 /// The survivor function at $\eta$.
 pub(super) fn survival(scale: FlexparScale, eta: f64) -> f64 {
     match scale {
-        FlexparScale::Hazard => (-eta.exp()).exp(),
+        FlexparScale::Hazard => math::exp(-math::exp(eta)),
         FlexparScale::Odds => expit(-eta),
         FlexparScale::Probit => normal::cdf(-eta),
     }
@@ -118,6 +119,7 @@ pub(super) fn survival(scale: FlexparScale, eta: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
     use epistat_testkit::Tolerance;
 
     #[test]
@@ -212,8 +214,8 @@ mod tests {
                 let s = survival(scale, eta);
                 assert!(
                     Tolerance::exact()
-                        .abs(1e-14 * (1.0 + f64::abs((-cumulative(scale, eta).0).exp())))
-                        .accepts(s, (-cumulative(scale, eta).0).exp())
+                        .abs(1e-14 * (1.0 + f64::abs(math::exp(-cumulative(scale, eta).0))))
+                        .accepts(s, math::exp(-cumulative(scale, eta).0))
                 );
             }
         }

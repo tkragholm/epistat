@@ -26,6 +26,7 @@ use crate::estimators::common::logit::{LogitFit, fit_logit, is_separation};
 use crate::types::DrDidError;
 use crate::util::usize_to_f64;
 use epistat_core::Separation;
+use epistat_kernels::math;
 use epistat_stats::sum::lanes;
 
 const NEWTON_MAX_ITER: usize = 1_000;
@@ -194,7 +195,7 @@ impl Loss for Calibration<'_> {
             let term = if self.treated[i] > 0.5 {
                 index
             } else {
-                -index.exp()
+                -math::exp(index)
             };
             total += term * self.weights[i];
         }
@@ -208,7 +209,7 @@ impl Loss for Calibration<'_> {
         let mut hessian = vec![0.0; p * p];
         for (i, row) in self.design.chunks_exact(p).enumerate() {
             let index: f64 = lanes::dot(row, gamma);
-            let e = index.exp();
+            let e = math::exp(index);
             let w = self.weights[i];
             let (g_scalar, h_scalar) = if self.treated[i] > 0.5 {
                 (-w, 0.0)
@@ -267,7 +268,7 @@ struct Tilting<'a> {
 impl<'a> Tilting<'a> {
     fn new(design: &'a [f64], p: usize, treated: &'a [f64], weights: &'a [f64]) -> Self {
         let n = usize_to_f64(treated.len());
-        let l = (n - 1.0).ln();
+        let l = math::ln(n - 1.0);
         Self {
             design,
             p,
@@ -287,7 +288,7 @@ impl Loss for Tilting<'_> {
         for (i, row) in self.design.chunks_exact(self.p).enumerate() {
             let v: f64 = lanes::dot(row, gamma);
             let phi = if v < self.v_star {
-                -v - v.exp()
+                -v - math::exp(v)
             } else {
                 self.a_n + self.b_n * v + 0.5 * self.c_n * v * v
             };
@@ -303,7 +304,7 @@ impl Loss for Tilting<'_> {
         for (i, row) in self.design.chunks_exact(p).enumerate() {
             let v: f64 = lanes::dot(row, gamma);
             let (phi1, phi2) = if v < self.v_star {
-                (-1.0 - v.exp(), -v.exp())
+                (-1.0 - math::exp(v), -math::exp(v))
             } else {
                 (self.b_n + self.c_n * v, self.c_n)
             };

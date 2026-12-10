@@ -1,5 +1,6 @@
 //! Likelihood and numerical-stability helpers for MTP.
 
+use epistat_kernels::math;
 use epistat_stats::dist::normal;
 
 const EPS_PROBABILITY: f64 = 1.0e-12;
@@ -7,13 +8,7 @@ const EPS_PROBABILITY: f64 = 1.0e-12;
 /// Stable logistic transform.
 #[must_use]
 pub(crate) fn logistic_stable(value: f64) -> f64 {
-    if value >= 0.0 {
-        let z = (-value).exp();
-        1.0 / (1.0 + z)
-    } else {
-        let z = value.exp();
-        z / (1.0 + z)
-    }
+    math::expit(value)
 }
 
 /// Bound probability away from exact 0 and 1.
@@ -26,13 +21,13 @@ pub(crate) fn clamp_probability(probability: f64) -> f64 {
 #[must_use]
 pub(crate) fn log_one_minus_probability(probability: f64) -> f64 {
     let p = clamp_probability(probability);
-    (-p).ln_1p()
+    math::ln_1p(-p)
 }
 
 /// Log-density of standard normal.
 #[must_use]
 pub(crate) fn log_standard_normal_pdf(value: f64) -> f64 {
-    -0.5 * (value * value + std::f64::consts::TAU.ln())
+    -0.5 * (value * value + math::ln(std::f64::consts::TAU))
 }
 
 /// $\log \Pr(Z \le z)$ at $z$, the `value`, for a standard normal $Z$, finite far below
@@ -66,9 +61,9 @@ pub(crate) fn positive_branch_log_likelihood(
     }
 
     let p = clamp_probability(prob_positive);
-    let z = (outcome.ln() - xi) / omega;
+    let z = (math::ln(outcome) - xi) / omega;
 
-    p.ln() + std::f64::consts::LN_2 - outcome.ln() - omega.ln()
+    math::ln(p) + std::f64::consts::LN_2 - math::ln(outcome) - math::ln(omega)
         + log_standard_normal_pdf(z)
         + log_standard_normal_cdf(kappa * z)
 }
@@ -87,8 +82,8 @@ pub(crate) fn positive_branch_log_likelihood_lognormal(
     }
 
     let p = clamp_probability(prob_positive);
-    let z = (outcome.ln() - xi) / omega;
-    p.ln() - outcome.ln() - omega.ln() + log_standard_normal_pdf(z)
+    let z = (math::ln(outcome) - xi) / omega;
+    math::ln(p) - math::ln(outcome) - math::ln(omega) + log_standard_normal_pdf(z)
 }
 
 #[cfg(test)]

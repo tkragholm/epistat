@@ -46,6 +46,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_core::{FitPolicy, Panel};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::aipw::{AipwCensoring, AipwEstimator, Nuisance};
 use epistat_survival::engine::SurvData;
@@ -67,7 +68,7 @@ const SEED: u64 = 20_261_207;
 const PERIODS: usize = 8;
 
 fn expit(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
+    math::expit(x)
 }
 
 fn generate_surv(n: usize) {
@@ -77,8 +78,8 @@ fn generate_surv(n: usize) {
         let x1 = rng.normal();
         let x2 = f64::from(u8::from(rng.bernoulli(0.4)));
         let a = f64::from(u8::from(rng.bernoulli(expit(0.5 * x1 - 0.4 * x2))));
-        let te = -rng.uniform().ln() / (0.12 * (0.5 * x1 - 0.4 * x2 - 0.6 * a).exp());
-        let tc = (-rng.uniform().ln() / (0.06 * (0.3 * x1 + 0.3 * a).exp())).min(12.0);
+        let te = -math::ln(rng.uniform()) / (0.12 * math::exp(0.5 * x1 - 0.4 * x2 - 0.6 * a));
+        let tc = (-math::ln(rng.uniform()) / (0.06 * math::exp(0.3 * x1 + 0.3 * a))).min(12.0);
         out.row(&[te.min(tc), f64::from(u8::from(te <= tc)), a, x1, x2]);
     }
 }

@@ -320,6 +320,7 @@ use crate::fitted::Naming;
 use crate::ldl;
 use crate::surv::{Surv, SurvData};
 use crate::timefix::TimeFix;
+use epistat_kernels::math;
 
 /// The profile search reports $\theta$ as 0 when the profile still rises at the
 /// last power of 4 above this.
@@ -980,7 +981,7 @@ fn x_minus_ln_1p(x: f64) -> f64 {
         }
         sum
     } else {
-        x - x.ln_1p()
+        x - math::ln_1p(x)
     }
 }
 
@@ -997,7 +998,7 @@ fn gamma_correction(events: &[u32], nu: f64) -> f64 {
         let mut term = nu * x_minus_ln_1p(df / nu);
         let denominator = nu + df;
         for m in 1..=d {
-            term += (-f64::from(m) / denominator).ln_1p();
+            term += math::ln_1p(-f64::from(m) / denominator);
         }
         total += term;
     }
@@ -1164,7 +1165,13 @@ struct Search<'p, 'a> {
 
 impl Search<'_, '_> {
     fn nearest(&self, theta: f64) -> State {
-        let key = |t: f64| if t > 0.0 { t.ln() } else { f64::NEG_INFINITY };
+        let key = |t: f64| {
+            if t > 0.0 {
+                math::ln(t)
+            } else {
+                f64::NEG_INFINITY
+            }
+        };
         let target = key(theta);
         self.fits
             .iter()
@@ -1266,7 +1273,7 @@ fn log_excess_ratio(x: f64) -> f64 {
         }
         sum
     } else {
-        (x.ln_1p() - x / (1.0 + x)) / (x * x)
+        (math::ln_1p(x) - x / (1.0 + x)) / (x * x)
     }
 }
 
@@ -1357,11 +1364,11 @@ fn profile_by_score(
 ) -> Result<ScoreProfile> {
     let c0 = search.marginal(0.0)?;
     let u0 = search.score(0.0)?;
-    let step = 4.0_f64.ln();
-    let (t_min, t_max) = (THETA_MIN.ln(), THETA_MAX.ln());
+    let step = math::ln(4.0_f64);
+    let (t_min, t_max) = (math::ln(THETA_MIN), math::ln(THETA_MAX));
     // The score in ln theta, which has the sign of the score in theta.
     let slope = |s: &mut Search<'_, '_>, t: f64| -> Result<f64> {
-        let theta = t.exp();
+        let theta = math::exp(t);
         Ok(theta * s.score(theta)?)
     };
     let mut t = 0.0;
@@ -1383,7 +1390,7 @@ fn profile_by_score(
         loop {
             let next = t + step;
             if next > t_max {
-                let last = search.index(t.exp())?;
+                let last = search.index(math::exp(t))?;
                 return Ok(ScoreProfile {
                     chosen: last,
                     status: ThetaStatus::Unbounded,
@@ -1400,9 +1407,9 @@ fn profile_by_score(
         // The score is 0 at theta = 1: a bracket of the two points about it.
         Some((-step, step))
     };
-    let smallest = t.exp();
+    let smallest = math::exp(t);
     let theta_hat = match bracket {
-        Some((a, b)) => Some(find_root(search, slope, a, b, tolerance)?.exp()),
+        Some((a, b)) => Some(math::exp(find_root(search, slope, a, b, tolerance)?)),
         None if u0 > 0.0 => Some(find_root(
             search,
             Search::score,
@@ -1428,7 +1435,7 @@ fn profile_by_score(
     };
     let ln_theta_se = match theta_hat {
         Some(theta) => {
-            let t_hat = theta.ln();
+            let t_hat = math::ln(theta);
             let up = slope(search, t_hat + SE_STEP)?;
             let down = slope(search, t_hat - SE_STEP)?;
             let curvature = (up - down) / (2.0 * SE_STEP);
@@ -1461,17 +1468,18 @@ fn profile_interval(
     level: Level,
     tolerance: f64,
 ) -> Result<Interval> {
-    let step = 4.0_f64.ln();
-    let (t_min, t_max) = (THETA_MIN.ln(), THETA_MAX.ln());
+    let step = math::ln(4.0_f64);
+    let (t_min, t_max) = (math::ln(THETA_MIN), math::ln(THETA_MAX));
     let top = match theta_hat {
         Some(theta) => search.marginal(theta)?,
         None => c0,
     };
     let cut = top - 0.5 * chi_square_quantile(level.confidence_value(), 1.0);
-    let gap = |s: &mut Search<'_, '_>, t: f64| -> Result<f64> { Ok(s.marginal(t.exp())? - cut) };
+    let gap =
+        |s: &mut Search<'_, '_>, t: f64| -> Result<f64> { Ok(s.marginal(math::exp(t))? - cut) };
     let linear_gap =
         |s: &mut Search<'_, '_>, theta: f64| -> Result<f64> { Ok(s.marginal(theta)? - cut) };
-    let base = theta_hat.unwrap_or(smallest).ln();
+    let base = math::ln(theta_hat.unwrap_or(smallest));
     // The upper limit, walking up from the estimate.
     let upper = if gap(search, base)? < 0.0 {
         Some(find_root(
@@ -1489,7 +1497,7 @@ fn profile_interval(
                 break None;
             }
             if gap(search, next)? < 0.0 {
-                break Some(find_root(search, gap, t, next, tolerance)?.exp());
+                break Some(math::exp(find_root(search, gap, t, next, tolerance)?));
             }
             t = next;
         }
@@ -1499,15 +1507,15 @@ fn profile_interval(
         None => 0.0,
         Some(_) if c0 >= cut => 0.0,
         Some(theta) => {
-            let mut t = theta.ln();
+            let mut t = math::ln(theta);
             loop {
                 let next = t - step;
                 if next < t_min {
-                    let last = t.exp();
+                    let last = math::exp(t);
                     break find_root(search, linear_gap, 0.0, last, tolerance * last)?;
                 }
                 if gap(search, next)? < 0.0 {
-                    break find_root(search, gap, next, t, tolerance)?.exp();
+                    break math::exp(find_root(search, gap, next, t, tolerance)?);
                 }
                 t = next;
             }
@@ -1522,10 +1530,10 @@ fn profile_interval(
 fn profile(search: &mut Search<'_, '_>, tolerance: f64) -> Result<(usize, ThetaStatus)> {
     let at = at_theta;
     search.run(0.0).map_err(at(0.0))?;
-    let step = 4.0_f64.ln();
-    let (t_min, t_max) = (THETA_MIN.ln(), THETA_MAX.ln());
+    let step = math::ln(4.0_f64);
+    let (t_min, t_max) = (math::ln(THETA_MIN), math::ln(THETA_MAX));
     let f = |s: &mut Search<'_, '_>, t: f64| -> Result<f64> {
-        let theta = t.exp();
+        let theta = math::exp(t);
         Ok(-s.run(theta).map_err(at(theta))?)
     };
     let (mut t0, mut f0) = (0.0, f(search, 0.0)?);
@@ -1567,9 +1575,9 @@ fn profile(search: &mut Search<'_, '_>, tolerance: f64) -> Result<(usize, ThetaS
         .enumerate()
         .filter(|(_, fit)| fit.theta > 0.0)
         .min_by(|a, b| {
-            (a.1.theta.ln() - found.x)
+            (math::ln(a.1.theta) - found.x)
                 .abs()
-                .total_cmp(&(b.1.theta.ln() - found.x).abs())
+                .total_cmp(&(math::ln(b.1.theta) - found.x).abs())
         })
         .map(|(i, _)| i)
         .expect("Brent evaluates at least one point");
@@ -1598,7 +1606,7 @@ fn check_offset(data: &SurvData<'_>) -> Result<()> {
     if let Some(offset) = data.offset()
         && offset
             .iter()
-            .any(|o| !o.is_finite() || !o.exp().is_finite())
+            .any(|o| !o.is_finite() || !math::exp(*o).is_finite())
     {
         return Err(Error::value(
             "offset: a value is not finite or gives a risk score that is not finite",
@@ -2013,6 +2021,7 @@ pub(crate) fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Frailty) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     #[test]
     fn correction_equals_the_log_gamma_form() {
@@ -2022,9 +2031,9 @@ mod tests {
                 .iter()
                 .map(|&d| {
                     let d = f64::from(d);
-                    d + nu * (nu / (nu + d)).ln() + epistat_stats::dist::gamma::ln_gamma(nu + d)
+                    d + nu * math::ln(nu / (nu + d)) + epistat_stats::dist::gamma::ln_gamma(nu + d)
                         - epistat_stats::dist::gamma::ln_gamma(nu)
-                        - d * (nu + d).ln()
+                        - d * math::ln(nu + d)
                 })
                 .sum();
             let got = gamma_correction(&events, nu);
@@ -2042,7 +2051,7 @@ mod tests {
     fn the_two_forms_of_the_log_excess_ratio_meet() {
         let below = log_excess_ratio(0.1_f64.next_down());
         let x = 0.1_f64;
-        let direct = (x.ln_1p() - x / (1.0 + x)) / (x * x);
+        let direct = (math::ln_1p(x) - x / (1.0 + x)) / (x * x);
         assert!(
             (below - direct).abs() <= 64.0 * f64::EPSILON * direct,
             "{below} {direct}"
@@ -2059,7 +2068,7 @@ mod tests {
         let want: f64 = events
             .iter()
             .zip(&lambda)
-            .map(|(&d, &l)| 0.5 * ((f64::from(d) - l).powi(2) - f64::from(d)))
+            .map(|(&d, &l)| 0.5 * (math::powi(f64::from(d) - l, 2) - f64::from(d)))
             .sum();
         assert_eq!(profile_score(&events, &lambda, 0.0), want);
     }

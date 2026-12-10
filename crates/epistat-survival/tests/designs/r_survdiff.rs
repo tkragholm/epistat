@@ -31,6 +31,7 @@
 //!   the statistic, plus the error of the tail function, which is measured
 //!   against R's own `pchisq` at R's statistic in `tail_function_agrees`.
 
+use epistat_kernels::math;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_survival::engine::SurvData;
 use epistat_survival::{Surv, Survdiff};
@@ -99,7 +100,7 @@ fn chi_square_pdf(x: f64, df: usize) -> f64 {
         a += 1.0;
     }
     let h = df as f64 / 2.0;
-    x.powf(h - 1.0) * (-x / 2.0).exp() / (2.0_f64.powf(h) * g)
+    math::pow(x, h - 1.0) * math::exp(-x / 2.0) / (math::pow(2.0_f64, h) * g)
 }
 
 /// Deviation as a multiple of its tolerance, with the worst per output kept.

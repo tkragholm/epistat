@@ -136,6 +136,7 @@ pub enum Assumption {
 }
 
 pub use crate::methods::CrossFitting;
+use epistat_kernels::math;
 
 /// How far a propensity model falls back when its logit cannot be fitted on
 /// the covariates: as the option [`DidCc::propensity_fallback`], the last
@@ -795,7 +796,7 @@ fn hausman(
     if !difference_se.is_finite() || difference_se <= 0.0 {
         return Err(DidCcError::DegenerateHausmanVariance);
     }
-    let statistic = (difference / difference_se).powi(2);
+    let statistic = math::powi(difference / difference_se, 2);
     let p_value = chi_square_sf(statistic, 1.0);
 
     Ok(DidCcHausmanTest {
@@ -1657,6 +1658,7 @@ fn control_pre_indicator(prepared: &DidCcPreparedData, idx: usize) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
     use epistat_rng::Stream;
     use rand_distr::{Bernoulli, Distribution, Normal};
 
@@ -1901,7 +1903,7 @@ mod tests {
             / crate::util::usize_to_f64(draws);
         let rmse = (estimates
             .iter()
-            .map(|estimate| (estimate.att - true_att).powi(2))
+            .map(|estimate| math::powi(estimate.att - true_att, 2))
             .sum::<f64>()
             / crate::util::usize_to_f64(draws))
         .sqrt();

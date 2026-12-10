@@ -1220,7 +1220,7 @@ fn fieller(
     let (Some(vyy), Some(vya), Some(vaa)) = (v.get(0, 0), v.get(0, 1), v.get(1, 1)) else {
         return Ok(None);
     };
-    let c = epistat_stats::dist::normal::two_sided_z(level).powi(2);
+    let c = math::powi(epistat_stats::dist::normal::two_sided_z(level), 2);
     Ok(Some(ConfidenceSet::quadratic(
         da * da - c * vaa,
         -2.0 * (dy * da - c * vya),
@@ -1608,6 +1608,7 @@ macro_rules! iv_roles {
         }
     };
 }
+use epistat_kernels::math;
 pub(crate) use iv_roles;
 
 epistat_core::spec! {

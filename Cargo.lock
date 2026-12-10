@@ -637,6 +637,7 @@ dependencies = [
  "epistat-core",
  "epistat-glm",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",
@@ -779,6 +780,7 @@ dependencies = [
  "epistat-epi",
  "epistat-glm",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-register",
@@ -833,6 +835,7 @@ name = "epistat-register"
 version = "0.5.0"
 dependencies = [
  "epistat-core",
+ "epistat-kernels",
  "epistat-optim",
  "epistat-stats",
  "epistat-testkit",

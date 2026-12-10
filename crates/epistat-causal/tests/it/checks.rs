@@ -14,6 +14,7 @@ use epistat_causal::{
     PropensityRule, Seed,
 };
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -157,7 +158,7 @@ fn simulate(rng: &mut Stream, n: usize) -> (Vec<f64>, Vec<bool>, Vec<f64>) {
     for _ in 0..n {
         let xi = rng.normal().clamp(-2.5, 2.5);
         let q = xi * xi - 1.0;
-        let e = 1.0 / (1.0 + (-(0.2 + 0.4 * xi + 0.3 * q)).exp());
+        let e = math::expit(0.2 + 0.4 * xi + 0.3 * q);
         let t = rng.uniform() < e;
         let mu = 1.0 + f64::from(u8::from(t)) + 0.8 * xi + 1.2 * q;
         y.push(mu + rng.normal());
@@ -208,7 +209,11 @@ fn estimator_is_unbiased_when_one_model_is_wrong() {
             covered += usize::from(d.lower().unwrap() <= 1.0 && 1.0 <= d.upper().unwrap());
         }
         let mean = estimates.iter().sum::<f64>() / reps as f64;
-        let var = estimates.iter().map(|e| (e - mean).powi(2)).sum::<f64>() / (reps as f64 - 1.0);
+        let var = estimates
+            .iter()
+            .map(|e| math::powi(e - mean, 2))
+            .sum::<f64>()
+            / (reps as f64 - 1.0);
         let mc_se = (var / reps as f64).sqrt();
         println!(
             "{name}: mean {mean:.4}, sd {:.4}, mean se {:.4}, coverage {:.3}",
@@ -253,10 +258,7 @@ fn the_influence_function_carries_the_rule_of_the_reference() {
     let mut rng = Stream::seeded(Seed(7));
     let n = 300;
     let (y, a, x) = simulate(&mut rng, n);
-    let e: Vec<f64> = x
-        .iter()
-        .map(|xi| 1.0 / (1.0 + (-(0.2 + 0.4 * xi)).exp()))
-        .collect();
+    let e: Vec<f64> = x.iter().map(|xi| math::expit(0.2 + 0.4 * xi)).collect();
     let m1: Vec<f64> = x.iter().map(|xi| 2.0 + 0.8 * xi).collect();
     let m0: Vec<f64> = x.iter().map(|xi| 1.0 + 0.8 * xi).collect();
     let cluster: Vec<u32> = (0..n).map(|i| u32::try_from(i % 40).unwrap()).collect();

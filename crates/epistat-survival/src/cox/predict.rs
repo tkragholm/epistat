@@ -581,7 +581,7 @@ impl BaselineHazard {
         let z: Vec<f64> = x.iter().zip(&self.centre).map(|(v, c)| v - c).collect();
         let eta =
             z.iter().zip(&self.beta).map(|(v, b)| v * b).sum::<f64>() + offset - self.offset_centre;
-        let theta = eta.exp();
+        let theta = math::exp(eta);
         if !theta.is_finite() {
             return Err(Error::undefined(
                 "risk score",
@@ -793,6 +793,7 @@ impl SurvCurves {
 }
 
 pub(crate) mod paths;
+use epistat_kernels::math;
 pub use paths::{PathCurve, PathCurves};
 
 // -- sums
@@ -1202,7 +1203,7 @@ impl BuildSpec {
 /// sum of $w \theta$ of the events the root is $-\infty$.
 fn log_product_limit(w: &[f64], theta: &[f64], s0: f64) -> f64 {
     if let ([w], [theta]) = (w, theta) {
-        return (-(w * theta) / s0).ln_1p() / theta;
+        return math::ln_1p(-(w * theta) / s0) / theta;
     }
     let mut floor = 0.0;
     for (w, t) in w.iter().zip(theta) {
@@ -1214,7 +1215,7 @@ fn log_product_limit(w: &[f64], theta: &[f64], s0: f64) -> f64 {
     let g = |l: f64| {
         let mut total = 0.0;
         for (w, t) in w.iter().zip(theta) {
-            total += w * t / -(t * l).exp_m1();
+            total += w * t / -math::exp_m1(t * l);
         }
         total
     };
@@ -1271,7 +1272,7 @@ fn build_baseline(
         if model.weight[i] > 0.0 {
             centred_row(model.x, i, &centre, &mut z);
             let eta = model.dot_beta(&z) + model.offset.map_or(0.0, |o| o[i] - offset_centre);
-            let theta = eta.exp();
+            let theta = math::exp(eta);
             if !theta.is_finite() {
                 return Err(Error::undefined(
                     "risk score",
@@ -1473,7 +1474,7 @@ fn build_baseline(
         strata,
         offset_centre,
         hazard_type: kind,
-        uncentring_factor: (-shift).exp(),
+        uncentring_factor: math::exp(-shift),
         n_used: model.data.n_used(),
         beta: model.beta.clone(),
         variance: model.variance.clone(),
@@ -1619,6 +1620,7 @@ mod checks;
 #[cfg(test)]
 mod tests {
     use super::{ConfType, limits, log_product_limit};
+    use epistat_kernels::math;
 
     #[test]
     fn a_curve_at_one_without_variance_has_no_arcsin_limits() {
@@ -1655,7 +1657,7 @@ mod tests {
     #[test]
     fn single_event_is_closed_form() {
         let l = log_product_limit(&[2.0], &[0.5], 8.0);
-        assert!((l - (1.0f64 - 0.125).ln() / 0.5).abs() < 1e-15);
+        assert!((l - math::ln(1.0f64 - 0.125) / 0.5).abs() < 1e-15);
         assert!(minus_infinity(log_product_limit(&[1.0], &[3.0], 3.0)));
     }
 
@@ -1673,7 +1675,7 @@ mod tests {
             let f: f64 = w
                 .iter()
                 .zip(r)
-                .map(|(w, r)| w * r / -(r * l).exp_m1())
+                .map(|(w, r)| w * r / -math::exp_m1(r * l))
                 .sum();
             assert!((f - s0).abs() <= 1e-12 * s0, "{f} against {s0}");
         }

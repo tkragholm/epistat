@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// The fit with the data and the design it was fitted on.
 ///
@@ -209,7 +210,7 @@ pub fn predict(
                 centred_row(xm, i, &centre, &mut z);
                 let lp = m.dot_beta(&z) + (offset.map_or(0.0, |o| o[i]) - mean_offset);
                 let value = if kind == CoxPredictType::Risk {
-                    lp.exp()
+                    math::exp(lp)
                 } else {
                     lp
                 };
@@ -260,7 +261,7 @@ pub fn predict(
             for i in 0..rows {
                 centred_row(xm, i, &baseline.centre, &mut z);
                 let eta = m.dot_beta(&z) + offset.map_or(0.0, |o| o[i] - baseline.offset_centre);
-                let theta = eta.exp();
+                let theta = math::exp(eta);
                 if !theta.is_finite() {
                     return Err(Error::undefined(
                         "risk score",
@@ -271,7 +272,7 @@ pub fn predict(
                 let (increment, variance, k1, k2) =
                     expected_parts(&baseline, strata[i], begin, stops[i]);
                 let value = increment * theta;
-                let survival = (-value).exp();
+                let survival = math::exp(-value);
                 fit.push(if kind == CoxPredictType::Survival {
                     survival
                 } else {
@@ -417,7 +418,7 @@ pub fn survfit(
     for (i, &s) in strata.iter().enumerate() {
         centred_row(newdata.x, i, &baseline.centre, &mut z);
         let eta = m.dot_beta(&z) + newdata.offset.map_or(0.0, |o| o[i]) - baseline.offset_centre;
-        let theta = eta.exp();
+        let theta = math::exp(eta);
         if !theta.is_finite() {
             return Err(Error::undefined(
                 "risk score",
@@ -431,10 +432,10 @@ pub fn survfit(
         let survival: Vec<f64> = if product_limit {
             base.cumulative_log_km
                 .iter()
-                .map(|l| (theta * l).exp())
+                .map(|l| math::exp(theta * l))
                 .collect()
         } else {
-            cumulative_hazard.iter().map(|h| (-h).exp()).collect()
+            cumulative_hazard.iter().map(|h| math::exp(-h)).collect()
         };
         let std_err = opts.se.computed().then(|| {
             (0..n)

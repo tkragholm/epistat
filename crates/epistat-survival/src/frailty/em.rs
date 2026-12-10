@@ -10,6 +10,7 @@ use crate::cox::{Cox, CoxTies};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
+use epistat_kernels::math;
 
 /// What the EM iteration needs besides the layout.
 pub(super) struct EmInput<'a> {
@@ -57,7 +58,7 @@ fn gamma_part(events: &[u32], lambda: &[f64], theta: f64) -> f64 {
     let mut total = 0.0;
     for (&d, &l) in events.iter().zip(lambda) {
         let d = f64::from(d);
-        total += ln_gamma(nu + d) - lg_nu + d * theta.ln() - (nu + d) * (theta * l).ln_1p();
+        total += ln_gamma(nu + d) - lg_nu + d * math::ln(theta) - (nu + d) * math::ln_1p(theta * l);
     }
     total
 }
@@ -110,7 +111,7 @@ pub(super) fn fit_em(
         marginal = events_part + gamma_part(&layout.events, &lambda, theta);
         for (i, w) in state.w.iter_mut().enumerate() {
             let d = f64::from(layout.events[i]);
-            *w = ((nu + d) / (nu + lambda[i])).ln();
+            *w = math::ln((nu + d) / (nu + lambda[i]));
         }
         if let Some(prev) = previous
             && (marginal - prev).abs() <= input.tolerance * (1.0 + marginal.abs())

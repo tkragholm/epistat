@@ -136,6 +136,7 @@ use epistat_core::{
     Estimator, FitError, FitPolicy, Fitted, Glance, InputError, Level, Missing, Table, Term, Tidy,
     VarianceKind,
 };
+use epistat_kernels::math;
 
 /// The family of the inter-arrival distribution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -417,8 +418,8 @@ impl WtdFit {
         }
         let (a, b) = self.parameters;
         Some(match self.spec.family {
-            WtdFamily::LogNormal => (a + b * normal::quantile(k)).exp(),
-            WtdFamily::Weibull => (-(1.0 - k).ln()).powf(1.0 / a) / b,
+            WtdFamily::LogNormal => math::exp(a + b * normal::quantile(k)),
+            WtdFamily::Weibull => math::pow(-math::ln(1.0 - k), 1.0 / a) / b,
         })
     }
 
@@ -529,8 +530,8 @@ fn density(family: WtdFamily, a: f64, b: f64, t: f64) -> (f64, f64, f64) {
     match family {
         WtdFamily::LogNormal => {
             let (mu, sigma) = (a, b);
-            let c = (-mu - 0.5 * sigma * sigma).exp();
-            let z = (t.ln() - mu) / sigma;
+            let c = math::exp(-mu - 0.5 * sigma * sigma);
+            let z = (math::ln(t) - mu) / sigma;
             let g = c * normal::cdf(-z);
             let pz = normal::pdf(z);
             (g, c * pz / sigma - g, c * pz * z - sigma * sigma * g)
@@ -538,9 +539,10 @@ fn density(family: WtdFamily, a: f64, b: f64, t: f64) -> (f64, f64, f64) {
         WtdFamily::Weibull => {
             let (alpha, beta) = (a, b);
             let bt = beta * t;
-            let power = bt.powf(alpha);
-            let g = beta * (-gamma::ln_gamma(1.0 + 1.0 / alpha) - power).exp();
-            let d_alpha = g * (gamma::digamma(1.0 + 1.0 / alpha) / alpha - alpha * power * bt.ln());
+            let power = math::pow(bt, alpha);
+            let g = beta * math::exp(-gamma::ln_gamma(1.0 + 1.0 / alpha) - power);
+            let d_alpha =
+                g * (gamma::digamma(1.0 + 1.0 / alpha) / alpha - alpha * power * math::ln(bt));
             let d_beta = g * (1.0 - alpha * power);
             (g, d_alpha, d_beta)
         }
@@ -551,8 +553,8 @@ fn density(family: WtdFamily, a: f64, b: f64, t: f64) -> (f64, f64, f64) {
 fn natural(family: WtdFamily, x: &[f64]) -> (f64, f64, f64) {
     let prevalent = epistat_stats::logistic::expit(x[0]);
     match family {
-        WtdFamily::LogNormal => (prevalent, x[1], x[2].exp()),
-        WtdFamily::Weibull => (prevalent, x[1].exp(), x[2].exp()),
+        WtdFamily::LogNormal => (prevalent, x[1], math::exp(x[2])),
+        WtdFamily::Weibull => (prevalent, math::exp(x[1]), math::exp(x[2])),
     }
 }
 
@@ -566,7 +568,7 @@ fn objective(family: WtdFamily, times: &[f64], delta: f64, x: &[f64]) -> (f64, V
     for &t in times {
         let (g, d1, d2) = density(family, a, b, t);
         let mix = prevalent * g + (1.0 - prevalent) * uniform;
-        value -= mix.ln();
+        value -= math::ln(mix);
         grad[0] -= prevalent * (1.0 - prevalent) * (g - uniform) / mix;
         grad[1] -= prevalent * d1 / mix;
         grad[2] -= prevalent * d2 / mix;
@@ -625,14 +627,15 @@ fn fit_times(spec: &Wtd, times: &[f64], dropped: usize) -> Result<WtdFit, FitErr
     let n = times.len() as f64;
     let start = match family {
         WtdFamily::LogNormal => {
-            let logs: Vec<f64> = times.iter().map(|t| t.ln()).collect();
+            let mut logs = vec![0.0; times.len()];
+            math::ln_into(times, &mut logs);
             let mean = logs.iter().sum::<f64>() / n;
             let var = logs.iter().map(|l| (l - mean) * (l - mean)).sum::<f64>() / n;
-            [0.0, mean, 0.5 * var.max(1e-4).ln()]
+            [0.0, mean, 0.5 * math::ln(var.max(1e-4))]
         }
         WtdFamily::Weibull => {
             let mean = times.iter().sum::<f64>() / n;
-            [0.0, 0.0, -mean.ln()]
+            [0.0, 0.0, -math::ln(mean)]
         }
     };
     let gradient_tolerance = 1e-10;
@@ -652,8 +655,8 @@ fn fit_times(spec: &Wtd, times: &[f64], dropped: usize) -> Result<WtdFit, FitErr
     let converged = minimum.converged() || norm(&gradient) < gradient_tolerance;
     let (prevalent, a, b) = natural(family, &x);
     let mean_interarrival = match family {
-        WtdFamily::LogNormal => (a + 0.5 * b * b).exp(),
-        WtdFamily::Weibull => gamma::ln_gamma(1.0 + 1.0 / a).exp() / b,
+        WtdFamily::LogNormal => math::exp(a + 0.5 * b * b),
+        WtdFamily::Weibull => math::exp(gamma::ln_gamma(1.0 + 1.0 / a)) / b,
     };
     let diagnostics = Diagnostics::new(
         Acceptances::none()
@@ -825,6 +828,7 @@ mod tests {
     use super::engine::{fit_waiting_times, waiting_times};
     use super::*;
     use crate::test_days::*;
+    use epistat_kernels::math;
 
     /// Central differences of the objective, step $h = 10^{-5}$, agree with
     /// the analytic gradient to the truncation error $O(h^2)$ times the third
@@ -860,8 +864,8 @@ mod tests {
     fn the_duration_is_the_percentile_of_the_inter_arrival_distribution() {
         // Støvring et al.: a log-normal with mean 90 and SD 30 days has the
         // 80th percentile 112.1 days.
-        let sigma2 = (1.0_f64 + 30.0 * 30.0 / (90.0 * 90.0)).ln();
-        let mu = 90.0_f64.ln() - 0.5 * sigma2;
+        let sigma2 = math::ln(1.0_f64 + 30.0 * 30.0 / (90.0 * 90.0));
+        let mu = math::ln(90.0_f64) - 0.5 * sigma2;
         let fit = WtdFit {
             spec: Wtd::new(WtdFamily::LogNormal, uday(0), uday(365)),
             prevalent: 0.5,
@@ -886,7 +890,7 @@ mod tests {
             parameters: (1.0, 1.0 / 90.0),
             ..fit
         };
-        assert!((exp.duration(0.8).unwrap() - 90.0 * 5.0_f64.ln()).abs() < 1e-9);
+        assert!((exp.duration(0.8).unwrap() - 90.0 * math::ln(5.0_f64)).abs() < 1e-9);
     }
 
     #[test]

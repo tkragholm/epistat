@@ -11,6 +11,7 @@ use epistat_linalg::small::log_det_from_cholesky;
 
 use crate::cox::moments::{self, Gathered};
 use crate::ldl;
+use epistat_kernels::math;
 
 /// Pivot floor of the factorisation of the coefficient block, relative to its
 /// largest diagonal element, `toler.chol` of `coxph.control`.
@@ -326,8 +327,8 @@ impl State {
         let shift = if let Penalty::Gaussian { .. } = penalty {
             self.w.iter().sum::<f64>() / self.w.len() as f64
         } else {
-            let mean = self.w.iter().map(|w| w.exp()).sum::<f64>() / self.w.len() as f64;
-            mean.ln()
+            let mean = self.w.iter().map(|w| math::exp(*w)).sum::<f64>() / self.w.len() as f64;
+            math::ln(mean)
         };
         for w in &mut self.w {
             *w -= shift;
@@ -473,7 +474,7 @@ impl Layout {
                     for ((v, &r), &e) in d1.iter_mut().zip(&s1).zip(&e1) {
                         *v = r - f * e;
                     }
-                    loglik -= u * d0.ln();
+                    loglik -= u * math::ln(d0);
                     moments::quotients(&d1, d0, &mut quot);
                     for (sc, &q) in score.iter_mut().zip(&quot) {
                         *sc -= u * q;
@@ -552,7 +553,7 @@ impl Layout {
                 Penalty::Gamma { nu } => {
                     let mut pen = 0.0;
                     for (i, &w) in state.w.iter().enumerate() {
-                        let z = w.exp();
+                        let z = math::exp(w);
                         pen += z - w;
                         grad[p + i] -= nu * (z - 1.0);
                         curvature[i] = nu * z;
@@ -877,7 +878,7 @@ impl Layout {
                 hp[stratum.base + k + 1] = hp[stratum.base + k] + dh[tt];
             }
         }
-        let scale: f64 = wk.iter().map(|&d| d * d.ln() - d).sum();
+        let scale: f64 = wk.iter().map(|&d| d * math::ln(d) - d).sum();
         let mut lambda = vec![0.0; self.g];
         let mut events = 0.0;
         epistat_kernels::math::exp_into(&eta0, &mut exp_eta);
@@ -1094,7 +1095,7 @@ impl Layout {
 
 /// The sum of the logarithms of the pivots of an $LDL^\top$ factor of side `p`.
 fn pivot_log_sum(factor: &[f64], p: usize) -> f64 {
-    (0..p).map(|j| factor[j * p + j].ln()).sum()
+    (0..p).map(|j| math::ln(factor[j * p + j])).sum()
 }
 
 /// The values of `entries`, `(key, item, value)` with keys below `size`,
@@ -1230,7 +1231,7 @@ impl Layout {
                     if !(y.is_finite() && y > -1.0) {
                         return None;
                     }
-                    total += y.ln_1p();
+                    total += math::ln_1p(y);
                 }
                 Some(total)
             }
@@ -1266,7 +1267,7 @@ impl Layout {
             if !(y.is_finite() && y > -1.0) {
                 return None;
             }
-            total += y.ln_1p();
+            total += math::ln_1p(y);
             *d = 1.0 + y;
         }
         Some((diagonal, total))

@@ -27,12 +27,13 @@ use epistat_causal::gcomputation::{Gcomputation, RegressionForm};
 use epistat_causal::ipw::Ipw;
 use epistat_glm::Family;
 use epistat_glm::engine::GlmData;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_205;
 
 fn expit(z: f64) -> f64 {
-    1.0 / (1.0 + (-z).exp())
+    math::expit(z)
 }
 
 fn generate(n: usize) {

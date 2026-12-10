@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// The covariate path of the subjects, one row per interval.
 #[derive(Debug, Clone, Copy)]
@@ -127,7 +128,7 @@ pub fn survfit_paths(
         for &i in &members[&id] {
             centred_row(paths.x, i, &baseline.centre, &mut z);
             let eta = m.dot_beta(&z) + paths.offset.map_or(0.0, |o| o[i]) - baseline.offset_centre;
-            let theta = eta.exp();
+            let theta = math::exp(eta);
             if !theta.is_finite() {
                 return Err(Error::undefined(
                     "risk score",
@@ -156,9 +157,9 @@ pub fn survfit_paths(
                 curve.n_censor.push(base.n_censor[k]);
                 curve.cumulative_hazard.push(h);
                 curve.survival.push(if product_limit {
-                    log_s.exp()
+                    math::exp(log_s)
                 } else {
-                    (-h).exp()
+                    math::exp(-h)
                 });
                 if opts.se.computed() {
                     se.push((var1 + quad(&m.variance, p, &d)).sqrt());

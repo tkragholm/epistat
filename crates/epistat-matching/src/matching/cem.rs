@@ -57,6 +57,7 @@ use super::records::MatchingRecord;
 use crate::Error;
 use crate::types::{Estimand, MatchDiagnostics, MatchedPair, PassOutcome};
 use epistat_core::Seed;
+use epistat_kernels::math;
 use epistat_rng::Stream;
 use ordered_float::OrderedFloat;
 use rayon::prelude::*;
@@ -173,16 +174,16 @@ fn signif(x: f64, digits: i32) -> f64 {
         return x;
     }
     let magnitude = x.abs();
-    let e10 = digits - 1 - magnitude.log10().floor() as i32;
+    let e10 = digits - 1 - math::log10(magnitude).floor() as i32;
     if e10 > 300 {
         return x;
     }
     let sign = x.signum();
     if e10 > 0 {
-        let scale = 10_f64.powi(e10);
+        let scale = math::powi(10_f64, e10);
         sign * ((magnitude * scale).round_ties_even() / scale)
     } else {
-        let scale = 10_f64.powi(-e10);
+        let scale = math::powi(10_f64, -e10);
         sign * ((magnitude / scale).round_ties_even() * scale)
     }
 }
@@ -211,9 +212,9 @@ fn rule_bins(rule: CemRule, values: &[f64]) -> usize {
     let maximum = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let range = maximum - minimum;
     let count = match rule {
-        CemRule::Sturges => (n.log2() + 1.0).ceil(),
+        CemRule::Sturges => (math::log2(n) + 1.0).ceil(),
         CemRule::Scott => {
-            let h = 3.5 * sample_variance(values).sqrt() * n.powf(-1.0 / 3.0);
+            let h = 3.5 * sample_variance(values).sqrt() * math::pow(n, -1.0 / 3.0);
             if h > 0.0 {
                 (range / h).ceil().max(1.0)
             } else {
@@ -242,7 +243,7 @@ fn rule_bins(rule: CemRule, values: &[f64]) -> usize {
                 h = 3.5 * sample_variance(values).sqrt();
             }
             if h > 0.0 {
-                (range / h * n.powf(1.0 / 3.0)).ceil()
+                (range / h * math::pow(n, 1.0 / 3.0)).ceil()
             } else {
                 1.0
             }

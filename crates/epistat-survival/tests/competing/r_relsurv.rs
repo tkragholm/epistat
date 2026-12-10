@@ -17,6 +17,7 @@
 use epistat_core::Fitted;
 use std::collections::BTreeMap;
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::Level;
 use epistat_survival::engine::SurvData;
@@ -239,7 +240,7 @@ fn relsurv_bounds(c: &Cohort, rows: &[usize], expected: &ExpectedHazard) -> Vec<
     let f_at = |active: &[usize], u: f64, lambda: &[f64]| {
         let (mut num, mut den) = (0.0, 0.0);
         for (k, &i) in active.iter().enumerate() {
-            let w = expected.cumulative(i, u).unwrap().exp();
+            let w = math::exp(expected.cumulative(i, u).unwrap());
             num += w * lambda[k];
             den += w;
         }
@@ -691,7 +692,7 @@ fn flexible_excess_model_matches_stpm2() {
                     let se = if what == FlexparPredictType::Hazard {
                         (band.upper[k] - band.lower[k]) / (2.0 * Z95)
                     } else {
-                        band.estimate[k] * (band.upper[k] / band.lower[k]).ln() / (2.0 * Z95)
+                        band.estimate[k] * math::ln(band.upper[k] / band.lower[k]) / (2.0 * Z95)
                     };
                     worst.rel(
                         &format!("{label} {what:?} se"),

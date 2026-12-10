@@ -1,6 +1,8 @@
 //! Confidence limits of an absolute risk on a transformed scale, as
 //! `confint.predictCSC`.
 
+use epistat_kernels::math;
+
 /// The scale on which the confidence limits of an absolute risk are formed,
 /// `absRisk.transform` of `confint.predictCSC`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -52,17 +54,20 @@ fn one(f: f64, se: f64, kind: RiskLimits, z: f64) -> Option<(f64, f64)> {
         }
         RiskLimits::Log => {
             let q = scaled(f);
-            (f * (-z * q).exp(), (f * (z * q).exp()).min(1.0))
+            (f * math::exp(-z * q), (f * math::exp(z * q)).min(1.0))
         }
         RiskLimits::LogLog => {
-            let q = scaled(-f * f.ln());
-            (f.powf((z * q).exp()), f.powf((-z * q).exp()))
+            let q = scaled(-f * math::ln(f));
+            (
+                math::pow(f, math::exp(z * q)),
+                math::pow(f, math::exp(-z * q)),
+            )
         }
         RiskLimits::Cloglog => {
-            let q = scaled(-(1.0 - f) * (1.0 - f).ln());
+            let q = scaled(-(1.0 - f) * math::ln(1.0 - f));
             (
-                1.0 - (1.0 - f).powf((-z * q).exp()),
-                1.0 - (1.0 - f).powf((z * q).exp()),
+                1.0 - math::pow(1.0 - f, math::exp(-z * q)),
+                1.0 - math::pow(1.0 - f, math::exp(z * q)),
             )
         }
     };

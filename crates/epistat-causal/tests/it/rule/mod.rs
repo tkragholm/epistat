@@ -37,6 +37,7 @@
 use std::collections::BTreeMap;
 
 use epistat_causal::{ClusterRule, Influence};
+use epistat_kernels::math;
 
 /// `V_E / V_R` for the combination `w` of the columns of `influence`, with
 /// the cluster of each person (by row) `cluster`.
@@ -64,7 +65,10 @@ pub fn conversion(influence: &Influence, w: [f64; 2], cluster: Option<&[u32]>) -
         ClusterRule::SmallSample => small_sample,
         _ => 1.0,
     };
-    let centred: f64 = sums.values().map(|(s, n)| (s - n * mean).powi(2)).sum();
+    let centred: f64 = sums
+        .values()
+        .map(|(s, n)| math::powi(s - n * mean, 2))
+        .sum();
     let plain: f64 = sums.values().map(|(s, _)| s * s).sum();
     c_e / c_r * centred / plain
 }

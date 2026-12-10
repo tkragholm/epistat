@@ -29,6 +29,7 @@ use epistat_causal::iv::{Tsri, TwoSls};
 use epistat_causal::weak_iv::{AndersonRubin, Clr};
 use epistat_core::Vcov;
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_204;
@@ -43,7 +44,7 @@ fn generate(n: usize) {
         let a1 = 0.8 * z1 + 0.4 * z3 + 0.3 * x + u + rng.normal();
         let a2 = 0.6 * z2 - 0.5 * z1 + 0.5 * u + rng.normal();
         let y = 1.0 + 0.7 * a1 - 0.4 * a2 + 0.5 * x + 1.5 * u + rng.normal();
-        let p = 1.0 / (1.0 + (-(-0.5 + 0.6 * a1 + 0.4 * x + 0.8 * u)).exp());
+        let p = math::expit(-0.5 + 0.6 * a1 + 0.4 * x + 0.8 * u);
         let yb = f64::from(u8::from(rng.bernoulli(p)));
         out.row(&[x, z1, z2, z3, a1, a2, y, yb]);
     }

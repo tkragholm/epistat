@@ -7,6 +7,7 @@
 use crate::fits;
 use epistat_core::FitPolicy;
 use epistat_core::{CaseWeights, InputError};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_semicontinuous::CostVariance;
 use epistat_semicontinuous::Error;
@@ -44,7 +45,7 @@ impl Stream {
     }
 
     fn exponential(&mut self) -> f64 {
-        -self.uniform().max(1e-12).ln()
+        -math::ln(self.uniform().max(1e-12))
     }
 }
 
@@ -59,8 +60,8 @@ fn design(n: usize, zero_share: f64, seed: u64) -> (Mat<f64>, Vec<f64>) {
         x[(i, 0)] = 1.0;
         let age = (stream.uniform() * stream.uniform() * 215.0).floor();
         x[(i, 1)] = age;
-        x[(i, 2)] = (age / 60.0).powi(3);
-        x[(i, 3)] = ((age - 12.0).max(0.0) / 60.0).powi(3);
+        x[(i, 2)] = math::powi(age / 60.0, 3);
+        x[(i, 3)] = math::powi((age - 12.0).max(0.0) / 60.0, 3);
         x[(i, 4)] = 2000.0 + (stream.uniform() * 19.0).floor();
         for (j, share) in (5..p).zip([
             0.6, 0.45, 0.3, 0.2, 0.15, 0.1, 0.05, 0.03, 0.02, 0.01, 0.005,
@@ -69,11 +70,11 @@ fn design(n: usize, zero_share: f64, seed: u64) -> (Mat<f64>, Vec<f64>) {
         }
         let eta = 9.5 + 0.2 * x[(i, 5)] - 0.3 * x[(i, 6)] + 0.5 * x[(i, 12)] - 0.004 * age
             + 0.01 * (x[(i, 4)] - 2010.0);
-        let noise = (1.2 * (stream.uniform() - 0.5) + 0.5 * (stream.exponential() - 1.0)).exp();
+        let noise = math::exp(1.2 * (stream.uniform() - 0.5) + 0.5 * (stream.exponential() - 1.0));
         y[i] = if stream.uniform() < zero_share {
             0.0
         } else {
-            eta.exp() * noise
+            math::exp(eta) * noise
         };
     }
     (x, y)
@@ -806,7 +807,7 @@ fn means_of_a_batch_have_the_bits_of_the_means_one_by_one() {
         (0..BATCH)
             .map(|k| {
                 (0..x.ncols())
-                    .map(|j| scale * ((k + 3 * j) as f64).sin())
+                    .map(|j| scale * math::sin((k + 3 * j) as f64))
                     .collect()
             })
             .collect()
@@ -978,7 +979,7 @@ fn a_logit_step_that_overshoots_is_halved() {
     // The level's share of positive outcomes, which the small ridge leaves in place.
     let eta = dense.logit.coefficients[0] + dense.logit.coefficients[1];
     let share = 37.0 * 0.05 / (6.0 + 37.0 * 0.05);
-    assert!((1.0 / (1.0 + (-eta).exp()) - share).abs() < 1e-3);
+    assert!((math::expit(eta) - share).abs() < 1e-3);
 
     let prepared = PreparedTwoPartDesign::for_penalised_fits(x.as_ref(), &y).expect("design");
     let mut scratch = PreparedScratch::default();
@@ -1024,7 +1025,7 @@ fn a_gamma_step_that_overshoots_is_halved(#[case] power: f64, #[case] compact_fi
         let total: f64 = weights[rows.clone()].iter().sum();
         rows.map(|i| weights[i] * y[i]).sum::<f64>() / total
     };
-    let expected = [mean(3..n).ln(), (mean(0..3) / mean(3..n)).ln()];
+    let expected = [math::ln(mean(3..n)), math::ln(mean(0..3) / mean(3..n))];
     for (b, e) in dense.coefficients.iter().zip(expected) {
         assert!((b - e).abs() < 1e-7, "{b} against {e}");
     }
@@ -1033,7 +1034,7 @@ fn a_gamma_step_that_overshoots_is_halved(#[case] power: f64, #[case] compact_fi
     }
 
     // The compact fits, from a warm start at the mean of the other rows.
-    let warm = [mean(3..n).ln(), 0.0];
+    let warm = [math::ln(mean(3..n)), 0.0];
     let prepared = PreparedGammaDesign::new(x.as_ref(), &y).expect("design");
     let mut scratch = PreparedScratch::default();
     let compact = prepared

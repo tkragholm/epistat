@@ -4,6 +4,7 @@
 
 use crate::iptw::{self, IptwOptions};
 use epistat_core::Stabilisation;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::Covariance;
@@ -45,16 +46,16 @@ fn simulate() -> Simulated {
     let (mut cols, mut treat, mut zs) = ([Vec::new(), Vec::new()], Vec::new(), Vec::new());
     for i in 0..n {
         let (x1, x2) = (rng.normal(), f64::from(u8::from(rng.uniform() < 0.4)));
-        let p = 1.0 / (1.0 + (-(0.3 * x1 - 0.2 * x2)).exp());
+        let p = math::expit(0.3 * x1 - 0.2 * x2);
         let a = rng.uniform() < p;
         treat.push(a);
         zs.push([1.0, x1, x2]);
         let mut l = rng.normal();
         for k in 1..=40u32 {
             l = 0.6 * l + 0.7 * rng.normal() + 0.2 * f64::from(u8::from(a));
-            let hazard = 1.0 / (1.0 + (3.0 - 0.4 * l + 0.5 * f64::from(u8::from(a))).exp());
+            let hazard = math::expit(-(3.0 - 0.4 * l + 0.5 * f64::from(u8::from(a))));
             let event = rng.uniform() < hazard;
-            let drop = 1.0 / (1.0 + (2.2 - 0.6 * l - 0.4 * f64::from(u8::from(a))).exp());
+            let drop = math::expit(-(2.2 - 0.6 * l - 0.4 * f64::from(u8::from(a))));
             let censor = !event && rng.uniform() < drop;
             id.push(i);
             start.push(f64::from(k - 1));
@@ -96,7 +97,9 @@ fn estimated_weight_variances_are_the_same_on_every_pool() {
     let rows = s.stop.len();
     // The interval is constant in every risk set of the outcome, and the arm in
     // the strata of the data, so the models have the covariate and its square.
-    let x = Mat::from_fn(rows, 2, |i, j| s.z[(i, 2)].powi(if j == 0 { 1 } else { 2 }));
+    let x = Mat::from_fn(rows, 2, |i, j| {
+        math::powi(s.z[(i, 2)], if j == 0 { 1 } else { 2 })
+    });
     let x_out = Mat::from_fn(rows, 2, |i, j| s.z[(i, 3 - j)]);
     let numerator = Mat::from_fn(rows, 2, |i, j| s.z[(i, 3 * j)]);
     let plain = SurvData::builder(&s.stop, &s.status)

@@ -39,6 +39,7 @@ use crate::types::{
 };
 use crate::views::ColumnKind;
 use crate::{Error, RiskSetCohort, TreatmentData};
+use epistat_kernels::math;
 
 /// The options of [`Matched::balance`], the arguments of
 /// `summary.matchit()` and `bal.tab()`. Write the ones that differ from the
@@ -1100,7 +1101,7 @@ impl Balance {
             (before.is_finite() && after.is_finite() && before > 0.0)
                 .then(|| 100.0 * (before - after) / before)
         };
-        let log = |ratio: Option<f64>| ratio.filter(|value| *value > 0.0).map(f64::ln);
+        let log = |ratio: Option<f64>| ratio.filter(|value| *value > 0.0).map(math::ln);
         self.rows
             .iter()
             .map(|row| {

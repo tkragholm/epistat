@@ -16,6 +16,7 @@
 )]
 
 use epistat_glm::Link;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::Seed;
@@ -352,9 +353,9 @@ fn a_binary_covariate_regression_is_the_difference_of_the_means() {
         let m = mean(flag);
         let v: Vec<f64> = (0..n)
             .filter(|&i| p.subject()[i].is_multiple_of(3) == flag)
-            .map(|i| (p.values()[i] - m).powi(2))
+            .map(|i| math::powi(p.values()[i] - m, 2))
             .collect();
-        v.iter().sum::<f64>() / (v.len() as f64).powi(2)
+        v.iter().sum::<f64>() / math::powi(v.len() as f64, 2)
     };
     let se = fit.se();
     assert!((se[1].unwrap() - (var(true) + var(false)).sqrt()).abs() < 1e-12);

@@ -1206,6 +1206,7 @@ fn clever(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     #[test]
     fn clever_values_follow_the_estimand() {
@@ -1220,7 +1221,7 @@ mod tests {
     #[test]
     fn slopes_are_derivatives_of_the_covariates() {
         // e (1 - e) dh/de by central differences in the linear predictor.
-        let expit = |t: f64| 1.0 / (1.0 + (-t).exp());
+        let expit = |t: f64| math::expit(t);
         for (estimand, arm) in [
             (Estimand::Ate, true),
             (Estimand::Ate, false),

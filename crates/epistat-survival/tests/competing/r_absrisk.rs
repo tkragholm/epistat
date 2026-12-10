@@ -52,6 +52,7 @@ use epistat_core::StandardErrors;
 use epistat_survival::absrisk::EventFree;
 
 use absrisk_naive::{NCase, NModel, model_pieces, naive_se};
+use epistat_kernels::math;
 use epistat_linalg::{Mat, Side};
 use epistat_stats::dist::normal;
 use epistat_survival::Cox;
@@ -150,16 +151,19 @@ fn limit(kind: RiskLimits, f: f64, se: f64, z: f64) -> (f64, f64) {
     match kind {
         RiskLimits::None => unreachable!(),
         RiskLimits::Plain => ((f - z * q(1.0)).max(0.0), (f + z * q(1.0)).min(1.0)),
-        RiskLimits::Log => (f * (-z * q(f)).exp(), (f * (z * q(f)).exp()).min(1.0)),
+        RiskLimits::Log => (f * math::exp(-z * q(f)), (f * math::exp(z * q(f))).min(1.0)),
         RiskLimits::LogLog => {
-            let t = q(-f * f.ln());
-            (f.powf((z * t).exp()), f.powf((-z * t).exp()))
+            let t = q(-f * math::ln(f));
+            (
+                math::pow(f, math::exp(z * t)),
+                math::pow(f, math::exp(-z * t)),
+            )
         }
         RiskLimits::Cloglog => {
-            let t = q(-(1.0 - f) * (1.0 - f).ln());
+            let t = q(-(1.0 - f) * math::ln(1.0 - f));
             (
-                1.0 - (1.0 - f).powf((-z * t).exp()),
-                1.0 - (1.0 - f).powf((z * t).exp()),
+                1.0 - math::pow(1.0 - f, math::exp(-z * t)),
+                1.0 - math::pow(1.0 - f, math::exp(z * t)),
             )
         }
         _ => unreachable!("a kind this test does not cover"),
@@ -489,7 +493,7 @@ fn absolute_risk_matches_r() {
                         for (a, b) in naive_case.models[m].beta.iter().enumerate() {
                             eta += xr[a] * b;
                         }
-                        eta.exp()
+                        math::exp(eta)
                     })
                     .collect();
                 let xr: Vec<Vec<f64>> = (0..naive_case.models.len())

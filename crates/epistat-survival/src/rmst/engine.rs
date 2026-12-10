@@ -9,6 +9,7 @@
     )
 )]
 use super::*;
+use epistat_kernels::math;
 
 /// The three regressions of `rmst2` with `covariates`.
 ///
@@ -138,7 +139,7 @@ pub fn rmst2_regression(
     let mean: Vec<f64> = (0..n)
         .map(|i| {
             let eta: f64 = (0..p).map(|j| x[(i, j)] * beta[j]).sum();
-            if log_link { eta.exp() } else { eta }
+            if log_link { math::exp(eta) } else { eta }
         })
         .collect();
     let score = Mat::from_fn(n, p, |i, j| weight[i] * x[(i, j)] * (response[i] - mean[i]));
@@ -213,7 +214,7 @@ pub fn rmst2_regression(
         .iter()
         .map(|v| v.map(epistat_stats::dist::normal::two_sided_p))
         .collect();
-    let scale = |v: f64| if log_link { v.exp() } else { v };
+    let scale = |v: f64| if log_link { math::exp(v) } else { v };
     Ok(RmstRegression {
         effect,
         tau,
@@ -224,7 +225,7 @@ pub fn rmst2_regression(
         upper: (0..p)
             .map(|j| std_err[j].map(|se| scale(beta[j] + z_value * se)))
             .collect(),
-        ratio: log_link.then(|| beta.iter().map(|b| b.exp()).collect()),
+        ratio: log_link.then(|| beta.iter().map(|b| math::exp(*b)).collect()),
         covariance: covariance::from_values(
             p,
             &(0..p)

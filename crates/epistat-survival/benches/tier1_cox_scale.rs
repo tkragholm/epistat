@@ -21,6 +21,7 @@
 mod common;
 
 use common::{Lines, Rng};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
 use epistat_survival::{Cox, Surv};
@@ -54,7 +55,7 @@ fn data(n: usize, p: usize, entry: bool) -> Data {
     let mut start = Vec::new();
     for i in 0..n {
         let eta: f64 = (0..p).map(|j| slope(j) * x[(i, j)]).sum();
-        let event = -rng.uniform().ln() / (eta.exp() / 2000.0);
+        let event = -math::ln(rng.uniform()) / (math::exp(eta) / 2000.0);
         let censor = rng.uniform() * HORIZON;
         let begin = if entry {
             (rng.uniform() * 730.0).floor()

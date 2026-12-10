@@ -138,6 +138,7 @@ use crate::dates;
 use crate::door::{order_by_key, pause_rows, runs};
 use crate::error::{csr, length, row_count};
 use crate::exposure::{PauseDays, Pauses, pause_days};
+use epistat_kernels::math;
 
 /// [`engine::Purchases`] with the days read as Unix days.
 struct PurchaseDays<'a> {
@@ -921,7 +922,7 @@ fn periods(
                 let s = series[last];
                 let base = match (avg[last], s.ddd, by_single) {
                     (Some(a), Some(amount), false) => {
-                        amount * (1.0 + 0.5 * cv) / a.min(upper) * (1.0 + (-(k as f64)).exp())
+                        amount * (1.0 + 0.5 * cv) / a.min(upper) * (1.0 + math::exp(-(k as f64)))
                     }
                     _ => s.single,
                 };

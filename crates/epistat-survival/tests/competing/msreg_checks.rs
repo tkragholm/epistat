@@ -5,6 +5,7 @@
 
 use epistat_core::StandardErrors;
 use epistat_core::Vcov;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::cox::predict::CoxHazardType;
 use epistat_survival::engine::SurvData;
@@ -51,7 +52,7 @@ fn illness_death(n: usize, seed: u64) -> Data {
         let mut state = 1u32;
         loop {
             // Integer times, so that events and censorings tie.
-            let wait = (-(next(&mut rng)).ln() / (0.08 * (0.3 * x1 + 0.1 * x2).exp()))
+            let wait = (-math::ln(next(&mut rng)) / (0.08 * math::exp(0.3 * x1 + 0.1 * x2)))
                 .ceil()
                 .max(1.0);
             let censor = next(&mut rng) < 0.15;

@@ -149,6 +149,7 @@
 use crate::Error;
 use crate::types::Estimand;
 use epistat_core::{FitError, Solver};
+use epistat_kernels::math;
 use epistat_linalg::cholesky::{Pivot, cholesky_lower};
 use epistat_optim::Error as OptimError;
 use epistat_optim::branch_and_bound::{BranchAndBound, MixedBinaryProgram, Status as SolverStatus};
@@ -363,7 +364,7 @@ fn weighted_variance(values: &[f64], weights: Option<&[f64]>, binary: bool) -> f
     if binary {
         return mean * (1.0 - mean);
     }
-    let ss: f64 = (0..n).map(|i| w(i) * (values[i] - mean).powi(2)).sum();
+    let ss: f64 = (0..n).map(|i| w(i) * math::powi(values[i] - mean, 2)).sum();
     let sq: f64 = (0..n).map(|i| w(i) * w(i)).sum();
     ss / (1.0 - sq)
 }
@@ -1059,7 +1060,7 @@ pub fn pair_units(
         }
         // Integer costs: the largest distance maps to about 2^30.
         let scale = if max_distance > 0.0 {
-            2.0_f64.powi(30 - max_distance.log2().ceil() as i32)
+            math::powi(2.0_f64, 30 - math::log2(max_distance).ceil() as i32)
         } else {
             1.0
         };

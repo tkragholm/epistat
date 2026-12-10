@@ -4,6 +4,7 @@
 use crate::common::survreg_fit;
 use epistat_core::Fitted;
 use epistat_core::StandardErrors;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::Seed;
@@ -21,7 +22,7 @@ fn survreg_fit_predict_residuals() {
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for _ in 0..n {
         let x = rng.normal();
-        let t = (0.5 * x + 0.8 * rng.exp1().ln()).exp() * 3.0;
+        let t = math::exp(0.5 * x + 0.8 * math::ln(rng.exp1())) * 3.0;
         let k = (t / 1.5).ceil();
         match rng.below(6) {
             0 => {

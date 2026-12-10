@@ -94,6 +94,7 @@ use crate::timefix::TimeFix;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// A function of the values of one covariate in a risk set. It receives the
 /// event time, the covariate values and the case weights of the risk set, and
@@ -217,7 +218,7 @@ fn transform_column(
     };
     match transform {
         TimeTransform::Product => each(design, &|v, t| v * t),
-        TimeTransform::LogProduct => each(design, &|v, t| v * t.ln()),
+        TimeTransform::LogProduct => each(design, &|v, t| v * math::ln(t)),
         TimeTransform::Step { cut } => each(design, &|v, t| if t > cut { v } else { 0.0 }),
         TimeTransform::Function(g) => each(design, g),
         TimeTransform::OBrien | TimeTransform::RiskSet(_) => {

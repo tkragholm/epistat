@@ -148,10 +148,10 @@ pub fn combine(
 fn cross_entropy(y: f64, z: f64) -> f64 {
     let mut loss = 0.0;
     if y > 0.0 {
-        loss -= y * z.ln();
+        loss -= y * math::ln(z);
     }
     if y < 1.0 {
-        loss -= (1.0 - y) * (1.0 - z).ln();
+        loss -= (1.0 - y) * math::ln(1.0 - z);
     }
     loss
 }

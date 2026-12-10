@@ -36,6 +36,7 @@ use epistat_did::{
     Error, StaggeredSynthDidFit, SynthDid, SynthDidFit, SynthDraws, SynthFit, SynthReplicates,
     SynthUndefined, SynthVariance, SynthWeights,
 };
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{assert_same_on_threads, load_json};
 use serde::Deserialize;
@@ -871,8 +872,8 @@ fn seeded_draws_agree_with_r_within_monte_carlo_error() {
         let got = options.fit_data(&p).unwrap();
         let u = &want.replicates;
         let mean = u.iter().sum::<f64>() / b as f64;
-        let m2 = u.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / b as f64;
-        let m4 = u.iter().map(|v| (v - mean).powi(4)).sum::<f64>() / b as f64;
+        let m2 = u.iter().map(|v| math::powi(v - mean, 2)).sum::<f64>() / b as f64;
+        let m4 = u.iter().map(|v| math::powi(v - mean, 4)).sum::<f64>() / b as f64;
         let kurtosis = m4 / (m2 * m2);
         let relative = ((kurtosis - 1.0) / (4.0 * b as f64)).sqrt() * 2.0_f64.sqrt();
         let se = got.effect().se.unwrap();

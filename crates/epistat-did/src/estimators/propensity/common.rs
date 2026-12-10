@@ -1,3 +1,4 @@
+use epistat_kernels::math;
 use epistat_linalg::MatRef;
 use epistat_stats::logistic::expit;
 use epistat_stats::sum::{compensated, lanes};
@@ -40,7 +41,7 @@ pub fn softmax_scores(
             let max_logit = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             let mut probabilities = logits
                 .into_iter()
-                .map(|value| (value - max_logit).exp())
+                .map(|value| math::exp(value - max_logit))
                 .collect::<Vec<_>>();
             let total = lanes::sum(&probabilities).max(1e-12);
             for probability in &mut probabilities {
@@ -74,7 +75,7 @@ pub fn softmax_scores_fixed4(
             }));
         }
         let max_logit = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let mut probabilities = logits.map(|value| (value - max_logit).exp());
+        let mut probabilities = logits.map(|value| math::exp(value - max_logit));
         let total = lanes::sum(&probabilities).max(1e-12);
         for probability in &mut probabilities {
             *probability = (*probability / total).clamp(clip, 1.0);

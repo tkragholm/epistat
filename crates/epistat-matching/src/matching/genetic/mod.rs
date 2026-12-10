@@ -804,6 +804,7 @@ impl GeneticProblem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
     use epistat_stats::sum::lanes;
 
     fn data(n: usize) -> (Vec<bool>, Vec<Vec<f64>>) {
@@ -854,7 +855,7 @@ mod tests {
                 .min_by(|&a, &b| {
                     let d = |j: usize| -> f64 {
                         (0..z.len())
-                            .map(|k| w[k] * (z[k][i] - z[k][j]).powi(2))
+                            .map(|k| w[k] * math::powi(z[k][i] - z[k][j], 2))
                             .sum()
                     };
                     d(a).total_cmp(&d(b)).then(a.cmp(&b))

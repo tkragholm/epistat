@@ -50,6 +50,7 @@ use epistat_matching::engine::{
     SubclassificationOutcome, TrimmedUnits,
 };
 
+use epistat_kernels::math;
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -319,7 +320,7 @@ fn largest_distance(data: &Data, run: &Run, kept: &[usize]) -> f64 {
 /// differ by at most 1e-12 each, so a pair's distance moves by at most 2e-12.
 fn total_bounds(pairs: usize, d_max: f64) -> (f64, f64) {
     let n = pairs as f64;
-    let ours = 3.0 * n * d_max / 2_f64.powi(40) + 2e-12 * n;
+    let ours = 3.0 * n * d_max / math::powi(2_f64, 40) + 2e-12 * n;
     let epsilon = d_max / (f64::from(i32::MAX) / 64.0 - 2.0);
     (ours, 1.5 * n * epsilon)
 }

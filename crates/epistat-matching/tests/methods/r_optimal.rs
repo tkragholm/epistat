@@ -48,6 +48,7 @@ use epistat_matching::engine::{
 use epistat_matching::engine::{match_full, match_optimal};
 use rapidhash::RapidHashMap;
 
+use epistat_kernels::math;
 use r_reference::{Versions, reference as load_reference};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -247,7 +248,7 @@ fn max_distance(name: &str, scenario: &Scenario) -> f64 {
 fn check_total(label: &str, ours: f64, r_total: f64, pairs: usize, r_epsilon: f64, d_max: f64) {
     // Costs are rounded to about 2^-40 of the largest distance, and a power of
     // two below that, so each pair is off by at most 3 d_max / 2^40.
-    let our_bound = 3.0 * pairs as f64 * d_max / 2_f64.powi(40) + 1e-12;
+    let our_bound = 3.0 * pairs as f64 * d_max / math::powi(2_f64, 40) + 1e-12;
     // optmatch rounds up to 1.5 epsilon per pair.
     let r_bound = 1.5 * pairs as f64 * r_epsilon;
     assert!(

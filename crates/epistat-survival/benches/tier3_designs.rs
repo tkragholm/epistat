@@ -34,6 +34,7 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::casecohort::CaseCohortMethod;
 use epistat_survival::engine::SurvData;
@@ -53,8 +54,8 @@ fn generate_cc(n: usize) {
         let x2 = f64::from(u8::from(rng.bernoulli(0.4)));
         let stratum = usize::try_from(rng.below(3)).expect("a small code");
         sizes[stratum] += 1.0;
-        let t = (-rng.uniform().ln()) / (0.02 * (0.5 * x1 - 0.4 * x2).exp());
-        let c = (-rng.uniform().ln()) / 0.03;
+        let t = (-math::ln(rng.uniform())) / (0.02 * math::exp(0.5 * x1 - 0.4 * x2));
+        let c = (-math::ln(rng.uniform())) / 0.03;
         let time = t.min(c).min(10.0);
         let case = t <= c.min(10.0);
         let sub = rng.bernoulli(0.05);
@@ -86,8 +87,8 @@ fn generate_ncc(n: usize) {
     for _ in 0..n {
         let a = rng.normal();
         let b = f64::from(u8::from(rng.bernoulli(0.4)));
-        let t = (-rng.uniform().ln()) / (0.02 * (0.5 * a - 0.4 * b).exp());
-        let c = (-rng.uniform().ln()) / 0.03;
+        let t = (-math::ln(rng.uniform())) / (0.02 * math::exp(0.5 * a - 0.4 * b));
+        let c = (-math::ln(rng.uniform())) / 0.03;
         exit.push(t.min(c).min(10.0));
         case.push(t <= c.min(10.0));
         x1.push(a);

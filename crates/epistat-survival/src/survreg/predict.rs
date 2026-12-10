@@ -18,6 +18,7 @@ use crate::surv::{OutcomeKind, SurvData};
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 /// What [`SurvregFit::predict`] returns for each row.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -360,7 +361,7 @@ impl SurvregFit {
                 }
                 SurvregPredictType::LinearPredictor | SurvregPredictType::Response => {
                     let value = if matches!(options.kind, SurvregPredictType::Response) && log {
-                        eta.exp()
+                        math::exp(eta)
                     } else {
                         eta
                     };
@@ -378,11 +379,11 @@ impl SurvregFit {
                 }
                 SurvregPredictType::Quantile { .. } => {
                     let s = strata[i];
-                    let sigma = self.log_scale[s].exp();
+                    let sigma = math::exp(self.log_scale[s]);
                     for &offset in &offsets {
                         let on_log_scale = eta + offset * sigma;
                         let value = if log {
-                            on_log_scale.exp()
+                            math::exp(on_log_scale)
                         } else {
                             on_log_scale
                         };
@@ -458,7 +459,7 @@ impl SurvregFit {
         for i in 0..n {
             let s = data.stratum().map_or(0, |c| c[i] as usize);
             let ls = self.log_scale[s];
-            let sigma = ls.exp();
+            let sigma = math::exp(ls);
             let eta = self.linear_predictors[i];
             let (y1, y2, status) = (times.y1[i], times.y2[i], times.status[i]);
             let d = row_derivs(base, status, y1, y2, eta, ls);
@@ -467,7 +468,7 @@ impl SurvregFit {
                 SurvregResidualKind::Response => {
                     let (center, _) = base.saturated(status, y1, y2, sigma);
                     let value = if log {
-                        center.exp() - eta.exp()
+                        math::exp(center) - math::exp(eta)
                     } else {
                         center - eta
                     };
@@ -769,11 +770,11 @@ impl Predict for SurvregFit {
                 let eta_se = quad(&grad);
                 let limits = eta_se.map(|s| (eta - z_level * s, eta + z_level * s));
                 if what == Prediction::Response && log {
-                    let value = eta.exp();
+                    let value = math::exp(eta);
                     estimate.push(Some(value));
                     se.push(eta_se.map(|s| s * value));
-                    lower.push(limits.map(|l| l.0.exp()));
-                    upper.push(limits.map(|l| l.1.exp()));
+                    lower.push(limits.map(|l| math::exp(l.0)));
+                    upper.push(limits.map(|l| math::exp(l.1)));
                 } else {
                     estimate.push(Some(eta));
                     se.push(eta_se);
@@ -783,8 +784,8 @@ impl Predict for SurvregFit {
                 continue;
             };
             let s = stratum.unwrap_or(0) as usize;
-            let sigma = self.log_scale[s].exp();
-            let time = if log { t.ln() } else { t };
+            let sigma = math::exp(self.log_scale[s]);
+            let time = if log { math::ln(t) } else { t };
             let z = (time - eta) / sigma;
             // dz/dbeta = -x / sigma, dz/d(log sigma) = -z.
             let mut grad: Vec<f64> = row.iter().map(|v| -v / sigma).collect();

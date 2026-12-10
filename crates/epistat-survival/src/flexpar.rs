@@ -195,6 +195,7 @@ use crate::ldl;
 use crate::surv::{Surv, SurvData};
 
 pub use self::predict::{FlexparContrast, FlexparPredictType, FlexparPrediction};
+use epistat_kernels::math;
 
 /// The scale on which the survivor function is linear in the covariates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -808,7 +809,7 @@ pub(crate) fn fit(
     }
     let mut events: Vec<f64> = (0..n)
         .filter(|&i| used(i) && event[i] != 0)
-        .map(|i| stop[i].ln())
+        .map(|i| math::ln(stop[i]))
         .collect();
     if events.is_empty() {
         return Err(Error::no_information(
@@ -1075,7 +1076,7 @@ fn monotone_on_data(
     let used = |i: usize| weight.is_none_or(|c| c[i] > 0.0);
     if !(0..n)
         .filter(|&i| used(i) && event[i] != 0)
-        .all(|i| positive(i, stop[i].ln()))
+        .all(|i| positive(i, math::ln(stop[i])))
     {
         return false;
     }

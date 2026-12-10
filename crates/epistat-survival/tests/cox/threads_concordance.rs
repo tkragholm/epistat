@@ -6,6 +6,7 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_kernels::math;
 use epistat_rng::Stream;
 use epistat_survival::Seed;
 use epistat_survival::concordance::{RowInfluence, ScoreDirection, TimeWeight};
@@ -28,7 +29,7 @@ fn estimate_and_influence() {
     let mut score = Vec::new();
     for _ in 0..n {
         let x = rng.normal();
-        let t = (rng.exp1() * (-0.5 * x).exp() * 6.0).ceil() / 7.0 + 0.1;
+        let t = (rng.exp1() * math::exp(-0.5 * x) * 6.0).ceil() / 7.0 + 0.1;
         stop.push(t);
         start.push((rng.uniform() * t * 5.0).floor() / 7.0 * 0.8);
         status.push(i32::from(rng.below(3) != 0));

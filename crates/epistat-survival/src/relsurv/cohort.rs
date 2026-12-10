@@ -18,6 +18,7 @@ use crate::surv::SurvData;
 
 pub(crate) mod engine;
 pub(crate) use engine::*;
+use epistat_kernels::math;
 
 const BLOCK: usize = 1024;
 const WAVE: usize = 64;
@@ -139,7 +140,7 @@ pub(crate) fn ederer_one(
                     ))
                 })?;
                 for (s, &t) in sums.iter_mut().zip(times) {
-                    *s += (-pieces.cumulative_within(t)).exp();
+                    *s += math::exp(-pieces.cumulative_within(t));
                 }
             }
             Ok::<_, Error>(sums)
@@ -245,21 +246,21 @@ pub(crate) fn sweep(
                 let h_b = pieces.slice(at.0..at.1).cumulative_rising(b, cursor);
                 match weighting {
                     Weighting::Survival => {
-                        let s_a = (-*h_a).exp();
+                        let s_a = math::exp(-*h_a);
                         w_a += s_a;
-                        w_step += s_a * (-(h_b - *h_a)).exp_m1();
+                        w_step += s_a * math::exp_m1(-(h_b - *h_a));
                     }
                     Weighting::Equal => dh += h_b - *h_a,
                 }
                 *h_a = h_b;
             }
             log_survival += match weighting {
-                Weighting::Survival => (w_step / w_a).ln_1p(),
+                Weighting::Survival => math::ln_1p(w_step / w_a),
                 Weighting::Equal => -dh / n as f64,
             };
         }
         if next_time < times.len() && times[next_time] == b {
-            survival.push((n > 0).then(|| log_survival.exp()));
+            survival.push((n > 0).then(|| math::exp(log_survival)));
             counts.push(n);
             next_time += 1;
         }

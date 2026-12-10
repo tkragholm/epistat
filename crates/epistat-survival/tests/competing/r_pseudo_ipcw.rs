@@ -44,6 +44,7 @@
 
 use std::collections::HashMap;
 
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::pseudo::{PseudoIpcwOptions, PseudoOptions, pseudo_ipcw};
@@ -201,7 +202,7 @@ fn eventglm_pseudo_observations_agree() {
                 .fold(0.0f64, f64::max);
             let dbeta = 16.0 * case.condition.unwrap() * (n + p) as f64 * EPS * big;
             let rel_h = 8.0 * EPS * (t_count + p as f64 + 4.0 + xb) + p as f64 * xmax * dbeta;
-            let h = -case.gmin.unwrap().ln();
+            let h = -math::ln(case.gmin.unwrap());
             let rel_x = rel_h * h + EPS;
             let times_before_all = case.times[0] < distinct[0];
             for i in 0..n {

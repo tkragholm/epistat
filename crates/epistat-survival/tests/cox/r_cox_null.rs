@@ -21,6 +21,7 @@
 
 use crate::common::fit;
 use epistat_core::StandardErrors;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
 use epistat_survival::cox::predict::{CoxHazardType, CoxPredictType};
@@ -154,7 +155,7 @@ fn null_cox_matches_r() {
             0.0
         };
         let t_max = r.survfit.strata.iter().copied().max().unwrap() as f64;
-        let b_ll = 8.0 * eps * (n as f64) * ((n as f64).ln() + xb);
+        let b_ll = 8.0 * eps * (n as f64) * (math::ln(n as f64) + xb);
         let b_sum = 8.0 * eps * (t_max + 4.0 + xb);
         let mut note = |what: &str, value: f64| {
             assert!(value <= 1.0, "{name}: {what} is {value} bounds");

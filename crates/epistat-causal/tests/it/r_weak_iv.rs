@@ -50,6 +50,7 @@ use epistat_causal::engine::{IvInput, WaldInput};
 use epistat_causal::iv::WaldIv;
 use epistat_causal::weak_iv::{AndersonRubin, Clr, ConfidenceSet};
 use epistat_core::{Level, Vcov};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -281,7 +282,7 @@ fn anderson_rubin_matches_ivmodel() {
             let ratio = l * t.ar_f / df;
             let den = t.s0 / (1.0 + ratio);
             let num = t.s0 - den;
-            let sb = (s.syy.sqrt() + t.beta0.abs() * s.saa.sqrt()).powi(2);
+            let sb = math::powi(s.syy.sqrt() + t.beta0.abs() * s.saa.sqrt(), 2);
             let rel = 2.0 * d0 * sb * (1.0 / num + 1.0 / den);
             assert!(
                 (f - t.ar_f).abs() <= rel * t.ar_f,
@@ -402,9 +403,9 @@ fn conditional_lr_matches_ivmodel() {
         let mut d = scenario_data(&iv, s);
         d.cluster = None;
         let d0 = 16.0 * (s.p + s.l) as f64 * s.kappa_w * EPS;
-        let scale = (s.syy.sqrt() + s.saa.sqrt()).powi(2);
+        let scale = math::powi(s.syy.sqrt() + s.saa.sqrt(), 2);
         let (r00, r01, r11) = (s.resid[0][0], s.resid[0][1], s.resid[1][1]);
-        let half = (r00 - r11).hypot(2.0 * r01) / 2.0;
+        let half = math::hypot(r00 - r11, 2.0 * r01) / 2.0;
         let rmin = f64::midpoint(r00, r11) - half;
         let kappa_r = (f64::midpoint(r00, r11) + half) / rmin;
         let rel = 4.0 * d0 * kappa_r * scale / rmin;

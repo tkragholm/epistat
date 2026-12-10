@@ -4,6 +4,7 @@
 //! `tests/r/weighted_loglik.R`: 200 rows with weights 1, 2 and 3.
 
 use epistat_core::{CaseWeights, Seed};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_semicontinuous::compare::{Candidate, Compare, ModelComparison};
 use epistat_semicontinuous::engine::CostData;
@@ -116,17 +117,20 @@ fn a_weighted_log_likelihood_is_the_weighted_sum_of_its_terms() {
     // 13.5 / 6 and the dispersion the weighted mean squared Pearson residual.
     let p: f64 = 0.6;
     let mu: f64 = 13.5 / 6.0;
-    let phi = (2.0 * (1.5 - mu).powi(2)
-        + (2.0 - mu).powi(2)
-        + 2.0 * (4.0 - mu).powi(2)
-        + (0.5 - mu).powi(2))
+    let phi = (2.0 * math::powi(1.5 - mu, 2)
+        + math::powi(2.0 - mu, 2)
+        + 2.0 * math::powi(4.0 - mu, 2)
+        + math::powi(0.5 - mu, 2))
         / (mu * mu)
         / 6.0;
     let shape = 1.0 / phi;
     let gamma = |yi: f64| {
-        (shape - 1.0) * yi.ln() - yi / (mu * phi) - ln_gamma(shape) - shape * (mu * phi).ln()
+        (shape - 1.0) * math::ln(yi)
+            - yi / (mu * phi)
+            - ln_gamma(shape)
+            - shape * math::ln(mu * phi)
     };
-    let binomial = 6.0 * p.ln() + 4.0 * (1.0 - p).ln();
+    let binomial = 6.0 * math::ln(p) + 4.0 * math::ln(1.0 - p);
     let by_hand = binomial + 2.0 * gamma(1.5) + gamma(2.0) + 2.0 * gamma(4.0) + gamma(0.5);
     let two_part = TwoPart::new().fit_data(&data).unwrap();
     close(two_part.log_likelihood(&data).unwrap(), by_hand);
@@ -138,11 +142,11 @@ fn a_weighted_log_likelihood_is_the_weighted_sum_of_its_terms() {
     let m: f64 = 1.35;
     let unit = |yi: f64| {
         let first = if yi > 0.0 {
-            yi.powf(0.5) / (-0.5 * 0.5)
+            math::pow(yi, 0.5) / (-0.5 * 0.5)
         } else {
             0.0
         };
-        2.0 * (first - yi * m.powf(-0.5) / -0.5 + m.powf(0.5) / 0.5)
+        2.0 * (first - yi * math::pow(m, -0.5) / -0.5 + math::pow(m, 0.5) / 0.5)
     };
     let deviance: f64 = y.iter().zip(&w).map(|(&yi, &wi)| wi * unit(yi)).sum();
     let tweedie = Tweedie::new(1.5).fit_data(&data).unwrap();

@@ -11,13 +11,14 @@ use super::{
     ChainState, FamilyRandomEffects, PosteriorCache, RowLikelihoodCache, SamplerBuffers,
     SamplerContext, SubjectProposalEvaluation,
 };
+use epistat_kernels::math;
 
 /// $\log(1 - 2 \delta^2 / \pi)$ with $\delta = \kappa / \sqrt{1 + \kappa^2}$: the log ratio
 /// of the variance of a skew-normal with shape $\kappa$ to its squared scale $\omega^2$.
 /// It is 0 at $\kappa = 0$ and lies above $\log(1 - 2 / \pi)$.
 pub(super) fn log_skew_variance_factor(kappa: f64) -> f64 {
     let delta_sq = kappa * kappa / (kappa * kappa + 1.0);
-    (-2.0 * delta_sq / std::f64::consts::PI).ln_1p()
+    math::ln_1p(-2.0 * delta_sq / std::f64::consts::PI)
 }
 
 /// Write the fixed-effect block $(\alpha, \beta, \log \omega^2)$ of `state` into `theta`.
@@ -25,7 +26,7 @@ pub(super) fn fixed_effect_block_into(theta: &mut Vec<f64>, state: &ChainState) 
     theta.clear();
     theta.extend_from_slice(&state.alpha);
     theta.extend_from_slice(&state.beta);
-    theta.push(state.omega_sq.ln());
+    theta.push(math::ln(state.omega_sq));
 }
 
 /// Joint random-walk Metropolis update of $\alpha$, $\beta$ and $\log \omega^2$. The walk
@@ -62,7 +63,7 @@ pub(super) fn update_fixed_effects_block(
             .map(|(value, delta)| value + delta),
     );
     let previous_omega_sq = state.omega_sq;
-    let candidate_omega_sq = previous_omega_sq * step[n_alpha + n_beta].exp();
+    let candidate_omega_sq = previous_omega_sq * math::exp(step[n_alpha + n_beta]);
     if !(candidate_omega_sq.is_finite() && candidate_omega_sq > 0.0) {
         return false;
     }
@@ -98,7 +99,7 @@ pub(super) fn update_fixed_effects_block(
         + (candidate_alpha_prior - posterior.log_prior_alpha)
         + (candidate_beta_prior - posterior.log_prior_beta)
         + (candidate_omega_prior - posterior.log_prior_omega)
-        + (candidate_omega_sq.ln() - previous_omega_sq.ln());
+        + (math::ln(candidate_omega_sq) - math::ln(previous_omega_sq));
 
     let accepted = should_accept(log_acceptance, rng);
     if accepted {
@@ -141,8 +142,9 @@ pub(super) fn update_kappa_block(
     let candidate_kappa = scale * sample_standard_normal(rng) + previous_kappa;
     let candidate_kappa_prior = context.log_kappa_prior(candidate_kappa);
     let candidate_omega_sq = previous_omega_sq
-        * (log_skew_variance_factor(previous_kappa) - log_skew_variance_factor(candidate_kappa))
-            .exp();
+        * math::exp(
+            log_skew_variance_factor(previous_kappa) - log_skew_variance_factor(candidate_kappa),
+        );
     if !candidate_kappa_prior.is_finite()
         || !candidate_omega_sq.is_finite()
         || candidate_omega_sq <= 0.0
@@ -170,7 +172,7 @@ pub(super) fn update_kappa_block(
     let log_acceptance = (candidate_log_likelihood - posterior.log_likelihood)
         + (candidate_kappa_prior - posterior.log_prior_kappa)
         + (candidate_omega_prior - posterior.log_prior_omega)
-        + (candidate_omega_sq.ln() - previous_omega_sq.ln());
+        + (math::ln(candidate_omega_sq) - math::ln(previous_omega_sq));
 
     let accepted = should_accept(log_acceptance, rng);
     if accepted {

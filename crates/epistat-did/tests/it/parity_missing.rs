@@ -29,6 +29,7 @@ use std::collections::HashMap;
 
 use epistat_did::engine::{MissingData, MissingPredictions};
 use epistat_did::{MissingAssumption, MissingDid, MissingDidFit, NestedOutcome, NuisanceModels};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{Tolerance, assert_close_to, load_json};
 use serde::Deserialize;
@@ -365,7 +366,7 @@ fn prediction_bound(fit: &Fit, logistic: bool, fit_rows: &[bool], p: usize) -> f
         let linear = fit
             .values
             .iter()
-            .map(|&mu| (mu / (1.0 - mu)).ln().abs())
+            .map(|&mu| math::ln(mu / (1.0 - mu)).abs())
             .fold(0.0, f64::max);
         gap + 0.25 * 64.0 * p as f64 * kappa * kappa / weight * U * (1.0 + linear)
     } else {

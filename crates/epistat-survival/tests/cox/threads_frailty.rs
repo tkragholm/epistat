@@ -3,6 +3,7 @@
 //! threads, with the profile search, strata, entry times and Efron ties.
 
 use crate::common::frailty_fit as fit;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::Seed;
@@ -83,7 +84,7 @@ fn simulate(n: usize, size: usize) -> (SurvBuf, Mat<f64>) {
         }
         let a = rng.normal();
         let b = f64::from(u8::from(rng.below(5) < 2));
-        let t = rng.exp1() / (0.2 * z * (0.5 * a - 0.4 * b).exp());
+        let t = rng.exp1() / (0.2 * z * math::exp(0.5 * a - 0.4 * b));
         let c = rng.exp1() * 10.0;
         let stop = (t.min(c) * 10.0).ceil() / 10.0;
         time.push(stop);
@@ -136,7 +137,7 @@ fn frailty_profile() {
         }
         let a = rng.normal();
         let b = f64::from(u8::from(rng.below(5) < 2));
-        let t = rng.exp1() / (0.2 * z * (0.5 * a - 0.4 * b).exp());
+        let t = rng.exp1() / (0.2 * z * math::exp(0.5 * a - 0.4 * b));
         let c = rng.exp1() * 10.0;
         let stop = (t.min(c) * 10.0).ceil() / 10.0;
         time.push(stop);

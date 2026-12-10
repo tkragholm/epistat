@@ -45,6 +45,7 @@ use epistat_causal::tmle::survival::TmleSurvival;
 use epistat_causal::tmle::{Fluctuation, OutcomeModel, Tmle, default_propensity_bound};
 use epistat_causal::{Model, PropensityRule, Seed};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_209;
@@ -52,7 +53,7 @@ const SEED: u64 = 20_261_209;
 const INTERVALS: usize = 12;
 
 fn expit(z: f64) -> f64 {
-    1.0 / (1.0 + (-z).exp())
+    math::expit(z)
 }
 
 fn propensity(x1: f64, x2: f64, x3: f64) -> f64 {

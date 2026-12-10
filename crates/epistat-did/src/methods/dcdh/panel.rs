@@ -5,6 +5,7 @@
 use crate::error::Error;
 
 use super::{Dcdh, SwitchingPanel};
+use epistat_kernels::math;
 
 /// Not available, as R's `NA`. Every quantity that R stores with `NA` is NaN
 /// here, so that sums with `na.rm = TRUE` skip the same terms.
@@ -714,7 +715,8 @@ fn finish(
                             if weight[c].is_nan() {
                                 NA
                             } else {
-                                f64::from(u8::from(time_of(c % nt) >= j)) * d_sq[c / nt].powi(k)
+                                f64::from(u8::from(time_of(c % nt) >= j))
+                                    * math::powi(d_sq[c / nt], k)
                             }
                         })
                         .collect(),

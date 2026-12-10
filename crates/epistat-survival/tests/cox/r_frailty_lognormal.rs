@@ -32,6 +32,7 @@
 
 use crate::common::lognormal_fit as fit;
 use epistat_core::Fitted;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::CoxTies;
 use epistat_survival::engine::SurvBuf;
@@ -322,17 +323,17 @@ fn estimates_equal_optimize() {
             run(
                 d,
                 ties(&e.ties),
-                Variance::Fixed(t.exp()),
+                Variance::Fixed(math::exp(t)),
                 criterion,
                 e.sparse,
             )
             .integrated_log_likelihood()
         };
-        let t = got.variance().ln();
+        let t = math::ln(got.variance());
         let curvature = -(at(t + h) - 2.0 * m + at(t - h)) / (h * h);
         assert!(curvature > 0.0, "{}", e.name);
         let bound = (2.0 * noise / curvature).sqrt() + 1e-8;
-        let dt = (t - e.variance.ln()).abs();
+        let dt = (t - math::ln(e.variance)).abs();
         assert!(
             dt <= bound,
             "{}: variance {} {}, bound on log {bound:e}",

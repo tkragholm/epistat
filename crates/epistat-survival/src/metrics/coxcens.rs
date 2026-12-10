@@ -50,6 +50,7 @@ use crate::cox::{Cox, CoxModelFit, CoxTies, fit, score_residuals};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
+use epistat_kernels::math;
 
 /// A Cox model for the censoring times, fitted by [`Cox::fit`](crate::cox::Cox::fit).
 #[derive(Debug, Clone)]
@@ -142,7 +143,7 @@ impl CoxCens {
                 for (j, b) in beta.iter().enumerate() {
                     eta += x[(i, j)] * b;
                 }
-                eta.exp()
+                math::exp(eta)
             })
             .collect();
         if q.iter().any(|v| !v.is_finite() || *v <= 0.0) {
@@ -225,7 +226,7 @@ impl CoxCens {
     /// $G_i(s) = \exp(-q_i \Lambda_0)$ for the baseline hazard `lambda` at sorted
     /// position `pos`.
     pub(super) fn survival(&self, pos: usize, lambda: f64) -> f64 {
-        (-self.q[pos] * lambda).exp()
+        math::exp(-self.q[pos] * lambda)
     }
 
     /// The influence of estimating the censoring model on a metric with the

@@ -1011,6 +1011,7 @@ fn sigmoid(value: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     /// Two strata of a binary covariate: two cases of ten at $x = 0$, six of
     /// ten at $x = 1$, so a saturated score is 0.2 and 0.6.
@@ -1066,8 +1067,8 @@ mod tests {
         // logit(0.2) and logit(0.6) - logit(0.2), with variances
         // 1 / (n p (1 - p)) per stratum.
         let ps = &fit.propensity_coefficients;
-        assert!((ps[0] - 0.25_f64.ln()).abs() < 1e-7);
-        assert!((ps[1] - (1.5_f64.ln() - 0.25_f64.ln())).abs() < 1e-7);
+        assert!((ps[0] - math::ln(0.25_f64)).abs() < 1e-7);
+        assert!((ps[1] - (math::ln(1.5_f64) - math::ln(0.25_f64))).abs() < 1e-7);
         assert!((fit.propensity_scores[0] - 0.2).abs() < 1e-8);
         assert!((fit.propensity_scores[10] - 0.6).abs() < 1e-8);
         let var0: f64 = 1.0 / (10.0 * 0.2 * 0.8);
@@ -1080,7 +1081,7 @@ mod tests {
             let rows: Vec<f64> = (lo..hi).map(|r| delta[r]).collect();
             let n = usize_to_f64(rows.len());
             let mean = rows.iter().sum::<f64>() / n;
-            let ss = rows.iter().map(|v| (v - mean).powi(2)).sum::<f64>();
+            let ss = rows.iter().map(|v| math::powi(v - mean, 2)).sum::<f64>();
             (mean, ss / (n * n))
         };
         let (mean0, hc0) = comparators(2, 10);
@@ -1208,7 +1209,7 @@ mod tests {
             let rare = uniform() < if case { 0.05 } else { 0.0005 };
             design.extend_from_slice(&[
                 age,
-                (age - 2.0).max(0.0).powi(3) / 9.0,
+                math::powi((age - 2.0).max(0.0), 3) / 9.0,
                 f64::from(u8::from(rare)),
             ]);
             treated.push(case);
@@ -1399,7 +1400,7 @@ mod tests {
         )
         .expect("fit");
         assert_eq!(fit.coefficients[1].abs().to_bits(), 0.0_f64.to_bits());
-        assert!((fit.coefficients[0] - (0.5_f64).ln()).abs() < 1e-8);
+        assert!((fit.coefficients[0] - math::ln(0.5_f64)).abs() < 1e-8);
     }
 
     #[test]

@@ -642,14 +642,15 @@ impl core::fmt::Display for IpwFit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     #[test]
     fn kappa_is_the_derivative_of_the_log_weight() {
-        let expit = |t: f64| 1.0 / (1.0 + (-t).exp());
+        let expit = |t: f64| math::expit(t);
         for estimand in [Estimand::Ate, Estimand::Att, Estimand::Atc, Estimand::Ato] {
             for treated in [true, false] {
                 let (eta, h) = (-0.4, 1e-6);
-                let log_w = |t: f64| treatment_weight(estimand, treated, expit(t)).0.ln();
+                let log_w = |t: f64| math::ln(treatment_weight(estimand, treated, expit(t)).0);
                 let numeric = (log_w(eta + h) - log_w(eta - h)) / (2.0 * h);
                 let exact = treatment_weight(estimand, treated, expit(eta)).1;
                 assert!((numeric - exact).abs() < 1e-8, "{estimand} {treated}");

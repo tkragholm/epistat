@@ -10,6 +10,7 @@
 )]
 
 use epistat_core::StandardErrors;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::Seed;
 use epistat_survival::engine::SurvData;
@@ -200,7 +201,7 @@ fn global_test_of_two_levels_is_the_squared_contrast_over_its_variance() {
     let mean = wald_tests(&e3, &c3, YatesTest::VersusMean).unwrap();
     assert_eq!(mean[2].label(), "3 vs mean");
     // 3 vs mean: the contrast is 4 - 7/3 = 5/3 and its variance 0.3 (4/9 + 1/9 + 1/9).
-    let want = (5.0f64 / 3.0).powi(2) / (0.3 * (4.0 / 9.0 + 1.0 / 9.0 + 1.0 / 9.0));
+    let want = math::powi(5.0f64 / 3.0, 2) / (0.3 * (4.0 / 9.0 + 1.0 / 9.0 + 1.0 / 9.0));
     assert!((mean[2].chi_square() - want).abs() <= 8.0 * f64::EPSILON * want);
     assert!(wald_tests(&[1.0], &[1.0], YatesTest::Global).is_err());
     // A covariance of rank 0 has no degrees of freedom and no p-value.
@@ -219,7 +220,7 @@ fn standardised_risks_are_tested_with_their_covariance() {
     for _ in 0..n {
         let x = rng.normal();
         let a = rng.below(3);
-        let t = rng.exp1() / (0.1 * (0.4 * x + 0.3 * a as f64).exp());
+        let t = rng.exp1() / (0.1 * math::exp(0.4 * x + 0.3 * a as f64));
         let c = 2.0 + 10.0 * rng.uniform();
         stop.push(t.min(c));
         status.push(i32::from(t <= c));

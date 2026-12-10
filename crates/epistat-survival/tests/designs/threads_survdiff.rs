@@ -5,6 +5,7 @@
 //! of 1,024 strata, each summed by its own task, and times on a grid of tenths
 //! so that times tie.
 
+use epistat_kernels::math;
 use epistat_rng::Stream;
 use epistat_survival::engine::SurvData;
 use epistat_survival::{Surv, Survdiff};
@@ -26,7 +27,7 @@ fn survdiff_does_not_depend_on_the_number_of_threads() {
         .strata(&stratum)
         .build()
         .unwrap();
-    let offset: Vec<f64> = time.iter().map(|t| (-0.05 * t).exp()).collect();
+    let offset: Vec<f64> = time.iter().map(|t| math::exp(-0.05 * t)).collect();
     let plain = SurvData::builder(&time, &status).build().unwrap();
     for rho in [0.0, 1.0, 0.37] {
         let opts = Survdiff::new(Surv::engine()).rho(rho);

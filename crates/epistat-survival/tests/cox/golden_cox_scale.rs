@@ -21,6 +21,7 @@
 )]
 
 use crate::common::fit;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 use epistat_survival::CoxTies;
@@ -115,7 +116,7 @@ fn sample(n: usize, p: usize, seed: u64) -> Sample {
             };
             eta += 0.1 * x[(i, j)] / (1 + j % 4) as f64;
         }
-        let stop = (rng.exp1() * (-eta).exp() * 300.0).ceil() + 1.0;
+        let stop = (rng.exp1() * math::exp(-eta) * 300.0).ceil() + 1.0;
         s.start.push((rng.uniform() * stop).floor().min(stop - 1.0));
         s.stop.push(stop);
         s.status.push(i32::from(rng.uniform() < 0.6));

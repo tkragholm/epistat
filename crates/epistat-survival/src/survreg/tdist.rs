@@ -34,6 +34,7 @@ pub(super) fn quantile(p: f64, nu: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{cdf_sf, log_density, quantile};
+    use epistat_kernels::math;
     use std::f64::consts::PI;
 
     /// One and two degrees of freedom have closed forms, the Cauchy
@@ -44,7 +45,7 @@ mod tests {
     fn closed_forms_at_one_and_two_degrees_of_freedom() {
         for z in [-30.0, -3.0, -0.4, 0.0, 0.7, 2.0, 25.0] {
             let (cdf, sf) = cdf_sf(z, 1.0);
-            let (want_cdf, want_sf) = (0.5 + z.atan() / PI, 0.5 - z.atan() / PI);
+            let (want_cdf, want_sf) = (0.5 + math::atan(z) / PI, 0.5 - math::atan(z) / PI);
             let want_small = if z > 0.0 { want_sf } else { want_cdf };
             let small = if z > 0.0 { sf } else { cdf };
             assert!(
@@ -68,7 +69,7 @@ mod tests {
         for nu in [2.5, 4.0, 30.0] {
             for z in [-4.0, -1.0, 0.0, 0.3, 2.0] {
                 let slope = (cdf_sf(z + h, nu).0 - cdf_sf(z - h, nu).0) / (2.0 * h);
-                let density = log_density(z, nu).0.exp();
+                let density = math::exp(log_density(z, nu).0);
                 assert!((slope - density).abs() < 1e-8, "{nu} {z}");
             }
         }

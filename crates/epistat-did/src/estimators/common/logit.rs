@@ -46,6 +46,7 @@ use epistat_core::{
 };
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Error as GlmError, Glm, Link};
+use epistat_kernels::math;
 use epistat_linalg::{Attempt, solve};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::{compensated, lanes};
@@ -206,7 +207,7 @@ pub fn fit_logit_collapsed(
 
     // The first step, from the starting means: W = 3/16 for every row and
     // z = +-(ln 3 + 4/3) by the response.
-    let c = 3.0_f64.ln() + 4.0 / 3.0;
+    let c = math::ln(3.0_f64) + 4.0 / 3.0;
     let w0 = 0.1875;
     let weights: Vec<f64> = counts.iter().map(|n| w0 * n).collect();
     let Ok(gram) = epistat_linalg::weighted_gram(grouped.as_ref(), &weights) else {
@@ -224,7 +225,7 @@ pub fn fit_logit_collapsed(
     let mut beta: Vec<f64> = (0..p).map(|j| first.x[(j, 0)]).collect();
 
     let total: f64 = lanes::sum(&counts);
-    let mut previous = total * 2.0 * (4.0_f64 / 3.0).ln();
+    let mut previous = total * 2.0 * math::ln(4.0_f64 / 3.0);
     // One IRLS step at a time; the loop judges convergence and the
     // separation was checked above, so each step accepts both.
     let model = Glm::binomial(Link::Logit).max_iterations(1_usize).policy(
@@ -279,7 +280,7 @@ fn ungrouped_deviance(grouped: MatRef<'_, f64>, beta: &[f64], n: &[f64], s: &[f6
     let mut total = 0.0;
     for g in 0..grouped.nrows() {
         let mu = fitted_mean(grouped, g, beta);
-        total += s[g] * mu.ln() + (n[g] - s[g]) * (1.0 - mu).ln();
+        total += s[g] * math::ln(mu) + (n[g] - s[g]) * math::ln(1.0 - mu);
     }
     -2.0 * total
 }
@@ -293,7 +294,7 @@ fn fitted_mean(grouped: MatRef<'_, f64>, g: usize, beta: &[f64]) -> f64 {
     } else if eta > 30.0 {
         1.0 / f64::EPSILON
     } else {
-        eta.exp()
+        math::exp(eta)
     };
     (odds / (1.0 + odds)).clamp(f64::EPSILON, 1.0 - f64::EPSILON)
 }

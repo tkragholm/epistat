@@ -18,12 +18,13 @@ use common::{Lines, Rng, Table, Writer};
 use epistat_causal::balancing::WeightVariance;
 use epistat_causal::engine::{ResponseInput, ResponseOptions, response_weights};
 use epistat_glm::Family;
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 
 const SEED: u64 = 20_261_207;
 
 fn expit(z: f64) -> f64 {
-    1.0 / (1.0 + (-z).exp())
+    math::expit(z)
 }
 
 fn generate(n: usize) {

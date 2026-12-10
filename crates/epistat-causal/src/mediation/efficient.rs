@@ -1082,7 +1082,7 @@ pub fn mediate_efficient(
             EfficientEstimator::Tmle => {
                 let se = compensated(column.iter().map(|x| x * x)).sqrt();
                 #[expect(clippy::cast_precision_loss, reason = "a count of persons")]
-                let criterion = se / (used as f64).ln();
+                let criterion = se / math::ln(used as f64);
                 targeted(
                     &nuisance,
                     &scaled,

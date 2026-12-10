@@ -31,6 +31,7 @@
 )]
 
 use epistat_core::StandardErrors;
+use epistat_kernels::math;
 use epistat_linalg::{Mat, Side};
 use epistat_survival::absrisk::EventFree;
 use epistat_survival::absrisk::SurvType;
@@ -454,7 +455,7 @@ fn standardised_risks_match_r() {
                 // is 2 phi(z) |z| times the relative changes of its two parts.
                 let null = if ratio { 1.0 } else { 0.0 };
                 let z = (row.estimate - null) / row.se;
-                let phi = (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
+                let phi = math::exp(-0.5 * z * z) / (2.0 * std::f64::consts::PI).sqrt();
                 let b_p = 2.0 * phi * z.abs() * (b_est / (row.estimate - null).abs() + 2.0 * b_se);
                 worst.put(&format!("{name} {label} p"), (pv - row.p_value).abs(), b_p);
             }
