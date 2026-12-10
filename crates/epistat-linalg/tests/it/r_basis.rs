@@ -8,6 +8,7 @@
     reason = "the tie counts are floor(fraction * n) of small non-negative numbers"
 )]
 
+use epistat_kernels::math;
 use epistat_linalg::basis::{
     Basis, NaturalSpline, RcsScale, RestrictedCubic, basis_matrix, harrell_knots,
     natural_spline_knots,
@@ -97,14 +98,14 @@ fn restricted_cubic_values_match_hmisc() {
         let (first, last) = (case.knots[0], case.knots[k - 1]);
         let divisor = match case.norm {
             0 => 1.0,
-            1 => (last - case.knots[k - 2]).powi(3),
-            _ => (last - first).powi(2),
+            1 => math::powi(last - case.knots[k - 2], 3),
+            _ => (last - first) * (last - first),
         };
         let x_max = case.x.iter().copied().fold(f64::MIN, f64::max);
         // Three terms of size up to (x - t_1)^3 / D are added in R's direct
         // form, so R's rounding error is a few times eps times that. The
         // linear column is exact.
-        let bound = 8.0 * eps * (x_max - first).powi(3) / divisor;
+        let bound = 8.0 * eps * math::powi(x_max - first, 3) / divisor;
         for (&x, row) in case.x.iter().zip(&case.basis) {
             for (j, (&got, &want)) in basis.values(x).iter().zip(row).enumerate() {
                 let allowed = if case.inclx && j == 0 { 0.0 } else { bound };

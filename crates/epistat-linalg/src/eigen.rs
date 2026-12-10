@@ -33,6 +33,8 @@
 //! 1. Golub GH, Van Loan CF. Matrix Computations, 4th edition. Johns Hopkins
 //!    University Press 2013, section 8.5.
 
+use epistat_kernels::math;
+
 /// Eigenvalues and eigenvectors of the symmetric matrix `a` of order $k$,
 /// given as `k * k` values in row-major order. The eigenvalues are in the
 /// order of the diagonal after the rotations, not sorted. Eigenvector `i` is
@@ -79,9 +81,9 @@ pub fn symmetric_eigen_jacobi(a: &[f64], k: usize) -> (Vec<f64>, Vec<f64>) {
                     continue;
                 }
                 let theta = (a[q * k + q] - a[p * k + p]) / (2.0 * apq);
-                let t = theta.signum() / (theta.abs() + theta.hypot(1.0));
+                let t = theta.signum() / (theta.abs() + math::hypot(theta, 1.0));
                 let t = if theta == 0.0 { 1.0 } else { t };
-                let c = 1.0 / t.hypot(1.0);
+                let c = 1.0 / math::hypot(t, 1.0);
                 let s = t * c;
                 for r in 0..k {
                     let (x, y) = (a[r * k + p], a[r * k + q]);
