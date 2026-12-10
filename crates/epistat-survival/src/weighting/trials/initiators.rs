@@ -27,6 +27,7 @@ use super::{
 };
 use crate::bind::{self, Kept};
 use crate::error::{Error, Result};
+use crate::weighting::WeightSummary;
 use crate::weighting::panel::{LongPanel, binary};
 
 /// The analysis of the trials, R's `estimand_type`.
@@ -222,6 +223,32 @@ fn trial_spans(
         }
     }
     (start, end)
+}
+
+/// The summary of the weight of every row of the trials `start[k]..end[k]`:
+/// the product of the row weights after the trial's first row through the
+/// row, as the outcome model takes it.
+fn trial_weight_summary(
+    panel: &LongPanel,
+    row_weight: &[f64],
+    start: &[usize],
+    end: &[usize],
+) -> Option<WeightSummary> {
+    let mut cumulative = vec![0.0; row_weight.len()];
+    for person in panel.person_starts().windows(2) {
+        let mut product = 1.0;
+        for i in person[0]..person[1] {
+            product *= row_weight[i];
+            cumulative[i] = product;
+        }
+    }
+    WeightSummary::new(
+        start
+            .iter()
+            .zip(end)
+            .flat_map(|(&a, &b)| (a..b).map(move |r| (a, r)))
+            .map(|(a, r)| cumulative[r] / cumulative[a]),
+    )
 }
 
 /// How the times enter the outcome model: the trial period, the follow-up
@@ -434,6 +461,7 @@ impl Initiators {
             )
         };
         let q = baseline.as_ref().map_or(0, Design::ncols);
+        let weights = trial_weight_summary(&long, &row_weight, &start, &end);
         let terms = TimeTerms {
             trial: *self.get_include_trial_period(),
             follow: *self.get_include_followup_time(),
@@ -500,6 +528,7 @@ impl Initiators {
                 terms,
                 switch,
                 censoring,
+                weights,
                 population,
                 level: *self.get_level(),
                 n_rows: data.n_rows(),
@@ -527,6 +556,7 @@ pub struct InitiatorsFit {
     terms: TimeTerms,
     switch: Option<RowWeights>,
     censoring: Option<RowWeights>,
+    weights: Option<WeightSummary>,
     population: TrialStarts,
     level: Level,
     n_rows: usize,
@@ -559,6 +589,15 @@ impl InitiatorsFit {
     #[must_use]
     pub const fn censoring_weights(&self) -> Option<&RowWeights> {
         self.censoring.as_ref()
+    }
+
+    /// The summary of the weights of the rows of the trials in the outcome
+    /// model, each the product of the switch and censoring weights from the
+    /// start of its trial through the row; all 1 for intention to treat
+    /// without censoring weights.
+    #[must_use]
+    pub const fn weight_summary(&self) -> Option<&WeightSummary> {
+        self.weights.as_ref()
     }
 
     /// The number of trials, one per eligible row used.
