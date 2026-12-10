@@ -2146,10 +2146,7 @@ mod tests {
                 ..
             }))
         ));
-        let loose = Glm {
-            tolerance: 0.0,
-            ..gaussian
-        };
+        let loose = gaussian.tolerance(0.0);
         assert!(matches!(
             loose.fit5(x.as_ref(), &y, None, None, None).unwrap_err(),
             Error::Input(epistat_core::InputError::Domain {
@@ -2163,14 +2160,13 @@ mod tests {
     fn the_coefficient_rule_refuses_a_bad_tolerance_and_ends_nearer_the_maximum() {
         let (x, y) = data();
         let model = Glm::new(Family::Gamma, Link::Log);
-        let refused = Glm {
-            coefficient_tolerance: Some(-1.0),
-            ..model
-        };
+        let refused = model
+            .clone()
+            .convergence(ConvergenceRule::DevianceAndCoefficients(-1.0));
         assert!(matches!(
             refused.fit5(x.as_ref(), &y, None, None, None).unwrap_err(),
             Error::Input(epistat_core::InputError::Domain {
-                what: "coefficient_tolerance",
+                what: "coefficient tolerance",
                 ..
             })
         ));
@@ -2180,16 +2176,18 @@ mod tests {
             let beta = fit.coefficients.iter().map(|b| b.unwrap()).collect();
             (beta, fit.iterations)
         };
-        let (deviance_only, iterations) = coefficients(model);
-        let (both, more) = coefficients(Glm {
-            coefficient_tolerance: Some(1e-8),
-            ..model
-        });
-        let (tight, _) = coefficients(Glm {
-            tolerance: 1e-15,
-            coefficient_tolerance: Some(1e-14),
-            ..model
-        });
+        let (deviance_only, iterations) = coefficients(model.clone());
+        let (both, more) = coefficients(
+            model
+                .clone()
+                .convergence(ConvergenceRule::DevianceAndCoefficients(1e-8)),
+        );
+        let (tight, _) = coefficients(
+            model
+                .clone()
+                .tolerance(1e-15)
+                .convergence(ConvergenceRule::DevianceAndCoefficients(1e-14)),
+        );
         let scales = column_scales(x.as_ref(), None);
         assert!(more > iterations, "{more} against {iterations}");
         // A step below 1e-8 leaves at most about that distance when the
@@ -2208,23 +2206,31 @@ mod tests {
         let limit = deviance_only.iterations + 2;
         // A coefficient tolerance no step reaches: the deviance rule holds
         // in the last iteration, so the fit is converged at the limit.
-        let unreachable = Glm {
-            coefficient_tolerance: Some(1e-300),
-            max_iterations: limit,
-            ..model
-        };
+        let unreachable = model
+            .clone()
+            .convergence(ConvergenceRule::DevianceAndCoefficients(1e-300))
+            .max_iterations(limit);
         let fit = unreachable.fit5(x.as_ref(), &y, None, None, None).unwrap();
         assert!(fit.converged);
         assert_eq!(fit.iterations, limit);
         // Stopped before the deviance rule holds, the fit has not converged,
         // with or without the coefficient rule.
-        for coefficient_tolerance in [None, Some(1e-300)] {
-            let short = Glm {
-                coefficient_tolerance,
-                max_iterations: deviance_only.iterations - 1,
-                ..model
-            };
-            let fit = short.fit5(x.as_ref(), &y, None, None, None).unwrap();
+        for rule in [
+            ConvergenceRule::Deviance,
+            ConvergenceRule::DevianceAndCoefficients(1e-300),
+        ] {
+            let short = model
+                .clone()
+                .convergence(rule)
+                .max_iterations(deviance_only.iterations - 1);
+            assert!(matches!(
+                short.fit5(x.as_ref(), &y, None, None, None),
+                Err(Error::Refused(_))
+            ));
+            let fit = short
+                .policy(FitPolicy::strict().accept_non_convergence())
+                .fit5(x.as_ref(), &y, None, None, None)
+                .unwrap();
             assert!(!fit.converged);
             assert_eq!(fit.iterations, deviance_only.iterations - 1);
         }
@@ -2277,10 +2283,10 @@ mod tests {
             let fit = model
                 .fit5(design.as_ref(), &y, None, Some(&offset), None)
                 .unwrap();
-            let eta = model
-                .linear_predictor(&fit, design.as_ref(), Some(&offset))
+            let eta = fit
+                .linear_predictor_at(design.as_ref(), Some(&offset))
                 .unwrap();
-            let mu = model.predict(&fit, design.as_ref(), Some(&offset)).unwrap();
+            let mu = fit.mean_at(design.as_ref(), Some(&offset)).unwrap();
             let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
             assert_eq!(bits(&eta), bits(&fit.linear_predictor));
             assert_eq!(bits(&mu), bits(&fit.fitted));
@@ -2289,7 +2295,7 @@ mod tests {
             .fit5(x.as_ref(), &y, None, None, None)
             .unwrap();
         assert!(matches!(
-            Glm::new(Family::Gamma, Link::Log).predict(&fit, wide.as_ref(), None),
+            fit.mean_at(wide.as_ref(), None),
             Err(Error::Input(epistat_core::InputError::Length { .. }))
         ));
     }
@@ -2311,19 +2317,15 @@ mod tests {
         );
         let aliased = model.fit5(wide.as_ref(), &y, None, None, None).unwrap();
         assert_eq!(aliased.full_rank(), Err(Error::Aliased { column: 2 }));
-        let short = Glm {
-            max_iterations: 1,
-            ..Glm::new(Family::Gamma, Link::Log)
-        };
+        let short = Glm::new(Family::Gamma, Link::Log)
+            .max_iterations(1)
+            .policy(FitPolicy::strict().accept_non_convergence());
         let unconverged = short.fit5(x.as_ref(), &y, None, None, None).unwrap();
         assert!(!unconverged.converged);
-        assert_eq!(
+        assert!(matches!(
             unconverged.full_rank(),
-            Err(Error::NotConverged {
-                iterations: 1,
-                column: None
-            })
-        );
+            Err(Error::Refused(refusal)) if epistat_core::Classify::code(&refusal) == epistat_core::Concept::NotConverged
+        ));
     }
 
     #[test]
@@ -2340,15 +2342,11 @@ mod tests {
         weights[0] = 6.0;
         weights[1..38].fill(0.05);
         let start = [4.2, -0.6];
-        let full = Glm {
-            ridge: 1e-4,
-            max_iterations: 50,
-            ..Glm::new(Family::Binomial, Link::Logit)
-        };
-        let halved = Glm {
-            halve_rising_deviance: true,
-            ..full
-        };
+        let full = Glm::new(Family::Binomial, Link::Logit)
+            .ridge(1e-4)
+            .max_iterations(50)
+            .policy(FitPolicy::strict().accept_non_convergence());
+        let halved = full.clone().step_halving(StepHalving::Rising);
         let fit = |model: &Glm, start: &[f64]| {
             model.fit5(x.as_ref(), &y, Some(&weights), None, Some(start))
         };
@@ -2362,10 +2360,7 @@ mod tests {
         // From the unpenalised estimates a strong ridge raises the deviance, and the
         // penalised criterion still lets the steps through.
         let start: Vec<f64> = estimate.full_rank().unwrap();
-        let strong = Glm {
-            ridge: 50.0,
-            ..halved
-        };
+        let strong = halved.clone().ridge(50.0);
         let warm = fit(&strong, &start).unwrap().full_rank().unwrap();
         let cold = fit(&strong, &[4.0, 0.0]).unwrap().full_rank().unwrap();
         for (a, b) in warm.iter().zip(&cold) {
@@ -2384,15 +2379,13 @@ mod tests {
             .map(|i| if i < 3 { 400.0 } else { 1.0 } * (1.0 + (i % 5) as f64))
             .collect();
         let start = [y.iter().sum::<f64>().ln() - (n as f64).ln(), 0.0];
-        let rising = Glm {
-            max_iterations: 50,
-            halve_rising_deviance: true,
-            ..Glm::new(Family::Gamma, Link::Log)
-        };
-        let model = Glm {
-            sufficient_decrease: Some(0.1),
-            ..rising
-        };
+        let rising = Glm::new(Family::Gamma, Link::Log)
+            .max_iterations(50)
+            .step_halving(StepHalving::Rising)
+            .policy(FitPolicy::strict().accept_non_convergence());
+        let model = rising
+            .clone()
+            .step_halving(StepHalving::SufficientDecrease(0.1));
         let fit = |model: &Glm| model.fit5(x.as_ref(), &y, None, None, Some(&start));
         assert!(!fit(&rising).is_ok_and(|fit| fit.converged));
         let estimate = fit(&model).unwrap();
@@ -2401,10 +2394,9 @@ mod tests {
         assert!((estimate.linear_predictor[0] - 800.0_f64.ln()).abs() < 1e-4);
 
         for share in [0.0, 0.5, f64::NAN] {
-            let bad = Glm {
-                sufficient_decrease: Some(share),
-                ..model
-            };
+            let bad = model
+                .clone()
+                .step_halving(StepHalving::SufficientDecrease(share));
             assert!(matches!(fit(&bad).unwrap_err(), Error::Input(_)));
         }
     }

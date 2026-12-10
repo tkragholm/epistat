@@ -376,12 +376,11 @@ mod tests {
             .terms(&terms)
             .build()
             .unwrap();
-        let glm = Glm {
-            tolerance: 1e-12,
-            max_iterations: 100,
-            ..Glm::new(Family::Binomial, Link::Logit)
-        };
-        let select = |d: &GlmData<'_>| Ok(step(&glm, d, &Step::default())?.into());
+        let glm = Glm::new(Family::Binomial, Link::Logit)
+            .tolerance(1e-12)
+            .max_iterations(100);
+        let spec = Step::new(glm);
+        let select = |d: &GlmData<'_>| Ok(step(&spec, d)?.into());
         let result = selection_over(&data, reference.counts.len(), "x1", select, |r| {
             reference.counts[r].clone()
         })

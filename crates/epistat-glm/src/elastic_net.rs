@@ -1525,7 +1525,7 @@ mod tests {
         let (x, y) = data(50);
         let enet = ElasticNet {
             tolerance: 1e-24,
-            ..ElasticNet::with_controls(Family::Gaussian, 0.0, 0.5)
+            ..ElasticNet::new(Family::Gaussian, 0.0, 0.5)
         };
         let fit = enet.fit6(x.as_ref(), &y, None, None, None, None).unwrap();
         let glm = crate::Glm::new(Family::Gaussian, crate::Link::Identity)
@@ -1546,7 +1546,7 @@ mod tests {
         let enet = ElasticNet {
             tolerance: 1e-26,
             scaling: ResponseScaling::None,
-            ..ElasticNet::with_controls(Family::Gaussian, lambda, 0.0)
+            ..ElasticNet::new(Family::Gaussian, lambda, 0.0)
         };
         let factors = [0.0, 1.0, 1.0];
         let fit = enet
@@ -1581,7 +1581,7 @@ mod tests {
                 tolerance: 1e-24,
                 penalty_factor: Some(factors.to_vec()),
                 penalty_scaling,
-                ..ElasticNet::with_controls(Family::Gaussian, 0.05, 0.5)
+                ..ElasticNet::new(Family::Gaussian, 0.05, 0.5)
             }
             .fit6(x.as_ref(), &y, None, None, None, None)
             .unwrap()
@@ -1618,7 +1618,7 @@ mod tests {
     fn a_large_lasso_penalty_zeroes_the_penalised_columns() {
         let (x, y) = data(50);
         let factors = [0.0, 1.0, 1.0];
-        let fit = ElasticNet::with_controls(Family::Gaussian, 100.0, 1.0)
+        let fit = ElasticNet::new(Family::Gaussian, 100.0, 1.0)
             .fit6(x.as_ref(), &y, None, None, Some(&factors), None)
             .unwrap();
         assert_eq!(fit.coefficients[1].to_bits(), 0.0_f64.to_bits());
@@ -1631,9 +1631,10 @@ mod tests {
     fn a_pass_limit_is_reported() {
         let (x, y) = data(50);
         let enet = ElasticNet {
-            max_passes: 1,
+            max_passes_per_step: 1,
+            policy: FitPolicy::strict().accept_non_convergence(),
             tolerance: 1e-30,
-            ..ElasticNet::with_controls(Family::Gaussian, 0.1, 0.5)
+            ..ElasticNet::new(Family::Gaussian, 0.1, 0.5)
         };
         let fit = enet.fit6(x.as_ref(), &y, None, None, None, None).unwrap();
         assert!(!fit.converged);
@@ -1643,7 +1644,7 @@ mod tests {
     #[test]
     fn a_warm_start_at_the_solution_takes_one_pass() {
         let (x, y) = data(50);
-        let enet = ElasticNet::with_controls(Family::Gaussian, 0.05, 0.5);
+        let enet = ElasticNet::new(Family::Gaussian, 0.05, 0.5);
         let cold = enet.fit6(x.as_ref(), &y, None, None, None, None).unwrap();
         let warm = enet
             .fit6(x.as_ref(), &y, None, None, None, Some(&cold.coefficients))
@@ -1663,7 +1664,7 @@ mod tests {
             .collect();
         let enet = ElasticNet {
             tolerance: 1e-18,
-            ..ElasticNet::with_controls(Family::Binomial, 0.0, 0.5)
+            ..ElasticNet::new(Family::Binomial, 0.0, 0.5)
         };
         let fit = enet.fit6(x.as_ref(), &y, None, None, None, None).unwrap();
         let glm = crate::Glm::new(Family::Binomial, crate::Link::Logit)
@@ -1684,7 +1685,7 @@ mod tests {
         }
         let enet = ElasticNet {
             tolerance: 1e-24,
-            ..ElasticNet::with_controls(Family::Gaussian, 0.05, 0.5)
+            ..ElasticNet::new(Family::Gaussian, 0.05, 0.5)
         };
         let weighted = enet
             .fit6(x.as_ref(), &y, Some(&weights), None, None, None)
@@ -1800,7 +1801,7 @@ mod tests {
                                 } else {
                                     ResponseScaling::None
                                 },
-                                ..ElasticNet::with_controls(family, lambda, alpha)
+                                ..ElasticNet::new(family, lambda, alpha)
                             };
                             let weights = (variant % 2 == 1).then_some(c.weights.as_slice());
                             let offset = (variant >= 2).then_some(c.offset.as_slice());
@@ -1858,7 +1859,7 @@ mod tests {
     #[test]
     fn a_fit_repeats_to_the_bit() {
         let (x, y) = data(60);
-        let enet = ElasticNet::with_controls(Family::Gaussian, 0.05, 0.3);
+        let enet = ElasticNet::new(Family::Gaussian, 0.05, 0.3);
         let a = enet.fit6(x.as_ref(), &y, None, None, None, None).unwrap();
         let b = enet.fit6(x.as_ref(), &y, None, None, None, None).unwrap();
         let bits = |f: &ElasticNetFit| -> Vec<u64> {
@@ -1870,14 +1871,14 @@ mod tests {
     #[test]
     fn invalid_input_is_an_error() {
         let (x, y) = data(20);
-        let ok = ElasticNet::with_controls(Family::Gaussian, 0.1, 0.5);
+        let ok = ElasticNet::new(Family::Gaussian, 0.1, 0.5);
         let run = |enet: &ElasticNet, y: &[f64], w: Option<&[f64]>, f: Option<&[f64]>| {
             enet.fit6(x.as_ref(), y, w, None, f, None).unwrap_err()
         };
         let domain = |error: Error, name: &str| matches!(error, Error::Input(InputError::Domain { what, .. }) if what == name);
         assert!(matches!(
             run(
-                &ElasticNet::with_controls(Family::Poisson, 0.1, 0.5),
+                &ElasticNet::new(Family::Poisson, 0.1, 0.5),
                 &y,
                 None,
                 None
@@ -1886,7 +1887,7 @@ mod tests {
         ));
         assert!(domain(
             run(
-                &ElasticNet::with_controls(Family::Gaussian, -1.0, 0.5),
+                &ElasticNet::new(Family::Gaussian, -1.0, 0.5),
                 &y,
                 None,
                 None
@@ -1895,12 +1896,12 @@ mod tests {
         ));
         assert!(domain(
             run(
-                &ElasticNet::with_controls(Family::Gaussian, 1.0, 1.5),
+                &ElasticNet::new(Family::Gaussian, 1.0, 1.5),
                 &y,
                 None,
                 None
             ),
-            "alpha"
+            "mixing"
         ));
         assert!(matches!(
             run(&ok, &y[..5], None, None),
@@ -1926,7 +1927,7 @@ mod tests {
         ));
         assert!(matches!(
             run(
-                &ElasticNet::with_controls(Family::Binomial, 0.1, 0.5),
+                &ElasticNet::new(Family::Binomial, 0.1, 0.5),
                 &y,
                 None,
                 None

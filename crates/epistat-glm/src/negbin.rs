@@ -940,14 +940,14 @@ mod tests {
         let y: Vec<f64> = (0..60).map(|i| f64::from(3 + (i % 2))).collect();
         let x = epistat_linalg::Mat::from_fn(60, 1, |_, _| 1.0);
         let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
-        let fit = NegBin::new().fit(&data).unwrap();
+        let fit = NegBin::new().fit_data(&data).unwrap();
         assert!(fit.poisson_limit);
         assert!(fit.theta.is_none());
         let fit = NegBin {
             theta_rule: ThetaRule::RParity,
             ..NegBin::new()
         }
-        .fit(&data)
+        .fit_data(&data)
         .unwrap();
         assert!(fit.poisson_limit);
     }
@@ -960,17 +960,17 @@ mod tests {
                 link: Link::Logit,
                 ..NegBin::new()
             }
-            .fit(&GlmData::builder(x.as_ref(), &[1.0; 3]).build().unwrap())
+            .fit_data(&GlmData::builder(x.as_ref(), &[1.0; 3]).build().unwrap())
             .unwrap_err(),
-            Error::Unsupported { .. }
+            FitError::Failed(Error::Unsupported { .. })
         ));
         assert!(matches!(
-            NegBin::new().fit(
+            NegBin::new().fit_data(
                 &GlmData::builder(x.as_ref(), &[1.0, -1.0, 2.0])
                     .build()
                     .unwrap()
             ),
-            Err(Error::Response { .. })
+            Err(FitError::Failed(Error::Response { .. }))
         ));
     }
 }

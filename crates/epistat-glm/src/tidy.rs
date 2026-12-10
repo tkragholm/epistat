@@ -769,7 +769,18 @@ impl core::fmt::Display for ElasticNetFit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Glm, from_columns};
+    use crate::Glm;
+    use epistat_core::covariance::Vcov;
+    use epistat_core::{Table, Weights};
+    use epistat_linalg::Mat;
+
+    /// The design of a column of ones and the columns `columns`.
+    fn from_columns(columns: &[&[f64]]) -> Mat<f64> {
+        let n = columns[0].len();
+        Mat::from_fn(n, columns.len() + 1, |i, j| {
+            if j == 0 { 1.0 } else { columns[j - 1][i] }
+        })
+    }
 
     const X: [f64; 8] = [30.0, 41.0, 52.0, 38.0, 60.0, 45.0, 33.0, 58.0];
     const W: [f64; 8] = [1.0, 2.0, 1.0, 1.0, 2.0, 1.0, 3.0, 1.0];
@@ -778,7 +789,7 @@ mod tests {
     /// `logLik`, `AIC` and `BIC` of R 4.5's `glm(y ~ x, family, weights = w)`.
     #[test]
     fn the_likelihood_summaries_are_those_of_r() {
-        let x = from_columns(&[&X], true).unwrap();
+        let x = from_columns(&[&X]);
         let cases: [(Family, [f64; 8], [f64; 3]); 3] = [
             (
                 Family::Binomial,
@@ -814,9 +825,9 @@ mod tests {
                 .build()
                 .unwrap();
             let fit = Glm::new(family, family.canonical_link())
-                .fit(&data)
+                .fit_data(&data)
                 .unwrap();
-            let glance = fit.glance_with(&data).unwrap();
+            let glance = fit.glance_with_data(&data).unwrap();
             for (got, want) in [
                 (glance.log_likelihood, ll),
                 (glance.aic, aic),
@@ -833,47 +844,68 @@ mod tests {
 
     #[test]
     fn data_other_than_the_fit_are_refused() {
-        let x = from_columns(&[&X], true).unwrap();
+        let x = from_columns(&[&X]);
         let y = [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 6.0];
         let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
-        let fit = Glm::new(Family::Poisson, Link::Log).fit(&data).unwrap();
-        assert!(fit.sandwich(&data, None, SandwichType::Unadjusted).is_ok());
+        let fit = Glm::new(Family::Poisson, Link::Log).fit_data(&data).unwrap();
+        assert!(fit.sandwich_data(&data, None, SandwichType::Unadjusted).is_ok());
         let mut other_y = y;
         other_y[2] = 4.0;
         let other = GlmData::builder(x.as_ref(), &other_y).build().unwrap();
         assert_eq!(
-            fit.sandwich(&other, None, SandwichType::Unadjusted),
+            fit.sandwich_data(&other, None, SandwichType::Unadjusted),
             Err(Error::OtherData)
         );
         let mut other_x = x.clone();
         other_x[(3, 1)] = 39.0;
         let other = GlmData::builder(other_x.as_ref(), &y).build().unwrap();
-        assert_eq!(fit.glance_with(&other).err(), Some(Error::OtherData));
+        assert_eq!(fit.glance_with_data(&other).err(), Some(Error::OtherData));
     }
 
+    /// The table door forms the sandwich of the engine view of the same rows,
+    /// at the fit and on request.
     #[test]
-    #[expect(deprecated, reason = "the free function stays until its removal")]
-    fn the_sandwich_is_that_of_the_free_function() {
-        let x = from_columns(&[&X], true).unwrap();
+    fn the_sandwich_of_a_table_fit_is_that_of_the_view() {
+        let x = from_columns(&[&X]);
         let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
         let data = GlmData::builder(x.as_ref(), &y)
             .weights(epistat_core::CaseWeights::new(&W).unwrap())
             .build()
             .unwrap();
         let model = Glm::new(Family::Binomial, Link::Logit);
-        let fit = model.fit(&data).unwrap();
+        let fit = model.fit_data(&data).unwrap();
+        let table = Table::builder()
+            .col("y", &y)
+            .col("x1", &X)
+            .col("w", &W)
+            .build()
+            .unwrap();
+        let spec = model.outcome("y").terms("x1").weights(Weights::prior("w"));
         for kind in [
             SandwichType::Unadjusted,
             SandwichType::Hc1,
             SandwichType::Hc3,
         ] {
+            let expected = fit.sandwich_data(&data, None, kind).unwrap();
+            let robust = spec
+                .clone()
+                .vcov(Vcov::Robust)
+                .sandwich(kind)
+                .fit(&table)
+                .unwrap();
+            assert_eq!(robust.robust_covariance(), Some(&expected));
+            let plain = spec.clone().fit(&table).unwrap();
+            assert_eq!(plain.robust_covariance(), None);
             assert_eq!(
-                fit.sandwich(&data, None, kind).unwrap(),
-                crate::robust_covariance(&model, &fit, x.as_ref(), &y, None, kind).unwrap()
+                plain.sandwich(&table, Vcov::Robust).unwrap(),
+                fit.sandwich_data(&data, None, SandwichType::ClusterCount)
+                    .unwrap()
             );
+            let asked = spec.clone().sandwich(kind).fit(&table).unwrap();
+            assert_eq!(asked.sandwich(&table, Vcov::Robust).unwrap(), expected);
         }
         let table = fit
-            .robust_coefficients(&data, None, SandwichType::Unadjusted, Level::P95)
+            .robust_coefficients_data(&data, None, SandwichType::Unadjusted, Level::P95)
             .unwrap();
         assert_eq!(table.names().collect::<Vec<_>>(), ["x0", "x1"]);
         assert_eq!(fit.position("x1"), Some(1));
@@ -883,11 +915,10 @@ mod tests {
     /// A frequency-weighted fit is the fit of the expanded rows.
     #[test]
     fn frequency_weights_fit_the_expanded_rows() {
-        let x = from_columns(&[&X], true).unwrap();
+        let x = from_columns(&[&X]);
         let y = [1.2, 2.3, 3.1, 2.2, 5.4, 4.1, 1.9, 6.3];
         let expanded: Vec<usize> = (0..8).flat_map(|i| vec![i; COUNTS[i]]).collect();
-        let xe =
-            from_columns(&[&expanded.iter().map(|&i| X[i]).collect::<Vec<_>>()], true).unwrap();
+        let xe = from_columns(&[&expanded.iter().map(|&i| X[i]).collect::<Vec<_>>()]);
         for family in [Family::Gaussian, Family::Gamma, Family::Poisson] {
             let yy: Vec<f64> = if family == Family::Poisson {
                 y.iter().map(|v: &f64| v.round()).collect()
@@ -901,13 +932,19 @@ mod tests {
                 .unwrap();
             let long = GlmData::builder(xe.as_ref(), &yye).build().unwrap();
             let model = Glm::new(family, family.canonical_link());
-            let (a, b) = (model.fit(&data).unwrap(), model.fit(&long).unwrap());
+            let (a, b) = (
+                model.fit_data(&data).unwrap(),
+                model.fit_data(&long).unwrap(),
+            );
             assert_eq!(a.residual_df, b.residual_df);
             let close = |u: f64, v: f64| (u - v).abs() <= 1e-9 * v.abs().max(1.0);
             for (u, v) in a.standard_errors().iter().zip(b.standard_errors()) {
                 assert!(close(u.unwrap(), v.unwrap()), "{family:?} {u:?} {v:?}");
             }
-            let (ga, gb) = (a.glance_with(&data).unwrap(), b.glance_with(&long).unwrap());
+            let (ga, gb) = (
+                a.glance_with_data(&data).unwrap(),
+                b.glance_with_data(&long).unwrap(),
+            );
             assert_eq!(ga.log_likelihood.is_some(), gb.log_likelihood.is_some());
             if let (Some(u), Some(v)) = (ga.bic, gb.bic) {
                 assert!(close(u, v), "{family:?} {u} {v}");
@@ -917,7 +954,7 @@ mod tests {
 
     #[test]
     fn sampling_weights_have_only_the_sandwich() {
-        let x = from_columns(&[&X], true).unwrap();
+        let x = from_columns(&[&X]);
         let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0];
         let sampled = GlmData::builder(x.as_ref(), &y)
             .weights(epistat_core::CaseWeights::sampling(&W).unwrap())
@@ -928,42 +965,46 @@ mod tests {
             .build()
             .unwrap();
         let model = Glm::new(Family::Binomial, Link::Logit);
-        let (s, p) = (model.fit(&sampled).unwrap(), model.fit(&prior).unwrap());
+        let (s, p) = (
+            model.fit_data(&sampled).unwrap(),
+            model.fit_data(&prior).unwrap(),
+        );
         assert_eq!(s.coefficients, p.coefficients);
         assert!(s.standard_errors().iter().all(Option::is_none));
         assert_eq!(s.default_variance(), VarianceKind::Robust);
         assert!(matches!(s.tidy(), Err(Error::Unsupported { .. })));
         assert_eq!(
-            s.sandwich(&sampled, None, SandwichType::Unadjusted)
+            s.sandwich_data(&sampled, None, SandwichType::Unadjusted)
                 .unwrap(),
-            p.sandwich(&prior, None, SandwichType::Unadjusted).unwrap()
+            p.sandwich_data(&prior, None, SandwichType::Unadjusted)
+                .unwrap()
         );
-        assert_eq!(s.glance_with(&sampled).unwrap().log_likelihood, None);
+        assert_eq!(s.glance_with_data(&sampled).unwrap().log_likelihood, None);
         assert!(matches!(
-            crate::NegBin::new().fit(&sampled),
-            Err(Error::Unsupported { .. })
+            crate::NegBin::new().fit_data(&sampled),
+            Err(epistat_core::FitError::Failed(Error::Unsupported { .. }))
         ));
     }
 
     #[test]
     fn every_fit_gives_a_table() {
         use crate::{Correlation, Gee, GeeData, Multinom, MultinomData, NegBin};
-        let x = from_columns(&[&X], true).unwrap();
+        let x = from_columns(&[&X]);
         let counts = [0.0, 1.0, 3.0, 2.0, 5.0, 4.0, 1.0, 6.0];
         let data = GlmData::builder(x.as_ref(), &counts)
             .names(&["(Intercept)", "age"])
             .build()
             .unwrap();
-        let nb = NegBin::new().fit(&data).unwrap();
+        let nb = NegBin::new().fit_data(&data).unwrap();
         assert!(nb.tidy().unwrap().get("age").is_some());
-        assert!(nb.glance().aic.is_some());
+        assert!(epistat_core::Fitted::glance(&nb).aic.is_some());
         let clusters = [0, 0, 1, 1, 2, 2, 3, 3];
         let gee_data = GeeData::builder(x.as_ref(), &counts, &clusters)
             .names(&["(Intercept)", "age"])
             .build()
             .unwrap();
         let gee = Gee::new(Family::Poisson, Link::Log, Correlation::Exchangeable)
-            .fit(&gee_data)
+            .fit_data(&gee_data)
             .unwrap();
         let table = gee.tidy().unwrap();
         assert_eq!(table.effect(), EffectScale::LogRateRatio);
@@ -973,7 +1014,7 @@ mod tests {
         );
         let classes = [0, 1, 2, 2, 0, 1, 1, 0];
         let m = Multinom::default()
-            .fit(
+            .fit_data(
                 &MultinomData::builder(x.as_ref(), &classes, 3)
                     .build()
                     .unwrap(),
@@ -987,10 +1028,10 @@ mod tests {
 
     #[test]
     fn estimated_dispersion_refers_to_t() {
-        let x = from_columns(&[&X], true).unwrap();
+        let x = from_columns(&[&X]);
         let y = [1.2, 2.3, 3.1, 2.2, 5.4, 4.1, 1.9, 6.3];
         let data = GlmData::builder(x.as_ref(), &y).build().unwrap();
-        let fit = Glm::new(Family::Gamma, Link::Log).fit(&data).unwrap();
+        let fit = Glm::new(Family::Gamma, Link::Log).fit_data(&data).unwrap();
         let table = fit.tidy().unwrap();
         assert_eq!(table.df(), Some(6.0));
         assert_eq!(

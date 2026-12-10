@@ -923,7 +923,7 @@ mod tests {
 
     use super::*;
     use crate::absorb::Singletons;
-    use crate::feols::{Feols, GDf, KFixef, Ssc, FeolsVcov};
+    use crate::feols::{Feols, FeolsData, FeolsVcov, GDf, KFixef, Ssc};
     use crate::fit::Glm;
 
     /// Rows in `firms` firms of five, a covariate correlated with the firm,
@@ -939,7 +939,7 @@ mod tests {
 
     fn cohort(firms: usize, clusters: usize, nested: bool, weighted: bool) -> Cohort {
         let n = firms * 5;
-        let mut stream = Stream::seeded(20_261_206);
+        let mut stream = Stream::seeded(Seed(20_261_206));
         let firm: Vec<u32> = (0..n).map(|i| u32::try_from(i / 5).unwrap()).collect();
         let effect: Vec<f64> = (0..firms).map(|_| stream.normal()).collect();
         let cluster: Vec<u32> = (0..n)
@@ -977,7 +977,7 @@ mod tests {
     /// The CRV1 statistic of coefficient 0 of a refit by `Feols`, with the
     /// factor of the module: $k$ is the covariates.
     fn feols_statistic(c: &Cohort, fe: &FixedEffects, y: &[f64], centre: f64) -> (f64, f64) {
-        let fit = Feols::default().fit(c.x.as_ref(), y, fe).unwrap();
+        let fit = feols(c.x.as_ref(), y, fe);
         let ssc = Ssc {
             k_fixef: KFixef::None,
             g_df: GDf::Conventional,
@@ -987,8 +987,15 @@ mod tests {
             .vcov(fe, FeolsVcov::Cluster(&[&c.cluster]), ssc)
             .unwrap()
             .matrix;
-        let b = fit.coefficients[0].unwrap();
+        let b = fit.estimates()[0].unwrap();
         (b, (b - centre) / v.get(0, 0).unwrap().sqrt())
+    }
+
+    /// The `Feols` fit of `y` on `x` with the fixed effects `fe`.
+    fn feols(x: MatRef<'_, f64>, y: &[f64], fe: &FixedEffects) -> FeolsFit {
+        Feols::default()
+            .fit_data(&FeolsData::builder(x, y, fe).build().unwrap())
+            .unwrap()
     }
 
     fn close(a: f64, b: f64, tolerance: f64) -> bool {
@@ -999,7 +1006,7 @@ mod tests {
     fn check_feols(nested: bool, weighted: bool, impose_null: bool, weights: WildWeights) {
         let c = cohort(24, 12, nested, weighted);
         let fe = FixedEffects::new(&[&c.firm], c.weights.as_deref(), Singletons::Keep).unwrap();
-        let fit = Feols::default().fit(c.x.as_ref(), &c.y, &fe).unwrap();
+        let fit = feols(c.x.as_ref(), &c.y, &fe);
         let value = 0.1;
         let options = WildBootstrap {
             weights,
@@ -1010,13 +1017,13 @@ mod tests {
         let test = fit
             .wild_bootstrap(&fe, &c.cluster, &null, &options)
             .unwrap();
-        assert!(!test.enumerated);
+        assert!(!test.is_enumerated());
         let (estimate, statistic) = feols_statistic(&c, &fe, &c.y, value);
-        assert!(close(test.estimate, estimate, 1e-12));
+        assert!(close(test.estimate(), estimate, 1e-12));
         assert!(
-            close(test.statistic, statistic, 1e-9),
-            "{} {statistic}",
-            test.statistic
+            close(test.test().statistic().unwrap(), statistic, 1e-9),
+            "{:?} {statistic}",
+            test.test().statistic()
         );
         // The data the replicates start from: the fit under the null, or
         // the unrestricted fit.
@@ -1025,7 +1032,7 @@ mod tests {
                 .map(|i| c.y[i] - value * c.x[(i, 0)])
                 .collect();
             let rest = Mat::from_fn(c.y.len(), 1, |i, _| c.x[(i, 1)]);
-            let restricted = Feols::default().fit(rest.as_ref(), &shifted, &fe).unwrap();
+            let restricted = feols(rest.as_ref(), &shifted, &fe);
             restricted
                 .residuals_by_row()
                 .iter()
@@ -1037,7 +1044,7 @@ mod tests {
         let centre = if impose_null { value } else { estimate };
         let (codes, count) = FeolsFit::clusters_of(&fe, &c.cluster);
         let mut v = vec![0.0; count];
-        for (b, &fast) in test.statistics.iter().enumerate() {
+        for (b, &fast) in test.statistics().iter().enumerate() {
             draw(weights, false, Seed(5), b, &mut v);
             let star: Vec<f64> = (0..c.y.len())
                 .map(|i| c.y[i] - residuals[i] + v[codes[i] as usize] * residuals[i])
@@ -1118,7 +1125,7 @@ mod tests {
             .build()
             .unwrap();
         let fit = Glm::new(Family::Gaussian, Link::Identity)
-            .fit(&data)
+            .fit_data(&data)
             .unwrap();
         let a = [0.0, 1.0, 1.0];
         let null = Hypothesis::Combination {
@@ -1127,11 +1134,11 @@ mod tests {
         };
         let options = WildBootstrap::new(Bootstrap::new(64, Seed(3)));
         let test = fit
-            .wild_bootstrap(&data, &c.cluster, &null, &options)
+            .wild_bootstrap_data(&data, &c.cluster, &null, &options)
             .unwrap();
-        assert!(test.enumerated && test.statistics.len() == 64);
+        assert!(test.is_enumerated() && test.statistics().len() == 64);
         let observed = ols_statistic(x.as_ref(), &c.y, Some(w), &c.cluster, &a, 0.05);
-        assert!(close(test.statistic, observed, 1e-10));
+        assert!(close(test.test().statistic().unwrap(), observed, 1e-10));
         // The fit under the null: β~ = β^ - q (a'β^ - r)/(a'q).
         let beta: Vec<f64> = fit.coefficients.iter().map(|b| b.unwrap()).collect();
         let k = 3;
@@ -1150,7 +1157,7 @@ mod tests {
         let (codes, _) = first_seen(c.cluster.iter().copied());
         let mut v = vec![0.0; 6];
         let mut extreme = 0;
-        for (b, &fast) in test.statistics.iter().enumerate() {
+        for (b, &fast) in test.statistics().iter().enumerate() {
             draw(WildWeights::Rademacher, true, Seed(3), b, &mut v);
             let star: Vec<f64> = (0..n)
                 .map(|i| {
@@ -1165,16 +1172,16 @@ mod tests {
             );
             extreme += usize::from(slow.abs() >= observed.abs() * (1.0 - 1e-9));
         }
-        assert_eq!(test.p_value, extreme as f64 / 64.0);
+        assert_eq!(test.test().p_value(), Some(extreme as f64 / 64.0));
         // The pattern of ones gives the data back.
-        assert!(close(test.statistics[63], observed, 1e-9));
+        assert!(close(test.statistics()[63], observed, 1e-9));
     }
 
     #[test]
     fn interval_limits_are_where_the_test_turns() {
         let c = cohort(20, 10, true, false);
         let fe = FixedEffects::new(&[&c.firm], None, Singletons::Keep).unwrap();
-        let fit = Feols::default().fit(c.x.as_ref(), &c.y, &fe).unwrap();
+        let fit = feols(c.x.as_ref(), &c.y, &fe);
         for tails in [Tails::Symmetric, Tails::Equal] {
             for impose_null in [true, false] {
                 let options = WildBootstrap {
@@ -1188,11 +1195,15 @@ mod tests {
                         .unwrap()
                 };
                 let test = at(0.0);
-                let (lower, upper) = (test.interval.lower.unwrap(), test.interval.upper.unwrap());
-                assert!(lower < test.estimate && test.estimate < upper);
-                let gap = 1e-9 * test.std_error;
-                assert!(at(lower).p_value > 0.05 && at(lower - gap).p_value <= 0.05);
-                assert!(at(upper).p_value > 0.05 && at(upper + gap).p_value <= 0.05);
+                let (lower, upper) = (
+                    test.interval().lower.unwrap(),
+                    test.interval().upper.unwrap(),
+                );
+                assert!(lower < test.estimate() && test.estimate() < upper);
+                let gap = 1e-9 * test.std_error();
+                let p = |value: f64| at(value).test().p_value().unwrap();
+                assert!(p(lower) > 0.05 && p(lower - gap) <= 0.05);
+                assert!(p(upper) > 0.05 && p(upper + gap) <= 0.05);
             }
         }
     }
@@ -1201,7 +1212,7 @@ mod tests {
     fn refuses_what_it_cannot_test() {
         let c = cohort(6, 3, true, false);
         let fe = FixedEffects::new(&[&c.firm], None, Singletons::Keep).unwrap();
-        let fit = Feols::default().fit(c.x.as_ref(), &c.y, &fe).unwrap();
+        let fit = feols(c.x.as_ref(), &c.y, &fe);
         let options = WildBootstrap::new(Bootstrap::new(99, Seed(1)));
         let one = vec![0; c.y.len()];
         let null = Hypothesis::Coefficient {
@@ -1231,17 +1242,19 @@ mod tests {
         let data = GlmData::builder(c.x.as_ref(), &c.y).build().unwrap();
         let poisson_y: Vec<f64> = c.y.iter().map(|v| v.abs().round()).collect();
         let counts = GlmData::builder(c.x.as_ref(), &poisson_y).build().unwrap();
-        let poisson = Glm::new(Family::Poisson, Link::Log).fit(&counts).unwrap();
+        let poisson = Glm::new(Family::Poisson, Link::Log)
+            .fit_data(&counts)
+            .unwrap();
         assert!(matches!(
-            poisson.wild_bootstrap(&counts, &c.cluster, &null, &options),
+            poisson.wild_bootstrap_data(&counts, &c.cluster, &null, &options),
             Err(Error::Unsupported { .. })
         ));
         let gaussian = Glm::new(Family::Gaussian, Link::Identity)
-            .fit(&data)
+            .fit_data(&data)
             .unwrap();
         assert!(
             gaussian
-                .wild_bootstrap(&data, &c.cluster, &null, &options)
+                .wild_bootstrap_data(&data, &c.cluster, &null, &options)
                 .is_ok()
         );
     }

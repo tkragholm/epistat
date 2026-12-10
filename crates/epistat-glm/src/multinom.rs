@@ -948,7 +948,7 @@ mod tests {
         let y: Vec<usize> = (0..n).map(|_| rng.below(3)).collect();
         epistat_testkit::assert_same_on_pools(&[1, 2, 4, 12], || {
             let data = MultinomData::builder(x.as_ref(), &y, 3).build().unwrap();
-            let fit = Multinom::default().fit(&data).unwrap();
+            let fit = Multinom::default().fit_data(&data).unwrap();
             fit.coefficients
                 .into_iter()
                 .chain(fit.probabilities)

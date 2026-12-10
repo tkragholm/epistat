@@ -380,51 +380,59 @@ mod tests {
     }
 
     #[test]
-    fn codes_are_distinct_and_kinds_follow_the_variant() {
+    fn each_variant_has_its_concept_and_origin() {
         let own = [
-            Error::Response {
-                row: 0,
-                value: -1.0,
-            },
-            Error::Invalid("codes"),
-            Error::DuplicateWave {
-                cluster: 1,
-                wave: 2,
-            },
-            Error::Intercept { column: 0 },
-            Error::NotIntercept { column: 0 },
-            Error::OtherData,
-            Error::EmptyClass { class: 1 },
-            Error::ConstantResponse,
-            Error::Unsupported { what: "a link" },
-            Error::NoValidStart,
-            Error::StepHalving,
-            Error::NotConverged {
-                iterations: 25,
-                column: None,
-            },
-            Error::Aliased { column: 2 },
-            Error::Singular,
-            Error::Separation { columns: vec![1] },
-            Error::NotPositiveDefinite,
-            Error::CorrelationRange(1.5),
-            Error::Undefined("the dispersion"),
+            (
+                Error::Response {
+                    row: 0,
+                    value: -1.0,
+                },
+                Concept::Domain,
+            ),
+            (Error::Invalid("codes"), Concept::Domain),
+            (
+                Error::DuplicateWave {
+                    cluster: 1,
+                    wave: 2,
+                },
+                Concept::Duplicate,
+            ),
+            (Error::Intercept { column: 0 }, Concept::Singular),
+            (Error::NotIntercept { column: 0 }, Concept::Domain),
+            (Error::OtherData, Concept::Domain),
+            (Error::EmptyClass { class: 1 }, Concept::Empty),
+            (Error::ConstantResponse, Concept::Undefined),
+            (
+                Error::Unsupported { what: "a link" },
+                Concept::UnsupportedOption,
+            ),
+            (Error::NoValidStart, Concept::Numerical),
+            (Error::StepHalving, Concept::Numerical),
+            (
+                Error::NotConverged {
+                    iterations: 25,
+                    column: None,
+                },
+                Concept::NotConverged,
+            ),
+            (Error::Aliased { column: 2 }, Concept::Singular),
+            (Error::Singular, Concept::Singular),
+            (Error::NotPositiveDefinite, Concept::Numerical),
+            (Error::CorrelationRange(1.5), Concept::Numerical),
+            (Error::Undefined("the dispersion"), Concept::Undefined),
         ];
-        epistat_testkit::assert_codes_unique("glm", &own);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
-        for error in &own[..8] {
-            assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
-        }
-        assert_eq!(own[8].kind(), ErrorKind::Unsupported);
-        for error in &own[9..] {
-            assert_eq!(error.kind(), ErrorKind::Numerical, "{error:?}");
+        for (error, concept) in &own {
+            assert_eq!(error.code(), *concept, "{error:?}");
+            assert_eq!(error.origin(), ORIGIN, "{error:?}");
         }
         let wrapped = Error::from(InputError::Empty { what: "y" });
-        assert_eq!(wrapped.code(), "input.empty");
-        assert_eq!(
-            Error::Solve(epistat_linalg::Error::Singular).code(),
-            "linalg.singular"
-        );
+        assert_eq!(wrapped.code(), Concept::Empty);
+        let solve = Error::Solve(epistat_linalg::Error::Singular);
+        assert_eq!(solve.code(), Concept::Singular);
+        assert_eq!(solve.origin(), "epistat-linalg");
+        let separated = separation_refusal(FitPolicy::strict(), vec!["x".into()]);
+        assert_eq!(separated.code(), Concept::Separation);
+        assert_eq!(separated.origin(), ORIGIN);
     }
 
     #[test]

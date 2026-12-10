@@ -677,12 +677,31 @@ impl Layout {
 mod tests {
     use epistat_core::{Bootstrap, Seed};
     use epistat_inference::Clusters;
-    use epistat_stats::sum::decimal::FixedPoint;
 
-    use super::{Centre, Within};
+    use super::{Centre, Within, WithinData, WithinFit};
+    use crate::Error;
 
-    fn model(centre: Centre) -> Within {
-        Within::new(centre, FixedPoint::new(6).unwrap())
+    /// The model with six decimals and the fit of the parts given.
+    struct Model(Within);
+
+    fn model(centre: Centre) -> Model {
+        Model(Within::new(centre, 6))
+    }
+
+    impl Model {
+        fn fit(
+            &self,
+            y: &[f64],
+            columns: &[&[f64]],
+            weights: &[f64],
+            clusters: &Clusters,
+            bootstrap: Bootstrap,
+        ) -> Result<WithinFit, Error> {
+            let data = WithinData::builder(y, columns, clusters)
+                .weights(weights)
+                .build()?;
+            self.0.clone().bootstrap(bootstrap).fit_data(&data)
+        }
     }
 
     #[test]
@@ -695,7 +714,7 @@ mod tests {
         let fit = model(Centre::Groups)
             .fit(&y, &[&x], &[1.0; 4], &clusters, Bootstrap::new(0, Seed(1)))
             .unwrap();
-        assert_eq!(fit.coefficients[0].point(), Some(0.25));
+        assert_eq!(fit.estimates()[0].point(), Some(0.25));
     }
 
     #[test]
@@ -710,7 +729,7 @@ mod tests {
             .fit(&y, &[&x], &w, &clusters, Bootstrap::new(0, Seed(1)))
             .unwrap();
         let expected = 0.75 / (0.75 + 0.5);
-        assert!((fit.coefficients[0].point().unwrap() - expected).abs() < 1e-12);
+        assert!((fit.estimates()[0].point().unwrap() - expected).abs() < 1e-12);
     }
 
     #[test]
@@ -728,9 +747,9 @@ mod tests {
                 Bootstrap::new(5, Seed(3)),
             )
             .unwrap();
-        assert!(fit.coefficients[0].point().is_some());
-        assert_eq!(fit.coefficients[1].point(), None);
-        assert_eq!(fit.coefficients[1].draws().len(), 5);
+        assert!(fit.estimates()[0].point().is_some());
+        assert_eq!(fit.estimates()[1].point(), None);
+        assert_eq!(fit.estimates()[1].draws().len(), 5);
         // Pooled, the same regressor varies and is kept.
         let pooled = model(Centre::Sample)
             .fit(
@@ -741,7 +760,7 @@ mod tests {
                 Bootstrap::new(0, Seed(3)),
             )
             .unwrap();
-        assert!(pooled.coefficients[1].point().is_some());
+        assert!(pooled.estimates()[1].point().is_some());
     }
 
     #[test]
@@ -759,7 +778,7 @@ mod tests {
                 Bootstrap::new(0, Seed(1)),
             )
             .unwrap();
-        assert!(fit.coefficients.iter().all(|c| c.point().is_none()));
+        assert!(fit.estimates().iter().all(|c| c.point().is_none()));
     }
 
     #[test]
@@ -781,7 +800,7 @@ mod tests {
             .unwrap()
             .install(run);
         assert_eq!(one, run());
-        assert_eq!(one.coefficients[0].defined().count(), 40);
+        assert_eq!(one.estimates()[0].defined().count(), 40);
     }
 
     #[test]
