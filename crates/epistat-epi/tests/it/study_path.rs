@@ -13,6 +13,7 @@
 
 use epistat_core::CaseWeights;
 use epistat_epi::{decomposition, standardisation};
+use epistat_kernels::math;
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 /// A fingerprint that hashes NaN and `None` alike, so a value that becomes
@@ -63,7 +64,7 @@ fn slice() -> Slice {
         let cost = if zero {
             0.0
         } else {
-            (8.0 + stream.uniform(-1.5, 2.5)).exp()
+            math::exp(8.0 + stream.uniform(-1.5, 2.5))
         };
         slice.cost.push(cost);
         slice

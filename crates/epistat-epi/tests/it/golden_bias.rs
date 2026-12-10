@@ -12,6 +12,7 @@ use epistat_epi::bias::{
     probabilistic_confounding, probabilistic_misclass, probabilistic_missed_exposure,
     probabilistic_selection,
 };
+use epistat_kernels::math;
 use epistat_testkit::Fingerprint;
 
 const T: Counts2x2 = Counts2x2 {
@@ -104,7 +105,7 @@ fn probabilistic_results_are_unchanged() {
         },
     });
     let association = Dist::LogNormal {
-        mu: 2f64.ln(),
+        mu: math::ln(2f64),
         sigma: 0.2,
     };
     for measure in [

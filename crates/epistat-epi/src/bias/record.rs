@@ -34,6 +34,7 @@
 //!    Epidemiol. 2005;34(6):1370-6.
 
 use crate::Error;
+use epistat_kernels::math;
 use epistat_rng::Stream;
 
 use super::{
@@ -164,11 +165,11 @@ where
                 .then_some((estimate, standard_error))
         })();
         draws.push_parameters(&parameters);
-        draws.systematic.push(fitted.map(|(e, _)| e.exp()));
+        draws.systematic.push(fitted.map(|(e, _)| math::exp(e)));
         if opts.random_error {
             draws.total.push(fitted.map(|(e, s)| {
                 let z = stream.normal();
-                (e - z * s).exp()
+                math::exp(e - z * s)
             }));
         }
     }
@@ -213,7 +214,7 @@ mod tests {
         let [a, b, c, d] = t;
         let rr = (a / (a + c)) / (b / (b + d));
         let se = (1.0 / a - 1.0 / (a + c) + 1.0 / b - 1.0 / (b + d)).sqrt();
-        rr.is_finite().then(|| (rr.ln(), se))
+        rr.is_finite().then(|| (math::ln(rr), se))
     }
 
     #[test]
@@ -292,7 +293,7 @@ mod tests {
             .systematic
             .iter()
             .flatten()
-            .map(|v| v.ln())
+            .map(|&v| math::ln(v))
             .collect();
         let n = logs.len() as f64;
         let mean = logs.iter().sum::<f64>() / n;
@@ -300,7 +301,7 @@ mod tests {
         let allowed = 4.0 * (std::f64::consts::PI / 2.0).sqrt() * sd / n.sqrt();
         let adjusted = r.adjusted.unwrap();
         assert!(
-            (adjusted.estimate.ln() - corrected.ln()).abs() < allowed,
+            (math::ln(adjusted.estimate) - math::ln(corrected)).abs() < allowed,
             "{} {corrected}",
             adjusted.estimate
         );

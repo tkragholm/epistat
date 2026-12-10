@@ -131,6 +131,7 @@ use std::fmt;
 
 use epistat_core::role::Role;
 use epistat_core::{CodeOrder, Estimate, InputError, Level, Scale, Table, check};
+use epistat_kernels::math;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::sum::{self, compensated};
 use epistat_stats::{wald, wald_from_log};
@@ -247,7 +248,7 @@ const fn no_pooled(what: &'static str) -> Error {
 /// The Wald estimate of a ratio from the variance of its log: the interval
 /// and p-value of [`wald_from_log`], with the ratio itself as the point.
 fn ratio_result(ratio: f64, variance: f64, level: Level, used: usize) -> Pooled {
-    let log = wald_from_log(ratio.ln(), Some(variance.sqrt()), level);
+    let log = wald_from_log(math::ln(ratio), Some(variance.sqrt()), level);
     Pooled {
         estimate: Estimate::point(ratio)
             .with_se(log.se)
@@ -663,7 +664,7 @@ fn informative(strata: &[PersonTime2]) -> Vec<(f64, f64, f64)> {
             (
                 s.exposed_events,
                 s.exposed_events + s.unexposed_events,
-                s.exposed_time.ln() - s.unexposed_time.ln(),
+                math::ln(s.exposed_time) - math::ln(s.unexposed_time),
             )
         })
         .collect()
@@ -712,7 +713,7 @@ pub fn rate_ratio_breslow_day(
     if !(psi > 0.0 && psi.is_finite()) {
         return Err(undefined("the test", "the pooled rate ratio is 0"));
     }
-    let ln_psi = psi.ln();
+    let ln_psi = math::ln(psi);
     let terms: Vec<(f64, f64)> = informative(strata)
         .into_iter()
         .map(|(x1, n, offset)| {
@@ -797,15 +798,15 @@ pub fn rate_ratio_homogeneity(strata: &[PersonTime2]) -> Result<RateHomogeneity,
             let x0 = n - x1;
             let mut l = 0.0;
             if x1 > 0.0 {
-                l += x1 * p.ln();
+                l += x1 * math::ln(p);
             }
             if x0 > 0.0 {
-                l += x0 * q.ln();
+                l += x0 * math::ln(q);
             }
             l
         }))
     };
-    let mut beta = psi.ln();
+    let mut beta = math::ln(psi);
     let mut current = log_likelihood(beta);
     let mut iterations = 0;
     while iterations < 100 {
@@ -838,17 +839,17 @@ pub fn rate_ratio_homogeneity(strata: &[PersonTime2]) -> Result<RateHomogeneity,
         let x0 = n - x1;
         let mut d = 0.0;
         if x1 > 0.0 {
-            d += x1 * (x1 / (n * p)).ln();
+            d += x1 * math::ln(x1 / (n * p));
         }
         if x0 > 0.0 {
-            d += x0 * (x0 / (n * q)).ln();
+            d += x0 * math::ln(x0 / (n * q));
         }
         deviance.push(2.0 * d);
         let e = x1 - n * p;
         pearson.push(e * e / (n * p * q));
     }
     Ok(RateHomogeneity {
-        ratio: beta.exp(),
+        ratio: math::exp(beta),
         likelihood_ratio: chi_square_test(total(deviance.into_iter()).max(0.0), df),
         pearson: chi_square_test(total(pearson.into_iter()), df),
         iterations,

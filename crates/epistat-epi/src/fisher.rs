@@ -72,6 +72,7 @@
 use core::fmt;
 
 use epistat_core::{InputError, Interval, Level, Table, Test};
+use epistat_kernels::math;
 use epistat_stats::dist::Hypergeometric;
 pub use epistat_stats::ttest::Alternative;
 
@@ -295,7 +296,9 @@ fn fisher_test(table: &Counts2x2, options: &Fisher) -> Result<FisherTest, Error>
     let null = if central_one {
         central.clone()
     } else {
-        central.with_log_odds_ratio(psi0.ln()).map_err(from_stats)?
+        central
+            .with_log_odds_ratio(math::ln(psi0))
+            .map_err(from_stats)?
     };
     let p_value = match options.alternative {
         Alternative::Less if central_one => urn.cdf(x),
@@ -320,8 +323,8 @@ fn fisher_test(table: &Counts2x2, options: &Fisher) -> Result<FisherTest, Error>
     .clamp(0.0, 1.0);
     let conditional = Conditional::new(central.tilted().clone(), x);
     let alpha = options.level.alpha_value();
-    let lower = |alpha| conditional.lower(alpha).map(f64::exp);
-    let upper = |alpha| conditional.upper(alpha).map(f64::exp);
+    let lower = |alpha| conditional.lower(alpha).map(math::exp);
+    let upper = |alpha| conditional.upper(alpha).map(math::exp);
     let (lower, upper) = match options.alternative {
         Alternative::TwoSided => (lower(alpha / 2.0), upper(alpha / 2.0)),
         Alternative::Less => (Ok(0.0), upper(alpha)),
@@ -330,7 +333,7 @@ fn fisher_test(table: &Counts2x2, options: &Fisher) -> Result<FisherTest, Error>
     let estimate = conditional.estimate().map_err(|_| NO_ROOT)?;
     Ok(FisherTest {
         test: Test::exact(Some(x), Some(p_value)),
-        odds_ratio: estimate.map(f64::exp),
+        odds_ratio: estimate.map(math::exp),
         interval: Interval::new(
             Some(lower.map_err(|_| NO_ROOT)?),
             Some(upper.map_err(|_| NO_ROOT)?),

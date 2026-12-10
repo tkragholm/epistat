@@ -12,6 +12,7 @@
 use epistat_core::Level;
 use epistat_epi::Counts2x2;
 use epistat_epi::fisher::{Alternative, Fisher};
+use epistat_kernels::math;
 use epistat_stats::dist::Hypergeometric;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -149,10 +150,10 @@ fn fisher_test_matches_r() {
         match (two.odds_ratio(), t.estimate) {
             (Some(got), Some(want)) => {
                 let mean = |theta: f64| at(theta).mean();
-                let tol = theta_tolerance(slope(&mean, want.ln()), urn.support().1);
-                worst_theta = worst_theta.max((got.ln() - want.ln()).abs() / tol);
+                let tol = theta_tolerance(slope(&mean, math::ln(want)), urn.support().1);
+                worst_theta = worst_theta.max((math::ln(got) - math::ln(want)).abs() / tol);
                 assert!(
-                    (got.ln() - want.ln()).abs() <= tol,
+                    (math::ln(got) - math::ln(want)).abs() <= tol,
                     "estimate {tag}: {got} {want}"
                 );
                 assert!(r_close(got, t.r_estimate.value()), "R estimate {tag}");
@@ -210,10 +211,10 @@ fn fisher_test_matches_r() {
                 if want == 0.0 || want == f64::INFINITY {
                     assert_eq!(got, want, "{tag}");
                 } else {
-                    let tol = theta_tolerance(slope(tail, want.ln()), 1.0);
-                    worst_theta = worst_theta.max((got.ln() - want.ln()).abs() / tol);
+                    let tol = theta_tolerance(slope(tail, math::ln(want)), 1.0);
+                    worst_theta = worst_theta.max((math::ln(got) - math::ln(want)).abs() / tol);
                     assert!(
-                        (got.ln() - want.ln()).abs() <= tol,
+                        (math::ln(got) - math::ln(want)).abs() <= tol,
                         "limit {tag}: {got} {want}"
                     );
                 }

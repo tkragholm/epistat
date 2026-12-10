@@ -115,6 +115,7 @@ use crate::exact::poisson_two_sided;
 use crate::limits::interval;
 use epistat_core::role::Role;
 use epistat_core::{Estimate, Level, Per, Scale, Table, Test, TimeUnit, check};
+use epistat_kernels::math;
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 use epistat_stats::dist::normal;
 use epistat_stats::dist::poisson::{self, Method};
@@ -264,8 +265,11 @@ pub fn sir(events: ObservedExpected, level: Level, method: SirInterval) -> Resul
                 (None, None)
             } else {
                 let half = normal::two_sided_z(level) / observed.sqrt();
-                let centre = ratio.ln();
-                (Some((centre - half).exp()), Some((centre + half).exp()))
+                let centre = math::ln(ratio);
+                (
+                    Some(math::exp(centre - half)),
+                    Some(math::exp(centre + half)),
+                )
             }
         }
         SirInterval::Profile => {
@@ -295,7 +299,7 @@ fn profile_limit(o: f64, c: f64, upper: bool) -> f64 {
     if o == 0.0 {
         return if upper { c / 2.0 } else { 0.0 };
     }
-    let f = |mu: f64| 2.0 * (o * (o / mu).ln() - o + mu) - c;
+    let f = |mu: f64| 2.0 * (o * math::ln(o / mu) - o + mu) - c;
     let slope = |mu: f64| 2.0 * (1.0 - o / mu);
     let (mut lo, mut hi) = if upper {
         let mut hi = o + c.sqrt() * o.sqrt() + c;
@@ -380,7 +384,11 @@ pub fn sir_homogeneity(strata: SirStrata<'_>) -> Result<Test, Error> {
     let statistic = 2.0
         * compensated(observed.iter().zip(expected).map(|(&o, &e)| {
             let fitted = e * pooled;
-            let log_part = if o > 0.0 { o * (o / fitted).ln() } else { 0.0 };
+            let log_part = if o > 0.0 {
+                o * math::ln(o / fitted)
+            } else {
+                0.0
+            };
             log_part - (o - fitted)
         }));
     Ok(chi_square(statistic.max(0.0), observed.len() - 1))
@@ -415,7 +423,7 @@ pub fn sir_trend(strata: SirStrata<'_>, score: &[f64]) -> Result<Test, Error> {
     let weight_sum = compensated(expected.iter().copied());
     let centre = compensated(expected.iter().zip(score).map(|(&e, &s)| e * s)) / weight_sum;
     let x: Vec<f64> = score.iter().map(|&s| s - centre).collect();
-    let a0 = (total_o / total_e).ln();
+    let a0 = math::ln(total_o / total_e);
     let loglik = |a: f64, b: f64| {
         compensated(
             observed
@@ -424,7 +432,7 @@ pub fn sir_trend(strata: SirStrata<'_>, score: &[f64]) -> Result<Test, Error> {
                 .zip(&x)
                 .map(|((&o, &e), &xi)| {
                     let eta = a + b * xi;
-                    o * eta - e * eta.exp()
+                    o * eta - e * math::exp(eta)
                 }),
         )
     };
@@ -434,7 +442,7 @@ pub fn sir_trend(strata: SirStrata<'_>, score: &[f64]) -> Result<Test, Error> {
     for _ in 0..200 {
         let (mut s0, mut s1, mut s2, mut ua, mut ub) = (0.0, 0.0, 0.0, 0.0, 0.0);
         for ((&o, &e), &xi) in observed.iter().zip(expected).zip(&x) {
-            let mu = e * (a + b * xi).exp();
+            let mu = e * math::exp(a + b * xi);
             s0 += mu;
             s1 += mu * xi;
             s2 += mu * xi * xi;
@@ -484,7 +492,7 @@ pub fn sir_trend(strata: SirStrata<'_>, score: &[f64]) -> Result<Test, Error> {
                 .zip(&x)
                 .map(|((&o, &e), &xi)| {
                     let eta = a + b * xi;
-                    o * (eta - a0) - (e * eta.exp() - e * null_fit)
+                    o * (eta - a0) - (e * math::exp(eta) - e * null_fit)
                 }),
         );
     Ok(chi_square(statistic.max(0.0), 1))
@@ -548,7 +556,7 @@ mod tests {
             for t in [r.lower().unwrap(), r.upper().unwrap()] {
                 let mu = e * t;
                 if mu > 0.0 {
-                    let dev = 2.0 * (o * (o / mu).ln() - o + mu);
+                    let dev = 2.0 * (o * math::ln(o / mu) - o + mu);
                     let dev = if o == 0.0 { 2.0 * mu } else { dev };
                     assert!((dev - c).abs() < 1e-10, "{o} {e} {dev}");
                 }

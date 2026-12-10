@@ -27,6 +27,8 @@
 //! 1. Higham NJ. Accuracy and Stability of Numerical Algorithms. 2nd ed.
 //!    Philadelphia: SIAM; 2002. Chapter 4.
 
+use epistat_kernels::math;
+
 /// The exponent of a zero coefficient: so far below any other that a term
 /// with it is dropped, and so far above `i64::MIN` that sums of two do not
 /// overflow.
@@ -86,7 +88,7 @@ impl Polynomial {
             } else {
                 let power = (l / core::f64::consts::LN_2).floor();
                 c.push(split(
-                    (l - power * core::f64::consts::LN_2).exp(),
+                    math::exp(l - power * core::f64::consts::LN_2),
                     #[expect(
                         clippy::cast_possible_truncation,
                         reason = "a whole number far inside the i64 range for any finite weight"
@@ -115,7 +117,7 @@ impl Polynomial {
                 } else {
                     #[expect(clippy::cast_precision_loss, reason = "an exponent far below 2^53")]
                     let e = e as f64;
-                    m.ln() + e * core::f64::consts::LN_2
+                    math::ln(m) + e * core::f64::consts::LN_2
                 }
             })
             .collect()
@@ -238,12 +240,12 @@ mod tests {
     use super::*;
 
     fn values(p: &Polynomial) -> Vec<f64> {
-        p.ln_coefficients().iter().map(|l| l.exp()).collect()
+        p.ln_coefficients().iter().map(|&l| math::exp(l)).collect()
     }
 
     #[test]
     fn products_and_powers_of_small_polynomials() {
-        let p = Polynomial::from_logs(&[0.0, 3f64.ln(), f64::NEG_INFINITY, 2f64.ln()]);
+        let p = Polynomial::from_logs(&[0.0, math::ln(3f64), f64::NEG_INFINITY, math::ln(2f64)]);
         let (q, n) = p.times(&p);
         assert_eq!(n, 4);
         let want = [1.0, 6.0, 9.0, 4.0, 12.0, 0.0, 4.0];
@@ -256,7 +258,7 @@ mod tests {
             assert!((a - b).abs() <= 1e-14 * b);
         }
         // (2 + 3 x)^5 by its binomial expansion and by squaring.
-        let two = Polynomial::from_logs(&[2f64.ln(), 3f64.ln()]);
+        let two = Polynomial::from_logs(&[math::ln(2f64), math::ln(3f64)]);
         let (squared, _) = two.power(5);
         let expanded = two.binomial_power(5);
         for (a, b) in values(&expanded).iter().zip(values(&squared)) {
@@ -269,20 +271,20 @@ mod tests {
     fn coefficients_far_beyond_the_range_of_a_double_keep_their_precision() {
         // (1 + 1e-300 x)^10 has coefficients C(10, j) 1e-300j, down to
         // 1e-3000, and (1e300 + x)^10 up to 1e3000.
-        let small = Polynomial::from_logs(&[0.0, -300.0 * 10f64.ln()]).binomial_power(10);
+        let small = Polynomial::from_logs(&[0.0, -300.0 * math::ln(10f64)]).binomial_power(10);
         let ln = small.ln_coefficients();
         let choose = [
             1.0, 10.0, 45.0, 120.0, 210.0, 252.0, 210.0, 120.0, 45.0, 10.0, 1.0,
         ];
         for (j, (&l, c)) in ln.iter().zip(choose).enumerate() {
             #[expect(clippy::cast_precision_loss, reason = "a small index")]
-            let want = f64::ln(c) - 300.0 * j as f64 * 10f64.ln();
+            let want = math::ln(c) - 300.0 * j as f64 * math::ln(10f64);
             assert!(
                 (l - want).abs() <= 1e-12 * want.abs().max(1.0),
                 "{j} {l} {want}"
             );
         }
-        let (squared, _) = Polynomial::from_logs(&[0.0, -300.0 * 10f64.ln()]).power(10);
+        let (squared, _) = Polynomial::from_logs(&[0.0, -300.0 * math::ln(10f64)]).power(10);
         for (a, b) in squared.ln_coefficients().iter().zip(&ln) {
             assert!((a - b).abs() <= 1e-12 * b.abs().max(1.0));
         }

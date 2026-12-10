@@ -8,6 +8,8 @@
 //! and `crude` (the crude risk difference and risk ratio of the records of
 //! `mh_or` without their strata, set against `prop.test(correct = FALSE)`).
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -46,7 +48,7 @@ fn generate_mhr(n: usize) {
     let mut out = Writer::create(&common::data_path("mhr", n), "x1,t1,x0,t0");
     for _ in 0..n {
         let (t1, t0) = (10.0 + 100.0 * rng.uniform(), 10.0 + 100.0 * rng.uniform());
-        let rate = 0.02 * (0.5 * rng.normal()).exp();
+        let rate = 0.02 * math::exp(0.5 * rng.normal());
         out.row(&[rng.poisson(t1 * rate * 1.5), t1, rng.poisson(t0 * rate), t0]);
     }
 }

@@ -164,6 +164,7 @@ use std::fmt;
 use crate::exact::binomial_two_sided;
 use crate::limits::interval;
 use epistat_core::{Estimate, Interval, Level, Per, Scale, Table, TimeUnit, check};
+use epistat_kernels::math;
 use epistat_stats::dist::normal;
 use epistat_stats::dist::poisson::{self, Method};
 use epistat_stats::dist::{beta, chi_square, f};
@@ -511,7 +512,7 @@ pub fn standardised_ratio(
                 return Ok(Estimate::point(0.0).with_scale(Scale::Log));
             }
             let w = wald(
-                estimate.ln(),
+                math::ln(estimate),
                 (v1 / (r1 * r1) + v0 / (r0 * r0)).sqrt(),
                 level,
                 Scale::Log,
@@ -600,7 +601,7 @@ fn wald(estimate: f64, se: f64, level: Level, scale: Scale) -> Estimate {
     let (lower, upper) = (estimate - z * se, estimate + z * se);
     let p = normal::two_sided_p(estimate / se);
     let (estimate, lower, upper) = match scale {
-        Scale::Log => (estimate.exp(), lower.exp(), upper.exp()),
+        Scale::Log => (math::exp(estimate), math::exp(lower), math::exp(upper)),
         _ => (estimate, lower, upper),
     };
     Estimate::new(
@@ -635,7 +636,7 @@ pub fn rate_ratio(table: &PersonTime2, level: Level) -> Result<Estimate, Error> 
     if e1 == 0.0 {
         return Ok(Estimate::point(0.0).with_scale(Scale::Log));
     }
-    let log_ratio = (e1 / t1).ln() - (e0 / t0).ln();
+    let log_ratio = math::ln(e1 / t1) - math::ln(e0 / t0);
     Ok(wald(
         log_ratio,
         (1.0 / e1 + 1.0 / e0).sqrt(),

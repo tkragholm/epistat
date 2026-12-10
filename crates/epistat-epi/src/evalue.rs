@@ -108,6 +108,7 @@
 
 use crate::Error;
 use epistat_core::{Estimate, Interval, Level, Scale};
+use epistat_kernels::math;
 use std::fmt::{Display, Formatter};
 
 /// What is wrong with an E-value input.
@@ -453,7 +454,7 @@ pub fn hazard_ratio_to_rr(hazard_ratio: f64, outcome: Outcome) -> Result<f64, Er
 /// [`crate::Error`] for a difference that is not finite.
 pub fn mean_difference_to_rr(difference: f64) -> Result<f64, Error> {
     if difference.is_finite() {
-        Ok((0.91 * difference).exp())
+        Ok(math::exp(0.91 * difference))
     } else {
         Err(EValueError::NotFinite { what: "difference" }.into())
     }
@@ -508,8 +509,8 @@ fn difference_evalues(
         }
         Some(se) if se < 0.0 => return Err(EValueError::NegativeStandardError.into()),
         Some(se) => (
-            Some((0.91 * estimate - 1.78 * se).exp()),
-            Some((0.91 * estimate + 1.78 * se).exp()),
+            Some(math::exp(0.91 * estimate - 1.78 * se)),
+            Some(math::exp(0.91 * estimate + 1.78 * se)),
         ),
     };
     ratio_evalues(rr, lower, upper, true_rr)
@@ -859,7 +860,7 @@ fn first_crossing(from: f64, to: f64, crossed: impl Fn(f64) -> bool) -> f64 {
     let mut k = 1.0_f64;
     let mut high = to;
     loop {
-        let x = from * (k * STEP).exp();
+        let x = from * math::exp(k * STEP);
         if x >= to {
             break;
         }

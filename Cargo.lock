@@ -657,6 +657,7 @@ version = "0.5.0"
 dependencies = [
  "epistat-core",
  "epistat-inference",
+ "epistat-kernels",
  "epistat-linalg",
  "epistat-optim",
  "epistat-rng",

@@ -14,6 +14,7 @@ use epistat_epi::Counts2x2;
 use epistat_epi::engine::ExactData;
 use epistat_epi::exact_logistic::{EstimateKind, ExactFit, ExactLogistic};
 use epistat_epi::fisher::Fisher;
+use epistat_kernels::math;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -165,10 +166,10 @@ fn tilt(values: &[f64], null: &[f64], beta: f64) -> Vec<f64> {
     let l: Vec<f64> = values
         .iter()
         .zip(null)
-        .map(|(u, p)| p.ln() + beta * u)
+        .map(|(u, &p)| math::ln(p) + beta * u)
         .collect();
     let top = l.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let e: Vec<f64> = l.iter().map(|v| (v - top).exp()).collect();
+    let e: Vec<f64> = l.iter().map(|v| math::exp(v - top)).collect();
     let total: f64 = e.iter().sum();
     e.iter().map(|v| v / total).collect()
 }
@@ -390,12 +391,12 @@ fn one_binary_term_is_fishers_test() {
             reference.fisher.upper,
         ),
     ] {
-        assert!((got - own.ln()).abs() < 1e-9, "{got} {own}");
+        assert!((got - math::ln(own)).abs() < 1e-9, "{got} {own}");
         let tol = f64::EPSILON.powf(0.25);
         if r <= 1.0 {
-            assert!((got.exp() - r).abs() <= tol, "{got} {r}");
+            assert!((math::exp(got) - r).abs() <= tol, "{got} {r}");
         } else {
-            assert!((1.0 / got.exp() - 1.0 / r).abs() <= tol, "{got} {r}");
+            assert!((1.0 / math::exp(got) - 1.0 / r).abs() <= tol, "{got} {r}");
         }
     }
 }
@@ -550,15 +551,15 @@ fn stata_manual_examples() {
                 7
             }
         };
-        close(e.estimate.exp(), or, decimals(or));
+        close(math::exp(e.estimate), or, decimals(or));
         close(term.probability().statistic().unwrap(), prob, 4);
         close(term.probability().p_value().unwrap(), p, 4);
         match lower {
-            Some(l) => close(i.lower.unwrap().exp(), l, decimals(l)),
+            Some(l) => close(math::exp(i.lower.unwrap()), l, decimals(l)),
             None => assert_eq!(i.lower, Some(f64::NEG_INFINITY)),
         }
         match upper {
-            Some(u) => close(i.upper.unwrap().exp(), u, decimals(u)),
+            Some(u) => close(math::exp(i.upper.unwrap()), u, decimals(u)),
             None => assert_eq!(i.upper, Some(f64::INFINITY)),
         }
     }

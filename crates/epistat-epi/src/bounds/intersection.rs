@@ -145,6 +145,7 @@
 //!    bounds in Stata. Stata J. 2015;15(1):21-44.
 
 use epistat_core::{InputError, Interval, Level, Matrix, Seed, check};
+use epistat_kernels::math;
 use epistat_linalg::eigen::symmetric_eigen_jacobi;
 use epistat_rng::Stream;
 
@@ -845,7 +846,7 @@ impl Problem {
             draws,
             functions: k,
         };
-        let gamma = 1.0 - 0.1 / n.ln();
+        let gamma = 1.0 - 0.1 / math::ln(n);
         let ps = [0.5, confidence, f64::midpoint(1.0, confidence)];
         let flipped: Vec<f64> = self.upper.iter().map(|v| -v).collect();
         let adaptive = options.selection == FunctionSelection::Adaptive;

@@ -141,6 +141,7 @@
 //!    1997. Section 3.4.1, exercise 22 (binomial variates by beta splitting).
 
 use crate::Error;
+use epistat_kernels::math;
 use epistat_rng::Stream;
 use rayon::prelude::*;
 
@@ -921,7 +922,7 @@ impl Dist {
                 Some(epistat_stats::logistic::expit(x))
             }
             Self::Beta { alpha, beta } => finite(beta::quantile(u, alpha, beta)),
-            Self::LogNormal { mu, sigma } => Some((mu + sigma * normal::quantile(u)).exp()),
+            Self::LogNormal { mu, sigma } => Some(math::exp(mu + sigma * normal::quantile(u))),
         }
     }
 
@@ -1450,8 +1451,8 @@ fn rd_standard_error(t: &Counts2x2) -> f64 {
 /// `se` of the log risk ratio, the log odds ratio and the risk difference.
 fn shifted(m: &Measures, z: f64, se: [f64; 3]) -> Measures {
     Measures {
-        risk_ratio: (m.risk_ratio.ln() - z * se[0]).exp(),
-        odds_ratio: (m.odds_ratio.ln() - z * se[1]).exp(),
+        risk_ratio: math::exp(math::ln(m.risk_ratio) - z * se[0]),
+        odds_ratio: math::exp(math::ln(m.odds_ratio) - z * se[1]),
         risk_difference: m.risk_difference - z * se[2],
     }
 }
@@ -1781,8 +1782,8 @@ fn finish_single(draws: Draws<f64>, level: Level) -> Result<AdjustedResult, Erro
 /// standard error: on the log scale for the ratios.
 fn shift_measure(measure: ConfoundingMeasure, value: f64, z: f64, se: [f64; 3]) -> f64 {
     match measure {
-        ConfoundingMeasure::RiskRatio => (value.ln() - z * se[0]).exp(),
-        ConfoundingMeasure::OddsRatio => (value.ln() - z * se[1]).exp(),
+        ConfoundingMeasure::RiskRatio => math::exp(math::ln(value) - z * se[0]),
+        ConfoundingMeasure::OddsRatio => math::exp(math::ln(value) - z * se[1]),
         ConfoundingMeasure::RiskDifference => value - z * se[2],
     }
 }
@@ -3007,7 +3008,7 @@ mod tests {
             },
         ));
         let association = Dist::LogNormal {
-            mu: 2f64.ln(),
+            mu: math::ln(2f64),
             sigma: 0.2,
         };
         let single = probabilistic_confounding(

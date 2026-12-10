@@ -148,6 +148,8 @@
 //! 6. Hirji KF. Exact Analysis of Discrete Data. Boca Raton: Chapman and
 //!    Hall/CRC; 2006.
 
+use epistat_kernels::math;
+
 pub(crate) mod data;
 mod extended;
 mod network;
@@ -785,7 +787,7 @@ const fn no_root(_: NoRoot) -> Error {
 /// The probabilities of the points with log weights `ln_weights`.
 fn normalise(ln_weights: &[f64]) -> Vec<f64> {
     let top = ln_weights.iter().fold(f64::NEG_INFINITY, |a, &b| a.max(b));
-    let mut p: Vec<f64> = ln_weights.iter().map(|l| (l - top).exp()).collect();
+    let mut p: Vec<f64> = ln_weights.iter().map(|l| math::exp(l - top)).collect();
     let total: f64 = p.iter().sum();
     for v in &mut p {
         *v /= total;

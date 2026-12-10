@@ -15,6 +15,7 @@ use epistat_epi::bias::{
     adjust_confounding, correct_exposure, correct_exposure_predictive, correct_outcome,
     correct_selection, probabilistic_confounding, probabilistic_misclass, probabilistic_selection,
 };
+use epistat_kernels::math;
 use epistat_testkit::{Fingerprint, assert_same_on_threads, load_json};
 use serde::Deserialize;
 
@@ -437,7 +438,7 @@ fn probabilistic_confounding_agrees_with_a_direct_simulation() {
         },
     });
     let association = Dist::LogNormal {
-        mu: 2.0_f64.ln(),
+        mu: math::ln(2.0_f64),
         sigma: 0.25,
     };
     let results: Vec<Estimate> = (0..r.k)

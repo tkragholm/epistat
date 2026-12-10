@@ -39,6 +39,8 @@
 //! 1. Lash TL, Fox MP, Fink AK. Applying Quantitative Bias Analysis to
 //!    Epidemiologic Data. New York: Springer; 2009.
 
+use epistat_kernels::math;
+
 use crate::Error;
 
 use crate::tables::PersonTime2;
@@ -219,7 +221,7 @@ pub fn probabilistic_misclass_rates(
         let total = opts.random_error.then(|| {
             corrected.map(|irr| {
                 let z = stream.normal();
-                (irr.ln() - z * standard_error).exp()
+                math::exp(math::ln(irr) - z * standard_error)
             })
         });
         (parameters, corrected, total)

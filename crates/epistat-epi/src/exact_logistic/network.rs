@@ -11,6 +11,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
+use epistat_kernels::math;
 use epistat_stats::dist::binomial;
 
 use super::extended::Polynomial;
@@ -111,7 +112,7 @@ fn reach(n: u64, x: i64) -> Option<(i64, i64)> {
 /// $\log(e^a + e^b)$ without overflow.
 fn ln_add(a: f64, b: f64) -> f64 {
     let (hi, lo) = if a >= b { (a, b) } else { (b, a) };
-    hi + (lo - hi).exp().ln_1p()
+    hi + math::log1p_exp(lo - hi)
 }
 
 /// The states shifted by each of `shifts`, those that pass `allowed`,
@@ -769,7 +770,11 @@ mod tests {
             .collect();
         let total: f64 = counts.iter().sum();
         let top = joint.ln_weights.iter().copied().fold(f64::MIN, f64::max);
-        let weights: Vec<f64> = joint.ln_weights.iter().map(|l| (l - top).exp()).collect();
+        let weights: Vec<f64> = joint
+            .ln_weights
+            .iter()
+            .map(|l| math::exp(l - top))
+            .collect();
         let sum: f64 = weights.iter().sum();
         for (w, c) in weights.iter().zip(&counts) {
             assert!((w / sum - c / total).abs() < 1e-14);
@@ -808,7 +813,7 @@ mod tests {
         assert_eq!(shifted.observed[0], base.observed[0] + 8);
         let probabilities = |j: &Joint| {
             let top = j.ln_weights.iter().copied().fold(f64::MIN, f64::max);
-            let w: Vec<f64> = j.ln_weights.iter().map(|l| (l - top).exp()).collect();
+            let w: Vec<f64> = j.ln_weights.iter().map(|l| math::exp(l - top)).collect();
             let total: f64 = w.iter().sum();
             w.iter().map(|v| v / total).collect::<Vec<f64>>()
         };
@@ -861,8 +866,11 @@ mod tests {
     /// `ln` of the probabilities of a support from `ln` of its weights.
     fn normalised(ln_weights: &[f64]) -> Vec<f64> {
         let top = ln_weights.iter().copied().fold(f64::MIN, f64::max);
-        let total: f64 = ln_weights.iter().map(|l| (l - top).exp()).sum();
-        ln_weights.iter().map(|l| l - top - total.ln()).collect()
+        let total: f64 = ln_weights.iter().map(|l| math::exp(l - top)).sum();
+        ln_weights
+            .iter()
+            .map(|l| l - top - math::ln(total))
+            .collect()
     }
 
     /// The collapsed path in extended-range arithmetic against the exact
@@ -918,7 +926,7 @@ mod tests {
         let reference = normalised(
             &exact
                 .values()
-                .map(|&c| (c as f64).ln())
+                .map(|&c| math::ln(c as f64))
                 .collect::<Vec<f64>>(),
         );
         let (got, log_scale) = (
@@ -986,7 +994,7 @@ mod tests {
 
     #[test]
     fn ln_add_adds() {
-        assert!((ln_add(0.0, 0.0) - 2f64.ln()).abs() < 1e-15);
+        assert!((ln_add(0.0, 0.0) - math::ln(2f64)).abs() < 1e-15);
         assert_eq!(ln_add(-1e300, 5.0), 5.0);
     }
 }

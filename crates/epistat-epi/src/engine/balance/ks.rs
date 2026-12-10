@@ -26,6 +26,7 @@
 //!    1933;4:83-91.
 
 use epistat_core::Test;
+use epistat_kernels::math;
 
 use super::{ecdf_gaps_sorted, empty_group};
 use crate::balance::KsTest;
@@ -159,7 +160,7 @@ pub fn kolmogorov_upper(x: f64) -> f64 {
         let mut sum = 0.0;
         let mut k = 1.0_f64;
         loop {
-            let term = (k * k * z).exp();
+            let term = math::exp(k * k * z);
             sum += term;
             if term < 1e-17 {
                 break;
@@ -174,7 +175,7 @@ pub fn kolmogorov_upper(x: f64) -> f64 {
     let mut sign = 1.0;
     let mut k = 1.0_f64;
     loop {
-        let term = (z * k * k).exp();
+        let term = math::exp(z * k * k);
         sum += sign * term;
         if term < 1e-17 {
             break;
