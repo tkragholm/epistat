@@ -469,3 +469,442 @@ fn largest_sine_and_cosine_errors_over_many_arguments() {
     let [(sin, at_sin), (cos, at_cos)] = largest_turn_errors(2_000_000);
     println!("sin: {sin:.3} ulp at {at_sin:e}\ncos: {cos:.3} ulp at {at_cos:e}");
 }
+
+/// A function of one value from `libm`, `f64`'s own, and the reference.
+struct Wrapped {
+    name: &'static str,
+    ours: Scalar,
+    std: Scalar,
+    reference: Reference,
+}
+
+const WRAPPED: [Wrapped; 13] = [
+    Wrapped {
+        name: "sin",
+        ours: sin,
+        std: f64::sin,
+        reference: reference::sin,
+    },
+    Wrapped {
+        name: "cos",
+        ours: cos,
+        std: f64::cos,
+        reference: reference::cos,
+    },
+    Wrapped {
+        name: "tan",
+        ours: tan,
+        std: f64::tan,
+        reference: reference::tan,
+    },
+    Wrapped {
+        name: "atan",
+        ours: atan,
+        std: f64::atan,
+        reference: reference::atan,
+    },
+    Wrapped {
+        name: "asin",
+        ours: asin,
+        std: f64::asin,
+        reference: reference::asin,
+    },
+    Wrapped {
+        name: "acos",
+        ours: acos,
+        std: f64::acos,
+        reference: reference::acos,
+    },
+    Wrapped {
+        name: "log2",
+        ours: log2,
+        std: f64::log2,
+        reference: reference::log2,
+    },
+    Wrapped {
+        name: "log10",
+        ours: log10,
+        std: f64::log10,
+        reference: reference::log10,
+    },
+    Wrapped {
+        name: "sinh",
+        ours: sinh,
+        std: f64::sinh,
+        reference: reference::sinh,
+    },
+    Wrapped {
+        name: "cosh",
+        ours: cosh,
+        std: f64::cosh,
+        reference: reference::cosh,
+    },
+    Wrapped {
+        name: "tanh",
+        ours: tanh,
+        std: f64::tanh,
+        reference: reference::tanh,
+    },
+    Wrapped {
+        name: "atanh",
+        ours: atanh,
+        std: f64::atanh,
+        reference: reference::atanh,
+    },
+    Wrapped {
+        name: "exp",
+        ours: exp,
+        std: f64::exp,
+        reference: reference::exp,
+    },
+];
+
+/// `got` and `want` agree as special values: both NaN, or the same bits
+/// where `want` is zero, infinite or $\pm 1$, or else finite with the same
+/// sign.
+fn same_special(got: f64, want: f64) -> bool {
+    if want.is_nan() {
+        got.is_nan()
+    } else if want == 0.0 || want.is_infinite() || want.abs().to_bits() == 1.0_f64.to_bits() {
+        got.to_bits() == want.to_bits()
+    } else {
+        got.is_finite() && got.signum() == want.signum()
+    }
+}
+
+#[test]
+fn the_wrapped_functions_have_the_special_values_of_std() {
+    let mut checked = SPECIAL.to_vec();
+    checked.extend([
+        -2.0, -1.5, -0.5, 0.5, 2.0, 1e10, -1e10, 800.0, -800.0, 40.0, -40.0, 1e22, 1e300,
+    ]);
+    for function in &WRAPPED {
+        for &x in &checked {
+            let (got, want) = ((function.ours)(x), (function.std)(x));
+            assert!(
+                same_special(got, want),
+                "{}({x:e}) = {got:e}, std {want:e}",
+                function.name
+            );
+        }
+    }
+    let two: [(&str, Scalar2, Scalar2); 3] = [
+        ("pow", pow, f64::powf),
+        ("hypot", hypot, f64::hypot),
+        ("atan2", atan2, f64::atan2),
+    ];
+    for (name, ours, std) in two {
+        for &x in &SPECIAL2 {
+            for &y in &SPECIAL2 {
+                let (got, want) = (ours(x, y), std(x, y));
+                assert!(
+                    same_special(got, want),
+                    "{name}({x:e}, {y:e}) = {got:e}, std {want:e}"
+                );
+            }
+        }
+    }
+}
+
+type Scalar2 = fn(f64, f64) -> f64;
+
+/// The special values of both arguments of `pow`, `hypot` and `atan2`.
+const SPECIAL2: [f64; 26] = [
+    0.0,
+    -0.0,
+    f64::INFINITY,
+    f64::NEG_INFINITY,
+    f64::NAN,
+    1.0,
+    -1.0,
+    0.5,
+    -0.5,
+    2.0,
+    -2.0,
+    3.0,
+    -3.0,
+    2.5,
+    -2.5,
+    f64::MIN_POSITIVE,
+    5e-324,
+    f64::MAX,
+    f64::MIN,
+    1e300,
+    -1e300,
+    1e-300,
+    9_007_199_254_740_993.0,
+    9_007_199_254_740_992.0,
+    -4_503_599_627_370_497.0,
+    1.000_000_000_000_000_2,
+];
+
+/// Arguments over the range of a wrapped function, `n` of each kind.
+fn wrapped_sweep(name: &str, n: usize, bits: &mut Bits) -> Vec<f64> {
+    let mut x = Vec::with_capacity(3 * n);
+    for _ in 0..n {
+        match name {
+            "sin" | "cos" | "tan" => {
+                x.push(bits.uniform(-10.0, 10.0));
+                x.push(bits.log_uniform(-1074, 1024));
+                // Close to a multiple of pi/2, where the reduction cancels.
+                x.push((bits.next() % 2_000_000) as f64 * core::f64::consts::FRAC_PI_2);
+            }
+            "asin" | "acos" | "atanh" => {
+                x.push(bits.uniform(-1.0, 1.0));
+                x.push(1.0 - bits.log_uniform(-53, 0).abs());
+                x.push(bits.log_uniform(-1074, 0));
+            }
+            "log2" | "log10" => {
+                x.push(bits.positive());
+                x.push(1.0 + bits.log_uniform(-60, -1));
+                x.push(bits.uniform(0.0, 4.0));
+            }
+            "sinh" | "cosh" => {
+                x.push(bits.uniform(-711.0, 711.0));
+                x.push(bits.log_uniform(-1074, 9));
+                x.push(bits.uniform(-2.0, 2.0));
+            }
+            "tanh" => {
+                x.push(bits.uniform(-25.0, 25.0));
+                x.push(bits.log_uniform(-1074, 5));
+                x.push(bits.uniform(-1.0, 1.0));
+            }
+            _ => {
+                x.push(bits.log_uniform(-1074, 1024));
+                x.push(bits.uniform(-4.0, 4.0));
+                x.push(bits.uniform(-745.0, 709.0));
+            }
+        }
+    }
+    x.retain(|v| match name {
+        "log2" | "log10" => *v > 0.0,
+        "asin" => v.abs() <= 1.0,
+        "acos" | "atanh" => v.abs() < 1.0 && *v > -1.0,
+        _ => true,
+    });
+    x
+}
+
+/// The largest error in ulps of each wrapped function over `n` arguments of
+/// each kind, with the argument where it occurs.
+fn largest_wrapped_errors(n: usize) -> Vec<(&'static str, f64, f64)> {
+    let mut bits = Bits(0x11b3);
+    WRAPPED
+        .iter()
+        .map(|function| {
+            let mut worst = (0.0, f64::NAN);
+            for x in wrapped_sweep(function.name, n, &mut bits) {
+                let y = (function.ours)(x);
+                let want = (function.reference)(x);
+                if !reference::ldexp(want.0.hi, want.1).is_finite() {
+                    assert!(y.is_infinite(), "{}({x:e}) = {y:e}", function.name);
+                    continue;
+                }
+                let e = reference::ulps(y, want);
+                assert!(!e.is_nan(), "{}({x:e}) = {y:e}", function.name);
+                if e > worst.0 {
+                    worst = (e, x);
+                }
+            }
+            (function.name, worst.0, worst.1)
+        })
+        .collect()
+}
+
+/// The largest errors in ulps of `pow`, `hypot` and `atan2` over `n`
+/// arguments of each kind, with the arguments where they occur.
+fn largest_wrapped_errors2(n: usize) -> [(&'static str, f64, f64, f64); 4] {
+    let mut bits = Bits(0x90a7);
+    let mut worst = [
+        ("pow", 0.0, f64::NAN, f64::NAN),
+        ("hypot", 0.0, f64::NAN, f64::NAN),
+        ("atan2", 0.0, f64::NAN, f64::NAN),
+        ("pow, |y| above 2^31", 0.0, f64::NAN, f64::NAN),
+    ];
+    let mut note = |slot: usize, got: f64, want: (Dd, i32), x: f64, y: f64| {
+        if !reference::ldexp(want.0.hi, want.1).is_finite() {
+            assert!(
+                got.is_infinite(),
+                "{}({x:e}, {y:e}) = {got:e}",
+                worst[slot].0
+            );
+            return;
+        }
+        let e = reference::ulps(got, want);
+        assert!(!e.is_nan(), "{}({x:e}, {y:e}) = {got:e}", worst[slot].0);
+        if e > worst[slot].1 {
+            worst[slot] = (worst[slot].0, e, x, y);
+        }
+    };
+    for _ in 0..n {
+        // Any x with a y that keeps |y log x| within the range of f64, x
+        // near 1 with a large y, and a negative x with an integer y.
+        let a = bits.positive();
+        let pairs = [
+            (
+                a,
+                bits.uniform(-1.0, 1.0) * 760.0 / a.ln().abs().max(1e-300),
+            ),
+            (1.0 + bits.log_uniform(-50, -1), bits.log_uniform(-10, 31)),
+            (bits.uniform(0.0, 10.0), bits.uniform(-30.0, 30.0)),
+            (-bits.uniform(0.0, 3.0), (bits.next() % 200) as f64 - 100.0),
+        ];
+        for (x, y) in pairs {
+            if x == 0.0 {
+                continue;
+            }
+            let odd = x < 0.0 && y.rem_euclid(2.0).to_bits() == 1.0_f64.to_bits();
+            let got = pow(x, y);
+            note(0, if odd { -got } else { got }, reference::pow(x, y), x, y);
+        }
+        // fdlibm's path for |y| above 2^31, where x is close to 1.
+        let (x, y) = (1.0 + bits.log_uniform(-60, -20), bits.log_uniform(31, 64));
+        note(3, pow(x, y), reference::pow(x, y), x, y);
+        let a = bits.log_uniform(-1074, 1024);
+        for (x, y) in [
+            (bits.log_uniform(-1074, 1024), bits.log_uniform(-1074, 1024)),
+            (a, a * bits.uniform(0.5, 2.0)),
+        ] {
+            note(1, hypot(x, y), reference::hypot(x, y), x, y);
+        }
+        for (y, x) in [
+            (bits.log_uniform(-300, 300), bits.log_uniform(-300, 300)),
+            (bits.uniform(-2.0, 2.0), bits.uniform(-2.0, 2.0)),
+        ] {
+            note(2, atan2(y, x), reference::atan2(y, x), y, x);
+        }
+    }
+    worst
+}
+
+/// The bounds in ulps that the module documentation states for the wrapped
+/// functions, a little above the largest errors of the long run below.
+const WRAPPED_BOUNDS: [(&str, f64); 17] = [
+    ("sin", 1.0),
+    ("cos", 1.0),
+    ("tan", 1.0),
+    ("atan", 1.0),
+    ("asin", 1.0),
+    ("acos", 1.0),
+    ("log2", 1.0),
+    ("log10", 1.0),
+    ("sinh", 2.0),
+    ("cosh", 1.5),
+    ("tanh", 2.5),
+    ("atanh", 2.0),
+    ("exp", 1.0),
+    ("pow", 1.0),
+    ("hypot", 1.1),
+    ("atan2", 1.5),
+    ("pow, |y| above 2^31", 1_000.0),
+];
+
+fn wrapped_bound(name: &str) -> f64 {
+    WRAPPED_BOUNDS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .expect("a bound for every function")
+        .1
+}
+
+#[test]
+fn the_wrapped_functions_are_within_the_stated_bounds() {
+    for (name, error, at) in largest_wrapped_errors(100_000) {
+        assert!(
+            error <= wrapped_bound(name),
+            "{name}: {error} ulp at {at:e}"
+        );
+    }
+    for (name, error, x, y) in largest_wrapped_errors2(80_000) {
+        assert!(
+            error <= wrapped_bound(name),
+            "{name}: {error} ulp at ({x:e}, {y:e})"
+        );
+    }
+}
+
+#[test]
+#[ignore = "the largest errors of the wrapped functions: cargo test --release -- --ignored --nocapture"]
+fn largest_wrapped_errors_over_many_arguments() {
+    for (name, error, at) in largest_wrapped_errors(1_000_000) {
+        println!("{name}: {error:.3} ulp at {at:e}");
+    }
+    for (name, error, x, y) in largest_wrapped_errors2(1_000_000) {
+        println!("{name}: {error:.3} ulp at ({x:e}, {y:e})");
+    }
+}
+
+#[test]
+fn the_reduction_of_large_angles_is_exact() {
+    // The f64 closest to a multiple of pi/2 (Muller, Elementary Functions),
+    // and angles far beyond the range of Cody and Waite's reduction. The
+    // reference reduces by chunks of 2/pi in integer arithmetic.
+    let mut bits = Bits(0x1a29e);
+    let mut angles = vec![
+        reference::ldexp(6_381_956_970_095_103.0, 797),
+        1e22,
+        f64::MAX,
+    ];
+    for _ in 0..20_000 {
+        angles.push(bits.log_uniform(20, 1024));
+    }
+    for &x in &angles {
+        for (name, got, want) in [
+            ("sin", sin(x), reference::sin(x)),
+            ("cos", cos(x), reference::cos(x)),
+            ("tan", tan(x), reference::tan(x)),
+        ] {
+            let e = reference::ulps(got, want);
+            assert!(e <= 1.0, "{name}({x:e}) = {got:e}: {e} ulp");
+        }
+    }
+}
+
+#[test]
+fn the_logarithms_are_exact_at_the_powers_of_their_base() {
+    for k in -1074..1024 {
+        let x = if k < -1022 {
+            f64::from_bits(1 << (k + 1074))
+        } else {
+            f64::from_bits(u64::try_from(k + 1023).expect("normal") << 52)
+        };
+        assert_eq!(log2(x), f64::from(k), "log2 2^{k}");
+        assert_eq!(pow(2.0, f64::from(k)), x, "2^{k}");
+    }
+    let mut p = 1.0;
+    for k in 0..=22 {
+        assert_eq!(log10(p), f64::from(k), "log10 10^{k}");
+        assert_eq!(pow(10.0, f64::from(k)), p, "10^{k}");
+        p *= 10.0;
+    }
+}
+
+#[test]
+fn powi_multiplies_in_the_stated_order() {
+    let mut bits = Bits(0x9041);
+    for _ in 0..2_000 {
+        let x = bits.uniform(-3.0, 3.0);
+        let mut squares = [x; 7];
+        for j in 1..7 {
+            squares[j] = squares[j - 1] * squares[j - 1];
+        }
+        for n in 0..100_i32 {
+            let mut want = 1.0;
+            for (j, &s) in squares.iter().enumerate() {
+                if n >> j & 1 == 1 {
+                    want *= s;
+                }
+            }
+            assert_eq!(powi(x, n).to_bits(), want.to_bits(), "{x:e}^{n}");
+            assert_eq!(powi(x, -n).to_bits(), (1.0 / want).to_bits(), "{x:e}^-{n}");
+            // f64::powi with an exponent known only at run time.
+            let std = x.powi(core::hint::black_box(n));
+            assert_eq!(powi(x, n).to_bits(), std.to_bits(), "std {x:e}^{n}");
+        }
+    }
+    assert_eq!(powi(f64::NAN, 0), 1.0);
+    assert_eq!(powi(0.0, -1), f64::INFINITY);
+    assert_eq!(powi(-0.0, -1), f64::NEG_INFINITY);
+    assert_eq!(powi(2.0, i32::MIN), 0.0);
+    assert_eq!(powi(-2.0, 3), -8.0);
+}
