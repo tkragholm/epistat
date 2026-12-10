@@ -29,11 +29,11 @@ fn main() {
         let elapsed = start.elapsed().as_secs_f64();
         println!(
             "run {run}: wall {elapsed:.3} s, pass 1 pairs {} matched {} unmatched {}, pass 2 pairs {} matched {}",
-            p1.pairs.len(),
-            p1.matched_cases,
-            p1.unmatched_cases,
-            p2.pairs.len(),
-            p2.matched_cases
+            p1.pairs().len(),
+            p1.matched_cases(),
+            p1.unmatched_cases(),
+            p2.pairs().len(),
+            p2.matched_cases()
         );
         times.push(elapsed);
     }

@@ -10,7 +10,8 @@
 //! the third the tolerance in standard deviations, 0.1 by default as in the R
 //! script.
 
-use epistat_matching::{CardinalityLimits, CardinalityRequest, match_cardinality};
+use epistat_matching::engine::{CardinalityLimits, CardinalityRequest, match_cardinality};
+use epistat_core::Solver;
 use std::time::{Duration, Instant};
 
 fn main() {
@@ -31,22 +32,25 @@ fn main() {
     let covariates: Vec<Vec<f64>> = columns[1..].to_vec();
     let mut request = CardinalityRequest::new(&treated, &covariates);
     request.tols = vec![tols];
+    // A search stopped at the time limit reports its best selection and
+    // bound rather than an error.
     request.limits = CardinalityLimits {
-        time: seconds.map(Duration::from_secs_f64),
-        nodes: None,
+        time_limit: seconds.map(Duration::from_secs_f64),
+        node_limit: None,
+        solver: Solver::AcceptLimitReached,
     };
     let start = Instant::now();
     let outcome = match_cardinality(&request).expect("a solution");
     let elapsed = start.elapsed();
-    let report = &outcome.strata[0];
+    let report = &outcome.strata()[0];
     println!(
         "units {} selected {} proven {} bound {} nodes {} pivots {} seconds {:.2}",
         treated.len(),
-        report.selected_treated + report.selected_control,
-        report.proven_optimal,
-        report.bound,
-        report.nodes,
-        report.pivots,
+        report.selected_treated() + report.selected_control(),
+        report.proven_optimal(),
+        report.bound(),
+        report.nodes(),
+        report.pivots(),
         elapsed.as_secs_f64()
     );
 }

@@ -11,14 +11,16 @@
 //! replacement inside a caliper and exactly on sex, and prints each match
 //! and its balance, as `print(m)` and `summary(m)` would.
 
+use epistat_core::Estimand;
 use epistat_matching::Error;
+use epistat_matching::engine::TreatmentData;
 use epistat_matching::prelude::*;
 use epistat_matching::treatment::{Method, Nearest};
 use epistat_rng::Stream;
 
 fn main() -> Result<(), Error> {
     let n = 400;
-    let mut draws = Stream::seeded(20_261_128);
+    let mut draws = Stream::seeded(Seed(20_261_128));
     let mut age = Vec::with_capacity(n);
     let mut income = Vec::with_capacity(n);
     let mut sex = Vec::with_capacity(n);
@@ -41,26 +43,21 @@ fn main() -> Result<(), Error> {
         .build()?;
 
     // m <- matchit(treated ~ age + income + sex, data)
-    let m = treatment::match_groups(&data, &treatment::Options::default())?;
+    let m = treatment::match_groups(&data, &treatment::Options::new(Estimand::Att))?;
     println!("{m}");
     // summary(m)
-    println!("{}", m.balance(&data, &BalanceOptions::default())?);
+    println!("{}", m.balance_data(&data, &BalanceOptions::default())?);
 
     // matchit(..., ratio = 2, replace = TRUE, caliper = 0.2, exact = ~sex)
     let options = treatment::Options {
-        method: Method::Nearest(Nearest {
-            ratio: 2,
-            replace: true,
-            caliper: Some(Caliper::Sd(0.2)),
-            ..Nearest::default()
-        }),
+        method: Method::Nearest(Nearest::new().ratio(2).replace(true).caliper(Caliper::Sd(0.2))),
         constraints: vec![Constraint::exact("sex")],
-        ..treatment::Options::default()
+        ..treatment::Options::new(Estimand::Att)
     };
     let m2 = treatment::match_groups(&data, &options)?;
     println!("{m2}");
     // bal.tab(m2, thresholds = c(m = 0.1), binary = "raw")
-    let balance = m2.balance(
+    let balance = m2.balance_data(
         &data,
         &BalanceOptions {
             binary: BinaryDifference::Raw,

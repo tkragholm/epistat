@@ -61,12 +61,13 @@
 //! 2. Ray WA. Evaluating medication effects outside of clinical trials:
 //!    new-user designs. Am J Epidemiol. 2003;158(9):915-20.
 
+use epistat_core::Table;
+use epistat_matching::engine::{DateCol, Residence, RiskSetCohort};
 use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{Pass, Ratio};
 use epistat_matching::treatment::Covariates;
 use epistat_rng::Stream;
-use epistat_survival::cox::{self, CoxOptions};
-use epistat_survival::{SurvData, from_columns};
+use epistat_survival::{Cox, Surv};
 
 /// Days from 1970-01-01 to 2010-01-01.
 const FIRST_START: i64 = 14_610;
@@ -85,7 +86,7 @@ fn days(value: f64) -> i64 {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let n = 4_000_usize;
-    let mut draws = Stream::seeded(20_261_204);
+    let mut draws = Stream::seeded(Seed(20_261_204));
     let mut start = Vec::with_capacity(n);
     let mut age = Vec::with_capacity(n);
     let mut female = Vec::with_capacity(n);
@@ -141,11 +142,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .map(|&f| f64::from(u8::from(f == "F")))
         .collect();
-    let x = from_columns(&[&age, &is_female, &severity], false)?;
-    let surv = SurvData::builder(&time, &moved).build()?;
-    let model = cox::fit(&surv, x.as_ref(), &CoxOptions::default())?;
+    let covariates = Table::builder()
+        .col("time", &time[..])
+        .col("moved", &moved[..])
+        .col("age", &age[..])
+        .col("female", &is_female[..])
+        .col("severity", &severity[..])
+        .build()?;
+    let model = Cox::new(Surv::right("time", "moved"))
+        .terms(["age", "female", "severity"])
+        .fit(&covariates)?;
     let beta: Vec<f64> = model
-        .coefficients()
+        .estimates()
         .iter()
         .map(|b| b.expect("no aliased covariate"))
         .collect();
@@ -188,15 +196,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Each pair has the same time on A at the switcher's start of B.
     for set in matched.sets() {
-        let at = index[set.focal as usize].expect("a switcher");
-        for &control in set.controls {
+        let at = index[set.focal() as usize].expect("a switcher");
+        for &control in set.controls() {
             let c = control as usize;
             assert!(index[c].is_none_or(|own| own > at));
             assert!(stop[c].is_none_or(|own| own > at));
         }
     }
 
-    let balance = matched.balance(
+    let balance = matched.balance_data(
         &cohort,
         &BalanceOptions {
             covariates: Covariates::Named(vec![

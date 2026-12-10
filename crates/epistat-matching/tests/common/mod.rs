@@ -279,8 +279,8 @@ pub fn two_pass(people: &[Person], seed: u64, with_caliper: bool) -> (PassOutcom
         })
         .run()
         .expect("a valid job");
-    let matched: IdSet = pass1.pairs.iter().map(|p| p.case_id).collect();
-    let used: IdSet = pass1.pairs.iter().map(|p| p.control_id).collect();
+    let matched: IdSet = pass1.pairs().iter().map(|p| p.case_id).collect();
+    let used: IdSet = pass1.pairs().iter().map(|p| p.control_id).collect();
 
     let region_cohort = records(people, Level::Region, false, with_caliper);
     let pass2 = MatchJob::new_transition(&region_cohort, Seed(seed.wrapping_add(1)))

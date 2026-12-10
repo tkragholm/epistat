@@ -14,12 +14,10 @@ mod common;
 use common::{Lcg, Person, Rec};
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::RiskSetPolicy;
+use epistat_matching::engine::RiskSetPolicy;
 use epistat_matching::constraints::{CaliperMissing, ResidenceSpell, caliper_on_field};
-use epistat_matching::{
-    AgeLimitYears, BirthDateWindowDays, MatchJob, MatchRatio, MatchingRecord, RoleIndexedRecord,
-};
-use epistat_matching::{AtRiskSpan, DefaultRiskSetPolicy};
+use epistat_matching::engine::{AgeLimitYears, BirthDateWindowDays, MatchJob, MatchRatio, MatchingRecord, RoleIndexedRecord};
+use epistat_matching::engine::{AtRiskSpan, DefaultRiskSetPolicy};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::Instant;
@@ -115,8 +113,8 @@ fn main() {
         format!("{outcome:?}").hash(&mut hasher);
         println!(
             "run {run}: wall {elapsed:.3} s, pairs {}, matched {}, hash {:016x}",
-            outcome.pairs.len(),
-            outcome.matched_cases,
+            outcome.pairs().len(),
+            outcome.matched_cases(),
             hasher.finish()
         );
         times.push(elapsed);

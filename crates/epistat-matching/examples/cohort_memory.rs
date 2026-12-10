@@ -11,7 +11,7 @@
 //! per unit.
 
 use epistat_core::Day;
-use epistat_matching::Cohort;
+use epistat_matching::engine::Cohort;
 
 fn resident_kib() -> u64 {
     let output = std::process::Command::new("ps")
@@ -28,7 +28,7 @@ fn main() {
     let units: usize = std::env::args()
         .nth(1)
         .map_or(1_000_000, |text| text.parse().expect("a number of units"));
-    let origin = Day::from_civil(2000, 1, 1).unwrap();
+    let origin = Day::civil(2000, 1, 1).unwrap();
     let cohort = {
         let ids: Vec<String> = (0..units).map(|i| format!("p{i:08}")).collect();
         let births: Vec<Day> = (0..units)

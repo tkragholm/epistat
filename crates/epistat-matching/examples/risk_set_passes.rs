@@ -13,6 +13,7 @@
 //! match, per pass, and the balance of the matched sets.
 
 use epistat_matching::Error;
+use epistat_matching::engine::{DateCol, Residence, RiskSetCohort};
 use epistat_matching::prelude::*;
 use epistat_matching::risk_set::{AgeLimit, Pass, Ratio};
 use epistat_matching::treatment::Covariates;
@@ -22,7 +23,7 @@ fn main() -> Result<(), Error> {
     let n = 3_000_usize;
     // 2010-01-01 in days since 1970-01-01.
     let first_birth = 14_610_i64;
-    let mut draws = Stream::seeded(20_261_128);
+    let mut draws = Stream::seeded(Seed(20_261_128));
     let mut birth = Vec::with_capacity(n);
     let mut diagnosis = Vec::with_capacity(n);
     let mut emigration = Vec::with_capacity(n);
@@ -70,7 +71,7 @@ fn main() -> Result<(), Error> {
 
     // Balance on sex, region and birth weight. The controls before matching
     // are everyone, as in a risk set.
-    let balance = matched.balance(
+    let balance = matched.balance_data(
         &cohort,
         &BalanceOptions {
             covariates: Covariates::Named(vec![
