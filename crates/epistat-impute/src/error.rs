@@ -140,7 +140,7 @@ pub enum Error {
         /// The column.
         column: usize,
         /// Why the regression was refused.
-        refusal: Refusal,
+        refusal: Box<Refusal>,
     },
     /// `fit.numerical`: a predicted value or a draw was not finite.
     #[error("column {column}: a predicted value is not finite")]
@@ -176,7 +176,7 @@ pub enum Error {
     Draw(#[from] epistat_rng::Error),
     /// The estimates could not be pooled.
     #[error(transparent)]
-    Pooling(#[from] InferenceError),
+    Pooling(Box<InferenceError>),
     /// The fit of data set `set` by [`Imputed::pool_fits`] failed or was
     /// refused; its concept and origin are those of the fit's error.
     ///
@@ -211,6 +211,12 @@ pub enum Error {
         /// The variance the fits reported and the pooling used.
         pooled: VarianceKind,
     },
+}
+
+impl From<InferenceError> for Error {
+    fn from(error: InferenceError) -> Self {
+        Self::Pooling(Box::new(error))
+    }
 }
 
 impl Classify for Error {
@@ -323,6 +329,17 @@ pub(crate) fn at_least_one(what: &'static str, value: usize) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// Results that carry the error stay small enough to pass by value:
+    /// the large payloads are boxed.
+    #[test]
+    fn the_error_is_small() {
+        assert!(
+            std::mem::size_of::<Error>() <= 88,
+            "{}",
+            std::mem::size_of::<Error>()
+        );
+    }
+
     #[test]
     fn each_variant_has_its_concept_and_origin() {
         let column = 1;
@@ -397,12 +414,12 @@ mod tests {
         assert_eq!(multinom.origin(), "epistat-glm");
         let refused = Error::Refused {
             column,
-            refusal: Refusal::new(
+            refusal: Box::new(Refusal::new(
                 epistat_core::Concern::NonConvergence,
                 "epistat-glm",
                 epistat_core::Diagnostics::new(epistat_core::Acceptances::none())
                     .with_convergence(false, 25),
-            ),
+            )),
         };
         assert_eq!(refused.code(), Concept::NotConverged);
         assert_eq!(refused.origin(), "epistat-glm");

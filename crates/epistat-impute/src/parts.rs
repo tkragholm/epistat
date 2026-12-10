@@ -154,7 +154,7 @@ fn converged(
         Ok(fit) => Ok(fit),
         Err(FitError::Refused(refused)) => Err(Error::Refused {
             column,
-            refusal: refused.into_parts().1,
+            refusal: Box::new(refused.into_parts().1),
         }),
         Err(FitError::Failed(error)) => Err(Error::Glm(error)),
     }
