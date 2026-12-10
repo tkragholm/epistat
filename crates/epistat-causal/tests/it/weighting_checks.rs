@@ -1,6 +1,6 @@
 //! Refusals of the generalised propensity score weights (bad columns, a single
 //! level, a level without persons, a design without an intercept, the ATT
-//! without a focal level or for a continuous treatment) and of the weights for
+//! with a focal level that is no level or for a continuous treatment) and of the weights for
 //! missing covariates (no incomplete person, no intercept), and that the
 //! covariates of incomplete persons do not enter; bad columns and the rules of
 //! g-estimation (a treatment that is not 0 and 1, no intercept, no stages,
@@ -9,10 +9,12 @@
 //! and blip terms as its association model is that model's coefficients.
 
 use epistat_causal::balancing::WeightVariance;
-use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, gps_weights};
-use epistat_causal::missing_data::{ResponseInput, ResponseOptions, response_weights};
-use epistat_causal::snm::{BlipScale, GestInput, GestOptions, GestStage, g_estimation};
-use epistat_causal::{Error, Estimand};
+use epistat_causal::engine::{
+    GestInput, GestStage, GpsInput, GpsTreatment, ResponseInput, ResponseOptions, response_weights,
+};
+use epistat_causal::gps::{Gps, GpsEstimand};
+use epistat_causal::snm::{BlipScale, GEstimation, StageTerms};
+use epistat_causal::{Concept, Error, FitError};
 use epistat_core::Classify;
 use epistat_glm::Family;
 use epistat_linalg::Mat;
@@ -40,9 +42,9 @@ fn dose() -> Vec<f64> {
         .collect()
 }
 
-fn beside(bad: BadInput) -> &'static str {
+fn beside(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
@@ -54,15 +56,13 @@ fn bad_columns_are_refused() {
     assert_rejects_bad_input_with_codes("gps continuous", beside, |bad| {
         (bad != BadInput::Unsorted).then(|| {
             let c = bad.column(&good);
-            gps_weights(
-                &GpsInput {
+            Gps::new(GpsEstimand::Ate)
+                .fit_data(&GpsInput {
                     treatment: GpsTreatment::Continuous(&c),
                     design: d.as_ref(),
                     weight: None,
-                },
-                &GpsOptions::default(),
-            )
-            .map(|_| ())
+                })
+                .map(|_| ())
         })
     });
 }
@@ -75,60 +75,49 @@ fn rules_of_the_method_are_refused() {
     let one = vec![0; N];
     let gap: Vec<usize> = a.iter().map(|&l| if l == 1 { 2 } else { l }).collect();
     let no_intercept = Mat::from_fn(N, 1, |i, _| x(i));
-    let att = |focal| GpsOptions {
-        estimand: Estimand::Att,
-        focal,
-        ..GpsOptions::default()
-    };
-    let cases: [(&str, GpsTreatment<'_>, &Mat<f64>, GpsOptions); 6] = [
-        (
-            "one level",
-            GpsTreatment::Levels(&one),
-            &d,
-            GpsOptions::default(),
-        ),
+    let att = |focal: &str| GpsEstimand::Att(focal.to_string());
+    let cases: [(&str, GpsTreatment<'_>, &Mat<f64>, GpsEstimand); 6] = [
+        ("one level", GpsTreatment::Levels(&one), &d, GpsEstimand::Ate),
         (
             "a level without persons",
             GpsTreatment::Levels(&gap),
             &d,
-            GpsOptions::default(),
+            GpsEstimand::Ate,
         ),
         (
             "no intercept",
             GpsTreatment::Levels(&a),
             &no_intercept,
-            GpsOptions::default(),
+            GpsEstimand::Ate,
         ),
         (
-            "ATT without a focal level",
+            "ATT with a focal level that is not a level's number",
             GpsTreatment::Levels(&a),
             &d,
-            att(None),
+            att("none"),
         ),
         (
             "a focal level outside",
             GpsTreatment::Levels(&a),
             &d,
-            att(Some(3)),
+            att("3"),
         ),
         (
             "ATT of a continuous treatment",
             GpsTreatment::Continuous(&dose),
             &d,
-            att(Some(0)),
+            att("0"),
         ),
     ];
-    for (what, treatment, design, opts) in cases {
-        let error: Error = gps_weights(
-            &GpsInput {
+    for (what, treatment, design, estimand) in cases {
+        let error = Gps::new(estimand)
+            .fit_data(&GpsInput {
                 treatment,
                 design: design.as_ref(),
                 weight: None,
-            },
-            &opts,
-        )
-        .unwrap_err();
-        assert_eq!(error.code(), "causal.invalid", "{what}: {error}");
+            })
+            .unwrap_err();
+        assert_eq!(error.code(), Concept::Domain, "{what}: {error}");
     }
 }
 
@@ -153,7 +142,7 @@ fn response_weights_refuse_and_ignore_incomplete_rows() {
             &ResponseOptions::default(),
         )
         .unwrap_err();
-        assert_eq!(error.code(), "causal.invalid", "{what}: {error}");
+        assert_eq!(error.code(), Concept::Domain, "{what}: {error}");
     }
     let w = response_weights(
         &ResponseInput {
@@ -174,7 +163,7 @@ fn response_weights_refuse_and_ignore_incomplete_rows() {
             _ => filler,
         });
         let r = w
-            .weighted_glm(
+            .weighted_glm_data(
                 &y,
                 x.as_ref(),
                 Family::Binomial,
@@ -182,7 +171,7 @@ fn response_weights_refuse_and_ignore_incomplete_rows() {
                 WeightVariance::Estimated,
             )
             .expect("glm");
-        (r.coefficients, r.covariance)
+        (r.estimates().to_vec(), r.covariance().clone())
     };
     assert_eq!(fit(0.0), fit(1e6));
 }
@@ -198,7 +187,7 @@ fn gest(
     treatment: &[f64],
     propensity: &Mat<f64>,
     stages: usize,
-) -> Result<(), Error> {
+) -> Result<(), FitError<epistat_causal::snm::Gest, Error>> {
     let d = design();
     let stage = GestStage {
         treatment,
@@ -206,17 +195,15 @@ fn gest(
         blip: d.as_ref(),
         treatment_free: d.as_ref(),
     };
-    g_estimation(
-        &GestInput {
+    GEstimation::new(Vec::<StageTerms>::new())
+        .fit_data(&GestInput {
             outcome,
             stages: &[stage; 2][..stages],
             weight: None,
             cluster: None,
             association: None,
-        },
-        &GestOptions::default(),
-    )
-    .map(|_| ())
+        })
+        .map(|_| ())
 }
 
 #[test]
@@ -233,7 +220,7 @@ fn g_estimation_refuses_bad_columns_and_rules() {
         ("a treatment of 0 and 2", gest(&y, &two, &d, 1)),
         ("no intercept", gest(&y, &a, &no_intercept, 1)),
     ] {
-        assert_eq!(error.unwrap_err().code(), "causal.invalid", "{what}");
+        assert_eq!(error.unwrap_err().code(), Concept::Domain, "{what}");
     }
     assert!(gest(&y, &a, &d, 0).is_err(), "no stages");
 }
@@ -245,7 +232,7 @@ fn gest_scale(
     association: Option<&Mat<f64>>,
     scale: BlipScale,
     stages: usize,
-) -> Result<epistat_causal::snm::Gest, Error> {
+) -> Result<epistat_causal::snm::Gest, FitError<epistat_causal::snm::Gest, Error>> {
     let d = design();
     let a = treated();
     let stage = GestStage {
@@ -254,19 +241,15 @@ fn gest_scale(
         blip: d.as_ref(),
         treatment_free: d.as_ref(),
     };
-    g_estimation(
-        &GestInput {
+    GEstimation::new(Vec::<StageTerms>::new())
+        .scale(scale)
+        .fit_data(&GestInput {
             outcome,
             stages: &[stage; 2][..stages],
             weight: None,
             cluster: None,
             association: association.map(Mat::as_ref),
-        },
-        &GestOptions {
-            scale,
-            ..GestOptions::default()
-        },
-    )
+        })
 }
 
 fn binary_outcome() -> Vec<f64> {
@@ -319,7 +302,7 @@ fn the_log_and_logit_blips_refuse_what_they_do_not_take() {
         ),
     ];
     for (what, result) in invalid {
-        assert_eq!(result.unwrap_err().code(), "causal.invalid", "{what}");
+        assert_eq!(result.unwrap_err().code(), Concept::Domain, "{what}");
     }
     // The refusal of several stages names what to use instead.
     let error = gest_scale(&binary, Some(&association), BlipScale::Logit, 2).unwrap_err();
@@ -330,7 +313,7 @@ fn the_log_and_logit_blips_refuse_what_they_do_not_take() {
     let error = gest_scale(&binary, Some(&short), BlipScale::Logit, 1).unwrap_err();
     assert_eq!(
         error.code(),
-        "input.length",
+        Concept::Length,
         "an association model of other rows"
     );
     assert!(gest_scale(&positive, None, BlipScale::Log, 2).is_ok());
@@ -347,13 +330,13 @@ fn the_log_blip_does_not_move_when_the_outcome_is_scaled() {
     for (a, b) in fit.blip().iter().zip(&times.blip()) {
         assert!((a - b).abs() < 1e-12, "{a} against {b}");
     }
-    let shift = times.stages[0].treatment_free[0] - fit.stages[0].treatment_free[0];
+    let shift = times.stages()[0].treatment_free()[0] - fit.stages()[0].treatment_free()[0];
     assert!((shift - 8.0_f64.ln()).abs() < 1e-12, "{shift}");
-    assert_eq!(fit.covariance.dim(), times.covariance.dim());
+    assert_eq!(fit.covariance().dim(), times.covariance().dim());
     for i in 0..2 {
         let (a, b) = (
-            fit.covariance.get(i, i).unwrap(),
-            times.covariance.get(i, i).unwrap(),
+            fit.covariance().get(i, i).unwrap(),
+            times.covariance().get(i, i).unwrap(),
         );
         assert!((a - b).abs() < 1e-10 * a, "{a} against {b}");
     }
@@ -368,11 +351,11 @@ fn the_logit_blip_with_the_saturated_association_is_its_coefficients() {
     let binary = binary_outcome();
     let association = saturated();
     let fit = gest_scale(&binary, Some(&association), BlipScale::Logit, 1).expect("g_estimation");
-    let gamma = &fit.stages[0].association;
+    let gamma = fit.stages()[0].association();
     for (psi, want) in fit.blip().iter().zip(&gamma[2..]) {
         assert!((psi - want).abs() < 1e-10, "{psi} against {want}");
     }
-    for (beta, want) in fit.stages[0].treatment_free.iter().zip(&gamma[..2]) {
+    for (beta, want) in fit.stages()[0].treatment_free().iter().zip(&gamma[..2]) {
         assert!((beta - want).abs() < 1e-10, "{beta} against {want}");
     }
 }

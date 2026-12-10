@@ -80,4 +80,4 @@ mod threads_balance;
 //TODO mod threads_tmle;
 mod threads_weighting;
 //TODO mod tmle_checks;
-//TODO mod weighting_checks;
+mod weighting_checks;
