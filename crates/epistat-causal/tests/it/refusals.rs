@@ -4,9 +4,10 @@
 //! asymmetric propensity bounds where only symmetric ones apply, and the
 //! tables of the two means.
 
-use epistat_causal::aipw::{AipwInput, AipwOptions, GlmInput, aipw, aipw_glm};
-use epistat_causal::tmle::{PropensityBound, TmleOptions, tmle};
-use epistat_causal::{Error, Estimand, ProbabilityBounds};
+use epistat_causal::aipw::{Aipw, AipwInput, ArmPredictions, GlmInput};
+
+use epistat_causal::tmle::Tmle;
+use epistat_causal::{Error, Estimand, FitError, OpenProbability, PredictionRange, PropensityRule};
 use epistat_core::{InputError, Level, Tidy, VarianceKind};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
@@ -35,15 +36,25 @@ fn predictions_of_a_binary_outcome_outside_zero_one_are_refused() {
     let input = AipwInput {
         outcome: &y,
         treatment: &a,
-        mu1: &log_odds,
-        mu0: &mu,
+        predictions: ArmPredictions {
+            treated: &log_odds,
+            control: &mu,
+        },
         propensity: &e,
         weight: None,
         cluster: None,
     };
+    let augmented = Aipw::new(Estimand::Ate, Family::Binomial);
+    let targeted = Tmle::new(Estimand::Ate, Family::Binomial);
     for result in [
-        aipw(&input, &AipwOptions::default()).map(|_| ()),
-        tmle(&input, &TmleOptions::default()).map(|_| ()),
+        augmented
+            .fit_predictions(&input)
+            .map(|_| ())
+            .map_err(FitError::into_error),
+        targeted
+            .fit_predictions(&input)
+            .map(|_| ())
+            .map_err(FitError::into_error),
     ] {
         assert!(
             matches!(
@@ -59,43 +70,46 @@ fn predictions_of_a_binary_outcome_outside_zero_one_are_refused() {
         .filter(|&&v| !(0.0..=1.0).contains(&v))
         .count();
     assert!(outside > 0);
-    let clamped = aipw(
-        &input,
-        &AipwOptions {
-            clamp_predictions: true,
-            ..AipwOptions::default()
-        },
-    )
-    .expect("clamped aipw");
-    assert_eq!(clamped.n_clamped, outside);
+    let clamped = augmented
+        .clone()
+        .predictions(PredictionRange::Clamp)
+        .fit_predictions(&input)
+        .expect("clamped aipw");
+    assert_eq!(clamped.n_clamped(), outside);
     let moved: Vec<f64> = log_odds.iter().map(|&v| v.clamp(0.0, 1.0)).collect();
     let clamped_input = AipwInput {
-        mu1: &moved,
+        predictions: ArmPredictions {
+            treated: &moved,
+            ..input.predictions
+        },
         ..input
     };
-    let reference = aipw(&clamped_input, &AipwOptions::default()).expect("aipw");
+    let reference = augmented.fit_predictions(&clamped_input).expect("aipw");
     assert_eq!(
-        clamped.contrast.mean1.estimate,
-        reference.contrast.mean1.estimate
+        clamped.contrast().mean1.estimate,
+        reference.contrast().mean1.estimate
     );
-    assert_eq!(reference.n_clamped, 0);
-    let targeted = tmle(
-        &input,
-        &TmleOptions {
-            clamp_predictions: true,
-            ..TmleOptions::default()
-        },
-    )
-    .expect("clamped tmle");
-    assert_eq!(targeted.n_clamped, outside);
+    assert_eq!(reference.n_clamped(), 0);
+    let targeted = targeted
+        .predictions(PredictionRange::Clamp)
+        .fit_predictions(&input)
+        .expect("clamped tmle");
+    assert_eq!(targeted.n_clamped(), outside);
     // A continuous outcome takes predictions on its own scale.
     let continuous: Vec<f64> = (0..N).map(|i| 2.0 + x(i)).collect();
     let input = AipwInput {
         outcome: &continuous,
-        mu1: &log_odds,
+        predictions: ArmPredictions {
+            treated: &log_odds,
+            ..input.predictions
+        },
         ..input
     };
-    assert!(aipw(&input, &AipwOptions::default()).is_ok());
+    assert!(
+        Aipw::new(Estimand::Ate, Family::Gaussian)
+            .fit_predictions(&input)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -111,8 +125,9 @@ fn a_nuisance_design_without_an_intercept_is_refused() {
         weight: None,
         cluster: None,
     };
+    let spec = Aipw::new(Estimand::Ate, Family::Binomial);
     assert!(matches!(
-        aipw_glm(&input, Family::Binomial, &AipwOptions::default()),
+        spec.fit_data(&input).map_err(FitError::into_error),
         Err(Error::Invalid {
             what: "propensity_design",
             ..
@@ -122,7 +137,7 @@ fn a_nuisance_design_without_an_intercept_is_refused() {
         propensity_design: with.as_ref(),
         ..input
     };
-    assert!(aipw_glm(&input, Family::Binomial, &AipwOptions::default()).is_ok());
+    assert!(spec.fit_data(&input).is_ok());
 }
 
 #[test]
@@ -131,27 +146,27 @@ fn asymmetric_bounds_are_taken_by_the_population_effect_only() {
     let input = AipwInput {
         outcome: &y,
         treatment: &a,
-        mu1: &mu,
-        mu0: &mu,
+        predictions: ArmPredictions {
+            treated: &mu,
+            control: &mu,
+        },
         propensity: &e,
         weight: None,
         cluster: None,
     };
-    let bounds = ProbabilityBounds::new(0.3, 0.6).expect("bounds");
-    let options = TmleOptions {
-        propensity_bound: PropensityBound::At(bounds),
-        ..TmleOptions::default()
+    let rule = PropensityRule::Truncate {
+        lower: OpenProbability::new(0.3).expect("bound"),
+        upper: OpenProbability::new(0.6).expect("bound"),
     };
-    let fit = tmle(&input, &options).expect("ate");
-    assert_eq!(fit.propensity_bound, Some(bounds));
-    let att = TmleOptions {
-        estimand: Estimand::Att,
-        ..options
-    };
+    let ate = Tmle::new(Estimand::Ate, Family::Binomial).propensity_rule(rule);
+    let fit = ate.fit_predictions(&input).expect("ate");
+    let bounds = fit.propensity_bound().expect("bounds");
+    assert_eq!((bounds.lower(), bounds.upper()), (0.3, 0.6));
+    let att = Tmle::new(Estimand::Att, Family::Binomial).propensity_rule(rule);
     assert!(matches!(
-        tmle(&input, &att),
+        att.fit_predictions(&input).map_err(FitError::into_error),
         Err(Error::Invalid {
-            what: "propensity_bound",
+            what: "propensity_rule",
             ..
         })
     ));
@@ -163,28 +178,34 @@ fn the_table_of_the_two_means_reproduces_the_contrast() {
     let input = AipwInput {
         outcome: &y,
         treatment: &a,
-        mu1: &mu,
-        mu0: &mu,
+        predictions: ArmPredictions {
+            treated: &mu,
+            control: &mu,
+        },
         propensity: &e,
         weight: None,
         cluster: None,
     };
-    let fit = aipw(&input, &AipwOptions::default()).expect("aipw");
+    let fit = Aipw::new(Estimand::Ate, Family::Binomial)
+        .fit_predictions(&input)
+        .expect("aipw");
     let table = fit.tidy().expect("table");
     assert_eq!(table.variance(), VarianceKind::Robust);
     let mean1 = table.get("mean1").and_then(|t| t.estimate).expect("mean1");
     let mean0 = table.get("mean0").and_then(|t| t.estimate).expect("mean0");
     // Both are formed by the same Wald routine from the same variance.
-    assert_eq!(mean1, fit.contrast.mean1);
-    assert_eq!(mean0, fit.contrast.mean0);
+    assert_eq!(mean1, fit.contrast().mean1);
+    assert_eq!(mean0, fit.contrast().mean0);
     assert!(
         fit.coefficients(Level::default(), VarianceKind::ModelBased)
             .is_err()
     );
-    let targeted = tmle(&input, &TmleOptions::default()).expect("tmle");
+    let targeted = Tmle::new(Estimand::Ate, Family::Binomial)
+        .fit_predictions(&input)
+        .expect("tmle");
     let table = targeted.tidy().expect("table");
     assert_eq!(
         table.get("mean1").and_then(|t| t.estimate),
-        Some(targeted.contrast.mean1)
+        Some(targeted.contrast().mean1)
     );
 }

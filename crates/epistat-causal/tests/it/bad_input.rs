@@ -7,15 +7,14 @@
 //! columns are checked by its own tests, since its key is a `Panel` that
 //! refuses bad keys before the estimator sees them.
 
-use epistat_causal::Error;
-use epistat_causal::aipw::{AipwInput, AipwOptions, aipw};
-use epistat_causal::balancing::cbps::{CbpsInput, CbpsOptions, cbps};
-use epistat_causal::balancing::entropy::{
-    EntropyInput, EntropyOptions, balance_columns, entropy_balance,
-};
-use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
-use epistat_causal::tmle::{TmleOptions, tmle};
+use epistat_causal::aipw::{Aipw, AipwInput, ArmPredictions};
+use epistat_causal::balancing::{Cbps, EntropyBalance, balance_columns};
+use epistat_causal::engine::{CbpsInput, EntropyInput, SurvivalInput};
+use epistat_causal::tmle::Tmle;
+use epistat_causal::tmle::survival::TmleSurvival;
+use epistat_causal::{Concept, Error, Estimand, FitError};
 use epistat_core::{CaseWeights, Classify};
+use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
 
@@ -46,9 +45,9 @@ fn ones() -> Vec<f64> {
 
 /// The code of a bad column beside the treatment, case weights among them:
 /// [`CaseWeights`] checks the values, and the estimator the length.
-fn code(bad: BadInput) -> &'static str {
+fn code(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
@@ -65,11 +64,25 @@ fn the_augmented_and_targeted_estimators_refuse_bad_columns() {
     let input = AipwInput {
         outcome: &y,
         treatment: &a,
-        mu1: &mu,
-        mu0: &mu,
+        predictions: ArmPredictions {
+            treated: &mu,
+            control: &mu,
+        },
         propensity: &e,
         weight: None,
         cluster: None,
+    };
+    let augmented = |input: &AipwInput<'_>| {
+        Aipw::new(Estimand::Ate, Family::Gaussian)
+            .fit_predictions(input)
+            .map(|_| ())
+            .map_err(FitError::into_error)
+    };
+    let targeted = |input: &AipwInput<'_>| {
+        Tmle::new(Estimand::Ate, Family::Gaussian)
+            .fit_predictions(input)
+            .map(|_| ())
+            .map_err(FitError::into_error)
     };
     for (name, good) in [
         ("outcome", &y),
@@ -86,8 +99,20 @@ fn the_augmented_and_targeted_estimators_refuse_bad_columns() {
                         outcome: &c,
                         ..input
                     },
-                    "mu1" => AipwInput { mu1: &c, ..input },
-                    "mu0" => AipwInput { mu0: &c, ..input },
+                    "mu1" => AipwInput {
+                        predictions: ArmPredictions {
+                            treated: &c,
+                            ..input.predictions
+                        },
+                        ..input
+                    },
+                    "mu0" => AipwInput {
+                        predictions: ArmPredictions {
+                            control: &c,
+                            ..input.predictions
+                        },
+                        ..input
+                    },
                     "propensity" => AipwInput {
                         propensity: &c,
                         ..input
@@ -98,11 +123,11 @@ fn the_augmented_and_targeted_estimators_refuse_bad_columns() {
                                 weight: Some(w),
                                 ..input
                             };
-                            aipw(&input, &AipwOptions::default()).map(|_| ())
+                            augmented(&input)
                         });
                     }
                 };
-                aipw(&input, &AipwOptions::default()).map(|_| ())
+                augmented(&input)
             })
         });
     }
@@ -125,11 +150,11 @@ fn the_augmented_and_targeted_estimators_refuse_bad_columns() {
                                 weight: Some(w),
                                 ..input
                             };
-                            tmle(&input, &TmleOptions::default()).map(|_| ())
+                            targeted(&input)
                         });
                     }
                 };
-                tmle(&input, &TmleOptions::default()).map(|_| ())
+                targeted(&input)
             })
         });
     }
@@ -148,7 +173,10 @@ fn the_balancing_weights_refuse_bad_columns() {
                     design: design.as_ref(),
                     sample_weight: Some(w),
                 };
-                cbps(&input, &CbpsOptions::default()).map(|_| ())
+                Cbps::new(Estimand::Ate)
+                    .fit_data(&input)
+                    .map(|_| ())
+                    .map_err(FitError::into_error)
             })
         })
     });
@@ -171,7 +199,10 @@ fn the_balancing_weights_refuse_bad_columns() {
                         sample_weight,
                         base_weight: base.then_some(w.as_slice()),
                     };
-                    entropy_balance(&input, &EntropyOptions::default()).map(|_| ())
+                    EntropyBalance::new(Estimand::Ate)
+                        .fit_data(&input)
+                        .map(|_| ())
+                        .map_err(FitError::into_error)
                 })
             })
         });
@@ -196,7 +227,12 @@ fn the_balancing_weights_refuse_a_bad_design() {
             design: design.as_ref(),
             sample_weight: None,
         };
-        Some(cbps(&input, &CbpsOptions::default()).map(|_| ()))
+        Some(
+            Cbps::new(Estimand::Ate)
+                .fit_data(&input)
+                .map(|_| ())
+                .map_err(FitError::into_error),
+        )
     });
 }
 
@@ -220,6 +256,12 @@ fn the_survival_estimator_refuses_bad_columns() {
         weight: None,
         cluster: None,
     };
+    let survival = |input: &SurvivalInput<'_>| {
+        TmleSurvival::new(3)
+            .fit_predictions(input)
+            .map(|_| ())
+            .map_err(FitError::into_error)
+    };
     for (name, good) in [("propensity", &e), ("weight", &ones())] {
         let label = format!("tmle_survival {name}");
         assert_rejects_bad_input_with_codes(&label, code, |bad| {
@@ -229,14 +271,14 @@ fn the_survival_estimator_refuses_bad_columns() {
                         propensity: &c,
                         ..input
                     };
-                    return tmle_survival(&input, &SurvivalOptions::new(3)).map(|_| ());
+                    return survival(&input);
                 }
                 CaseWeights::new(&c).map_err(Error::from).and_then(|w| {
                     let input = SurvivalInput {
                         weight: Some(w),
                         ..input
                     };
-                    tmle_survival(&input, &SurvivalOptions::new(3)).map(|_| ())
+                    survival(&input)
                 })
             })
         });
@@ -248,14 +290,18 @@ fn an_empty_treatment_is_an_empty_input() {
     let input = AipwInput {
         outcome: &[],
         treatment: &[],
-        mu1: &[],
-        mu0: &[],
+        predictions: ArmPredictions {
+            treated: &[],
+            control: &[],
+        },
         propensity: &[],
         weight: None,
         cluster: None,
     };
-    let error = aipw(&input, &AipwOptions::default()).unwrap_err();
-    assert_eq!(error.code(), "input.empty");
+    let error = Aipw::new(Estimand::Ate, Family::Gaussian)
+        .fit_predictions(&input)
+        .unwrap_err();
+    assert_eq!(error.code(), Concept::Empty);
 }
 
 #[test]

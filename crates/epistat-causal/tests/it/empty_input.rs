@@ -2,10 +2,10 @@
 //! before fitting, with the same error as the estimators on given
 //! predictions.
 
-use epistat_causal::aipw::{AipwOptions, GlmInput, aipw_glm};
-use epistat_causal::tmle::survival::{
-    IntervalDesign, SurvivalGlmInput, SurvivalOptions, tmle_survival_glm,
-};
+use epistat_causal::aipw::{Aipw, GlmInput};
+use epistat_causal::engine::{IntervalDesign, SurvivalGlmInput};
+use epistat_causal::tmle::survival::TmleSurvival;
+use epistat_causal::{Concept, Estimand};
 use epistat_core::{Classify, InputError};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
@@ -21,10 +21,12 @@ fn the_fitted_estimators_refuse_no_persons() {
         weight: None,
         cluster: None,
     };
-    let error = aipw_glm(&glm, Family::Binomial, &AipwOptions::default()).unwrap_err();
-    assert_eq!(error.code(), "input.empty");
+    let error = Aipw::new(Estimand::Ate, Family::Binomial)
+        .fit_data(&glm)
+        .unwrap_err();
+    assert_eq!(error.code(), Concept::Empty);
     assert_eq!(
-        error,
+        error.into_error(),
         epistat_causal::Error::from(InputError::Empty { what: "treatment" })
     );
 
@@ -42,9 +44,9 @@ fn the_fitted_estimators_refuse_no_persons() {
         weight: None,
         cluster: None,
     };
-    let error = tmle_survival_glm(&survival, &SurvivalOptions::new(3)).unwrap_err();
+    let error = TmleSurvival::new(3).fit_data(&survival).unwrap_err();
     assert_eq!(
-        error,
+        error.into_error(),
         epistat_causal::Error::from(InputError::Empty { what: "treatment" })
     );
 }

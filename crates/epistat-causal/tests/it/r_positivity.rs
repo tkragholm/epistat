@@ -14,9 +14,11 @@
 
 use epistat_causal::CaseWeights;
 use epistat_causal::ProbabilityBounds;
-use epistat_causal::positivity::{
-    ArmOverlap, CellInput, OverlapInput, OverlapOptions, empty_cells, propensity_overlap,
+use epistat_causal::engine::{
+    CellInput, OverlapInput, OverlapOptions, empty_cells, propensity_overlap,
 };
+use epistat_causal::positivity::ArmOverlap;
+use epistat_core::Probability;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -80,24 +82,24 @@ fn close_weight(what: &str, got: f64, want: f64, n: usize) {
 }
 
 fn check_arm(name: &str, got: &ArmOverlap, want: &Arm, n: usize) {
-    assert_eq!(got.n, want.n, "{name} n");
-    assert_eq!((got.min, got.max), (want.min, want.max), "{name} range");
-    for (p, (g, w)) in got.quantiles.iter().zip(&want.quantiles).enumerate() {
+    assert_eq!(got.n(), want.n, "{name} n");
+    assert_eq!((got.min(), got.max()), (want.min, want.max), "{name} range");
+    for (p, (g, w)) in got.quantiles().iter().zip(&want.quantiles).enumerate() {
         let tol = 4.0 * EPS * w.abs();
         assert!((g - w).abs() <= tol, "{name} quantile {p}: {g} against {w}");
     }
-    assert_eq!(got.quantiles.len(), want.quantiles.len());
+    assert_eq!(got.quantiles().len(), want.quantiles.len());
     assert_eq!(
-        (got.n_below, got.n_above, got.n_outside_support),
+        (got.n_below(), got.n_above(), got.n_outside_support()),
         (want.n_below, want.n_above, want.n_outside_support),
         "{name} counts"
     );
-    close_weight(name, got.weight, want.weight, n);
-    close_weight(name, got.weight_below, want.weight_below, n);
-    close_weight(name, got.weight_above, want.weight_above, n);
+    close_weight(name, got.weight(), want.weight, n);
+    close_weight(name, got.weight_below(), want.weight_below, n);
+    close_weight(name, got.weight_above(), want.weight_above, n);
     close_weight(
         name,
-        got.weight_outside_support,
+        got.weight_outside_support(),
         want.weight_outside_support,
         n,
     );
@@ -119,16 +121,19 @@ fn overlap_and_cells_match_r() {
             weight,
         },
         &OverlapOptions {
-            bounds: ProbabilityBounds::new(r.bounds[0], r.bounds[1]).unwrap(),
+            bounds: ProbabilityBounds::new(
+                Probability::new(r.bounds[0]).unwrap(),
+                Probability::new(r.bounds[1]).unwrap(),
+            )
+            .unwrap(),
             probabilities: r.probabilities.clone(),
-            ..OverlapOptions::default()
         },
     )
     .unwrap();
-    check_arm("treated", &got.treated, &r.treated, d.n);
-    check_arm("controls", &got.controls, &r.controls, d.n);
+    check_arm("treated", got.treated(), &r.treated, d.n);
+    check_arm("controls", got.controls(), &r.controls, d.n);
     assert_eq!(
-        got.common_support,
+        got.common_support().copied(),
         Some((r.common_support[0], r.common_support[1]))
     );
 
@@ -138,14 +143,14 @@ fn overlap_and_cells_match_r() {
         weight,
     })
     .unwrap();
-    assert_eq!(cells.n_cells, r.n_cells);
+    assert_eq!(cells.n_cells(), r.n_cells);
     let mut want: Vec<&EmptyCell> = r.empty_cells.iter().collect();
     want.sort_by(|a, b| a.codes.cmp(&b.codes));
-    assert_eq!(cells.empty.len(), want.len());
-    for (g, w) in cells.empty.iter().zip(want) {
-        assert_eq!(g.codes, w.codes);
-        assert_eq!((g.n_treated, g.n_controls), (w.n_treated, w.n_controls));
-        close_weight("cell treated", g.weight_treated, w.weight_treated, d.n);
-        close_weight("cell controls", g.weight_controls, w.weight_controls, d.n);
+    assert_eq!(cells.empty().len(), want.len());
+    for (g, w) in cells.empty().iter().zip(want) {
+        assert_eq!(g.codes(), w.codes);
+        assert_eq!((g.n_treated(), g.n_controls()), (w.n_treated, w.n_controls));
+        close_weight("cell treated", g.weight_treated(), w.weight_treated, d.n);
+        close_weight("cell controls", g.weight_controls(), w.weight_controls, d.n);
     }
 }

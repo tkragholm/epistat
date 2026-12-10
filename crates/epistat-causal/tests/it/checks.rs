@@ -7,9 +7,12 @@
 //! test: the bias of the mean of `R` estimates is within 4 standard errors of
 //! their mean, and the coverage within 4 binomial standard errors of 95 percent.
 
-use epistat_causal::aipw::{AipwInput, AipwOptions, GlmInput, aipw, aipw_glm};
-use epistat_causal::tmle::{TmleOptions, tmle};
-use epistat_causal::{ClusterRule, Clusters, Estimand, Influence, Level, ProbabilityBounds};
+use epistat_causal::aipw::{Aipw, AipwFit, AipwInput, ArmPredictions, GlmInput};
+use epistat_causal::tmle::Tmle;
+use epistat_causal::{
+    ClusterRule, Clusters, Error, Estimand, FitError, Influence, Level, OpenProbability,
+    PropensityRule, Seed,
+};
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
@@ -24,12 +27,28 @@ fn input<'a>(
     AipwInput {
         outcome: y,
         treatment: a,
-        mu1: m1,
-        mu0: m0,
+        predictions: ArmPredictions {
+            treated: m1,
+            control: m0,
+        },
         propensity: e,
         weight: None,
         cluster: None,
     }
+}
+
+fn aipw(
+    input: &AipwInput<'_>,
+    estimand: Estimand,
+    rule: PropensityRule,
+) -> Result<AipwFit, FitError<AipwFit, Error>> {
+    Aipw::new(estimand, Family::Gaussian)
+        .propensity_rule(rule)
+        .fit_predictions(input)
+}
+
+fn plain(input: &AipwInput<'_>, estimand: Estimand) -> Result<AipwFit, FitError<AipwFit, Error>> {
+    aipw(input, estimand, PropensityRule::None)
 }
 
 #[test]
@@ -37,82 +56,29 @@ fn refusals() {
     let (y, a) = ([1.0, 0.0, 1.0, 0.0], [true, false, true, false]);
     let (m1, m0, e) = ([0.5; 4], [0.4; 4], [0.5; 4]);
     let ok = input(&y, &a, &m1, &m0, &e);
-    assert!(
-        aipw(
-            &ok,
-            &AipwOptions {
-                estimand: Estimand::Ate,
-                ..AipwOptions::default()
-            }
-        )
-        .is_ok()
-    );
+    assert!(plain(&ok, Estimand::Ate).is_ok());
     let short = [0.5; 3];
-    assert!(
-        aipw(
-            &input(&y, &a, &short, &m0, &e),
-            &AipwOptions {
-                estimand: Estimand::Ate,
-                ..AipwOptions::default()
-            }
-        )
-        .is_err()
-    );
+    assert!(plain(&input(&y, &a, &short, &m0, &e), Estimand::Ate).is_err());
     for bad in [0.0, 1.0, -0.1, 1.2, f64::NAN] {
         let p = [0.5, bad, 0.5, 0.5];
         assert!(
-            aipw(
-                &input(&y, &a, &m1, &m0, &p),
-                &AipwOptions {
-                    estimand: Estimand::Ate,
-                    ..AipwOptions::default()
-                }
-            )
-            .is_err(),
+            plain(&input(&y, &a, &m1, &m0, &p), Estimand::Ate).is_err(),
             "propensity {bad}"
         );
     }
     let all_treated = [true; 4];
-    assert!(
-        aipw(
-            &input(&y, &all_treated, &m1, &m0, &e),
-            &AipwOptions {
-                estimand: Estimand::Ate,
-                ..AipwOptions::default()
-            }
-        )
-        .is_err()
-    );
+    assert!(plain(&input(&y, &all_treated, &m1, &m0, &e), Estimand::Ate).is_err());
     let nan_y = [1.0, f64::NAN, 1.0, 0.0];
-    assert!(
-        aipw(
-            &input(&nan_y, &a, &m1, &m0, &e),
-            &AipwOptions {
-                estimand: Estimand::Ate,
-                ..AipwOptions::default()
-            }
-        )
-        .is_err()
-    );
-    // Bounds of 0 or 1 are bounds, but not truncation limits here; bounds in
-    // the wrong order cannot be built.
-    assert!(ProbabilityBounds::new(0.6, 0.4).is_err());
-    for truncation in [(0.0, 0.9), (0.1, 1.0)] {
-        let opts = AipwOptions {
-            truncation: Some(ProbabilityBounds::new(truncation.0, truncation.1).unwrap()),
-            ..AipwOptions::default()
+    assert!(plain(&input(&nan_y, &a, &m1, &m0, &e), Estimand::Ate).is_err());
+    // Limits of 0 or 1 cannot be built, and limits that do not leave a range
+    // are refused by the estimator.
+    assert!(OpenProbability::new(0.0).is_err() && OpenProbability::new(1.0).is_err());
+    for (lower, upper) in [(0.6, 0.4), (0.5, 0.5)] {
+        let rule = PropensityRule::Truncate {
+            lower: OpenProbability::new(lower).unwrap(),
+            upper: OpenProbability::new(upper).unwrap(),
         };
-        assert!(
-            aipw(
-                &ok,
-                &AipwOptions {
-                    estimand: Estimand::Ate,
-                    ..opts
-                }
-            )
-            .is_err(),
-            "{truncation:?}"
-        );
+        assert!(aipw(&ok, Estimand::Ate, rule).is_err(), "{lower}, {upper}");
     }
     // A level of 0 or 1 cannot be built, so it cannot reach the estimator.
     assert!(Level::alpha(0.0).is_err() && Level::alpha(1.0).is_err());
@@ -122,36 +88,20 @@ fn refusals() {
         cluster: Some(&one),
         ..ok
     };
-    let r = aipw(&clustered, &AipwOptions::default()).unwrap();
-    let c = r.contrast;
+    let r = plain(&clustered, Estimand::Ate).unwrap();
+    let c = r.contrast();
     assert!(
         [c.mean1, c.mean0, c.difference]
             .iter()
             .all(|e| e.se.is_none() && e.interval.is_none())
     );
     // An estimand the estimator does not estimate is an error.
-    assert!(
-        aipw(
-            &ok,
-            &AipwOptions {
-                estimand: Estimand::Ato,
-                ..AipwOptions::default()
-            }
-        )
-        .is_err()
-    );
+    assert!(plain(&ok, Estimand::Ato).is_err());
     // The ratio is undefined when the mean of the controls is 0.
     let zero = [0.0; 4];
     let y0 = [1.0, 0.0, 1.0, 0.0];
-    let r = aipw(
-        &input(&y0, &a, &m1, &zero, &e),
-        &AipwOptions {
-            estimand: Estimand::Att,
-            ..AipwOptions::default()
-        },
-    )
-    .unwrap();
-    assert!(r.contrast.ratio.is_none() || r.contrast.mean0.estimate != 0.0);
+    let r = plain(&input(&y0, &a, &m1, &zero, &e), Estimand::Att).unwrap();
+    assert!(r.contrast().ratio.is_none() || r.contrast().mean0.estimate != 0.0);
 }
 
 #[test]
@@ -169,14 +119,7 @@ fn separated_propensity_model_is_an_error() {
         weight: None,
         cluster: None,
     };
-    let r = aipw_glm(
-        &input,
-        Family::Gaussian,
-        &AipwOptions {
-            estimand: Estimand::Ate,
-            ..AipwOptions::default()
-        },
-    );
+    let r = Aipw::new(Estimand::Ate, Family::Gaussian).fit_data(&input);
     assert!(r.is_err(), "{r:?}");
     // An aliased design column and an unsupported family are errors.
     let dup = Mat::from_fn(n, 3, |i, j| if j == 0 { 1.0 } else { (i % 7) as f64 });
@@ -190,30 +133,18 @@ fn separated_propensity_model_is_an_error() {
         cluster: None,
     };
     assert!(
-        aipw_glm(
-            &input,
-            Family::Gaussian,
-            &AipwOptions {
-                estimand: Estimand::Ate,
-                ..AipwOptions::default()
-            }
-        )
-        .is_err()
+        Aipw::new(Estimand::Ate, Family::Gaussian)
+            .fit_data(&input)
+            .is_err()
     );
     let input = GlmInput {
         outcome_design: x.as_ref(),
         ..input
     };
     assert!(
-        aipw_glm(
-            &input,
-            Family::Gamma,
-            &AipwOptions {
-                estimand: Estimand::Ate,
-                ..AipwOptions::default()
-            }
-        )
-        .is_err()
+        Aipw::new(Estimand::Ate, Family::Gamma)
+            .fit_data(&input)
+            .is_err()
     );
 }
 
@@ -253,7 +184,7 @@ fn estimator_is_unbiased_when_one_model_is_wrong() {
         ("outcome model wrong", false, true),
         ("propensity model wrong", true, false),
     ] {
-        let mut rng = Stream::seeded(20_261_124);
+        let mut rng = Stream::seeded(Seed(20_261_124));
         let (mut estimates, mut ses, mut covered) = (Vec::new(), Vec::new(), 0usize);
         for _ in 0..reps {
             let (y, a, x) = simulate(&mut rng, n);
@@ -261,24 +192,18 @@ fn estimator_is_unbiased_when_one_model_is_wrong() {
                 design(&x, outcome_quadratic),
                 design(&x, propensity_quadratic),
             );
-            let r = aipw_glm(
-                &GlmInput {
+            let r = Aipw::new(Estimand::Ate, Family::Gaussian)
+                .fit_data(&GlmInput {
                     outcome: &y,
                     treatment: &a,
                     outcome_design: xo.as_ref(),
                     propensity_design: xp.as_ref(),
                     weight: None,
                     cluster: None,
-                },
-                Family::Gaussian,
-                &AipwOptions {
-                    estimand: Estimand::Ate,
-                    ..AipwOptions::default()
-                },
-            )
-            .unwrap();
-            estimates.push(r.contrast.difference.estimate);
-            let d = r.contrast.difference;
+                })
+                .unwrap();
+            estimates.push(r.contrast().difference.estimate);
+            let d = r.contrast().difference;
             ses.push(d.se.unwrap());
             covered += usize::from(d.lower().unwrap() <= 1.0 && 1.0 <= d.upper().unwrap());
         }
@@ -325,7 +250,7 @@ fn difference_variance(influence: &Influence, cluster: Option<&[u32]>) -> f64 {
 
 #[test]
 fn the_influence_function_carries_the_rule_of_the_reference() {
-    let mut rng = Stream::seeded(7);
+    let mut rng = Stream::seeded(Seed(7));
     let n = 300;
     let (y, a, x) = simulate(&mut rng, n);
     let e: Vec<f64> = x
@@ -345,20 +270,22 @@ fn the_influence_function_carries_the_rule_of_the_reference() {
         };
         // AIPW follows `riskRegression::ate`, the `n` divisor, without
         // clusters and `G / (G - 1)` with them.
-        let r = aipw(&input, &AipwOptions::default()).unwrap();
-        assert_eq!(r.influence.rule(), aipw_rule);
-        let se = r.contrast.difference.se.unwrap();
+        let r = plain(&input, Estimand::Ate).unwrap();
+        assert_eq!(r.influence().rule(), aipw_rule);
+        let se = r.contrast().difference.se.unwrap();
         assert_eq!(
             se.to_bits(),
-            difference_variance(&r.influence, c).sqrt().to_bits()
+            difference_variance(r.influence(), c).sqrt().to_bits()
         );
         // TMLE follows `tmle`, the `n - 1` divisor and `G / (G - 1)`.
-        let t = tmle(&input, &TmleOptions::default()).unwrap();
-        assert_eq!(t.influence.rule(), ClusterRule::SmallSample);
-        let se = t.contrast.difference.se.unwrap();
+        let t = Tmle::new(Estimand::Ate, Family::Gaussian)
+            .fit_predictions(&input)
+            .unwrap();
+        assert_eq!(t.influence().rule(), ClusterRule::SmallSample);
+        let se = t.contrast().difference.se.unwrap();
         assert_eq!(
             se.to_bits(),
-            difference_variance(&t.influence, c).sqrt().to_bits()
+            difference_variance(t.influence(), c).sqrt().to_bits()
         );
     }
 }
