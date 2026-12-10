@@ -486,9 +486,8 @@ fn estimate_repeated_cell(
 /// estimators, as `did` fits it.
 ///
 /// # Errors
-/// The errors of [`preprocess`], [`Error::CellFailed`] for a cell that cannot
-/// be fitted when cells are not skipped, and [`Error::NoEstimableCells`] if
-/// no cell is fitted.
+/// The errors of [`preprocess`], and [`Error::NoEstimableCells`] if no cell
+/// is fitted. A cell that cannot be fitted is returned with its reason.
 pub(super) fn estimate(
     rows: &Rows<'_>,
     config: Config,
@@ -533,5 +532,5 @@ pub(super) fn estimate(
             attempts.push(super::record(cell, fitted, overlap, &mut influence));
         }
     }
-    super::finish(attempts, influence, prepared.sample)
+    super::finish(attempts, influence, prepared.sample, Vec::new())
 }

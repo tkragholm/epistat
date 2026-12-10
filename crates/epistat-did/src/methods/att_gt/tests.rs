@@ -808,3 +808,201 @@ fn the_event_study_names_the_base_period_to_set() {
         .unwrap();
     assert!(study.relative_periods().iter().all(|&e| e >= -1));
 }
+
+/// Sixteen units over periods 1 and 2, eight first treated at 2 and eight
+/// never treated observed at period 1 only: the one cell has no comparator.
+/// Whether failed cells are skipped or refused, the error names the cell
+/// and why it failed.
+#[test]
+fn no_estimable_cell_names_each_failed_cell() {
+    let mut data = Data::default();
+    for unit in 0..16_u32 {
+        let cohort = (unit < 8).then_some(2);
+        for period in 1..=2_i64 {
+            if cohort.is_none() && period == 2 {
+                continue;
+            }
+            data.push(unit, cohort, period, f64::from(unit) + period as f64, &[]);
+        }
+    }
+    let skip = AttGt::new(Comparison::NeverTreated)
+        .cells(CellFailure::Skip)
+        .small_never_treated(SmallNeverTreated::Accept)
+        .unbalanced(UnbalancedPanel::PerCell);
+    for options in [skip.clone(), skip.cells(CellFailure::Error)] {
+        let error = data.fit(false, &options).unwrap_err();
+        let Error::NoEstimableCells { failed } = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(
+            failed,
+            &[SkippedCell::new(
+                "cohort(2):period(2)",
+                Concept::Empty,
+                "no_comparison"
+            )]
+        );
+        assert_eq!(
+            error.to_string(),
+            "no ATT(g,t) cell could be estimated: cohort(2):period(2) (input.empty: no_comparison)"
+        );
+    }
+}
+
+/// Twenty never-treated units over periods 1 to 4 and twenty first treated
+/// at 3, half of them observed at periods 1 to 3 and half at 2 to 4. No
+/// treated unit is observed at period 4 and at both baselines, so the
+/// efficient cell (3, 4) fails and cell (3, 3) is estimated.
+#[test]
+fn an_efficient_panel_cell_without_complete_units_is_skipped_or_refused() {
+    let mut data = Data::default();
+    for unit in 0..40_u32 {
+        let cohort = (unit < 20).then_some(3);
+        for period in 1..=4_i64 {
+            let observed = match (cohort, unit % 2) {
+                (None, _) => true,
+                (Some(_), 0) => period <= 3,
+                (Some(_), _) => period >= 2,
+            };
+            if !observed {
+                continue;
+            }
+            let effect = if cohort.is_some() && period >= 3 {
+                2.0
+            } else {
+                0.0
+            };
+            data.push(
+                unit,
+                cohort,
+                period,
+                f64::from(unit) + period as f64 + effect,
+                &[],
+            );
+        }
+    }
+    let options = AttGt::new(Comparison::NeverTreated)
+        .cells(CellFailure::Skip)
+        .estimator(CellEstimator::Efficient);
+    let fit = data.fit(false, &options).unwrap();
+    let cells: Vec<_> = fit
+        .cells()
+        .iter()
+        .map(|c| (c.group, c.time, c.skipped))
+        .collect();
+    assert_eq!(cells, [(3, 3, None), (3, 4, Some(SkipReason::NoTreated))]);
+    assert!((att(&fit, 3, 3) - 2.0).abs() < EXACT);
+    assert_eq!(fit.influence().unwrap().n_columns(), 1);
+    let skipped = fit.diagnostics.skipped();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0].key, "cohort(3):period(4)");
+
+    let Error::Refused(refusal) = data
+        .fit(false, &options.cells(CellFailure::Error))
+        .unwrap_err()
+    else {
+        panic!("a failed cell is refused");
+    };
+    assert_eq!(refusal.concern(), epistat_core::Concern::CellFailure);
+    assert_eq!(refusal.diagnostics().skipped(), skipped);
+}
+
+/// Repeated cross-sections over periods 1 to 3, twenty rows of each arm a
+/// period, cohort 3 against the never treated. The covariate separates the
+/// arms at periods 1 and 3 and overlaps at period 2, so of cell (3, 3) the
+/// baseline pair at 1 separates and the pair at 2 is fitted. With
+/// `separated_everywhere` the covariate separates the arms at every period
+/// and no cell is estimated.
+fn efficient_cross_sections(separated_everywhere: bool) -> Data {
+    let mut data = Data::default();
+    let mut row = 0_u32;
+    for period in 1..=3_i64 {
+        for treated in [true, false] {
+            for i in 0..20_u32 {
+                let spread = f64::from(i) / 20.0;
+                let x = if period == 2 && !separated_everywhere {
+                    spread - 0.5
+                } else if treated {
+                    1.0 + spread
+                } else {
+                    -1.0 - spread
+                };
+                let effect = if treated && period >= 3 { 2.0 } else { 0.0 };
+                let wobble = f64::from((i * 7) % 5) * 0.1;
+                let y = period as f64 + 0.5 * x + effect + wobble;
+                data.push(row, treated.then_some(3), period, y, &[x]);
+                row += 1;
+            }
+        }
+    }
+    data
+}
+
+#[test]
+fn an_efficient_baseline_pair_that_fails_is_left_out_or_refused() {
+    let options = AttGt::new(Comparison::NeverTreated)
+        .cells(CellFailure::Skip)
+        .estimator(CellEstimator::Efficient);
+    let data = efficient_cross_sections(false);
+    let fit = data
+        .fit_design(Design::RepeatedCrossSection, false, &options)
+        .unwrap();
+    let cell = fit.cells().iter().find(|c| c.time == 3).unwrap();
+    let bases: Vec<i64> = cell
+        .efficient
+        .as_ref()
+        .unwrap()
+        .baselines()
+        .iter()
+        .map(|b| b.base)
+        .collect();
+    assert_eq!(bases, [2]);
+    // Cell (3, 1) would compare with period 0, which the data do not have,
+    // as in `did`.
+    let skipped = [
+        SkippedCell::new("cohort(3):period(1)", Concept::Empty, "no_baselines"),
+        SkippedCell::new(
+            "cohort(3):period(1):base(0)",
+            Concept::Empty,
+            "no_treated_base",
+        ),
+        SkippedCell::new(
+            "cohort(3):period(3):base(1)",
+            Concept::Separation,
+            "fit.separation",
+        ),
+    ];
+    assert_eq!(fit.diagnostics.skipped(), skipped);
+
+    let Error::Refused(refusal) = data
+        .fit_design(
+            Design::RepeatedCrossSection,
+            false,
+            &options.clone().cells(CellFailure::Error),
+        )
+        .unwrap_err()
+    else {
+        panic!("a failed baseline pair is refused");
+    };
+    assert_eq!(refusal.diagnostics().skipped(), skipped);
+
+    let error = efficient_cross_sections(true)
+        .fit_design(Design::RepeatedCrossSection, false, &options)
+        .unwrap_err();
+    let Error::NoEstimableCells { failed } = error else {
+        panic!("{error:?}");
+    };
+    let keys: Vec<&str> = failed.iter().map(|cell| cell.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "cohort(3):period(1)",
+            "cohort(3):period(2)",
+            "cohort(3):period(3)",
+            "cohort(3):period(1):base(0)",
+            "cohort(3):period(2):base(1)",
+            "cohort(3):period(3):base(1)",
+            "cohort(3):period(3):base(2)",
+        ]
+    );
+}

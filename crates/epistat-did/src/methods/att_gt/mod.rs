@@ -1226,26 +1226,11 @@ fn assemble(
     let accepted = Acceptances::none()
         .with_policy(spec.nuisance_policy)
         .with_cells(spec.cells);
-    let skipped_cells = cells
-        .iter()
-        .filter_map(|cell: &AttGtCell| cell.skipped.map(|reason| (cell, reason)))
-        .map(|(cell, reason)| {
-            SkippedCell::new(
-                format!("cohort({}):period({})", cell.group, cell.time),
-                reason.concept(),
-                reason.code(),
-            )
-        });
-    let skipped_baselines = dropped_baselines.iter().map(|pair| {
-        SkippedCell::new(
-            format!(
-                "cohort({}):period({}):base({})",
-                pair.group, pair.time, pair.base
-            ),
-            pair.reason.concept(),
-            pair.reason.code(),
-        )
+    let skipped_cells = cells.iter().filter_map(|cell: &AttGtCell| {
+        cell.skipped
+            .map(|reason| skipped_cell(cell.group, cell.time, reason))
     });
+    let skipped_baselines = dropped_baselines.iter().map(DroppedBaseline::skipped);
     let diagnostics = skipped_cells
         .chain(skipped_baselines)
         .fold(Diagnostics::new(accepted), Diagnostics::with_skipped);
@@ -1350,6 +1335,29 @@ pub(super) struct DroppedBaseline {
     pub reason: SkipReason,
 }
 
+impl DroppedBaseline {
+    /// The pair as a skipped cell of the diagnostics.
+    fn skipped(&self) -> SkippedCell {
+        SkippedCell::new(
+            format!(
+                "cohort({}):period({}):base({})",
+                self.group, self.time, self.base
+            ),
+            self.reason.concept(),
+            self.reason.code(),
+        )
+    }
+}
+
+/// Cell `(group, time)`, skipped for `reason`, as the diagnostics report it.
+fn skipped_cell(group: i64, time: i64, reason: SkipReason) -> SkippedCell {
+    SkippedCell::new(
+        format!("cohort({group}):period({time})"),
+        reason.concept(),
+        reason.code(),
+    )
+}
+
 /// The attempt of cell `(group, time, base)`, with its influence vector
 /// appended to `influence` when it was fitted.
 pub(super) fn record(
@@ -1372,21 +1380,31 @@ pub(super) fn record(
     }
 }
 
-/// The output of a route, or [`Error::NoEstimableCells`] when no cell was
-/// fitted.
+/// The output of a route, or [`Error::NoEstimableCells`] with every cell
+/// and baseline pair that failed when no cell was fitted.
 pub(super) fn finish(
     attempts: Vec<Attempt>,
     influence: Vec<f64>,
     sample: AttGtSample,
+    dropped_baselines: Vec<DroppedBaseline>,
 ) -> Result<Output, Error> {
     if attempts.iter().all(|attempt| attempt.result.is_err()) {
-        return Err(Error::NoEstimableCells);
+        let cells = attempts.iter().filter_map(|attempt| {
+            attempt
+                .result
+                .err()
+                .map(|reason| skipped_cell(attempt.group, attempt.time, reason))
+        });
+        let baselines = dropped_baselines.iter().map(DroppedBaseline::skipped);
+        return Err(Error::NoEstimableCells {
+            failed: cells.chain(baselines).collect(),
+        });
     }
     Ok(Output {
         attempts,
         influence,
         sample,
-        dropped_baselines: Vec::new(),
+        dropped_baselines,
     })
 }
 

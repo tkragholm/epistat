@@ -143,9 +143,11 @@ struct Combined {
 /// # Errors
 /// [`Error::NoNeverTreated`] without never-treated units,
 /// [`Error::NoPrePeriods`] or [`Error::NoPostPeriods`] for a cohort without
-/// periods before or after it, [`Error::CellFailed`] for a cell without
-/// treated or never-treated units observed at all its periods, and
-/// [`Error::Singular`] when the baseline weighting system cannot be solved.
+/// periods before or after it, [`Error::Singular`] when the baseline
+/// weighting system cannot be solved, and [`Error::NoEstimableCells`] if no
+/// cell is fitted. A cell without treated or never-treated units observed at
+/// all its periods fails with [`SkipReason::NoTreated`] or
+/// [`SkipReason::NoComparison`].
 pub(super) fn estimate_panel(rows: &Rows<'_>, level: f64) -> Result<Output, Error> {
     let (units, panel) = build_panel(rows);
     let treated_groups = collect_treated_groups(&panel);
@@ -168,23 +170,36 @@ pub(super) fn estimate_panel(rows: &Rows<'_>, level: f64) -> Result<Output, Erro
 
         let treated_ids = collect_group_positions(&panel, Some(group));
         for time in post_times {
-            let combined = estimate_group_time(
+            let base = pre_times.last().copied().unwrap_or(group);
+            let attempt = match estimate_group_time(
                 &panel,
                 &treated_ids,
                 &never_treated_ids,
-                (group, time),
+                time,
                 &pre_times,
                 level,
-            )?;
-            influence.extend_from_slice(&combined.influence);
-            attempts.push(Attempt {
-                group,
-                time,
-                base: pre_times.last().copied().unwrap_or(group),
-                result: Ok(combined.fit),
-                overlap: None,
-                efficient: Some(combined.weights),
-            });
+            )? {
+                Ok(combined) => {
+                    influence.extend_from_slice(&combined.influence);
+                    Attempt {
+                        group,
+                        time,
+                        base,
+                        result: Ok(combined.fit),
+                        overlap: None,
+                        efficient: Some(combined.weights),
+                    }
+                }
+                Err(reason) => Attempt {
+                    group,
+                    time,
+                    base,
+                    result: Err(reason),
+                    overlap: None,
+                    efficient: None,
+                },
+            };
+            attempts.push(attempt);
         }
     }
 
@@ -202,7 +217,7 @@ pub(super) fn estimate_panel(rows: &Rows<'_>, level: f64) -> Result<Output, Erro
         cohorts: treated_groups,
         ..AttGtSample::default()
     };
-    super::finish(attempts, influence, sample)
+    super::finish(attempts, influence, sample, Vec::new())
 }
 
 /// The covariate-adjusted efficient $\mathrm{ATT}(g,t)$ on a repeated cross-section,
@@ -213,10 +228,11 @@ pub(super) fn estimate_panel(rows: &Rows<'_>, level: f64) -> Result<Output, Erro
 ///
 /// # Errors
 /// [`Error::NoNeverTreated`] under the never-treated comparison group without
-/// never-treated rows, [`Error::CellFailed`] for a baseline pair that cannot
-/// be fitted,
-/// [`Error::Singular`] when the weighting system cannot be solved, and
-/// [`Error::NoEstimableCells`] if no cell is fitted.
+/// never-treated rows, [`Error::Singular`] when the weighting system cannot
+/// be solved, and [`Error::NoEstimableCells`] if no cell is fitted. A
+/// baseline pair that lacks one of its four arm and period cells, or whose
+/// fit fails, is left out of its cell and reported; a cell left without
+/// baselines fails with [`SkipReason::NoBaselines`].
 pub(super) fn estimate_repeated(rows: &Rows<'_>, config: Config) -> Result<Output, Error> {
     let all_times: Vec<i64> = rows
         .period
@@ -295,9 +311,7 @@ pub(super) fn estimate_repeated(rows: &Rows<'_>, config: Config) -> Result<Outpu
         cohorts: treated_groups,
         ..AttGtSample::default()
     };
-    let mut output = super::finish(attempts, influence, sample)?;
-    output.dropped_baselines = dropped;
-    Ok(output)
+    super::finish(attempts, influence, sample, dropped)
 }
 
 fn baseline_times_for_pair_efficient_dr(
@@ -350,7 +364,7 @@ fn estimate_group_time_efficient_dr(
     dropped: &mut Vec<DroppedBaseline>,
 ) -> Result<Option<Combined>, Error> {
     let baseline_samples =
-        collect_dr_baseline_samples(rows, (group, time), baselines, config, dropped)?;
+        collect_dr_baseline_samples(rows, (group, time), baselines, config, dropped);
     if baseline_samples.samples.is_empty() {
         return Ok(None);
     }
@@ -391,15 +405,16 @@ fn estimate_group_time_efficient_dr(
 }
 
 /// The baseline pairs of cell `(group, time)` with their estimates. A pair
-/// missing one of its four arm and period cells is left out and recorded in
-/// `dropped`; the fit is refused for it unless failed cells are skipped.
+/// missing one of its four arm and period cells, or whose fit fails, is left
+/// out and recorded in `dropped`; the fit is refused for it unless failed
+/// cells are skipped.
 fn collect_dr_baseline_samples(
     rows: &Rows<'_>,
     (group, time): (i64, i64),
     baselines: &[i64],
     config: Config,
     dropped: &mut Vec<DroppedBaseline>,
-) -> Result<BaselineSamples, Error> {
+) -> BaselineSamples {
     let full_n = rows.len();
     let mut baseline_samples = Vec::new();
     let mut influence_matrix_flat = Vec::with_capacity(baselines.len() * full_n);
@@ -416,23 +431,22 @@ fn collect_dr_baseline_samples(
             continue;
         }
 
-        let estimate =
-            estimate_drdid_repeated_cross_section(&pair_rows, config.drdid).map_err(|error| {
-                Error::CellFailed {
+        let estimate = match estimate_drdid_repeated_cross_section(&pair_rows, config.drdid) {
+            Ok(estimate) if estimate.influence_function.len() == pair_rows.len() => estimate,
+            failed => {
+                let failure = match failed {
+                    Err(error) => super::panel_pairs::fit_failure(&error),
+                    Ok(_) => super::FitFailure::Other,
+                };
+                dropped.push(DroppedBaseline {
                     group,
                     time,
                     base: baseline_time,
-                    reason: SkipReason::FitFailed(super::panel_pairs::fit_failure(&error)),
-                }
-            })?;
-        if estimate.influence_function.len() != pair_rows.len() {
-            return Err(Error::CellFailed {
-                group,
-                time,
-                base: baseline_time,
-                reason: SkipReason::FitFailed(super::FitFailure::Other),
-            });
-        }
+                    reason: SkipReason::FitFailed(failure),
+                });
+                continue;
+            }
+        };
 
         let row_start = influence_matrix_flat.len();
         influence_matrix_flat.resize(row_start + full_n, 0.0);
@@ -448,11 +462,11 @@ fn collect_dr_baseline_samples(
             total_weight: estimate.total_weight,
         });
     }
-    Ok(BaselineSamples {
+    BaselineSamples {
         samples: baseline_samples,
         influence_matrix_flat,
         influence_len: full_n,
-    })
+    }
 }
 
 /// The distinct unit codes in ascending order and each unit's series. The
@@ -519,32 +533,24 @@ fn collect_post_times(panel: &Panel, group: i64) -> Vec<i64> {
         .collect()
 }
 
+/// The efficient cell at `time` of the cohort `treated_ids`, or why it
+/// fails: no treated or no comparison unit observed at `time` and at every
+/// baseline.
 fn estimate_group_time(
     panel: &Panel,
     treated_ids: &[usize],
     control_ids: &[usize],
-    (group, time): (i64, i64),
+    time: i64,
     baselines: &[i64],
     level: f64,
-) -> Result<Combined, Error> {
-    let base = baselines.last().copied().unwrap_or(group);
+) -> Result<Result<Combined, SkipReason>, Error> {
     let treated_panel = filter_complete_ids(panel, treated_ids, time, baselines);
     if treated_panel.is_empty() {
-        return Err(Error::CellFailed {
-            group,
-            time,
-            base,
-            reason: SkipReason::NoTreated,
-        });
+        return Ok(Err(SkipReason::NoTreated));
     }
     let control_panel = filter_complete_ids(panel, control_ids, time, baselines);
     if control_panel.is_empty() {
-        return Err(Error::CellFailed {
-            group,
-            time,
-            base,
-            reason: SkipReason::NoComparison,
-        });
+        return Ok(Err(SkipReason::NoComparison));
     }
 
     let unit_count = panel.len();
@@ -594,11 +600,11 @@ fn estimate_group_time(
         columns_dropped: 0,
     };
     let weights = weights_of(&baseline_samples, &covariance, weight_solution)?;
-    Ok(Combined {
+    Ok(Ok(Combined {
         fit,
         influence,
         weights,
-    })
+    }))
 }
 
 /// $\sqrt{\sum_i \psi_i^2 / n} / \sqrt{n}$, the standard error of an

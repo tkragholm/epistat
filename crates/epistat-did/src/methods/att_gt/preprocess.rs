@@ -140,7 +140,7 @@ pub(super) fn preprocess(rows: &Rows<'_>, config: Config, route: Route) -> Resul
     }
     let periods = sorted_periods(rows, &keep);
     let Some(&first_period) = periods.first() else {
-        return Err(Error::NoEstimableCells);
+        return Err(Error::NoEstimableCells { failed: Vec::new() });
     };
 
     // 3. Units treated at the start.
@@ -153,7 +153,7 @@ pub(super) fn preprocess(rows: &Rows<'_>, config: Config, route: Route) -> Resul
     sample.dropped_treated_at_start = count(&started, ids);
     let periods = sorted_periods(rows, &keep);
     let Some(&first_period) = periods.first() else {
-        return Err(Error::NoEstimableCells);
+        return Err(Error::NoEstimableCells { failed: Vec::new() });
     };
     let mut cohorts: Vec<i64> = (0..n)
         .filter(|&i| keep[i])
@@ -196,7 +196,7 @@ pub(super) fn preprocess(rows: &Rows<'_>, config: Config, route: Route) -> Resul
         }
     }
     if cohorts.is_empty() || !keep.iter().any(|&kept| kept) {
-        return Err(Error::NoEstimableCells);
+        return Err(Error::NoEstimableCells { failed: Vec::new() });
     }
 
     // 5. The size of the never-treated group: `did` stops when it has fewer

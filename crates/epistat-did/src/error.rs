@@ -13,10 +13,8 @@
 use std::fmt;
 
 use epistat_core::{
-    Classify, CoefficientError, Concept, FitError, InputError, Refusal, WeightKind,
+    Classify, CoefficientError, Concept, FitError, InputError, Refusal, SkippedCell, WeightKind,
 };
-
-use crate::methods::att_gt::SkipReason;
 
 /// Why the input of an estimator could not be used.
 #[non_exhaustive]
@@ -87,9 +85,16 @@ pub enum Error {
         /// The kind given.
         found: WeightKind,
     },
-    /// `fit.undefined`: no ATT(g,t) cell could be estimated.
-    #[error("no ATT(g,t) cell could be estimated")]
-    NoEstimableCells,
+    /// `fit.undefined`: no ATT(g,t) cell could be estimated. `failed` holds
+    /// each cell that was attempted, with why it failed; it is empty when
+    /// the pre-processing left no cell to attempt.
+    #[error("no ATT(g,t) cell could be estimated{}", failed_cells(failed))]
+    NoEstimableCells {
+        /// The cells attempted, keyed `cohort(g):period(t)`, and the
+        /// baseline pairs of efficient cells, keyed
+        /// `cohort(g):period(t):base(b)`, each with its failure.
+        failed: Vec<SkippedCell>,
+    },
     /// `input.domain`: the never-treated comparison group has fewer
     /// rows per period than the number of covariates plus 5, which
     /// `did::att_gt` refuses.
@@ -103,19 +108,6 @@ pub enum Error {
         per_period: f64,
         /// The number of covariates plus 5.
         required: usize,
-    },
-    /// `fit.cells_failed`: a cell could not be fitted and failed cells are not
-    /// skipped.
-    #[error("the ATT(g,t) cell (group {group}, time {time}, base {base}) failed: {reason}")]
-    CellFailed {
-        /// The cell's cohort.
-        group: i64,
-        /// The cell's later period.
-        time: i64,
-        /// The cell's base period.
-        base: i64,
-        /// Why the cell failed.
-        reason: SkipReason,
     },
     /// `input.empty`: the efficient estimator found a cohort without
     /// pre-treatment periods.
@@ -348,6 +340,15 @@ impl From<Refusal> for Error {
     }
 }
 
+/// `": "` and the failed cells separated by `"; "`, or nothing.
+fn failed_cells(failed: &[SkippedCell]) -> String {
+    if failed.is_empty() {
+        return String::new();
+    }
+    let cells: Vec<String> = failed.iter().map(ToString::to_string).collect();
+    format!(": {}", cells.join("; "))
+}
+
 fn kind_name(kind: WeightKind) -> &'static str {
     match kind {
         WeightKind::Prior => "prior",
@@ -412,10 +413,9 @@ impl Classify for Error {
             | Self::CrossFitCell { .. }
             | Self::ConstantCovariate { .. } => Concept::Domain,
             Self::Unsupported { .. } | Self::WeightKind { .. } => Concept::UnsupportedOption,
-            Self::NoEstimableCells | Self::NoEffect | Self::DegenerateVariance => {
+            Self::NoEstimableCells { .. } | Self::NoEffect | Self::DegenerateVariance => {
                 Concept::Undefined
             }
-            Self::CellFailed { .. } => Concept::CellsFailed,
             Self::NoInfluence | Self::NestedRegression => Concept::UnsupportedCombination,
             Self::Singular | Self::Collinear { .. } => Concept::Singular,
             Self::Separation => Concept::Separation,
@@ -506,22 +506,22 @@ mod tests {
                 Error::Unsupported { what: "weights" },
                 Concept::UnsupportedOption,
             ),
-            (Error::NoEstimableCells, Concept::Undefined),
+            (
+                Error::NoEstimableCells {
+                    failed: vec![SkippedCell::new(
+                        "cohort(2):period(3)",
+                        Concept::Separation,
+                        "fit.separation",
+                    )],
+                },
+                Concept::Undefined,
+            ),
             (
                 Error::SmallNeverTreatedGroup {
                     per_period: 1.0,
                     required: 6,
                 },
                 Concept::Domain,
-            ),
-            (
-                Error::CellFailed {
-                    group: 2,
-                    time: 3,
-                    base: 1,
-                    reason: SkipReason::NoTreated,
-                },
-                Concept::CellsFailed,
             ),
             (Error::NoPrePeriods { group: 2 }, Concept::Empty),
             (Error::NoPostPeriods { group: 2 }, Concept::Empty),

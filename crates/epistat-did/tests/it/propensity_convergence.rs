@@ -21,7 +21,7 @@
 //! DRDID::drdid_panel(y, 0 * y, rep(1:0, each = 5), x)
 //! ```
 
-use epistat_core::{CellFailure, FitError, FitPolicy};
+use epistat_core::{CellFailure, FitError, FitPolicy, SkippedCell};
 use epistat_did::Error;
 use epistat_did::att_gt::{
     AttGt, AttGtFit, Comparison, FitFailure, PoorOverlap, SkipReason, SmallNeverTreated,
@@ -244,13 +244,22 @@ fn a_score_that_overshot_leaves_the_cell_out_with_its_reason() {
         reason(&without_overlap_check().nuisance_policy(FitPolicy::strict())),
         SkipReason::FitFailed(FitFailure::Separation)
     );
-    // When no cell is estimated there is no fit to return.
+    // When no cell is estimated there is no fit to return, and the error
+    // names the cell and its reason, whether failed cells are skipped or not.
     let x = design(&SEPARATED, 2);
-    let none = staggered(x.as_ref(), &without_overlap_check());
-    assert!(
-        matches!(none, Err(FitError::Failed(Error::NoEstimableCells))),
-        "{none:?}"
-    );
+    for cells in [CellFailure::Error, CellFailure::Skip] {
+        match staggered(x.as_ref(), &without_overlap_check().cells(cells)) {
+            Err(FitError::Failed(Error::NoEstimableCells { failed })) => assert_eq!(
+                failed,
+                [SkippedCell::new(
+                    "cohort(2):period(2)",
+                    propensity.concept(),
+                    propensity.code()
+                )]
+            ),
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 #[test]
