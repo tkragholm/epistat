@@ -9,9 +9,10 @@
 //! checked only on aarch64 macOS, where it was recorded. Elsewhere the test
 //! computes it and, when `EPISTAT_HASH_OUT` is set, appends it to that file.
 
-use epistat_impute::{
-    Column, ImputeOptions, ImputeSpec, Imputed, Incomplete, MatchType, Method, Seed, impute,
-};
+use crate::engine::{ImputeOptions, impute};
+use epistat_impute::ImputeMethod;
+use epistat_impute::engine::{Column, ImputeModels, Incomplete};
+use epistat_impute::{Imputed, MatchType, Seed};
 use epistat_testkit::SplitMix64;
 
 fn normal(rng: &mut SplitMix64) -> f64 {
@@ -19,7 +20,7 @@ fn normal(rng: &mut SplitMix64) -> f64 {
     (-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
 }
 
-fn problem(n: usize) -> (Incomplete, ImputeSpec) {
+fn problem(n: usize) -> (Incomplete, ImputeModels) {
     let mut rng = SplitMix64::new(20_261_124);
     let mut x = vec![0.0; n];
     let mut b = vec![0u8; n];
@@ -67,33 +68,33 @@ fn problem(n: usize) -> (Incomplete, ImputeSpec) {
         &masks,
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data).unwrap();
-    spec.methods[3] = Some(Method::Pmm {
+    let mut spec = ImputeModels::default_for(&data).unwrap();
+    spec.methods[3] = Some(ImputeMethod::Pmm {
         donors: 3,
         match_type: MatchType::Drawn,
     });
-    spec.methods[4] = Some(Method::Logreg);
-    spec.methods[5] = Some(Method::Polyreg { proper: false });
-    spec.methods[6] = Some(Method::Sample);
+    spec.methods[4] = Some(ImputeMethod::Logreg);
+    spec.methods[5] = Some(ImputeMethod::Polyreg { proper: false });
+    spec.methods[6] = Some(ImputeMethod::Sample);
     (data, spec)
 }
 
 fn flatten(imputed: &Imputed) -> Vec<f64> {
     let mut out = Vec::new();
-    for j in 0..imputed.values.len() {
-        out.extend(imputed.missing_rows[j].iter().map(|&r| r as f64));
-        for set in &imputed.values[j] {
+    for j in 0..imputed.values().len() {
+        out.extend(imputed.missing_rows()[j].iter().map(|&r| r as f64));
+        for set in &imputed.values()[j] {
             out.extend_from_slice(set);
         }
-        out.extend_from_slice(&imputed.chain_mean[j]);
+        out.extend_from_slice(&imputed.chain_mean()[j]);
         out.extend(
-            imputed.chain_variance[j]
+            imputed.chain_variance()[j]
                 .iter()
                 .map(|v| v.unwrap_or(f64::NAN)),
         );
     }
-    out.push(imputed.n_aliased_dropped as f64);
-    out.push(imputed.n_augmented as f64);
+    out.push(imputed.n_aliased_dropped() as f64);
+    out.push(imputed.n_augmented() as f64);
     out
 }
 
@@ -106,7 +107,6 @@ fn golden_fingerprint() {
         &ImputeOptions {
             m: 5,
             max_iterations: 4,
-            ..ImputeOptions::default()
         },
         Seed(20_261_124),
     )

@@ -11,9 +11,10 @@
 //! checked only on aarch64 macOS, where it was recorded. Elsewhere the test
 //! computes it and, when `EPISTAT_HASH_OUT` is set, appends it to that file.
 
-use epistat_impute::{
-    Column, ImputeOptions, ImputeSpec, Imputed, Incomplete, Method, PassiveFn, Seed, impute,
-};
+use crate::engine::{ImputeOptions, impute};
+use epistat_impute::ImputeMethod;
+use epistat_impute::engine::{Column, ImputeModels, Incomplete};
+use epistat_impute::{Imputed, PassiveFn, Seed};
 use epistat_testkit::{SplitMix64, assert_same_on_pools, assert_same_on_threads};
 
 fn normal(rng: &mut SplitMix64) -> f64 {
@@ -22,7 +23,7 @@ fn normal(rng: &mut SplitMix64) -> f64 {
 }
 
 /// The data and spec of the run.
-fn problem(n: usize) -> (Incomplete, ImputeSpec) {
+fn problem(n: usize) -> (Incomplete, ImputeModels) {
     let mut rng = SplitMix64::new(20_261_123);
     let (mut a, mut b, mut c, mut d) = (vec![0.0; n], vec![0u8; n], vec![0.0; n], vec![0.0; n]);
     let (mut e, mut f) = (vec![0u32; n], vec![0u8; n]);
@@ -63,10 +64,10 @@ fn problem(n: usize) -> (Incomplete, ImputeSpec) {
         &masks,
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data).unwrap();
-    spec.methods[2] = Some(Method::pmm());
-    spec.methods[3] = Some(Method::Norm);
-    spec.methods[6] = Some(Method::Passive(PassiveFn::new(|cols| {
+    let mut spec = ImputeModels::default_for(&data).unwrap();
+    spec.methods[2] = Some(ImputeMethod::pmm());
+    spec.methods[3] = Some(ImputeMethod::Norm);
+    spec.methods[6] = Some(ImputeMethod::Passive(PassiveFn::new(|cols| {
         cols[0].iter().zip(&cols[3]).map(|(x, y)| x + y).collect()
     })));
     // The visit order puts the passive column after the columns it uses.
@@ -77,19 +78,19 @@ fn problem(n: usize) -> (Incomplete, ImputeSpec) {
 
 fn flatten(imputed: &Imputed) -> Vec<f64> {
     let mut out = Vec::new();
-    for j in 0..imputed.values.len() {
-        for set in &imputed.values[j] {
+    for j in 0..imputed.values().len() {
+        for set in &imputed.values()[j] {
             out.extend_from_slice(set);
         }
-        out.extend_from_slice(&imputed.chain_mean[j]);
+        out.extend_from_slice(&imputed.chain_mean()[j]);
         out.extend(
-            imputed.chain_variance[j]
+            imputed.chain_variance()[j]
                 .iter()
                 .map(|v| v.unwrap_or(f64::NAN)),
         );
     }
-    out.push(imputed.n_aliased_dropped as f64);
-    out.push(imputed.n_augmented as f64);
+    out.push(imputed.n_aliased_dropped() as f64);
+    out.push(imputed.n_augmented() as f64);
     out
 }
 
@@ -101,7 +102,6 @@ fn run(seed: u64) -> Imputed {
         &ImputeOptions {
             m: 6,
             max_iterations: 3,
-            ..ImputeOptions::default()
         },
         Seed(seed),
     )

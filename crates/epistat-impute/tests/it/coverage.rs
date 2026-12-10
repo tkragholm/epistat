@@ -28,14 +28,14 @@
     reason = "test code: codes and counts are small whole numbers, and exact comparisons are intended"
 )]
 
-use epistat_impute::{
-    Analysis, Column, Dfcom, ImputeOptions, ImputeSpec, Incomplete, Method, Seed, Ties, impute,
-    nelson_aalen,
-};
+use crate::engine::{ImputeOptions, columns, impute};
+use epistat_impute::engine::{Column, ImputeModels, Incomplete};
+use epistat_impute::{Analysis, Dfcom, Seed, nelson_aalen};
+use epistat_impute::{ImputeMethod, NelsonAalenTies};
 use epistat_inference::pooling::Pooled;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, fit};
+use epistat_survival::engine::SurvData;
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::{SplitMix64, assert_within_standard_errors, load_json};
 use rayon::prelude::*;
 use serde::Deserialize;
@@ -74,7 +74,7 @@ fn covers(pooled: &Pooled, truth: f64) -> bool {
     lo <= truth && truth <= hi
 }
 
-fn linear_study(study: usize, method: &Method) -> (f64, bool) {
+fn linear_study(study: usize, method: &ImputeMethod) -> (f64, bool) {
     let n = 200;
     let mut rng = SplitMix64::new(1_000_003 * (study as u64 + 1));
     let truth = 0.5;
@@ -96,7 +96,7 @@ fn linear_study(study: usize, method: &Method) -> (f64, bool) {
         &[missing, vec![false; n], vec![false; n]],
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data).unwrap();
+    let mut spec = ImputeModels::default_for(&data).unwrap();
     spec.methods[0] = Some(method.clone());
     let imputed = impute(
         &data,
@@ -104,18 +104,18 @@ fn linear_study(study: usize, method: &Method) -> (f64, bool) {
         &ImputeOptions {
             m: 10,
             max_iterations: 5,
-            ..ImputeOptions::default()
         },
         Seed(7_000_001 + study as u64),
     )
     .unwrap();
     let pooled = imputed
-        .pool(Dfcom::residual(n, 3), |c| {
+        .pool(Dfcom::residual(n, 3), |t| {
+            let c = columns(t);
             let (coef, var) = common::lm(&[&c[0], &c[1]], &c[2]);
             Ok::<_, std::convert::Infallible>(Analysis::with_variance(coef[1], var[1]))
         })
         .unwrap();
-    (pooled.estimate, covers(&pooled, truth))
+    (pooled.estimate(), covers(&pooled, truth))
 }
 
 #[derive(Deserialize)]
@@ -146,8 +146,8 @@ fn linear_regression_is_unbiased_with_nominal_coverage() {
         "/tests/data/impute_linear.json"
     ));
     for (label, method, reference) in [
-        ("norm", Method::Norm, &r.results.norm),
-        ("pmm", Method::pmm(), &r.results.pmm),
+        ("norm", ImputeMethod::Norm, &r.results.norm),
+        ("pmm", ImputeMethod::pmm(), &r.results.pmm),
     ] {
         let results: Vec<(f64, bool)> = (0..STUDIES)
             .into_par_iter()
@@ -203,7 +203,7 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
     let missing: Vec<bool> = (0..n)
         .map(|i| rng.unit() < expit(-1.6 + f64::from(status[i]) + 0.5 * z[i]))
         .collect();
-    let hazard = nelson_aalen(&time, &status, Ties::Efron).unwrap();
+    let hazard = nelson_aalen(&time, &status, NelsonAalenTies::Efron).unwrap();
     let data = Incomplete::new(
         vec![
             Column::Continuous(x),
@@ -221,8 +221,8 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
         ],
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data).unwrap();
-    spec.methods[0] = Some(Method::Norm);
+    let mut spec = ImputeModels::default_for(&data).unwrap();
+    spec.methods[0] = Some(ImputeMethod::Norm);
     spec.predictors[0] = if with_outcome { vec![1, 2, 3] } else { vec![1] };
     let imputed = impute(
         &data,
@@ -230,19 +230,19 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
         &ImputeOptions {
             m: 10,
             max_iterations: 5,
-            ..ImputeOptions::default()
         },
         Seed(9_000_001 + study as u64),
     )
     .unwrap();
     let events = status.iter().filter(|&&s| s == 1).count();
     let pooled = imputed
-        .pool(Dfcom::events(events, 2), |c| {
+        .pool(Dfcom::events(events, 2), |t| {
+            let c = columns(t);
             let surv = SurvData::builder(&time, &status).build()?;
             let x = Mat::from_fn(n, 2, |i, j| c[j][i]);
-            let model = fit(&surv, x.as_ref(), &CoxOptions::default())?;
+            let model = Cox::new(Surv::engine()).fit_data(&surv, x.as_ref())?;
             Ok::<_, Box<dyn std::error::Error + Send + Sync>>(Analysis::with_variance(
-                model.coefficients()[0].unwrap(),
+                model.estimates()[0].unwrap(),
                 model
                     .vcov(epistat_core::VarianceKind::ModelBased)?
                     .get(0, 0)
@@ -250,7 +250,7 @@ fn cox_study(study: usize, with_outcome: bool) -> (f64, bool) {
             ))
         })
         .unwrap();
-    (pooled.estimate, covers(&pooled, BETA))
+    (pooled.estimate(), covers(&pooled, BETA))
 }
 
 #[derive(Deserialize)]

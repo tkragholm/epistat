@@ -27,7 +27,8 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_impute::{Column, ImputeOptions, ImputeSpec, Incomplete, Method, Seed, impute};
+use epistat_impute::engine::{Column, ImputeModels, Incomplete};
+use epistat_impute::{Impute, ImputeMethod, Seed};
 
 const SEED: u64 = 20_261_209;
 
@@ -97,22 +98,20 @@ fn main() {
         &[none.clone(), none.clone(), none, missing],
     )
     .expect("data");
-    let mut spec = ImputeSpec::default_for(&data).expect("default spec");
+    let mut spec = ImputeModels::default_for(&data).expect("default spec");
     spec.methods[3] = Some(match method.as_str() {
-        "pmm" | "pmm_chains" => Method::pmm(),
-        "norm" => Method::Norm,
-        "logreg" => Method::Logreg,
-        _ => Method::Polyreg { proper: true },
+        "pmm" | "pmm_chains" => ImputeMethod::pmm(),
+        "norm" => ImputeMethod::Norm,
+        "logreg" => ImputeMethod::Logreg,
+        _ => ImputeMethod::Polyreg { proper: true },
     });
-    let options = ImputeOptions {
-        m: if method == "pmm_chains" { 10 } else { 1 },
-        max_iterations: 5,
-        ..ImputeOptions::default()
-    };
+    let run = Impute::new(Seed(SEED))
+        .m(if method == "pmm_chains" { 10 } else { 1 })
+        .max_iterations(5);
     let (times, imputed) = common::timed(common::reps(), || {
-        impute(&data, &spec, &options, Seed(SEED)).expect("impute")
+        run.apply_data(&data, &spec).expect("impute")
     });
-    let cells = &imputed.values[3][0];
+    let cells = &imputed.values()[3][0];
     let count = cells.len() as f64;
     let mean = cells.iter().sum::<f64>() / count;
     let mut lines = Lines::default();

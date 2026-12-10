@@ -1,10 +1,6 @@
 //! Shared by the distribution and coverage tests: statistics of imputed values
 //! per data set and comparisons within Monte Carlo error.
 
-#![expect(
-    deprecated,
-    reason = "the fits take their data as separate arguments, the epistat-glm 0.2 form"
-)]
 #![allow(
     dead_code,
     clippy::cast_possible_truncation,
@@ -13,6 +9,7 @@
     reason = "each test program uses part of this module; indices are small whole numbers"
 )]
 
+use epistat_glm::engine::GlmData;
 use epistat_glm::{Family, Glm, Link};
 use epistat_impute::Imputed;
 use epistat_linalg::Mat;
@@ -37,7 +34,7 @@ pub fn variance(v: &[f64]) -> f64 {
 
 /// Per data set: mean, variance, and the 0.1, 0.5 and 0.9 quantiles.
 pub fn numeric_stats(imputed: &Imputed, column: usize) -> Vec<Vec<f64>> {
-    imputed.values[column]
+    imputed.values()[column]
         .iter()
         .map(|cells| {
             let mut s = cells.clone();
@@ -56,7 +53,7 @@ pub fn numeric_stats(imputed: &Imputed, column: usize) -> Vec<Vec<f64>> {
 /// Per data set: the share of each of `levels` codes after the first, or the
 /// mean for a binary column (`levels` 2 gives one entry, the share of 1s).
 pub fn share_stats(imputed: &Imputed, column: usize, levels: usize) -> Vec<Vec<f64>> {
-    imputed.values[column]
+    imputed.values()[column]
         .iter()
         .map(|cells| {
             (1..levels)
@@ -149,11 +146,14 @@ pub fn lm(columns: &[&[f64]], y: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let x = Mat::from_fn(n, columns.len() + 1, |i, k| {
         if k == 0 { 1.0 } else { columns[k - 1][i] }
     });
+    let data = GlmData::builder(x.as_ref(), y).build().unwrap();
     let fit = Glm::new(Family::Gaussian, Link::Identity)
-        .fit_slices(x.as_ref(), y, None, None, None)
+        .fit_data(&data)
         .unwrap();
     let p = columns.len() + 1;
-    let coef = fit.coefficients.iter().map(|c| c.unwrap()).collect();
-    let var = (0..p).map(|i| fit.covariance.get(i, i).unwrap()).collect();
+    let coef = fit.estimates().iter().map(|c| c.unwrap()).collect();
+    let var = (0..p)
+        .map(|i| fit.covariance().get(i, i).unwrap())
+        .collect();
     (coef, var)
 }

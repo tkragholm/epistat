@@ -6,6 +6,7 @@ mod common;
 mod behaviour;
 mod coverage;
 mod distribution;
+mod engine;
 mod golden_chains;
 mod r_parts;
 mod threads;

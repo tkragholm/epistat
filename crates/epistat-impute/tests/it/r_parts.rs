@@ -21,11 +21,12 @@
     reason = "test code: codes and counts are small whole numbers, and exact comparisons are intended"
 )]
 
+use epistat_impute::NelsonAalenTies;
+use epistat_impute::nelson_aalen;
 use epistat_impute::parts::{
     SortedDonors, augmentation, draw_coefficients, draw_linear, linear_fit, logistic_fit,
     multinomial_fit,
 };
-use epistat_impute::{Ties, nelson_aalen};
 use epistat_linalg::Mat;
 use epistat_testkit::{Tolerance, assert_close, load_json};
 use serde::Deserialize;
@@ -285,9 +286,9 @@ fn matching_sets_match_mice() {
 #[test]
 fn nelson_aalen_matches_mice() {
     let r = reference().nelson_aalen;
-    let h = nelson_aalen(&r.time, &r.status, Ties::Efron).unwrap();
+    let h = nelson_aalen(&r.time, &r.status, NelsonAalenTies::Efron).unwrap();
     assert_close(&h, &r.hazard, Tolerance::exact().rel(1e-13));
-    let b = nelson_aalen(&r.time, &r.status, Ties::Breslow).unwrap();
+    let b = nelson_aalen(&r.time, &r.status, NelsonAalenTies::Breslow).unwrap();
     assert_close(&b, &r.breslow, Tolerance::exact().rel(1e-13));
     assert!(h.iter().zip(&b).any(|(e, b)| e != b), "the data have ties");
 }

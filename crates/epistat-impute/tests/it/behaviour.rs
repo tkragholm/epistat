@@ -6,12 +6,13 @@
     reason = "exact comparisons of imputed values with their sources are intended"
 )]
 
+use crate::engine::{ImputeOptions, columns, impute};
 use epistat_core::{Classify, Covariance, InputError};
-use epistat_impute::{
-    Analysis, Column, Dfcom, Error, ImputeOptions, ImputeSpec, Incomplete, Method, PassiveFn, Seed,
-    Ties, VectorAnalysis, impute, nelson_aalen,
-};
-use epistat_inference::pooling::rubin;
+use epistat_core::{Concept, Table};
+use epistat_impute::engine::{Column, ImputeModels, Incomplete};
+use epistat_impute::{Analysis, Dfcom, Error, PassiveFn, Seed, VectorAnalysis, nelson_aalen};
+use epistat_impute::{ImputeMethod, NelsonAalenTies};
+use epistat_inference::pooling::rubin_values;
 use epistat_testkit::{
     BadInput, SplitMix64, assert_rejects_bad_input_with_codes, assert_within_standard_errors,
 };
@@ -24,11 +25,10 @@ fn normal(rng: &mut SplitMix64) -> f64 {
 const OPTIONS: ImputeOptions = ImputeOptions {
     m: 4,
     max_iterations: 3,
-    _extensible: epistat_core::Extensible::NEW,
 };
 const SEED: Seed = Seed(5);
 
-fn small(n: usize) -> (Incomplete, ImputeSpec) {
+fn small(n: usize) -> (Incomplete, ImputeModels) {
     let mut rng = SplitMix64::new(77);
     let x: Vec<f64> = (0..n).map(|_| normal(&mut rng)).collect();
     let y: Vec<f64> = x.iter().map(|v| 0.5 * v + normal(&mut rng)).collect();
@@ -38,11 +38,11 @@ fn small(n: usize) -> (Incomplete, ImputeSpec) {
         &[miss, vec![false; n]],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data).unwrap();
+    let spec = ImputeModels::default_for(&data).unwrap();
     (data, spec)
 }
 
-fn error_of(data: &Incomplete, spec: &ImputeSpec, options: &ImputeOptions) -> Error {
+fn error_of(data: &Incomplete, spec: &ImputeModels, options: &ImputeOptions) -> Error {
     impute(data, spec, options, SEED).expect_err("an error")
 }
 
@@ -73,7 +73,7 @@ fn invalid_requests_are_errors() {
         Error::NoMethod { column: 0 }
     ));
     let mut bad = spec.clone();
-    bad.methods[1] = Some(Method::Norm);
+    bad.methods[1] = Some(ImputeMethod::Norm);
     assert!(matches!(
         error_of(&data, &bad, &OPTIONS),
         Error::MethodOnComplete { column: 1 }
@@ -110,13 +110,13 @@ fn invalid_requests_are_errors() {
     ));
     // A continuous column cannot be imputed by logistic regression.
     let mut bad = spec.clone();
-    bad.methods[0] = Some(Method::Logreg);
+    bad.methods[0] = Some(ImputeMethod::Logreg);
     assert!(matches!(
         error_of(&data, &bad, &OPTIONS),
         Error::WrongType { column: 0 }
     ));
     let mut bad = spec;
-    bad.methods[0] = Some(Method::Pmm {
+    bad.methods[0] = Some(ImputeMethod::Pmm {
         donors: 0,
         match_type: epistat_impute::MatchType::Mixed,
     });
@@ -176,7 +176,7 @@ fn invalid_data_are_errors() {
         &[vec![true; 5], vec![false; 5]],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data).unwrap();
+    let spec = ImputeModels::default_for(&data).unwrap();
     assert!(matches!(
         error_of(&data, &spec, &OPTIONS),
         Error::NothingObserved { column: 0 }
@@ -187,7 +187,7 @@ fn invalid_data_are_errors() {
         &[vec![false, false, true, true], vec![false; 4]],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data).unwrap();
+    let spec = ImputeModels::default_for(&data).unwrap();
     assert!(matches!(
         error_of(&data, &spec, &OPTIONS),
         Error::TooFewObserved { .. }
@@ -207,7 +207,7 @@ fn invalid_data_are_errors() {
         ],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data).unwrap();
+    let spec = ImputeModels::default_for(&data).unwrap();
     assert!(matches!(
         error_of(&data, &spec, &OPTIONS),
         Error::EmptyLevel {
@@ -233,21 +233,20 @@ fn invalid_data_are_errors() {
     // The default spec refuses it where it is made, and a spec without a
     // method for it is refused by the imputation.
     assert!(matches!(
-        ImputeSpec::default_for(&data),
+        ImputeModels::default_for(&data),
         Err(Error::NoMethod { column: 0 })
     ));
-    let spec = ImputeSpec {
+    let spec = ImputeModels {
         methods: vec![None, None],
         predictors: vec![vec![1], vec![0]],
         visit_order: vec![0],
-        _extensible: epistat_core::Extensible::NEW,
     };
     assert!(matches!(
         error_of(&data, &spec, &OPTIONS),
         Error::NoMethod { column: 0 }
     ));
-    let sampled = ImputeSpec {
-        methods: vec![Some(Method::Sample), None],
+    let sampled = ImputeModels {
+        methods: vec![Some(ImputeMethod::Sample), None],
         ..spec
     };
     assert!(impute(&data, &sampled, &OPTIONS, SEED).is_ok());
@@ -256,7 +255,7 @@ fn invalid_data_are_errors() {
 #[test]
 fn a_passive_function_of_the_wrong_length_is_an_error() {
     let (data, mut spec) = small(60);
-    spec.methods[0] = Some(Method::Passive(PassiveFn::new(|_| vec![1.0])));
+    spec.methods[0] = Some(ImputeMethod::Passive(PassiveFn::new(|_| vec![1.0])));
     assert!(matches!(
         error_of(&data, &spec, &OPTIONS),
         Error::Passive { column: 0 }
@@ -265,16 +264,18 @@ fn a_passive_function_of_the_wrong_length_is_an_error() {
 
 #[test]
 fn survival_inputs_are_checked() {
-    assert!(nelson_aalen(&[1.0, 2.0], &[1], Ties::Efron).is_err());
-    assert!(nelson_aalen(&[1.0, -2.0], &[1, 0], Ties::Efron).is_err());
-    assert!(nelson_aalen(&[1.0, f64::NAN], &[1, 0], Ties::Breslow).is_err());
-    assert!(nelson_aalen(&[1.0, 2.0], &[1, 2], Ties::Breslow).is_err());
+    assert!(nelson_aalen(&[1.0, 2.0], &[1], NelsonAalenTies::Efron).is_err());
+    assert!(nelson_aalen(&[1.0, -2.0], &[1, 0], NelsonAalenTies::Efron).is_err());
+    assert!(nelson_aalen(&[1.0, f64::NAN], &[1, 0], NelsonAalenTies::Breslow).is_err());
+    assert!(nelson_aalen(&[1.0, 2.0], &[1, 2], NelsonAalenTies::Breslow).is_err());
     // Three people, events at 1 and 3, censoring at 2.
-    let h = nelson_aalen(&[1.0, 2.0, 3.0], &[1, 0, 1], Ties::Breslow).unwrap();
+    let h = nelson_aalen(&[1.0, 2.0, 3.0], &[1, 0, 1], NelsonAalenTies::Breslow).unwrap();
     assert_eq!(h, vec![1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0 + 1.0]);
     assert_eq!(
-        nelson_aalen(&[], &[], Ties::Efron).unwrap_err().code(),
-        "input.empty"
+        nelson_aalen(&[], &[], NelsonAalenTies::Efron)
+            .unwrap_err()
+            .code(),
+        Concept::Empty
     );
 }
 
@@ -324,8 +325,8 @@ fn imputed_values_are_valid_for_their_column() {
         &masks,
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data).unwrap();
-    spec.methods[4] = Some(Method::Sample);
+    let mut spec = ImputeModels::default_for(&data).unwrap();
+    spec.methods[4] = Some(ImputeMethod::Sample);
     spec.predictors[4] = vec![];
     let imputed = impute(
         &data,
@@ -333,7 +334,6 @@ fn imputed_values_are_valid_for_their_column() {
         &ImputeOptions {
             m: 5,
             max_iterations: 4,
-            ..ImputeOptions::default()
         },
         Seed(9),
     )
@@ -343,31 +343,31 @@ fn imputed_values_are_valid_for_their_column() {
         .filter(|&i| !masks[1][i])
         .map(|i| income[i])
         .collect();
-    for set in &imputed.values[1] {
+    for set in &imputed.values()[1] {
         assert_eq!(set.len(), masks[1].iter().filter(|&&m| m).count());
         // Predictive mean matching only returns observed values.
         assert!(set.iter().all(|v| observed_income.contains(v)));
     }
-    for set in &imputed.values[2] {
+    for set in &imputed.values()[2] {
         assert!(set.iter().all(|&v| v == 0.0 || v == 1.0));
     }
-    for set in &imputed.values[3] {
+    for set in &imputed.values()[3] {
         assert!(set.iter().all(|&v| v == 0.0 || v == 1.0 || v == 2.0));
         assert!(set.contains(&2.0), "the third level is imputed");
     }
-    for set in &imputed.values[4] {
+    for set in &imputed.values()[4] {
         assert!(set.iter().all(|v| sampled.contains(v)));
     }
-    for set in &imputed.values[0] {
+    for set in &imputed.values()[0] {
         assert_eq!(set.len(), 0);
     }
-    assert!(imputed.n_augmented > 0);
+    assert!(imputed.n_augmented() > 0);
     // chain statistics: one entry per set and iteration for each incomplete column.
     for j in 1..5 {
-        assert_eq!(imputed.chain_mean[j].len(), 5 * 4);
-        assert_eq!(imputed.chain_variance[j].len(), 5 * 4);
+        assert_eq!(imputed.chain_mean()[j].len(), 5 * 4);
+        assert_eq!(imputed.chain_variance()[j].len(), 5 * 4);
     }
-    assert_eq!(imputed.chain_mean[0].len(), 0);
+    assert_eq!(imputed.chain_mean()[0].len(), 0);
     // Completed data hold the observed values where they exist.
     assert_eq!(imputed.data(), &data);
     let done = imputed.completed(2).unwrap();
@@ -398,8 +398,8 @@ fn passive_columns_follow_the_columns_they_are_computed_from() {
         &[miss_a, miss_b, miss_p, vec![false; n]],
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data).unwrap();
-    spec.methods[2] = Some(Method::Passive(PassiveFn::new(|c| {
+    let mut spec = ImputeModels::default_for(&data).unwrap();
+    spec.methods[2] = Some(ImputeMethod::Passive(PassiveFn::new(|c| {
         c[0].iter().zip(&c[1]).map(|(x, y)| x * y).collect()
     })));
     spec.visit_order = vec![0, 1, 2];
@@ -412,7 +412,6 @@ fn passive_columns_follow_the_columns_they_are_computed_from() {
         &ImputeOptions {
             m: 3,
             max_iterations: 3,
-            ..ImputeOptions::default()
         },
         Seed(8),
     )
@@ -442,13 +441,13 @@ fn a_collinear_predictor_is_dropped_and_counted() {
         &[miss, vec![false; n], vec![false; n]],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data).unwrap();
+    let spec = ImputeModels::default_for(&data).unwrap();
     let imputed = impute(&data, &spec, &OPTIONS, SEED).unwrap();
     assert_eq!(
-        imputed.n_aliased_dropped,
+        imputed.n_aliased_dropped(),
         OPTIONS.m * OPTIONS.max_iterations
     );
-    assert!(imputed.values[0].iter().flatten().all(|v| v.is_finite()));
+    assert!(imputed.values()[0].iter().flatten().all(|v| v.is_finite()));
 }
 
 #[test]
@@ -464,22 +463,21 @@ fn perfect_prediction_is_handled_by_augmentation() {
         &[miss.clone(), vec![false; n]],
     )
     .unwrap();
-    let spec = ImputeSpec::default_for(&data).unwrap();
+    let spec = ImputeModels::default_for(&data).unwrap();
     let imputed = impute(
         &data,
         &spec,
         &ImputeOptions {
             m: 20,
             max_iterations: 3,
-            ..ImputeOptions::default()
         },
         Seed(1),
     )
     .unwrap();
-    assert_eq!(imputed.n_augmented, 20 * 3);
+    assert_eq!(imputed.n_augmented(), 20 * 3);
     // The imputed value follows the sign of x for almost every cell.
-    let rows = &imputed.missing_rows[0];
-    let agree: usize = imputed.values[0]
+    let rows = &imputed.missing_rows()[0];
+    let agree: usize = imputed.values()[0]
         .iter()
         .map(|set| {
             set.iter()
@@ -518,9 +516,9 @@ fn chains_started_at_the_observed_distribution_stay_there() {
         &masks,
     )
     .unwrap();
-    let mut spec = ImputeSpec::default_for(&data).unwrap();
-    spec.methods[0] = Some(Method::Norm);
-    spec.methods[1] = Some(Method::Norm);
+    let mut spec = ImputeModels::default_for(&data).unwrap();
+    spec.methods[0] = Some(ImputeMethod::Norm);
+    spec.methods[1] = Some(ImputeMethod::Norm);
     let (m, maxit) = (200, 8);
     let imputed = impute(
         &data,
@@ -528,7 +526,6 @@ fn chains_started_at_the_observed_distribution_stay_there() {
         &ImputeOptions {
             m,
             max_iterations: maxit,
-            ..ImputeOptions::default()
         },
         Seed(21),
     )
@@ -537,7 +534,7 @@ fn chains_started_at_the_observed_distribution_stay_there() {
         // The mean over data sets of the imputed variance, by iteration.
         let at = |t: usize| -> (f64, f64) {
             let v: Vec<f64> = (0..m)
-                .map(|s| imputed.chain_variance[j][s * maxit + t].unwrap())
+                .map(|s| imputed.chain_variance()[j][s * maxit + t].unwrap())
                 .collect();
             let mean = v.iter().sum::<f64>() / m as f64;
             let var = v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (m as f64 - 1.0);
@@ -550,7 +547,7 @@ fn chains_started_at_the_observed_distribution_stay_there() {
         }
         // And the variance is the population's, 1, up to the sampling error of the
         // variance of the observed values, sqrt(2 / n_observed).
-        let observed = (n - imputed.missing_rows[j].len()) as f64;
+        let observed = (n - imputed.missing_rows()[j].len()) as f64;
         assert_within_standard_errors(first.0, first.1, 1.0, (2.0 / observed).sqrt(), 4.0);
     }
 }
@@ -565,46 +562,51 @@ fn pooling_the_completed_sets_is_rubins_rule() {
         let var = c[0].iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0);
         Ok(Analysis::with_variance(mean, var / n))
     };
-    let pooled = imputed.pool(Dfcom::Finite(149.0), analysis).unwrap();
+    let pooled = imputed
+        .pool(Dfcom::finite(149.0).unwrap(), |t| analysis(&columns(t)))
+        .unwrap();
     let (mut q, mut u) = (vec![], vec![]);
     for s in 0..OPTIONS.m {
         let a = analysis(&imputed.completed(s).unwrap()).unwrap();
         q.push(a.estimate());
         u.push(a.variance());
     }
-    assert_eq!(pooled, rubin(&q, &u, Some(149.0)).unwrap());
+    assert_eq!(
+        pooled,
+        rubin_values(&q, &u, Dfcom::finite(149.0).unwrap()).unwrap()
+    );
     // The same analysis with its standard error pools to the same estimate.
     let by_se = imputed
-        .pool(Dfcom::Finite(149.0), |c| {
-            analysis(c).map(|a| Analysis::with_se(a.estimate(), a.se()))
+        .pool(Dfcom::finite(149.0).unwrap(), |t| {
+            analysis(&columns(t)).map(|a| Analysis::with_se(a.estimate(), a.se()))
         })
         .unwrap();
-    assert_eq!(by_se.estimate, pooled.estimate);
-    assert!((by_se.total - pooled.total).abs() <= 1e-12 * pooled.total);
-    let failing = |_: &[Vec<f64>]| -> Result<Analysis, std::fmt::Error> { Err(std::fmt::Error) };
+    assert_eq!(by_se.estimate(), pooled.estimate());
+    assert!((by_se.total() - pooled.total()).abs() <= 1e-12 * pooled.total());
+    let failing = |_: &Table<'_>| -> Result<Analysis, std::fmt::Error> { Err(std::fmt::Error) };
     assert!(matches!(
-        imputed.pool(Dfcom::Infinite, failing),
+        imputed.pool(Dfcom::INFINITE, failing),
         Err(Error::Analysis { set: 0, .. })
     ));
     let negative = imputed
-        .pool(Dfcom::Infinite, |c| {
-            analysis(c).map(|a| Analysis::with_se(a.estimate(), -1.0))
+        .pool(Dfcom::INFINITE, |t| {
+            analysis(&columns(t)).map(|a| Analysis::with_se(a.estimate(), -1.0))
         })
         .unwrap_err();
-    assert_eq!(negative.code(), "input.domain");
+    assert_eq!(negative.code(), Concept::Domain);
     let vector = imputed
-        .pool_vector(|c| {
-            let a = analysis(c)?;
+        .pool_vector(|t| {
+            let a = analysis(&columns(t))?;
             Ok::<_, std::convert::Infallible>(VectorAnalysis {
                 estimates: vec![a.estimate()],
                 covariance: Covariance::from_values(1, &[a.variance()]).unwrap(),
             })
         })
         .unwrap();
-    assert!((vector.estimate[0] - pooled.estimate).abs() < 1e-15);
+    assert!((vector.estimate[0] - pooled.estimate()).abs() < 1e-15);
     let undefined = imputed
-        .pool_vector(|c| {
-            let a = analysis(c)?;
+        .pool_vector(|t| {
+            let a = analysis(&columns(t))?;
             Ok::<_, std::convert::Infallible>(VectorAnalysis {
                 estimates: vec![a.estimate()],
                 covariance: Covariance::new(1, vec![None]).unwrap(),
@@ -659,11 +661,12 @@ fn the_entry_points_refuse_bad_columns_with_the_shared_codes() {
     let time: Vec<f64> = (0..20).map(|i| f64::from(i) / 4.0 + 0.5).collect();
     let status: Vec<i32> = (0..20).map(|i| i % 3 / 2).collect();
     assert_rejects_bad_input_with_codes("nelson_aalen", BadInput::code, |bad| {
-        (bad != BadInput::Unsorted).then(|| nelson_aalen(&bad.column(&time), &status, Ties::Efron))
+        (bad != BadInput::Unsorted)
+            .then(|| nelson_aalen(&bad.column(&time), &status, NelsonAalenTies::Efron))
     });
     assert_eq!(
         Incomplete::new(vec![], &[]).unwrap_err().code(),
-        "input.empty"
+        Concept::Empty
     );
 }
 
@@ -684,23 +687,23 @@ fn columns_are_found_by_name() {
     ));
     assert_eq!(
         data.clone().with_names(&["x"]).map_err(|e| e.code()).err(),
-        Some("input.length")
+        Some(Concept::Length)
     );
     let named = data.with_names(&["x", "y"]).unwrap();
     assert_eq!(named.column("y").unwrap(), 1);
-    let mut spec = ImputeSpec::default_for(&named).unwrap();
+    let mut spec = ImputeModels::default_for(&named).unwrap();
     let unknown = spec.set_predictors(&named, "x", &["z"]).unwrap_err();
-    assert_eq!(unknown.code(), "impute.unknown_column");
+    assert_eq!(unknown.code(), Concept::NoColumn);
     assert!(matches!(unknown, Error::UnknownColumn { name } if name == "z"));
     let error = error_of(
         &named,
-        &ImputeSpec {
+        &ImputeModels {
             methods: vec![None, None],
             ..spec.clone()
         },
         &OPTIONS,
     );
     assert_eq!(error.column().and_then(|j| named.name(j)), Some("x"));
-    spec.set_method(&named, "x", Method::Norm).unwrap();
+    spec.set_method(&named, "x", ImputeMethod::Norm).unwrap();
     assert!(impute(&named, &spec, &OPTIONS, SEED).is_ok());
 }
