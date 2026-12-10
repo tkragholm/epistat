@@ -18,14 +18,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", fit.ratio("arm[b]")?);
 
     // survfit(Surv(time, status == 1) ~ arm): medians, and the curves at time 6.
-    let km = Survfit::new(surv.clone()).cause(1).groups("arm").fit(&data)?;
+    let km = Survfit::new(surv.clone()).cause(1).strata("arm").fit(&data)?;
     println!("{km}");
     for point in km.at(6.0)? {
         println!("arm {}: {}", point.group, point.estimate);
     }
 
     // The cumulative incidence of both causes, as cmprsk::cuminc.
-    let incidence = AalenJohansen::new(surv).groups("arm").fit(&data)?;
+    let incidence = AalenJohansen::new(surv).strata("arm").fit(&data)?;
     println!("{incidence}");
     Ok(())
 }

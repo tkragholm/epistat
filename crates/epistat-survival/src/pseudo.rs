@@ -225,7 +225,7 @@ epistat_core::spec! {
     ///     .build()?;
     /// let values = Pseudo::new(Surv::right("time", "status"), Target::Survival, [2.5])
     ///     .apply(&data)?;
-    /// assert_eq!(values.values.len(), 4);
+    /// assert_eq!(values.values().len(), 4);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

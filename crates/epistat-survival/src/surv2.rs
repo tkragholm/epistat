@@ -121,7 +121,7 @@ epistat_core::spec! {
     ///     .col("status", [0, 0, 1, 0, 0])
     ///     .build()?;
     /// let counting = Surv2::new("id", "day", "status", StatusKind::Binary).apply(&data)?;
-    /// assert_eq!(counting.stop, [3.0, 5.0, 4.0]);
+    /// assert_eq!(counting.stop(), [3.0, 5.0, 4.0]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

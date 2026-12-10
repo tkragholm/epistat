@@ -140,14 +140,14 @@ epistat_core::spec! {
     ///
     /// let events = Table::builder()
     ///     .col("id", [1, 2])
-    ///     .unix_days("onset", [19_000_i64, 19_100])
+    ///     .unix_days("onset", &[19_000_i64, 19_100])
     ///     .build()?;
     /// let design = Crossover::new("id", "onset", 1, Referent::TimeStratified { unit: StratumUnit::Month });
     /// let windows = design.apply(&events)?;
     /// let dispensed = Table::builder()
     ///     .col("id", [1])
-    ///     .unix_days("from", [18_990_i64])
-    ///     .unix_days("to", [19_010_i64])
+    ///     .unix_days("from", &[18_990_i64])
+    ///     .unix_days("to", &[19_010_i64])
     ///     .build()?;
     /// let exposed = design.exposure(&windows, &events, &dispensed, "from", "to", Measure::Indicator)?;
     /// assert_eq!(exposed.len(), windows.len());

@@ -126,7 +126,7 @@ epistat_core::spec! {
     ///     .col("status", [1, 0, 1, 0])
     ///     .build()?;
     /// let w = Rttright::new(Surv::right("time", "status")).apply(&data)?;
-    /// assert_eq!(w.weights.n_rows(), 4);
+    /// assert_eq!(w.weights().n_rows(), 4);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]

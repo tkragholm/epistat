@@ -890,7 +890,7 @@ struct Named {
 ///     .col("sex", &sex)
 ///     .col("rate", &rate)
 ///     .build()?;
-/// let table = RateTable::from_long_columns(&rates, "rate", Per::thousand_person_years())
+/// let table = RateTable::from_long(&rates, "rate", Per::thousand_person_years())
 ///     .age("age")
 ///     .factor("sex")
 ///     .build()?;
