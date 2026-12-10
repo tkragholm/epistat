@@ -18,7 +18,7 @@ mod weighting_run;
 mod balance_checks;
 //TODO mod checks;
 //TODO mod empty_input;
-//TODO mod gformula_checks;
+mod gformula_checks;
 mod golden_aipw;
 mod golden_balance;
 mod golden_gformula;

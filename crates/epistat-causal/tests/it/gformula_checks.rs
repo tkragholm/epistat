@@ -3,12 +3,11 @@
 
 use crate::gformula_sim;
 
-use epistat_causal::gformula::Competing;
-use epistat_causal::gformula::Reference;
-use epistat_causal::gformula::{
-    Action, Covariate, CovariateKind, GFormula, GFormulaOptions, History, IntervalMethod,
-    Intervention, Otherwise, Outcome, PersonPeriods, Restriction, Rule, Term, gformula,
+use epistat_causal::engine::{
+    Action, Competing, Covariate, GFormulaOptions, History, Intervention, Outcome, PersonPeriods,
+    Restriction, Rule, Term, gformula,
 };
+use epistat_causal::gformula::{Comparison, CovariateKind, GFormulaFit, IntervalMethod, Otherwise};
 use epistat_causal::{Bootstrap, Seed};
 use epistat_causal::{Error, Panel};
 use epistat_core::{Classify, ErrorKind};
@@ -17,7 +16,7 @@ use gformula_sim::{A, L, Sim, Z, complete, covariates, flatten, interventions, s
 /// The root seed of the simulation and the bootstrap of every run here.
 const SEED: u64 = 20_261_124;
 
-fn run(sim: &Sim, interventions: &[Intervention], options: &GFormulaOptions) -> GFormula {
+fn run(sim: &Sim, interventions: &[Intervention], options: &GFormulaOptions) -> GFormulaFit {
     let baseline = sim.baseline();
     let tv = sim.time_varying();
     gformula(
@@ -34,11 +33,11 @@ fn bits(values: &[f64]) -> Vec<u64> {
     values.iter().map(|v| v.to_bits()).collect()
 }
 
-fn values(g: &GFormula, s: usize) -> Vec<f64> {
-    g.strategies[s]
-        .value
+fn values(g: &GFormulaFit, s: usize) -> Vec<f64> {
+    g.strategies()[s]
+        .value()
         .iter()
-        .map(|e| e.estimate.unwrap())
+        .map(|e| e.estimate().unwrap())
         .collect()
 }
 
@@ -68,11 +67,11 @@ fn a_rule_that_changes_nothing_is_the_natural_course() {
     for s in 1..=2 {
         assert_eq!(bits(&values(&g, s)), bits(&values(&g, 0)));
         assert_eq!(
-            g.strategies[s].intervened_persons.to_bits(),
+            g.strategies()[s].intervened_persons().to_bits(),
             0.0_f64.to_bits()
         );
-        for d in &g.strategies[s].difference {
-            assert_eq!(d.estimate, Some(0.0));
+        for d in g.strategies()[s].difference() {
+            assert_eq!(d.estimate(), Some(0.0));
         }
     }
 }
@@ -95,7 +94,7 @@ fn a_constant_schedule_is_a_set_value() {
         &GFormulaOptions::new(Seed(SEED)),
     );
     assert_eq!(bits(&values(&g, 1)), bits(&values(&g, 2)));
-    assert!(g.strategies[1].intervened_persons > 0.0);
+    assert!(g.strategies()[1].intervened_persons() > 0.0);
 }
 
 #[test]
@@ -121,11 +120,11 @@ fn fewer_periods_give_the_first_periods_of_the_longer_run() {
                 ..GFormulaOptions::new(Seed(SEED))
             },
         );
-        assert_eq!(short.periods, vec![0, 1]);
-        for s in 0..long.strategies.len() {
+        assert_eq!(short.periods(), [0, 1]);
+        for s in 0..long.strategies().len() {
             assert_eq!(bits(&values(&short, s)), bits(&values(&long, s)[..2]));
         }
-        assert_eq!(short.observed, long.observed[..2]);
+        assert_eq!(short.observed(), &long.observed()[..2]);
     }
 }
 
@@ -150,9 +149,9 @@ fn the_seed_moves_only_simulated_values() {
         )))
     );
     assert_ne!(values(&a, 0), values(&b, 0));
-    assert_eq!(a.models, b.models);
+    assert_eq!(a.models(), b.models());
     // Period 0 has no simulated covariates.
-    for s in 0..a.strategies.len() {
+    for s in 0..a.strategies().len() {
         assert_eq!(values(&a, s)[0].to_bits(), values(&b, s)[0].to_bits());
     }
 }
@@ -167,11 +166,11 @@ fn bootstrap_limits_follow_the_method() {
     };
     let g = run(&sim, &interventions(), &options);
     let z = epistat_stats::dist::normal::quantile(0.975);
-    for s in &g.strategies {
-        for e in s.value.iter().chain(&s.difference).chain(&s.ratio) {
-            let (x, se) = (e.estimate.unwrap(), e.se.unwrap());
-            assert!((e.interval.and_then(|i| i.lower).unwrap() - (x - z * se)).abs() <= 1e-15);
-            assert!((e.interval.and_then(|i| i.upper).unwrap() - (x + z * se)).abs() <= 1e-15);
+    for s in g.strategies() {
+        for e in s.value().iter().chain(s.difference()).chain(s.ratio()) {
+            let (x, se) = (e.estimate().unwrap(), e.se().unwrap());
+            assert!((e.interval().and_then(|i| i.lower).unwrap() - (x - z * se)).abs() <= 1e-15);
+            assert!((e.interval().and_then(|i| i.upper).unwrap() - (x + z * se)).abs() <= 1e-15);
         }
     }
     let p = run(
@@ -183,13 +182,16 @@ fn bootstrap_limits_follow_the_method() {
         },
     );
     // The same replicates: the standard errors agree, the limits do not.
-    assert_eq!(g.strategies[1].value[2].se, p.strategies[1].value[2].se);
+    assert_eq!(
+        g.strategies()[1].value()[2].se(),
+        p.strategies()[1].value()[2].se()
+    );
     assert_ne!(
-        g.strategies[1].value[2].interval.and_then(|i| i.lower),
-        p.strategies[1].value[2].interval.and_then(|i| i.lower)
+        g.strategies()[1].value()[2].interval().and_then(|i| i.lower),
+        p.strategies()[1].value()[2].interval().and_then(|i| i.lower)
     );
     // The reference's own difference is 0 in every replicate.
-    assert_eq!(g.strategies[0].difference[2].se, Some(0.0));
+    assert_eq!(g.strategies()[0].difference()[2].se(), Some(0.0));
 }
 
 #[test]
@@ -202,7 +204,7 @@ fn restrictions_fit_only_where_they_apply() {
         .filter(|&r| sim.period[r] > 0 && sim.l[r - 1] == 0.0)
         .count();
     assert_eq!(
-        g.models.covariates[L].as_ref().unwrap().rows,
+        g.models().covariates()[L].as_ref().unwrap().rows(),
         absorbing_rows
     );
     // Z modelled only where its previous value is below 1, 0 elsewhere.
@@ -224,7 +226,7 @@ fn restrictions_fit_only_where_they_apply() {
     let rows = (0..sim.id.len())
         .filter(|&r| sim.period[r] > 0 && sim.z[r - 1] < 1.0)
         .count();
-    assert_eq!(g.models.covariates[Z].as_ref().unwrap().rows, rows);
+    assert_eq!(g.models().covariates()[Z].as_ref().unwrap().rows(), rows);
 }
 
 #[test]
@@ -240,15 +242,15 @@ fn an_outcome_at_the_end_reports_one_period() {
         &GFormulaOptions::new(Seed(SEED)),
     )
     .unwrap();
-    assert_eq!(g.periods, vec![2]);
-    assert!(g.models.competing.is_none());
-    for s in &g.strategies {
-        let v = s.value[0].estimate.unwrap();
+    assert_eq!(g.periods(), [2]);
+    assert!(g.models().competing().is_none());
+    for s in g.strategies() {
+        let v = s.value()[0].estimate().unwrap();
         assert!(v > 0.0 && v < 1.0);
     }
 }
 
-fn expect_input(result: Result<GFormula, Error>, needle: &str) {
+fn expect_input(result: Result<GFormulaFit, Error>, needle: &str) {
     match result {
         Err(error) if error.kind() == ErrorKind::Input => {
             let message = error.to_string();
@@ -337,7 +339,7 @@ fn unusable_input_is_refused() {
             &outcome,
             &[],
             &GFormulaOptions {
-                reference: Reference::Intervention(0),
+                comparison: Comparison::Intervention(0),
                 ..default
             },
         ),
@@ -476,20 +478,20 @@ fn the_simulated_courses_give_the_estimates() {
             ..GFormulaOptions::new(Seed(SEED))
         },
     );
-    assert!(plain.courses.is_none());
-    let courses = kept.courses.clone().expect("kept");
-    let mut without = kept.clone();
-    without.courses = None;
-    assert_eq!(without, plain);
-    assert_eq!(courses.len(), plain.strategies.len());
-    let periods = plain.periods.len();
+    assert!(plain.courses().is_none());
+    let courses = kept.courses().expect("kept");
+    assert_eq!(kept.strategies(), plain.strategies());
+    assert_eq!(kept.models(), plain.models());
+    assert_eq!(kept.observed(), plain.observed());
+    assert_eq!(courses.len(), plain.strategies().len());
+    let periods = plain.periods().len();
     for (s, c) in courses.iter().enumerate() {
-        assert_eq!(c.person.len(), 900 * periods);
-        assert_eq!(c.values.len(), sim.time_varying().len());
+        assert_eq!(c.person().len(), 900 * periods);
+        assert_eq!(c.values().len(), sim.time_varying().len());
         for (k, want) in values(&plain, s).iter().enumerate() {
-            let at: Vec<f64> = (0..c.person.len())
-                .filter(|&r| c.period[r] == i64::try_from(k).unwrap())
-                .map(|r| c.value[r].expect("a survival risk is defined at every period"))
+            let at: Vec<f64> = (0..c.person().len())
+                .filter(|&r| c.period()[r] == i64::try_from(k).unwrap())
+                .map(|r| c.value()[r].expect("a survival risk is defined at every period"))
                 .collect();
             let mean = at.iter().sum::<f64>() / at.len() as f64;
             // A mean of 900 values in [0, 1] by two summation orders differs by
@@ -500,5 +502,5 @@ fn the_simulated_courses_give_the_estimates() {
     // Under "always treat", the second intervention, the treatment is 1 in
     // every period, period 0 included.
     let c = &courses[2];
-    assert!((0..c.person.len()).all(|r| c.values[A][r].to_bits() == 1.0_f64.to_bits()));
+    assert!((0..c.person().len()).all(|r| c.values()[A][r].to_bits() == 1.0_f64.to_bits()));
 }
