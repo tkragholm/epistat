@@ -263,7 +263,7 @@ mod tests {
         });
         let mut proposal = BlockProposal::new(covariance.clone(), 1.0e-3);
         proposal.set_scale(1.0);
-        let mut rng = Stream::seeded(7);
+        let mut rng = Stream::seeded(epistat_core::Seed(7));
         let mut window = CovarianceWindow::new(2);
         let mut step = Vec::new();
         for _ in 0..200_000 {

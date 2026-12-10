@@ -1015,7 +1015,7 @@ mod tests {
             |i, j| if j == 0 { 1.0 } else { usize_to_f64(i) / 50.0 },
         );
         let mut y = vec![0.0; n];
-        let mut rng = epistat_rng::Stream::seeded(42);
+        let mut rng = epistat_rng::Stream::seeded(Seed(42));
         for i in 0..n {
             let p = 1.0 / (1.0 + (-(0.5f64 * x[(i, 1)] + (-1.0))).exp());
             if rng.uniform() < p {
@@ -1032,7 +1032,7 @@ mod tests {
         assert!(model.logit.se.iter().all(Option::is_some));
         assert!(model.gamma.se.iter().all(Option::is_some));
 
-        let prediction = model.predict(x.as_ref()).expect("predict");
+        let prediction = model.predict_design(x.as_ref()).expect("predict");
         assert_eq!(prediction.mean.len(), n);
         assert_relative_eq!(
             prediction.mean[0],
@@ -1126,11 +1126,16 @@ mod tests {
         );
         let y: Vec<f64> = (0..n).map(|i| 1.0 + usize_to_f64(i) / 100.0).collect();
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
+        let error = crate::TwoPart::new()
+            .fit_data(&data)
+            .expect_err("constant indicator");
         assert_eq!(
-            fit(&data, &TwoPartOptions::default(), None).expect_err("constant indicator"),
-            Error::Separation {
-                reason: InterceptOnly::AllPositive
-            }
+            error.refusal().map(epistat_core::Refusal::concern),
+            Some(Concern::Separation)
+        );
+        assert_eq!(
+            error.fit().expect("the refused fit").report.logit_intercept_only,
+            Some(InterceptOnly::AllPositive)
         );
     }
 
@@ -1164,14 +1169,19 @@ mod tests {
     fn a_separable_logit_is_refused_by_default() {
         let (x, y) = separable_sample();
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
+        let error = crate::TwoPart::new()
+            .fit_data(&data)
+            .expect_err("separable");
         assert_eq!(
-            fit(&data, &TwoPartOptions::default(), None).expect_err("separable"),
-            Error::Separation {
-                reason: InterceptOnly::Separable {
-                    minority: 2,
-                    columns: 3
-                }
-            }
+            error.refusal().map(epistat_core::Refusal::concern),
+            Some(Concern::Separation)
+        );
+        assert_eq!(
+            error.fit().expect("the refused fit").report.logit_intercept_only,
+            Some(InterceptOnly::Separable {
+                minority: 2,
+                columns: 3
+            })
         );
     }
 
@@ -1203,7 +1213,7 @@ mod tests {
             x.as_ref(),
             &y,
             CaseWeights::new(&w).expect("weights"),
-            TwoPartOptions::stable_defaults(),
+            crate::TwoPart::stable().controls(),
             None,
         )
         .unwrap_or_else(|e| panic!("heavy-tailed gamma fit should converge: {e:?}"));
@@ -1227,12 +1237,12 @@ mod tests {
         let y: Vec<f64> = (0..n).map(|i| 10.0 + usize_to_f64(i)).collect();
         let options = TwoPartOptions {
             policy: FitPolicy::strict().accept_separation(),
-            ..TwoPartOptions::stable_defaults()
+            ..crate::TwoPart::stable().controls()
         };
         let model = fitted(&x, &y, options);
 
         let x_extreme = Mat::from_fn(1, 2, |_, j| if j == 0 { 1.0 } else { 1.0e6 });
-        let prediction = model.predict(x_extreme.as_ref()).expect("predict");
+        let prediction = model.predict_design(x_extreme.as_ref()).expect("predict");
         assert!(
             prediction.mean_positive[0].is_finite(),
             "clamp must keep exp(eta) finite at extreme covariates"
@@ -1277,7 +1287,7 @@ mod tests {
         let model = fitted(&x, &y, TwoPartOptions::default());
         let narrow = Mat::from_fn(3, 1, |_, _| 1.0);
         assert!(matches!(
-            model.predict(narrow.as_ref()),
+            model.predict_design(narrow.as_ref()),
             Err(Error::Input(_))
         ));
         assert!(matches!(
@@ -1604,7 +1614,7 @@ mod tests {
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
         let result = bootstrap(
             &data,
-            &TwoPartOptions::default(),
+            &crate::TwoPart::new(),
             Bootstrap::new(10, Seed(7)),
             Some(50),
         )
@@ -1624,7 +1634,7 @@ mod tests {
             .cluster(&[1, 1, 2, 2])
             .build()
             .expect("data");
-        let options = TwoPartOptions::default();
+        let options = crate::TwoPart::new();
         assert!(matches!(
             bootstrap(&data, &options, Bootstrap::new(5, Seed(1)), None),
             Err(Error::Unsupported { .. })

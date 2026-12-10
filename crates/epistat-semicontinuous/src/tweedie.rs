@@ -896,7 +896,7 @@ mod tests {
         });
         let model =
             fit_tweedie(x.as_ref(), y.as_ref(), None, 1.5, TweedieOptions::default()).expect("fit");
-        let pred = model.predict(x.as_ref()).expect("predict");
+        let pred = model.predict_design(x.as_ref()).expect("predict");
         assert_eq!(pred.mean.len(), n);
         let dev = deviance(y.as_ref(), &column_mat(&pred.mean), 1.5);
         assert!(dev.is_finite());
@@ -946,13 +946,13 @@ mod tests {
 
         let mean_exposed = mean_of(
             &model
-                .predict(set_exposure(&x, 1.0).as_ref())
+                .predict_design(set_exposure(&x, 1.0).as_ref())
                 .expect("predict")
                 .mean,
         );
         let mean_unexposed = mean_of(
             &model
-                .predict(set_exposure(&x, 0.0).as_ref())
+                .predict_design(set_exposure(&x, 0.0).as_ref())
                 .expect("predict")
                 .mean,
         );
@@ -1001,7 +1001,7 @@ mod tests {
             max_abs_eta < LINEAR_PREDICTOR_CLIP,
             "linear predictor reached the clamp: max|eta| = {max_abs_eta}"
         );
-        let mean_pred = mean_of(&model.predict(x.as_ref()).expect("predict").mean);
+        let mean_pred = mean_of(&model.predict_design(x.as_ref()).expect("predict").mean);
         let mean_y = (0..n).map(|i| y[(i, 0)]).sum::<f64>() / n as f64;
         assert!(
             (mean_pred - mean_y).abs() / mean_y < 0.05,
@@ -1050,7 +1050,7 @@ mod tests {
         };
         let model =
             fit_tweedie(x.as_ref(), y.as_ref(), Some(&clusters), 1.5, options).expect("fit");
-        let pred = model.predict(x.as_ref()).expect("predict");
+        let pred = model.predict_design(x.as_ref()).expect("predict");
         assert_eq!(pred.mean.len(), n);
         assert_eq!(model.report.variance, Some(VarianceKind::Robust));
         assert_eq!(model.report.cluster_count, Some(10));

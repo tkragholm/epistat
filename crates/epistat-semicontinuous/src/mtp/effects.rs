@@ -443,10 +443,10 @@ mod tests {
         let summary =
             counterfactual_effects_summary(&samples, &scenario).expect("summary should compute");
         assert_eq!(summary.per_period.len(), 2);
-        assert!(summary.cumulative_additive_effect.mean.unwrap().is_finite());
+        assert!(summary.cumulative_conditional_additive_effect.mean.unwrap().is_finite());
         assert!(
-            summary.per_period[0].additive_effect.q975.unwrap()
-                >= summary.per_period[0].additive_effect.q025.unwrap()
+            summary.per_period[0].conditional_additive_effect.q975.unwrap()
+                >= summary.per_period[0].conditional_additive_effect.q025.unwrap()
         );
     }
 }

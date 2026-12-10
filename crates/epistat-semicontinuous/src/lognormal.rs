@@ -555,7 +555,7 @@ mod tests {
         let y: Vec<f64> = (0..n).map(|i| y[(i, 0)]).collect();
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
         let model = fit(&data, &LogNormalOptions::default()).expect("fit");
-        let pred = model.predict(x.as_ref()).expect("predict");
+        let pred = model.predict_design(x.as_ref()).expect("predict");
         assert_eq!(pred.mean_positive.len(), n);
         assert!(model.smearing_factor > 0.0);
     }

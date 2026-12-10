@@ -200,46 +200,57 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codes_are_distinct_and_kinds_follow_the_variant() {
+    fn each_variant_has_its_concept_and_origin() {
         let own = [
-            Error::Invalid { what: "priors" },
-            Error::NoPositiveOutcome,
-            Error::MissingFamilies,
-            Error::Unsupported { what: "weights" },
-            Error::NotConverged { iterations: 50 },
-            Error::Saturated,
-            Error::Singular,
-            Error::IllConditioned,
-            Error::NotFinite,
-            Error::TooManyFailures {
-                failures: 51,
-                allowed: 50,
-            },
-            Error::TooFewDraws {
-                minimum: 4,
-                found: 2,
-            },
-            Error::Separation {
-                reason: crate::two_part::InterceptOnly::AllPositive,
-            },
-            Error::NoCovariance {
-                asked: VarianceKind::Robust,
-            },
+            (Error::Invalid { what: "priors" }, Concept::Domain),
+            (Error::NoPositiveOutcome, Concept::Empty),
+            (Error::MissingFamilies, Concept::Role),
+            (Error::Unsupported { what: "weights" }, Concept::UnsupportedOption),
+            (Error::NotConverged { iterations: 50 }, Concept::NotConverged),
+            (Error::Saturated, Concept::Numerical),
+            (Error::Singular, Concept::Singular),
+            (Error::IllConditioned, Concept::Singular),
+            (Error::NotFinite, Concept::Numerical),
+            (
+                Error::TooManyFailures {
+                    failures: 51,
+                    allowed: 50,
+                },
+                Concept::CellsFailed,
+            ),
+            (
+                Error::TooFewDraws {
+                    minimum: 4,
+                    found: 2,
+                },
+                Concept::Numerical,
+            ),
+            (
+                Error::NoCovariance {
+                    asked: VarianceKind::Robust,
+                },
+                Concept::UnsupportedOption,
+            ),
         ];
-        epistat_testkit::assert_codes_unique("semicontinuous", &own);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
-        for error in &own[..3] {
-            assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
+        for (error, concept) in &own {
+            assert_eq!(error.code(), *concept, "{error:?}");
+            assert_eq!(error.origin(), ORIGIN, "{error:?}");
         }
-        assert_eq!(own[3].kind(), ErrorKind::Unsupported);
-        for error in &own[4..12] {
-            assert_eq!(error.kind(), ErrorKind::Numerical, "{error:?}");
-        }
-        assert_eq!(own[12].kind(), ErrorKind::Unsupported);
         assert_eq!(
             Error::from(InputError::Empty { what: "y" }).code(),
-            "input.empty"
+            Concept::Empty
         );
+        let glm = Error::Glm(epistat_glm::Error::Singular);
+        assert_eq!(glm.code(), Concept::Singular);
+        assert_eq!(glm.origin(), "epistat-glm");
+        let diagnostics = epistat_core::Diagnostics::new(epistat_core::Acceptances::none());
+        let separated = Error::from(Refusal::new(
+            epistat_core::Concern::Separation,
+            ORIGIN,
+            diagnostics,
+        ));
+        assert_eq!(separated.code(), Concept::Separation);
+        assert_eq!(separated.origin(), ORIGIN);
     }
 
     #[test]

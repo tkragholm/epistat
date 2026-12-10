@@ -454,17 +454,10 @@ mod tests {
 
     #[test]
     fn options_validate_and_retained_draws() {
-        let options = MtpOptions {
-            iterations: 100,
-            burn_in: 20,
-            ..MtpOptions::new(Seed(1))
-        };
+        let options = Mtp::new(Seed(1)).iterations(100).burn_in(20);
         assert!(options.sampler_config().validate().is_ok());
         assert_eq!(options.retained_draws(), 20);
-        let bad = MtpOptions {
-            burn_in: 100,
-            ..options
-        };
+        let bad = options.burn_in(100);
         assert!(matches!(
             bad.sampler_config().validate(),
             Err(Error::Input(_))
@@ -490,24 +483,18 @@ mod tests {
 
     #[test]
     fn sampler_config_rejects_invalid_priors_and_tuning() {
-        let priors = MtpOptions {
-            priors: MtpPriors {
-                alpha_variance: 0.0,
-                ..MtpPriors::default()
-            },
-            ..MtpOptions::new(Seed(1))
-        };
+        let priors = Mtp::new(Seed(1)).priors(MtpPriors {
+            alpha_variance: 0.0,
+            ..MtpPriors::default()
+        });
         assert!(matches!(
             priors.sampler_config().validate(),
             Err(Error::Invalid { .. })
         ));
-        let tuning = MtpOptions {
-            proposal: MtpProposalTuning {
-                adaptation_interval: 0,
-                ..MtpProposalTuning::default()
-            },
-            ..MtpOptions::new(Seed(1))
-        };
+        let tuning = Mtp::new(Seed(1)).proposal(MtpProposalTuning {
+            adaptation_interval: 0,
+            ..MtpProposalTuning::default()
+        });
         assert!(matches!(
             tuning.sampler_config().validate(),
             Err(Error::Invalid { .. })

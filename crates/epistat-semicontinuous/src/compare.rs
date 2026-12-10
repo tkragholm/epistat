@@ -1603,7 +1603,7 @@ mod tests {
     #[test]
     fn compare_runs() {
         let s = sample_input(80);
-        let report = compare(&s.data(), &CompareOptions::new(SEED)).expect("comparison");
+        let report = compare(&s.data(), &Compare::new(SEED)).expect("comparison");
         assert_ne!(report.in_sample.len(), 0);
         assert_ne!(report.information_criteria.len(), 0);
         assert_ne!(report.cv_summary.len(), 0);
@@ -1620,7 +1620,7 @@ mod tests {
         let expected = compute_model_fit_metrics(
             column(&positives),
             &model
-                .predict(x_pos.as_ref())
+                .predict_design(x_pos.as_ref())
                 .expect("predict")
                 .mean_positive,
             None,
@@ -1649,10 +1649,7 @@ mod tests {
     #[test]
     fn compare_excludes_lognormal_when_disabled() {
         let s = sample_input(70);
-        let options = CompareOptions {
-            include_lognormal: false,
-            ..CompareOptions::new(SEED)
-        };
+        let options = Compare::new(SEED).candidates([CandidateModel::TwoPart, CandidateModel::Tweedie]);
         let report = compare(&s.data(), &options).expect("comparison");
         let lognormal = |c: &Candidate| *c == Candidate::LogNormal;
         assert!(report.lognormal.is_none());
@@ -1668,10 +1665,7 @@ mod tests {
     #[test]
     fn compare_excludes_two_part_when_disabled() {
         let s = sample_input(70);
-        let options = CompareOptions {
-            include_two_part: false,
-            ..CompareOptions::new(SEED)
-        };
+        let options = Compare::new(SEED).candidates([CandidateModel::Tweedie, CandidateModel::LogNormal]);
         let report = compare(&s.data(), &options).expect("comparison");
         let two_part = |c: &Candidate| *c == Candidate::TwoPart;
         assert!(!report.in_sample.iter().any(|row| two_part(&row.candidate)));
@@ -1681,11 +1675,9 @@ mod tests {
     #[test]
     fn compare_handles_empty_tweedie_power_grid() {
         let s = sample_input(60);
-        let options = CompareOptions {
-            include_tweedie: false,
-            tweedie_powers: Vec::new(),
-            ..CompareOptions::new(SEED)
-        };
+        let options = Compare::new(SEED)
+            .candidates([CandidateModel::TwoPart, CandidateModel::LogNormal])
+            .tweedie_powers(Vec::new());
         let report = compare(&s.data(), &options).expect("comparison");
         assert_eq!(report.tweedie_ic.len(), 0);
         assert_eq!(report.tweedie_cv_ranking.len(), 0);
@@ -1700,16 +1692,12 @@ mod tests {
     #[test]
     fn compare_adds_elastic_net_two_part_results() {
         let s = sample_input(80);
-        let options = CompareOptions {
-            two_part_elastic_net: Some(TwoPartOptions {
-                regularisation: Regularisation::ElasticNet {
-                    lambda: 0.05,
-                    alpha: 0.5,
-                },
-                ..TwoPartOptions::default()
-            }),
-            ..CompareOptions::new(SEED)
-        };
+        let options = Compare::new(SEED).two_part_elastic_net(TwoPart::new().regularisation(
+            Regularisation::ElasticNet {
+                lambda: 0.05,
+                alpha: 0.5,
+            },
+        ));
         let report = compare(&s.data(), &options).expect("comparison");
         let elastic = |c: &Candidate| *c == Candidate::TwoPartElasticNet;
         assert!(report.in_sample.iter().any(|row| elastic(&row.candidate)));
@@ -1772,7 +1760,7 @@ mod tests {
     fn cross_validate_runs() {
         let s = sample(50, 10.0, 7, 1.0, 0.2);
         let result =
-            cross_validate(&s.data(), &[1.2, 1.5], &CrossValidationOptions::new(SEED)).expect("cv");
+            cross_validate(&s.data(), &[1.2, 1.5], &CrossValidate::new(SEED)).expect("cv");
         assert_eq!(result.tweedie_candidates.len(), 2);
         assert!(result.folds_used > 0);
         assert!(result.best().is_some());
@@ -1800,10 +1788,7 @@ mod tests {
         let n = 8;
         let s = sample(n, 10.0, 3, 1.0, 0.0);
         for folds in [1, n + 1] {
-            let options = CrossValidationOptions {
-                folds,
-                ..CrossValidationOptions::new(SEED)
-            };
+            let options = CrossValidate::new(SEED).folds(folds);
             assert!(matches!(
                 cross_validate(&s.data(), &[1.5], &options),
                 Err(Error::Input(_))
@@ -1814,7 +1799,7 @@ mod tests {
     #[test]
     fn cross_validate_allows_empty_power_grid() {
         let s = sample(30, 10.0, 5, 1.0, 0.0);
-        let result = cross_validate(&s.data(), &[], &CrossValidationOptions::new(SEED))
+        let result = cross_validate(&s.data(), &[], &CrossValidate::new(SEED))
             .expect("cv should run without Tweedie powers");
         assert_eq!(result.tweedie_candidates.len(), 0);
     }
@@ -1822,11 +1807,7 @@ mod tests {
     #[test]
     fn cross_validate_can_skip_two_part_and_lognormal() {
         let s = sample(30, 10.0, 5, 1.0, 0.0);
-        let options = CrossValidationOptions {
-            include_two_part: false,
-            include_lognormal: false,
-            ..CrossValidationOptions::new(SEED)
-        };
+        let options = CrossValidate::new(SEED).candidates([CandidateModel::Tweedie]);
         let result = cross_validate(&s.data(), &[1.2], &options)
             .expect("cv should run with only Tweedie enabled");
         assert!(result.two_part_metrics.is_none());
@@ -1837,10 +1818,7 @@ mod tests {
     #[test]
     fn cross_validate_is_deterministic_for_fixed_seed() {
         let s = sample(40, 8.0, 6, 1.0, 0.0);
-        let options = CrossValidationOptions {
-            folds: 4,
-            ..CrossValidationOptions::new(Seed(12345))
-        };
+        let options = CrossValidate::new(Seed(12345)).folds(4);
         let first = cross_validate(&s.data(), &[1.2, 1.5], &options).expect("first run");
         let second = cross_validate(&s.data(), &[1.2, 1.5], &options).expect("second run");
         assert_eq!(first, second);
@@ -1856,7 +1834,7 @@ mod tests {
         );
         let y = vec![0.0; n];
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
-        let err = cross_validate(&data, &[], &CrossValidationOptions::new(SEED))
+        let err = cross_validate(&data, &[], &CrossValidate::new(SEED))
             .expect_err("all-zero outcomes should fail two-part fitting");
         assert_eq!(err, Error::NoPositiveOutcome);
     }
@@ -1923,9 +1901,9 @@ mod tests {
         let n = s.y.len();
         let seed = (0..100_000_u64)
             .find(|&seed| {
-                let rows = assign_folds(n, folds, Seed(seed), &FoldOptions::default())
-                    .expect("folds")
-                    .rows();
+                let (_, rows) =
+                    fold_rows(&s.data(), folds, FoldRule::Rows, Seed(seed)).expect("folds");
+                assert_eq!(rows.iter().map(Vec::len).sum::<usize>(), n);
                 rows[0].iter().all(|&i| s.y[i] == 0.0)
                     && rows[1..]
                         .iter()
@@ -1939,11 +1917,9 @@ mod tests {
     fn cross_validation_counts_a_constant_fold_and_leaves_it_out_of_r2() {
         let folds = 10;
         let (s, seed) = sample_with_a_zero_fold(folds);
-        let options = CrossValidationOptions {
-            folds,
-            include_lognormal: false,
-            ..CrossValidationOptions::new(Seed(seed))
-        };
+        let options = CrossValidate::new(Seed(seed))
+            .folds(folds)
+            .candidates([CandidateModel::TwoPart, CandidateModel::Tweedie]);
         let cv = cross_validate(&s.data(), &[1.5], &options).expect("cv");
         assert_eq!(cv.constant_folds, 1);
         assert_eq!(cv.folds_used, folds);
@@ -1951,11 +1927,9 @@ mod tests {
         assert!(cv.tweedie_candidates[0].metrics.r2.is_some());
         let report = compare(
             &s.data(),
-            &CompareOptions {
-                folds,
-                include_lognormal: false,
-                ..CompareOptions::new(Seed(seed))
-            },
+            &Compare::new(Seed(seed))
+                .folds(folds)
+                .candidates([CandidateModel::TwoPart, CandidateModel::Tweedie]),
         )
         .expect("comparison");
         assert_eq!(report.constant_folds, 1);
@@ -1969,12 +1943,7 @@ mod tests {
         let x = Mat::from_fn(n, 1, |_, _| 1.0);
         let y = vec![2.0; n];
         let data = CostData::builder(x.as_ref(), &y).build().expect("data");
-        let options = CrossValidationOptions {
-            folds: 3,
-            include_two_part: false,
-            include_lognormal: false,
-            ..CrossValidationOptions::new(SEED)
-        };
+        let options = CrossValidate::new(SEED).folds(3).candidates([CandidateModel::Tweedie]);
         let cv = cross_validate(&data, &[1.5], &options).expect("cv");
         assert_eq!(cv.constant_folds, 3);
         let metrics = cv.tweedie_candidates[0].metrics;
@@ -2046,35 +2015,25 @@ mod tests {
             .cluster(&clusters)
             .build()
             .expect("data");
-        let options = CrossValidationOptions::new(SEED);
+        let options = CrossValidate::new(SEED);
         let cv = cross_validate(&clustered, &[1.5], &options).expect("cv");
         assert_eq!(cv.fold_rule, FoldRule::Clusters);
         assert_eq!(cv.folds_used, 5);
         let cv = cross_validate(&s.data(), &[1.5], &options).expect("cv");
         assert_eq!(cv.fold_rule, FoldRule::Rows);
-        let rows = CrossValidationOptions {
-            fold_rule: FoldRule::Rows,
-            ..options
-        };
+        let rows = options.clone().fold_rule(FoldRule::Rows);
         let cv = cross_validate(&clustered, &[1.5], &rows).expect("cv");
         assert_eq!(cv.fold_rule, FoldRule::Rows);
 
         // Ten clusters allow ten folds and no more, though there are sixty
         // rows.
-        let too_many = CrossValidationOptions {
-            folds: 11,
-            ..options
-        };
+        let too_many = options.clone().folds(11);
         assert!(matches!(
             cross_validate(&clustered, &[1.5], &too_many),
             Err(Error::Input(_))
         ));
         assert!(cross_validate(&clustered.without_clusters(), &[1.5], &too_many).is_ok());
-        let as_many = CrossValidationOptions {
-            folds: 10,
-            include_lognormal: false,
-            ..options
-        };
+        let as_many = options.clone().folds(10).candidates([CandidateModel::TwoPart, CandidateModel::Tweedie]);
         assert_eq!(
             cross_validate(&clustered, &[1.5], &as_many)
                 .expect("cv")

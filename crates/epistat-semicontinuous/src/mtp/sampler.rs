@@ -944,7 +944,7 @@ mod tests {
         let mut posterior =
             PosteriorCache::initialize_with_likelihood(&context, &state, row_cache.total)
                 .expect("posterior cache should build");
-        let mut rng = epistat_rng::Stream::seeded(42);
+        let mut rng = epistat_rng::Stream::seeded(epistat_core::Seed(42));
         let block_dim = state.alpha.len() + state.beta.len() + 1;
         let proposal = adaptive::BlockProposal::new(
             Mat::from_fn(block_dim, block_dim, |row, col| {
