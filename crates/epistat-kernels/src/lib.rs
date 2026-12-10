@@ -1,11 +1,21 @@
-//! Vector kernels for the epistat crates, compiled for each x86 instruction
-//! set and chosen for the CPU at run time, with the same bits at every one.
+//! Numerical kernels for the epistat crates that give the same bits on every
+//! CPU, instruction set and thread count, vectorised where that pays.
 //!
-//! The crates build for plain x86-64, where a loop the compiler vectorises
-//! uses SSE2, two `f64` per instruction. A kernel here is compiled once per
-//! instruction set that [`fearless_simd`] knows (the scalar fallback, SSE2,
-//! SSE4.2, AVX2 with FMA, AVX-512, and NEON on aarch64), and the best one the
-//! CPU has runs. The result does not depend on which one runs.
+//! The kernels are the inner loops and elementary functions that the
+//! estimators are built on: sums and dot products, triangular and rank-one
+//! matrix updates, and `exp`, `ln` and their relatives. The platform's maths
+//! library differs between systems in the last bits of `exp` and `ln`; those
+//! here do not, so a fit gives the same numbers on a laptop and a server.
+//! Smoothing kernels for density estimates are `KernelDensity` in
+//! epistat-stats.
+//!
+//! A kernel over many values is compiled once per instruction set that
+//! [`fearless_simd`] knows (the scalar fallback, SSE2, SSE4.2, AVX2 with FMA,
+//! AVX-512, and NEON on aarch64), and the best one the CPU has runs, so a
+//! build for plain x86-64 still uses AVX2 where the CPU has it. A function of
+//! one value, such as [`math::exp`], is scalar code with the same bits as the
+//! slice form. No kernel starts threads, so a caller that splits its work into
+//! fixed blocks gets the same bits from any number of threads.
 //!
 //! | module | kernels |
 //! |---|---|
@@ -23,8 +33,11 @@
 //! of the hardware's registers, so a sum is split into the same lanes and
 //! folded in the same order at every level. No multiply is fused with an
 //! addition unless the kernel's documentation says so, and then only through
-//! an operation that rounds once at every level (`mul_add_precise`). Each
-//! kernel's tests run it at every level the CPU has, through `levels` (feature `test-levels`), and
+//! an operation that rounds once at every level (`mul_add_precise`). The
+//! functions of [`math`] are written in plain IEEE operations, with no call
+//! to the platform's library and no fused multiply-add, and evaluated on one
+//! value or on eight lanes with the same result. Each kernel's tests run it
+//! at every level the CPU has, through `levels` (feature `test-levels`), and
 //! compare the bits.
 //!
 //! # How a level is chosen
@@ -34,10 +47,11 @@
 //! level. The body is one generic function marked `#[inline(always)]`, so the
 //! whole loop nest is compiled for the level; every function it calls is
 //! `#[inline(always)]` as well, or it would be compiled for the baseline. A
-//! parallel kernel chooses the level inside each task, since a closure on the
-//! rayon pool does not inherit the instruction set of its caller. A kernel on
-//! a few values runs its body without a choice, since the choice would cost
-//! more than it saves; that body is the same code, so the bits are the same.
+//! caller that runs work on the rayon pool chooses the level inside each
+//! task, since a closure on the pool does not inherit the instruction set of
+//! its caller. A kernel on a few values runs its body without a choice, since
+//! the choice would cost more than it saves; that body is the same code, so
+//! the bits are the same.
 //!
 //! For each kernel there is a hidden twin whose name ends in `_at`, such as
 //! `lanes::sum_map_at` for [`lanes::sum_map`], which takes the level as its

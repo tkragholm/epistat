@@ -1,7 +1,7 @@
 [package]
 name = "epistat-kernels"
-description = "Vector kernels for the epistat crates, chosen for the CPU at run time, with the same bits at every instruction set"
-keywords = ["simd", "statistics", "reproducible", "summation"]
+description = "Numerical kernels for the epistat crates, such as sums, dot products, matrix updates, exp and ln, with the same bits on every CPU, instruction set and thread count, vectorised where that pays"
+keywords = ["reproducible", "deterministic", "numerics", "simd", "statistics"]
 categories = ["mathematics", "science"]
 version = "0.5.0"
 edition.workspace = true

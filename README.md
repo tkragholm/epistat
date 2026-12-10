@@ -55,6 +55,7 @@ Each crate can also be used on its own, as `epistat-survival` and so on.
 | [`epistat-honestdid`](crates/epistat-honestdid) | `honestdid` | HonestDiD sensitivity analysis of event studies and the power of the pre-trends test | `HonestDiD`, `pretrends` |
 | [`epistat-impute`](crates/epistat-impute) | `impute` | Multiple imputation by chained equations | `mice` |
 | [`epistat-inference`](crates/epistat-inference) | `inference` | Influence-function and sandwich variances, cluster-robust and bootstrap intervals, pooling and p-value adjustment | `sandwich`, `boot`, `mice::pool`, `p.adjust` |
+| [`epistat-kernels`](crates/epistat-kernels) | | Numerical kernels with the same bits on every CPU, instruction set and thread count, vectorised where that pays, for the other crates | |
 | [`epistat-linalg`](crates/epistat-linalg) | `linalg` | Dense solves with fallbacks, row-blocked regression products and spline bases on faer | `solve`, `crossprod`, `splines::ns`, `Hmisc::rcspline.eval` |
 | [`epistat-matching`](crates/epistat-matching) | `matching` | Treatment-group and risk-set matching under calipers and register constraints, balance and effects after matching | `MatchIt`, `Epi::ccwc`, `optmatch`, `Matching` |
 | [`epistat-mixed`](crates/epistat-mixed) | `mixed` | Linear and generalised linear mixed models with one grouping factor | `lme4::lmer`, `lme4::glmer` |
@@ -63,7 +64,6 @@ Each crate can also be used on its own, as `epistat-survival` and so on.
 | [`epistat-rng`](crates/epistat-rng) | `rng` | `SplitMix64` streams and bootstrap draws that reproduce across threads, platforms and languages | none: R's `set.seed` streams are not reproduced |
 | [`epistat-semicontinuous`](crates/epistat-semicontinuous) | `semicontinuous` | Two-part, Tweedie, log-normal and marginalised two-part models for outcomes such as costs | `glm` two-part fits, `statmod::tweedie` |
 | [`epistat-sequences`](crates/epistat-sequences) | `sequences` | Optimal-matching and Hamming distances, k-medoids, silhouettes and typology validation for state sequences | `TraMineR::seqdist`, `WeightedCluster` |
-| [`epistat-kernels`](crates/epistat-kernels) | | Vector kernels chosen for the CPU at run time, with the same bits at every instruction set, for the other crates | |
 | [`epistat-stats`](crates/epistat-stats) | `stats` | Distribution functions, sample quantiles, sums, weighted moments and k-means | `stats` (`pnorm`, `qt`, `quantile`, `kmeans`) |
 | [`epistat-survival`](crates/epistat-survival) | `survival` | Cox, Fine-Gray and multi-state regression, Kaplan-Meier, Aalen-Johansen, pseudo-observations and prediction metrics | `survival`, `cmprsk`, `mstate`, `riskRegression`, `flexsurv` |
 | [`epistat-testkit`](crates/epistat-testkit) | | Tolerances, bit fingerprints, thread-count checks and R reference files, for tests | |
