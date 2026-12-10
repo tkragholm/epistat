@@ -1,7 +1,6 @@
-#[allow(unused_imports)]
-use crate::test_days::*;
 use super::*;
 use crate::person_time::days_from_civil;
+use crate::test_days::*;
 
 const MARCH1: LeapBirthday = LeapBirthday::March1;
 
@@ -25,9 +24,9 @@ fn run(
         contact: None,
     };
     let windows = PersonWindows {
-        entry: ucol(&[entry]),
-        exit: ucol(&[exit]),
-        history_start: ucol(&[history]),
+        entry: ucol([entry]),
+        exit: ucol([exit]),
+        history_start: ucol([history]),
     };
     evaluate(&rows, &windows, rules)
         .unwrap()
@@ -206,14 +205,14 @@ fn confirmation_by_contacts_accepts_two_contacts_on_one_day() {
         .confirm_by(ConfirmBy::Contacts)
         .confirm_within_days(5);
     let windows = PersonWindows {
-        entry: ucol(&[0]),
-        exit: ucol(&[100]),
-        history_start: ucol(&[0]),
+        entry: ucol([0]),
+        exit: ucol([100]),
+        history_start: ucol([0]),
     };
     let eval = |contact: &[u32]| {
         let rows = EventRows {
             person_offsets: &offsets,
-            day: ucol(&day),
+            day: ucol(day),
             mask: &mask,
             contact: Some(contact),
         };
@@ -224,7 +223,7 @@ fn confirmation_by_contacts_accepts_two_contacts_on_one_day() {
     assert_eq!(eval(&[7, 7, 8]), None);
     let rows = EventRows {
         person_offsets: &offsets,
-        day: ucol(&day),
+        day: ucol(day),
         mask: &mask,
         contact: None,
     };
@@ -233,10 +232,7 @@ fn confirmation_by_contacts_accepts_two_contacts_on_one_day() {
 
 #[test]
 fn many_definitions_share_one_pass() {
-    let rules = [
-        Rule::new(Lookback::Days(10)),
-        Rule::new(Lookback::Days(10)),
-    ];
+    let rules = [Rule::new(Lookback::Days(10)), Rule::new(Lookback::Days(10))];
     let o = run(&[95, 100, 120], &[0b01, 0b10, 0b10], 100, 150, 0, &rules);
     assert_eq!(
         (o[0].prior, o[0].first_in_window),
@@ -254,29 +250,29 @@ fn refusals() {
     let rule = Rule::new(Lookback::None);
     let rows = EventRows {
         person_offsets: &[0, 2],
-        day: ucol(&[5, 3]),
+        day: ucol([5, 3]),
         mask: &[1, 1],
         contact: None,
     };
     let windows = PersonWindows {
-        entry: ucol(&[0]),
-        exit: ucol(&[10]),
-        history_start: ucol(&[0]),
+        entry: ucol([0]),
+        exit: ucol([10]),
+        history_start: ucol([0]),
     };
     assert!(evaluate(&rows, &windows, &[rule]).is_err(), "unsorted");
     let rows = EventRows {
-        day: ucol(&[3, 5]),
+        day: ucol([3, 5]),
         ..rows
     };
     assert!(evaluate(&rows, &windows, &[]).is_err());
     assert!(evaluate(&rows, &windows, &[rule.require(3)]).is_err());
     let late = PersonWindows {
-        entry: ucol(&[11]),
+        entry: ucol([11]),
         ..windows.clone()
     };
     assert!(evaluate(&rows, &late, &[rule]).is_err());
     let short = PersonWindows {
-        exit: ucol(&[]),
+        exit: ucol([]),
         ..windows.clone()
     };
     assert!(evaluate(&rows, &short, &[rule]).is_err());

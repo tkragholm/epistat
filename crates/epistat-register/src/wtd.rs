@@ -822,10 +822,9 @@ pub(crate) mod engine {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::engine::{fit_waiting_times, waiting_times};
     use super::*;
+    use crate::test_days::*;
 
     /// Central differences of the objective, step $h = 10^{-5}$, agree with
     /// the analytic gradient to the truncation error $O(h^2)$ times the third

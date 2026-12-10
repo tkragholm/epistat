@@ -176,7 +176,8 @@ pub fn years_of_life(
             break;
         };
         let end = next - 1;
-        let (Some(start_day), Some(end_day)) = (Day::from_unix_days(start), Day::from_unix_days(end))
+        let (Some(start_day), Some(end_day)) =
+            (Day::from_unix_days(start), Day::from_unix_days(end))
         else {
             break;
         };
@@ -200,10 +201,9 @@ pub fn years_of_life(
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
     use crate::person_time::days_from_civil;
+    use crate::test_days::*;
 
     fn day(y: i64, m: i64, d: i64) -> Day {
         uday(days_from_civil(y, m, d))

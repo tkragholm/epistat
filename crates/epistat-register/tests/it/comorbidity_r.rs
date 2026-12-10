@@ -10,8 +10,6 @@
 //!
 //! Flags are integers and weights are integers, so agreement is exact.
 
-#[allow(unused_imports)]
-use crate::days::*;
 use epistat_register::codes::Dictionary;
 use epistat_register::comorbidity::{
     ComorbidityMap, ScoreWeights, charlson_original, charlson_quan2011, elixhauser_van_walraven,

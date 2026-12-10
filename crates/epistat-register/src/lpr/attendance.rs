@@ -121,8 +121,6 @@ pub fn attended_inpatient(
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
 
     const H: i64 = 3600;

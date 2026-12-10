@@ -317,9 +317,9 @@ impl Pre2dup {
             Some(name) => Some(table.f64(name)?),
             None => None,
         };
-        length("group", n, group.map_or(n, |c| c.len()))?;
-        length("packages", n, packages.map_or(n, |c| c.len()))?;
-        length("typical_refill", n, refill.map_or(n, |c| c.len()))?;
+        length("group", n, group.map_or(n, Col::len))?;
+        length("packages", n, packages.map_or(n, Col::len))?;
+        length("typical_refill", n, refill.map_or(n, Col::len))?;
         let mut kept = Vec::with_capacity(n);
         let mut dropped = 0;
         for row in 0..n {
@@ -1020,10 +1020,9 @@ pub(crate) mod engine {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::engine::{Purchases, drug_use_periods};
     use super::*;
+    use crate::test_days::*;
 
     /// Table 2 of Tanskanen et al.: five purchases of 10 DDD, 10, 5, 15 and 10
     /// days apart. The paper prints the averages and the refill lengths

@@ -1306,9 +1306,8 @@ impl Groups {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
+    use crate::test_days::*;
 
     /// The coding of the nodes by one hash map, the form `code_nodes` replaces.
     #[expect(
@@ -1696,10 +1695,7 @@ mod tests {
             p.family_clusters(FamilyLinks::SharedParents),
             [0, 0, 1, 1, 1, 1, 1, 2, 3]
         );
-        assert_eq!(
-            p.family_clusters(FamilyLinks::ParentsAndChildren),
-            [0; 9]
-        );
+        assert_eq!(p.family_clusters(FamilyLinks::ParentsAndChildren), [0; 9]);
         // Without the link from 25 to 11 and from the children to 30, the
         // brother's child and the father are clusters of their own.
         let p = Pedigree::new(

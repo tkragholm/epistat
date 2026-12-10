@@ -420,10 +420,7 @@ pub struct IntervalCounts {
 /// # Errors
 ///
 /// [`Error::Input`] when the columns differ in length.
-pub fn validate_intervals(
-    start: &DateCol<'_>,
-    end: &DateCol<'_>,
-) -> Result<IntervalCounts, Error> {
+pub fn validate_intervals(start: &DateCol<'_>, end: &DateCol<'_>) -> Result<IntervalCounts, Error> {
     let (start, end) = (dates::nullable(start), dates::nullable(end));
     length("end", start.len(), end.len())?;
     let mut counts = IntervalCounts::default();
@@ -767,7 +764,6 @@ mod tests {
         clippy::cast_sign_loss,
         reason = "small whole numbers in test data"
     )]
-    #[allow(unused_imports)]
     use crate::test_days::*;
 
     use super::*;
@@ -823,7 +819,7 @@ mod tests {
         assert!(i.is_empty());
         assert_eq!(i.n_keys(), 2);
         assert_eq!(pieces(&subtract(&a, &b).unwrap(), 1), [(1, 4)]);
-        let c = complement_within(&a, &ucol(&[0, 0]), &ucol(&[0, 6])).unwrap();
+        let c = complement_within(&a, &ucol([0, 0]), &ucol([0, 6])).unwrap();
         assert_eq!(pieces(&c, 0), []);
         assert_eq!(pieces(&c, 1), [(0, 1), (4, 6)]);
     }
@@ -832,7 +828,7 @@ mod tests {
     fn clip_cuts_both_sides() {
         let a = set(&[&[(0, 10), (12, 20)]]);
         assert_eq!(
-            pieces(&clip(&a, &ucol(&[5]), &ucol(&[15])).unwrap(), 0),
+            pieces(&clip(&a, &ucol([5]), &ucol([15])).unwrap(), 0),
             [(5, 10), (12, 15)]
         );
     }
@@ -845,7 +841,7 @@ mod tests {
         assert!(SpanSet::new(vec![uday(4), uday(0)], vec![uday(5), uday(3)], vec![0, 2]).is_err());
         assert!(SpanSet::new(vec![uday(0)], vec![uday(5)], vec![0, 2]).is_err());
         assert!(intersect(&ok, &set(&[&[], &[]])).is_err());
-        assert!(clip(&ok, &ucol(&[5]), &ucol(&[4])).is_err());
+        assert!(clip(&ok, &ucol([5]), &ucol([4])).is_err());
         assert!(clip(&ok, &ucol([]), &ucol([])).is_err());
         let last = Day::MAX.unix_days();
         assert!(matches!(
@@ -868,8 +864,8 @@ mod tests {
             &uocol([None, Some(20), Some(5), Some(40)]),
             &uocol([Some(9), None, Some(5), Some(60)]),
             &[0, 2, 3, 4],
-            &ucol(&[0, 0, 0]),
-            &ucol(&[30, 30, 30]),
+            &ucol([0, 0, 0]),
+            &ucol([30, 30, 30]),
         )
         .unwrap();
         assert_eq!(pieces(&s, 0), [(0, 10), (20, 30)]);
@@ -877,17 +873,32 @@ mod tests {
         assert_eq!(pieces(&s, 1), [(5, 6)]);
         // A spell after the window is dropped, and the key is empty.
         assert_eq!(pieces(&s, 2), []);
-        let inverted = SpanSet::from_closed_within(&uocol([Some(5)]), &uocol([Some(4)]), &[0, 1], &ucol(&[0]), &ucol(&[9]));
+        let inverted = SpanSet::from_closed_within(
+            &uocol([Some(5)]),
+            &uocol([Some(4)]),
+            &[0, 1],
+            &ucol([0]),
+            &ucol([9]),
+        );
         assert!(inverted.is_err());
         let overlap = SpanSet::from_closed_within(
             &uocol([Some(0), Some(5)]),
             &uocol([Some(5), Some(9)]),
             &[0, 2],
-            &ucol(&[0]),
-            &ucol(&[20]),
+            &ucol([0]),
+            &ucol([20]),
         );
         assert!(overlap.is_err());
-        assert!(SpanSet::from_closed_within(&uocol([None]), &uocol([None]), &[0, 1], &ucol(&[3]), &ucol(&[2])).is_err());
+        assert!(
+            SpanSet::from_closed_within(
+                &uocol([None]),
+                &uocol([None]),
+                &[0, 1],
+                &ucol([3]),
+                &ucol([2])
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -897,14 +908,14 @@ mod tests {
         let start = [1, 4, 9, 0, 3, 7];
         let last = [5, 6, 12, 2, 4, 8];
         let merged = merge_sorted_spans(&new_key, &start, &last, 0).unwrap();
-        let s = SpanSet::from_merged_spans(&merged, &new_key, &ucol(&start), &ucol(&last)).unwrap();
+        let s = SpanSet::from_merged_spans(&merged, &new_key, &ucol(start), &ucol(last)).unwrap();
         assert_eq!(s.n_keys(), 3);
         assert_eq!(pieces(&s, 0), [(1, 7), (9, 13)]);
         assert_eq!(pieces(&s, 1), [(0, 3)]);
         assert_eq!(pieces(&s, 2), [(3, 5), (7, 9)]);
         // With a grace the spans of a key still never share a day.
         let graced = merge_sorted_spans(&new_key, &start, &last, 3).unwrap();
-        let s = SpanSet::from_merged_spans(&graced, &new_key, &ucol(&start), &ucol(&last)).unwrap();
+        let s = SpanSet::from_merged_spans(&graced, &new_key, &ucol(start), &ucol(last)).unwrap();
         assert_eq!(pieces(&s, 0), [(1, 13)]);
         assert_eq!(pieces(&s, 2), [(3, 9)]);
         let empty = merge_sorted_spans(&[], &[], &[], 0).unwrap();
@@ -913,24 +924,26 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        assert!(SpanSet::from_merged_spans(&merged, &new_key[..3], &ucol(&start), &ucol(&last)).is_err());
+        assert!(
+            SpanSet::from_merged_spans(&merged, &new_key[..3], &ucol(start), &ucol(last)).is_err()
+        );
     }
 
     #[test]
     fn switches_join_touching_intervals_and_count_from_the_origin() {
         let a = set(&[&[(10, 15), (15, 20), (30, 31)], &[]]);
-        let sw = a.switches(&ucol(&[10, 0])).unwrap();
+        let sw = a.switches(&ucol([10, 0])).unwrap();
         assert_eq!(sw.key, [0, 0, 0, 0]);
         assert_eq!(sw.time, [Some(0.0), Some(10.0), Some(20.0), Some(21.0)]);
         assert_eq!(sw.value, [Some(1.0), Some(0.0), Some(1.0), Some(0.0)]);
-        assert!(a.switches(&ucol(&[0])).is_err());
+        assert!(a.switches(&ucol([0])).is_err());
     }
 
     #[test]
     fn follow_up_rows_tile_the_window() {
         let a = set(&[&[(5, 10), (10, 12), (20, 40)], &[], &[(0, 3)]]);
         let rows = a
-            .follow_up_rows(&ucol(&[0, 0, 5]), &ucol(&[30, 7, 5]), &ucol(&[0, 0, 5]))
+            .follow_up_rows(&ucol([0, 0, 5]), &ucol([30, 7, 5]), &ucol([0, 0, 5]))
             .unwrap();
         let got: Vec<(u32, f64, f64, bool)> = (0..rows.key.len())
             .map(|i| (rows.key[i], rows.tstart[i], rows.tstop[i], rows.inside[i]))
@@ -945,7 +958,10 @@ mod tests {
                 (1, 0.0, 7.0, false),
             ]
         );
-        assert!(a.follow_up_rows(&ucol(&[0, 0]), &ucol(&[1, 1]), &ucol(&[0, 0])).is_err());
+        assert!(
+            a.follow_up_rows(&ucol([0, 0]), &ucol([1, 1]), &ucol([0, 0]))
+                .is_err()
+        );
     }
 
     #[test]
@@ -1012,10 +1028,13 @@ mod tests {
             let (a, b) = (set(&[&la]), set(&[&lb]));
             let i = to_days(&intersect(&a, &b).unwrap(), 0);
             let s = to_days(&subtract(&a, &b).unwrap(), 0);
-            let c = to_days(&complement_within(&a, &ucol(&[0]), &ucol(&[DAYS as i64])).unwrap(), 0);
+            let c = to_days(
+                &complement_within(&a, &ucol([0]), &ucol([DAYS as i64])).unwrap(),
+                0,
+            );
             let lo = (next() % 20) as i64;
             let hi = lo + (next() % 12) as i64;
-            let k = to_days(&clip(&a, &ucol(&[lo]), &ucol(&[hi])).unwrap(), 0);
+            let k = to_days(&clip(&a, &ucol([lo]), &ucol([hi])).unwrap(), 0);
             for x in 0..DAYS {
                 assert_eq!(i[x], da[x] && db[x]);
                 assert_eq!(s[x], da[x] && !db[x]);

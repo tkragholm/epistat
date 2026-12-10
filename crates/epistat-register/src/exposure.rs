@@ -148,10 +148,10 @@
 
 use crate::Error;
 use crate::dates;
+pub use crate::door::{CumulativeDose, DoseCount, Episodes, ExposedOn, ExposurePeriods};
 use crate::error::{csr, length, row_count};
 use crate::intervals::SpanSet;
 use epistat_core::{Col, DateCol, Day, InputError, check};
-pub use crate::door::{CumulativeDose, DoseCount, Episodes, ExposedOn, ExposurePeriods};
 
 /// How one group of drugs is taken, declared by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -304,11 +304,14 @@ impl<'a> Resolved<'a> {
             assumptions: s.assumptions,
             rule: s.rule,
             stock: s.stock,
-            pauses: s.pauses.zip(self.pauses.as_ref()).map(|(p, (start, end))| PauseDays {
-                person_offsets: p.person_offsets,
-                start: start.values(),
-                end: end.values(),
-            }),
+            pauses: s
+                .pauses
+                .zip(self.pauses.as_ref())
+                .map(|(p, (start, end))| PauseDays {
+                    person_offsets: p.person_offsets,
+                    start: start.values(),
+                    end: end.values(),
+                }),
         }
     }
 }
@@ -755,7 +758,8 @@ pub fn exposure_periods(d: &Dispensings<'_>, s: &Supply<'_>) -> Result<Periods, 
         if step.new_period {
             out.person.push(step.person);
             out.group.push(step.group);
-            out.start.push(dates::day("start", out.start.len(), step.day)?);
+            out.start
+                .push(dates::day("start", out.start.len(), step.day)?);
             out.end.push(0.0);
             out.n_dispensing_days.push(0);
             out.quantity.push(0.0);

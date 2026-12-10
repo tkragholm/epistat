@@ -2,14 +2,15 @@
 //! error of kind input and the shared code of the check, never a panic, and
 //! the error codes are unique.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use std::fmt::Debug;
 
+use epistat_core::Col;
 use epistat_core::{Classify, Concept, DateCol, Day};
 use epistat_register::comorbidity::{
     ComorbidityMap, IndexDay, IndexTable, ScoreWeights, charlson_quan2011, flags_at_index,
 };
+use epistat_register::engine::{Purchases, drug_use_periods, fit_waiting_times, waiting_times};
 use epistat_register::events::{ConfirmBy, EventRows, Lookback, PersonWindows, Rule, evaluate};
 use epistat_register::exposure::{
     Assumption, Dispensings, DoseRule, Periods, Stock, Supply, exposure_periods,
@@ -22,8 +23,6 @@ use epistat_register::pedigree::{
     CousinKinds, ParentRule, Pedigree, SiblingKinds, consensus_parents, delivery_order,
     multiple_birth_groups,
 };
-use epistat_core::Col;
-use epistat_register::engine::{Purchases, drug_use_periods, fit_waiting_times, waiting_times};
 use epistat_register::pre2dup::{GroupParameters, Pre2dup};
 use epistat_register::relations::connected_components;
 use epistat_register::residence::{
@@ -63,7 +62,10 @@ fn the_waiting_time_fit_rejects_bad_times() {
     });
     assert!(matches!(
         fit_waiting_times(&wtd, &[]),
-        Err(epistat_core::FitError::Failed(Error::TooFew { needed: 3, .. }))
+        Err(epistat_core::FitError::Failed(Error::TooFew {
+            needed: 3,
+            ..
+        }))
     ));
 }
 
@@ -99,7 +101,7 @@ fn exposure_periods_reject_bad_quantities() {
                 &Dispensings {
                     person_offsets: &offsets,
                     group: &group,
-                    day: ucol(&day),
+                    day: ucol(day),
                     quantity: &quantity,
                 },
                 &supply,
@@ -158,6 +160,7 @@ fn a_missing_period_has_no_end_day() {
 
 #[test]
 fn the_errors_name_their_concepts() {
+    use Concept::{Domain, Duplicate, Empty, Role, UnsupportedOption};
     let errors = [
         Error::EndBeforeStart { what: "x", row: 0 },
         Error::OutOfRange {
@@ -214,7 +217,6 @@ fn the_errors_name_their_concepts() {
         Error::MissingReferenceYear(1900),
         Error::MissingYears(vec![1900]),
     ];
-    use Concept::{Domain, Duplicate, Empty, Role, UnsupportedOption};
     let concepts = [
         Domain,
         Domain,
@@ -270,7 +272,7 @@ fn the_day_columns_refuse_a_wrong_length() {
     assert_rejects_bad_input_with_codes("split_at", length, |bad| {
         matches!(bad, BadInput::Empty | BadInput::Mismatched).then(|| {
             let end = days(bad, &end).expect("a day column");
-            split_at(&ucol(&start), &ucol(&end), &[Cuts::CalendarYears])
+            split_at(&ucol(start), &ucol(&end), &[Cuts::CalendarYears])
         })
     });
 }
@@ -283,8 +285,15 @@ fn waiting_times_refuse_bad_offsets_and_days() {
         let day = days(bad, &day)?;
         // The days of a person need no order: the first and last in the
         // window are found by scanning.
-        matches!(bad, BadInput::Mismatched)
-            .then(|| waiting_times(&offsets, &ucol(&day), uday(0), uday(365), WaitingTime::Forward))
+        matches!(bad, BadInput::Mismatched).then(|| {
+            waiting_times(
+                &offsets,
+                &ucol(&day),
+                uday(0),
+                uday(365),
+                WaitingTime::Forward,
+            )
+        })
     });
 }
 
@@ -329,7 +338,7 @@ fn the_residence_entry_points_refuse_bad_columns() {
     let spells = residence_spells(
         &Events {
             person_offsets: &offsets,
-            day: ucol(&day),
+            day: ucol(day),
             direction: &direction,
         },
         SameDay::Cancel,
@@ -355,7 +364,7 @@ fn the_residence_entry_points_refuse_bad_columns() {
         Some(residence_spells(
             &Events {
                 person_offsets: &offsets,
-                day: ucol(&day),
+                day: ucol(day),
                 direction: &direction,
             },
             SameDay::Cancel,
@@ -366,7 +375,7 @@ fn the_residence_entry_points_refuse_bad_columns() {
         Some(residence_spells(
             &Events {
                 person_offsets: &offsets,
-                day: ucol(&day),
+                day: ucol(day),
                 direction: &direction,
             },
             SameDay::Cancel,
@@ -375,7 +384,7 @@ fn the_residence_entry_points_refuse_bad_columns() {
     // The query columns are paired by row and need no order.
     assert_rejects_bad_input_with_codes("resident_on person", among_several, |bad| {
         let person = rows(bad, &person).filter(|_| length_only(bad))?;
-        Some(resident_on(&spells, &person, &ucol(&query)))
+        Some(resident_on(&spells, &person, &ucol(query)))
     });
     assert_rejects_bad_input_with_codes("resident_on day", among_several, |bad| {
         let query = rows(bad, &query).filter(|_| length_only(bad))?;
@@ -386,7 +395,7 @@ fn the_residence_entry_points_refuse_bad_columns() {
         Some(first_departure_on_or_after(
             &Events {
                 person_offsets: &offsets,
-                day: ucol(&day),
+                day: ucol(day),
                 direction: &direction,
             },
             SameDay::Cancel,
@@ -397,11 +406,11 @@ fn the_residence_entry_points_refuse_bad_columns() {
     // One window per person.
     assert_rejects_bad_input_with_codes("span_set window start", among_several, |bad| {
         let window_start = rows(bad, &window_start).filter(|_| length_only(bad))?;
-        Some(spells.span_set(&ucol(&window_start), &ucol(&window_end)))
+        Some(spells.span_set(&ucol(&window_start), &ucol(window_end)))
     });
     assert_rejects_bad_input_with_codes("span_set window end", among_several, |bad| {
         let window_end = rows(bad, &window_end).filter(|_| length_only(bad))?;
-        Some(spells.span_set(&ucol(&window_start), &ucol(&window_end)))
+        Some(spells.span_set(&ucol(window_start), &ucol(&window_end)))
     });
     assert_refused(
         "span_set window",
@@ -522,15 +531,15 @@ fn the_interval_entry_points_refuse_bad_columns() {
     });
     assert_rejects_bad_input_with_codes("clip lo", among_several, |bad| {
         let lo = rows(bad, &window_start).filter(|_| length_only(bad))?;
-        Some(clip(&good, &ucol(&lo), &ucol(&window_end)))
+        Some(clip(&good, &ucol(&lo), &ucol(window_end)))
     });
     assert_rejects_bad_input_with_codes("clip hi", among_several, |bad| {
         let hi = rows(bad, &window_end).filter(|_| length_only(bad))?;
-        Some(clip(&good, &ucol(&window_start), &ucol(&hi)))
+        Some(clip(&good, &ucol(window_start), &ucol(&hi)))
     });
     assert_rejects_bad_input_with_codes("complement_within", among_several, |bad| {
         let hi = rows(bad, &window_end).filter(|_| length_only(bad))?;
-        Some(complement_within(&good, &ucol(&window_start), &ucol(&hi)))
+        Some(complement_within(&good, &ucol(window_start), &ucol(&hi)))
     });
     assert_refused(
         "clip window",
@@ -545,11 +554,11 @@ fn the_interval_entry_points_refuse_bad_columns() {
     });
     assert_rejects_bad_input_with_codes("follow_up_rows origin", among_several, |bad| {
         let origin = rows(bad, &[0_i64, 0]).filter(|_| length_only(bad))?;
-        Some(good.follow_up_rows(&ucol(&window_start), &ucol(&window_end), &ucol(&origin)))
+        Some(good.follow_up_rows(&ucol(window_start), &ucol(window_end), &ucol(&origin)))
     });
     assert_rejects_bad_input_with_codes("follow_up_rows window", among_several, |bad| {
         let hi = rows(bad, &window_end).filter(|_| length_only(bad))?;
-        Some(good.follow_up_rows(&ucol(&window_start), &ucol(&hi), &ucol(&[0, 0])))
+        Some(good.follow_up_rows(&ucol(window_start), &ucol(&hi), &ucol([0, 0])))
     });
     // Raw columns with missing values are counted, not refused, but they
     // must be of one length.
@@ -607,11 +616,11 @@ fn merged_spans_refuse_bad_columns() {
     });
     assert_rejects_bad_input_with_codes("bounds start", among_several, |bad| {
         let start = rows(bad, &start).filter(|_| length_only(bad))?;
-        Some(merged.bounds(&ucol(&start), &ucol(&end)))
+        Some(merged.bounds(&ucol(&start), &ucol(end)))
     });
     assert_rejects_bad_input_with_codes("bounds end", among_several, |bad| {
         let end = rows(bad, &end).filter(|_| length_only(bad))?;
-        Some(merged.bounds(&ucol(&start), &ucol(&end)))
+        Some(merged.bounds(&ucol(start), &ucol(&end)))
     });
     assert_refused(
         "bounds",
@@ -634,13 +643,13 @@ fn the_lexis_cuts_refuse_bad_columns() {
     // Each cut source must have one entry per row.
     assert_rejects_bad_input_with_codes("split_at start", among_several, |bad| {
         let start = rows(bad, &start).filter(|_| length_only(bad))?;
-        Some(split_at(&ucol(&start), &ucol(&end), &[Cuts::CalendarYears]))
+        Some(split_at(&ucol(&start), &ucol(end), &[Cuts::CalendarYears]))
     });
     assert_rejects_bad_input_with_codes("split_at birth", among_several, |bad| {
         let birth = rows(bad, &birth).filter(|_| length_only(bad))?;
         Some(split_at(
-            &ucol(&start),
-            &ucol(&end),
+            &ucol(start),
+            &ucol(end),
             &[Cuts::AgeYears {
                 birth: &ucol(&birth),
                 ages: &[1, 2],
@@ -651,8 +660,8 @@ fn the_lexis_cuts_refuse_bad_columns() {
     assert_rejects_bad_input_with_codes("split_at entry", among_several, |bad| {
         let entry = rows(bad, &entry).filter(|_| length_only(bad))?;
         Some(split_at(
-            &ucol(&start),
-            &ucol(&end),
+            &ucol(start),
+            &ucol(end),
             &[Cuts::TimeSinceEntry {
                 entry: &ucol(&entry),
                 offsets: &[3],
@@ -664,19 +673,19 @@ fn the_lexis_cuts_refuse_bad_columns() {
     assert_rejects_bad_input_with_codes("split_at per-row offsets", among_several, |bad| {
         let offsets = rows(bad, &per_row_offsets).filter(|_| length_only(bad))?;
         Some(split_at(
-            &ucol(&start),
-            &ucol(&end),
+            &ucol(start),
+            &ucol(end),
             &[Cuts::PerRow {
                 offsets: &offsets,
-                at: &ucol(&per_row_at),
+                at: &ucol(per_row_at),
             }],
         ))
     });
     assert_rejects_bad_input_with_codes("split_at per-row cuts", among_several, |bad| {
         let at = rows(bad, &per_row_at).filter(|_| length_only(bad))?;
         Some(split_at_into(
-            &ucol(&start),
-            &ucol(&end),
+            &ucol(start),
+            &ucol(end),
             &[Cuts::PerRow {
                 offsets: &per_row_offsets,
                 at: &ucol(&at),
@@ -702,7 +711,7 @@ fn the_lexis_cuts_refuse_bad_columns() {
     );
     // The columns of a split to label must have one entry per piece.
     let cuts = [Cuts::CalendarPeriods(&[uday(6), uday(12)])];
-    let split = split_at(&ucol(&start), &ucol(&end), &cuts).expect("a valid split");
+    let split = split_at(&ucol(start), &ucol(end), &cuts).expect("a valid split");
     assert_rejects_bad_input_with_codes("labels source_row", among_several, |bad| {
         let mut split = split.clone();
         split.source_row = rows(bad, &split.source_row).filter(|_| length_only(bad))?;
@@ -786,7 +795,7 @@ fn the_pedigree_entry_points_refuse_bad_columns() {
     });
     assert_rejects_bad_input_with_codes("multiple_birth_groups mother", among_several, |bad| {
         let mother = rows(bad, &mother).filter(|_| length_only(bad))?;
-        Some(multiple_birth_groups(&mother, &uocol(&day), 0))
+        Some(multiple_birth_groups(&mother, &uocol(day), 0))
     });
     assert_rejects_bad_input_with_codes("multiple_birth_groups day", among_several, |bad| {
         let day = rows(bad, &day).filter(|_| length_only(bad))?;
@@ -794,7 +803,7 @@ fn the_pedigree_entry_points_refuse_bad_columns() {
     });
     assert_rejects_bad_input_with_codes("delivery_order mother", among_several, |bad| {
         let mother = rows(bad, &mother).filter(|_| length_only(bad))?;
-        Some(delivery_order(&mother, &uocol(&day), 0))
+        Some(delivery_order(&mother, &uocol(day), 0))
     });
     assert_rejects_bad_input_with_codes("delivery_order day", among_several, |bad| {
         let day = rows(bad, &day).filter(|_| length_only(bad))?;
@@ -959,8 +968,8 @@ fn the_comorbidity_entry_points_refuse_bad_columns() {
             &mask,
             IndexTable {
                 person: &person,
-                day: ucol(&index_day),
-                history_start: ucol(&history),
+                day: ucol(index_day),
+                history_start: ucol(history),
             },
         ))
     });
@@ -972,8 +981,8 @@ fn the_comorbidity_entry_points_refuse_bad_columns() {
             &mask,
             IndexTable {
                 person: &person,
-                day: ucol(&index_day),
-                history_start: ucol(&history),
+                day: ucol(index_day),
+                history_start: ucol(history),
             },
         ))
     });
@@ -985,8 +994,8 @@ fn the_comorbidity_entry_points_refuse_bad_columns() {
             &mask,
             IndexTable {
                 person: &person,
-                day: ucol(&index_day),
-                history_start: ucol(&history),
+                day: ucol(index_day),
+                history_start: ucol(history),
             },
         ))
     });
@@ -999,7 +1008,7 @@ fn the_comorbidity_entry_points_refuse_bad_columns() {
             IndexTable {
                 person: &person,
                 day: ucol(&index_day),
-                history_start: ucol(&history),
+                history_start: ucol(history),
             },
         ))
     });
@@ -1011,7 +1020,7 @@ fn the_comorbidity_entry_points_refuse_bad_columns() {
             &mask,
             IndexTable {
                 person: &person,
-                day: ucol(&index_day),
+                day: ucol(index_day),
                 history_start: ucol(&history),
             },
         ))
@@ -1024,8 +1033,8 @@ fn the_comorbidity_entry_points_refuse_bad_columns() {
             &mask,
             IndexTable {
                 person: &person,
-                day: ucol(&index_day),
-                history_start: ucol(&history),
+                day: ucol(index_day),
+                history_start: ucol(history),
             },
         ))
     });
@@ -1040,8 +1049,8 @@ fn the_comorbidity_entry_points_refuse_bad_columns() {
                 &mask,
                 IndexTable {
                     person: &[0, 2],
-                    day: ucol(&index_day),
-                    history_start: ucol(&history),
+                    day: ucol(index_day),
+                    history_start: ucol(history),
                 },
             )
         },

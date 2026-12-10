@@ -2,7 +2,6 @@
 //! tabulated by year in base R (`tests/data/year_overlaps_reference.R`). The
 //! counts are integers, so agreement is exact.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use epistat_register::person_time::{EmptyYears, YearOverlapOptions, calendar_year_overlaps_with};
 use epistat_testkit::{Fingerprint, load_json};

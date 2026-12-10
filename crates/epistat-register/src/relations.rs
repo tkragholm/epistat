@@ -466,8 +466,6 @@ pub fn consistent_clusters<'a>(
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
 
     fn components(keys: &[&[Option<u32>]]) -> Vec<u32> {

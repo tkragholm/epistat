@@ -14,7 +14,6 @@
 //! order 10, so the two sums differ by rounding of about `n * 10 * n * eps`,
 //! below `1e-8` for these `n`.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use epistat_core::Fitted;
 use epistat_register::engine::{fit_waiting_times, waiting_times};

@@ -489,9 +489,8 @@ pub mod lpr3 {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
+    use crate::test_days::*;
 
     #[test]
     fn diagnosis_classes_read_the_revision_from_the_prefix() {

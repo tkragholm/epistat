@@ -24,6 +24,7 @@ pub use crate::person_time::{
 };
 pub use crate::pre2dup::engine::{Purchases, drug_use_periods};
 pub use crate::spans::{
-    InstantUnit, MergedSpans, merge_sorted_day_spans, merge_sorted_instant_spans, merge_sorted_spans,
+    InstantUnit, MergedSpans, merge_sorted_day_spans, merge_sorted_instant_spans,
+    merge_sorted_spans,
 };
 pub use crate::wtd::engine::{fit_waiting_times, waiting_times};

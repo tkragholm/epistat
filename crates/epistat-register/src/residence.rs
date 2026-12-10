@@ -241,15 +241,15 @@ impl<'a> Events<'a> {
         length("direction", n, self.direction.len())?;
         csr("person offsets", self.person_offsets, n)?;
         for w in self.person_offsets.windows(2) {
-            check::sorted_by("day", &day.values()[w[0]..w[1]], i64::cmp).map_err(
-                |error| match error {
+            check::sorted_by("day", &day.values()[w[0]..w[1]], i64::cmp).map_err(|error| {
+                match error {
                     InputError::Unsorted { what, row } => InputError::Unsorted {
                         what,
                         row: w[0] + row,
                     },
                     other => other,
-                },
-            )?;
+                }
+            })?;
         }
         Ok(day)
     }
@@ -337,11 +337,7 @@ pub fn residence_spells(e: &Events<'_>, same_day: SameDay) -> Result<Spells, Err
 /// [`Error::Input`] when the query columns differ in length or a query day
 /// is null, and [`Error::OutOfRange`] when a person is not below the number
 /// of persons of `spells`.
-pub fn resident_on(
-    spells: &Spells,
-    person: &[u32],
-    day: &DateCol<'_>,
-) -> Result<Vec<bool>, Error> {
+pub fn resident_on(spells: &Spells, person: &[u32], day: &DateCol<'_>) -> Result<Vec<bool>, Error> {
     let day = dates::required("day", day)?;
     let day = day.values();
     length("day", person.len(), day.len())?;
@@ -360,9 +356,8 @@ pub fn resident_on(
             // started by `d`, an unknown start counting as started, can hold
             // it.
             let started = choose_sorted(&spells.from[range.clone()], d, &latest_started());
-            Ok(started.is_some_and(|i| {
-                spells.to[range.start + i].is_none_or(|to| d <= to.unix_days())
-            }))
+            Ok(started
+                .is_some_and(|i| spells.to[range.start + i].is_none_or(|to| d <= to.unix_days())))
         })
         .collect()
 }
@@ -506,9 +501,8 @@ pub fn observation_end(study_end: Day, exits: Exits) -> (Day, EndReason) {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
+    use crate::test_days::*;
     use Direction::{In, Out};
 
     /// The search `resident_on` had before it called `asof`.
@@ -567,10 +561,14 @@ mod tests {
             let person: Vec<u32> = (0..3_000_u32).flat_map(|p| [p; 4]).collect();
             let query: Vec<i64> = person.iter().map(|_| below(45) - 2).collect();
             let resident = resident_on(&spells, &person, &ucol(&query)).unwrap();
-            let departure = first_departure_on_or_after(&e, same_day, &person, &ucol(&query)).unwrap();
+            let departure =
+                first_departure_on_or_after(&e, same_day, &person, &ucol(&query)).unwrap();
             for (i, (&p, &d)) in person.iter().zip(&query).enumerate() {
                 assert_eq!(resident[i], resident_by_partition(&spells, p as usize, d));
-                assert_eq!(departure[i], departure_by_scan(&e, &day, same_day, p as usize, d).map(uday));
+                assert_eq!(
+                    departure[i],
+                    departure_by_scan(&e, &day, same_day, p as usize, d).map(uday)
+                );
             }
         }
     }
@@ -585,11 +583,11 @@ mod tests {
         let direction = [Out, In, In];
         let e = Events {
             person_offsets: &[0, 2, 2, 3],
-            day: ucol(&day),
+            day: ucol(day),
             direction: &direction,
         };
         let spells = residence_spells(&e, SameDay::Cancel).unwrap();
-        let set = spells.span_set(&ucol(&[0; 3]), &ucol(&[30; 3])).unwrap();
+        let set = spells.span_set(&ucol([0; 3]), &ucol([30; 3])).unwrap();
         assert_eq!(set.key_offsets, [0, 2, 3, 3]);
         assert_eq!(set.start, udays(&[0, 20, 0]));
         assert_eq!(set.end, udays(&[10, 30, 30]));
@@ -597,11 +595,13 @@ mod tests {
         for p in 0..3_u32 {
             for d in 0..30 {
                 let rows = set.key_offsets[p as usize]..set.key_offsets[p as usize + 1];
-                let in_set = rows.clone().any(|r| set.start[r] <= uday(d) && uday(d) < set.end[r]);
-                assert_eq!(in_set, resident_on(&spells, &[p], &ucol(&[d])).unwrap()[0]);
+                let in_set = rows
+                    .clone()
+                    .any(|r| set.start[r] <= uday(d) && uday(d) < set.end[r]);
+                assert_eq!(in_set, resident_on(&spells, &[p], &ucol([d])).unwrap()[0]);
             }
         }
-        assert!(spells.span_set(&ucol(&[0; 2]), &ucol(&[30; 2])).is_err());
+        assert!(spells.span_set(&ucol([0; 2]), &ucol([30; 2])).is_err());
     }
 
     fn run(events: &[&[(i64, Direction)]], same_day: SameDay) -> Vec<Vec<Spell>> {
@@ -684,28 +684,36 @@ mod tests {
         let q: Vec<u32> = vec![0; 8];
         let d = [-100, 10, 11, 19, 20, 30, 31, 1000];
         assert_eq!(
-            resident_on(&s, &q, &ucol(&d)).unwrap(),
+            resident_on(&s, &q, &ucol(d)).unwrap(),
             [true, true, false, false, true, true, false, false]
         );
-        assert_eq!(resident_on(&s, &[1, 1], &ucol(&[-5, 5])).unwrap(), [true, true]);
-        assert_eq!(resident_on(&s, &[2, 2], &ucol(&[4, 5])).unwrap(), [false, true]);
-        assert!(resident_on(&s, &[3], &ucol(&[0])).is_err());
-        let f = first_departure_on_or_after(&e, SameDay::Cancel, &[0, 0, 0, 1], &ucol(&[0, 11, 31, 0]))
-            .unwrap();
+        assert_eq!(
+            resident_on(&s, &[1, 1], &ucol([-5, 5])).unwrap(),
+            [true, true]
+        );
+        assert_eq!(
+            resident_on(&s, &[2, 2], &ucol([4, 5])).unwrap(),
+            [false, true]
+        );
+        assert!(resident_on(&s, &[3], &ucol([0])).is_err());
+        let f =
+            first_departure_on_or_after(&e, SameDay::Cancel, &[0, 0, 0, 1], &ucol([0, 11, 31, 0]))
+                .unwrap();
         assert_eq!(f, [Some(uday(10)), Some(uday(30)), None, None]);
     }
 
     #[test]
     fn observation_end_ties_follow_the_precedence() {
-        let observation_end = |study_end, death: Option<i64>, emigration: Option<i64>, data_cut: Option<i64>| {
-            let exits = Exits {
-                death: death.map(uday),
-                emigration: emigration.map(uday),
-                data_cut: data_cut.map(uday),
+        let observation_end =
+            |study_end, death: Option<i64>, emigration: Option<i64>, data_cut: Option<i64>| {
+                let exits = Exits {
+                    death: death.map(uday),
+                    emigration: emigration.map(uday),
+                    data_cut: data_cut.map(uday),
+                };
+                let (day, reason) = observation_end(uday(study_end), exits);
+                (day.unix_days(), reason)
             };
-            let (day, reason) = observation_end(uday(study_end), exits);
-            (day.unix_days(), reason)
-        };
         assert_eq!(
             observation_end(100, Some(50), Some(50), Some(50)),
             (50, EndReason::Death)
@@ -728,13 +736,13 @@ mod tests {
     fn refusals() {
         let bad = Events {
             person_offsets: &[0, 2],
-            day: ucol(&[5, 3]),
+            day: ucol([5, 3]),
             direction: &[Out, In],
         };
         assert!(residence_spells(&bad, SameDay::Cancel).is_err());
         let bad = Events {
             person_offsets: &[0, 1],
-            day: ucol(&[5, 3]),
+            day: ucol([5, 3]),
             direction: &[Out, In],
         };
         assert!(residence_spells(&bad, SameDay::Cancel).is_err());
@@ -748,7 +756,7 @@ mod tests {
         // What residence_spells gives: an unknown start first, an open end last.
         let ok = spells(&[None, Some(20)], &[Some(10), None]).unwrap();
         assert_eq!(
-            resident_on(&ok, &[0, 0, 0], &ucol(&[10, 15, 20])).unwrap(),
+            resident_on(&ok, &[0, 0, 0], &ucol([10, 15, 20])).unwrap(),
             [true, false, true]
         );
         // Spells that touch on consecutive days are disjoint.

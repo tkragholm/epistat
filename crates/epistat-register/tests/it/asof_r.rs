@@ -4,7 +4,6 @@
 //! rules, nearest, and on or before else after. The answers are row numbers,
 //! so agreement is exact.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use epistat_register::asof::{AsofTies, Granularity, Roll};
 use epistat_register::engine::{AsOfRule, Records, as_of_with};
@@ -72,7 +71,9 @@ fn records_in_force_agree_with_rolling_joins() {
             } else {
                 AsofTies::Last
             });
-        let gap = case.gap.map(|gap| u32::try_from(gap).expect("a gap of at least 0"));
+        let gap = case
+            .gap
+            .map(|gap| u32::try_from(gap).expect("a gap of at least 0"));
         let rule = match (case.year, gap) {
             (false, None) => rule,
             (false, Some(gap)) => rule.max_gap_days(gap),

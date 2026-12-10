@@ -4,10 +4,9 @@
     reason = "test sizes and days are small draws from a generator"
 )]
 
-#[allow(unused_imports)]
-use crate::test_days::*;
 use super::*;
 use crate::person_time::days_from_civil;
+use crate::test_days::*;
 use epistat_testkit::{SplitMix64, assert_same_on_threads};
 
 /// 100 units at 2 a day last 50 days. Invented for tests.
@@ -259,7 +258,7 @@ fn people_and_groups_are_separate_and_unassigned_rows_are_counted() {
     let d = Dispensings {
         person_offsets: &[0, 2, 5],
         group: &group,
-        day: ucol(&days),
+        day: ucol(days),
         quantity: &quantity,
     };
     let assumptions = [
@@ -293,7 +292,7 @@ fn refusals() {
         let d = Dispensings {
             person_offsets: &[0, 1],
             group: &group,
-            day: ucol(&days),
+            day: ucol(days),
             quantity: &quantity,
         };
         let s = Supply {
@@ -468,8 +467,8 @@ fn cumulative_dose_at_dispensing_and_prorated() {
     let w = Windows {
         person: &[0, 0],
         group: &[0, 0],
-        start: ucol(&[0, 25]),
-        end: ucol(&[11, 75]),
+        start: ucol([0, 25]),
+        end: ucol([11, 75]),
     };
     let at = cumulative_dose(&d, &w, 0, DoseMode::AtDispensing).unwrap();
     assert_eq!(at, [200.0, 0.0]);
@@ -502,7 +501,7 @@ fn exposure_on_a_day_with_a_lag() {
     let q = PointTable {
         person: &[0, 0, 0, 0, 1],
         group: &[0, 0, 0, 0, 0],
-        day: ucol(&[9, 10, 59, 60, 30]),
+        day: ucol([9, 10, 59, 60, 30]),
     };
     assert_eq!(
         exposed_on(&p, &q, 0).unwrap(),
@@ -542,11 +541,14 @@ fn a_fractional_end_rounds_up_to_the_first_day_without_supply() {
     };
     let p = periods_of(&[(0, 49.0)], a, DoseRule::Default, Stock::Discard, &[]);
     assert!((p.end[0] - 4.9).abs() < 1e-12);
-    assert_eq!((p.end_day(0), p.last_day(0)), (Some(uday(5)), Some(uday(4))));
+    assert_eq!(
+        (p.end_day(0), p.last_day(0)),
+        (Some(uday(5)), Some(uday(4)))
+    );
     let q = PointTable {
         person: &[0, 0],
         group: &[0, 0],
-        day: ucol(&[4, 5]),
+        day: ucol([4, 5]),
     };
     assert_eq!(exposed_on(&p, &q, 0).unwrap(), [true, false]);
     let set = p.span_set(0, 1).unwrap();
@@ -606,11 +608,13 @@ fn span_sets_agree_with_exposed_on_day_by_day() {
             for person in 0..persons {
                 let rows = set.key_offsets[person]..set.key_offsets[person + 1];
                 for t in -2..400_i64 {
-                    let in_set = rows.clone().any(|r| set.start[r] <= uday(t) && uday(t) < set.end[r]);
+                    let in_set = rows
+                        .clone()
+                        .any(|r| set.start[r] <= uday(t) && uday(t) < set.end[r]);
                     let q = PointTable {
                         person: &[person as u32],
                         group: &[g],
-                        day: ucol(&[t]),
+                        day: ucol([t]),
                     };
                     assert_eq!(in_set, exposed_on(&p, &q, 0).unwrap()[0]);
                 }

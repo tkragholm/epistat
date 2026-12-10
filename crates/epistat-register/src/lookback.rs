@@ -55,10 +55,9 @@ pub fn first_visible_day(birth: Day, emulated_birth_year: i32, history_start: Da
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
     use crate::person_time::days_from_civil;
+    use crate::test_days::*;
 
     fn start() -> i64 {
         days_from_civil(1994, 1, 1)
@@ -81,8 +80,14 @@ mod tests {
     fn a_leap_day_birth_pairs_with_28_february() {
         let birth = days_from_civil(2000, 2, 29);
         let first = first_visible_day(uday(birth), 1990, uday(start())).unwrap();
-        assert_eq!(first.days_since(uday(birth)), start() - days_from_civil(1990, 2, 28));
+        assert_eq!(
+            first.days_since(uday(birth)),
+            start() - days_from_civil(1990, 2, 28)
+        );
         let leap = first_visible_day(uday(birth), 1992, uday(start())).unwrap();
-        assert_eq!(leap.days_since(uday(birth)), start() - days_from_civil(1992, 2, 29));
+        assert_eq!(
+            leap.days_since(uday(birth)),
+            start() - days_from_civil(1992, 2, 29)
+        );
     }
 }

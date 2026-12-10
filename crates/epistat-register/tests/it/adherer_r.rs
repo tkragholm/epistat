@@ -7,7 +7,6 @@
 //! 2`. The comparison is on the start and the end of every episode, which are
 //! whole days here, so agreement is exact.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use epistat_register::exposure::{
     Assumption, Dispensings, DoseRule, Stock, Supply, exposure_periods,

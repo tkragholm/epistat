@@ -21,7 +21,6 @@ mod wtd_r;
 mod year_overlaps_r;
 
 /// Day counts since 1970-01-01 as the date types the functions take.
-#[allow(dead_code, reason = "each test file uses some of the helpers")]
 mod days {
     use epistat_core::{DateCol, Day};
 

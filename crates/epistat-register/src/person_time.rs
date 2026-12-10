@@ -71,10 +71,10 @@ use epistat_core::{Col, Day};
 use crate::Error;
 use crate::error::length;
 
+pub use crate::door::{YearOverlaps, Years};
 pub use epistat_core::day::year_of as year_from_days;
 pub use epistat_core::day::{add_months, add_years};
 pub use epistat_core::day::{from_civil as days_from_civil, to_civil as civil_from_days};
-pub use crate::door::{YearOverlaps, Years};
 
 /// Days from 1960-01-01, the SAS date epoch, to 1970-01-01: 3 653.
 pub const SAS_EPOCH_OFFSET_DAYS: i64 = 3_653;
@@ -295,7 +295,6 @@ pub fn overlap_weighted_mean<'a>(
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
     use crate::test_days::*;
     #[test]
     fn adding_years_and_months() {
@@ -331,7 +330,9 @@ mod tests {
         end: i64,
         options: &YearOverlapOptions,
     ) -> Vec<YearOverlap> {
-        let lower = options.floor.map_or(start, |floor| start.max(floor.unix_days()));
+        let lower = options
+            .floor
+            .map_or(start, |floor| start.max(floor.unix_days()));
         let upper = options.cap.map_or(end, |cap| end.min(cap.unix_days()));
         let mut out = Vec::new();
         for year in year_from_days(start)..=year_from_days(end) {
@@ -406,7 +407,11 @@ mod tests {
         } else {
             EmptyYears::Skip
         };
-        let options = with_bounds(floor, None, YearOverlapOptions::new().empty_years(empty_years));
+        let options = with_bounds(
+            floor,
+            None,
+            YearOverlapOptions::new().empty_years(empty_years),
+        );
         let mut out = Vec::new();
         calendar_year_overlaps_with(uday(start), uday(end), &options, &mut out);
         out

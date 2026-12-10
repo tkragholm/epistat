@@ -2,8 +2,6 @@
 //! written out in base R (`tests/data/codes_reference.R`). Every result is a
 //! set, a level, a string or a count, so agreement is exact.
 
-#[allow(unused_imports)]
-use crate::days::*;
 use epistat_register::codes::atc::{self, AtcLevel};
 use epistat_register::codes::{
     CodeMap, CodeSet, Crosswalk, EraCodeSet, MapKind, Revision, normalise_any,

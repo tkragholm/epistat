@@ -4,7 +4,6 @@
 //! The pieces are integers, so agreement is exact. The labels of the pieces
 //! are checked against `Epi::timeBand(x, scale, "left")`.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use epistat_register::lexis::{Cuts, Labels, labels, split_at};
 use epistat_register::{AgeRule, LeapBirthday};

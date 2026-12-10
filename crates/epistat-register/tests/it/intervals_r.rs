@@ -2,7 +2,6 @@
 //! (`tests/data/intervals_reference.R`). The results are integers, so
 //! agreement is exact.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use epistat_register::intervals::{SpanSet, clip, complement_within, intersect, subtract};
 use epistat_testkit::{Fingerprint, load_json};
@@ -74,7 +73,12 @@ fn every_operation_agrees_with_day_arrays() {
         "complement",
         &mut fp,
     );
-    same(&clip(&a, &ucol(&r.lo), &ucol(&r.hi)).unwrap(), &r.clip, "clip", &mut fp);
+    same(
+        &clip(&a, &ucol(&r.lo), &ucol(&r.hi)).unwrap(),
+        &r.clip,
+        "clip",
+        &mut fp,
+    );
     assert!(a.len() > 3000);
     assert_eq!(fp.finish(), 11_974_849_007_494_031_700, "golden hash");
 }

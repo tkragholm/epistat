@@ -4,7 +4,6 @@
 //! reference is a second implementation. The results are integers, so
 //! agreement is exact.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use epistat_register::residence::{
     Direction, Events, SameDay, first_departure_on_or_after, residence_spells, resident_on,
@@ -82,7 +81,8 @@ fn spells_residence_and_departures_agree_with_r() {
     let q = &r.queries;
     let resident = resident_on(&s, &q.person, &ucol(&q.day)).unwrap();
     assert_eq!(resident, q.resident);
-    let departure = first_departure_on_or_after(&e, SameDay::Cancel, &q.person, &ucol(&q.day)).unwrap();
+    let departure =
+        first_departure_on_or_after(&e, SameDay::Cancel, &q.person, &ucol(&q.day)).unwrap();
     assert_eq!(departure, uodays(&q.departure));
     // Both outcomes occur, or agreement says little.
     assert!(resident.iter().filter(|&&x| x).count() > 500);

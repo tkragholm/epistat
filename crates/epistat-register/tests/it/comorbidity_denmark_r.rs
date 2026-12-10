@@ -5,16 +5,15 @@
 //!
 //! Flags and weights are integers, so agreement is exact.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use std::collections::HashMap;
 
+use epistat_core::{DateCol, Day};
 use epistat_register::codes::{Dictionary, normalise_any};
 use epistat_register::comorbidity::{
     ComorbidityMap, IncompleteHistory, IndexDay, IndexTable, charlson_denmark_weights,
     flags_at_index,
 };
-use epistat_core::{DateCol, Day};
 use epistat_register::events::{EventRows, Lookback};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -157,7 +156,10 @@ fn flags_and_scores_equal_charlson_index() {
     for k in 0..n {
         let flags = map.apply_hierarchy(found[k].flags);
         assert_eq!(flags, p.flags[k], "person {k}");
-        let score = found[k].score(&map, &weights, IncompleteHistory::Score).unwrap().unwrap();
+        let score = found[k]
+            .score(&map, &weights, IncompleteHistory::Score)
+            .unwrap()
+            .unwrap();
         assert_eq!(score.to_bits(), p.score[k].to_bits(), "person {k}");
     }
     assert!(p.score.iter().any(|&s| s >= 8.0));

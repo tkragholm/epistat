@@ -440,9 +440,8 @@ fn congenital(d3: &str, d4: &str) -> Option<DiseaseCategory> {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
+    use crate::test_days::*;
 
     /// A representative positive code for each included condition, with the
     /// category it must classify into. Codes are in raw register form (`D` + ICD).
@@ -655,7 +654,7 @@ mod tests {
         .unwrap();
         let people: Vec<&str> = cases.iter().map(|(p, _)| *p).collect();
         assert_eq!(people, ["p1", "p2", "p3"]);
-        let (none, counts) = first_diagnoses::<&str, &str>(&[], &[], &ucol(&[])).unwrap();
+        let (none, counts) = first_diagnoses::<&str, &str>(&[], &[], &ucol([])).unwrap();
         assert_eq!(none.len(), 0);
         assert_eq!(counts, Counts::default());
     }

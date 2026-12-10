@@ -109,6 +109,9 @@ pub(crate) fn runs(key: &[u32], order: &[usize]) -> (Vec<u32>, Vec<usize>) {
     (keys, offsets)
 }
 
+/// Pauses in CSR layout by person: the offsets, the starts and the ends.
+type PauseRows = (Vec<usize>, Vec<Day>, Vec<Day>);
+
 /// The pauses `[start, end)` of `table` for the persons `persons`, sorted
 /// codes, in CSR layout by person: the offsets, the starts and the ends,
 /// each person's in order of start and end. Rows of other persons are not
@@ -119,7 +122,7 @@ pub(crate) fn pause_rows(
     start: &str,
     end: &str,
     persons: &[u32],
-) -> Result<(Vec<usize>, Vec<Day>, Vec<Day>), Error> {
+) -> Result<PauseRows, Error> {
     let who = codes(table, "id", id)?;
     let start_col = table.date(start)?;
     let end_col = table.date(end)?;
@@ -1477,7 +1480,10 @@ impl CumulativeDose {
         let sorted = spec.sorted(dispensings)?;
         let who = codes(windows, "id", spec.get_id())?;
         let n = who.len();
-        let (start, end) = (windows.date(self.get_start())?, windows.date(self.get_end())?);
+        let (start, end) = (
+            windows.date(self.get_start())?,
+            windows.date(self.get_end())?,
+        );
         length("start", n, start.len())?;
         length("end", n, end.len())?;
         let start = days_of("start", self.get_start(), start)?;

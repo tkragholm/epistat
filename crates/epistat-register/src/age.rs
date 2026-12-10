@@ -64,8 +64,8 @@ use crate::Error;
 use crate::dates;
 use crate::error::length;
 
-pub use epistat_core::day::LeapBirthday;
 pub use crate::door::{Age, Ages};
+pub use epistat_core::day::LeapBirthday;
 
 /// The rule for counting whole years of age.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -106,7 +106,11 @@ pub fn age_at(birth: Day, at: Day, rule: AgeRule) -> Option<u32> {
 /// # Errors
 ///
 /// [`Error::Input`] when the columns differ in length.
-pub fn ages_at(birth: &DateCol<'_>, at: &DateCol<'_>, rule: AgeRule) -> Result<Vec<Option<u32>>, Error> {
+pub fn ages_at(
+    birth: &DateCol<'_>,
+    at: &DateCol<'_>,
+    rule: AgeRule,
+) -> Result<Vec<Option<u32>>, Error> {
     let (birth, at) = (dates::nullable(birth), dates::nullable(at));
     length("at", birth.len(), at.len())?;
     Ok(birth
@@ -182,8 +186,6 @@ fn civil_years(birth: i64, at: i64, leap: LeapBirthday) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
     use crate::person_time::days_from_civil;
 

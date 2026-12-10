@@ -450,9 +450,8 @@ impl SorTranslator {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
+    use crate::test_days::*;
 
     #[test]
     fn departments_are_read_next_to_their_hospital() {
@@ -516,17 +515,26 @@ mod tests {
             ("1301011", SorRoute::Direct)
         );
         assert_eq!(
-            translator.translate("2", uday(150)).expect("translated").shak,
+            translator
+                .translate("2", uday(150))
+                .expect("translated")
+                .shak,
             "1301022"
         );
         assert_eq!(
-            translator.translate("2", uday(150)).expect("translated").route,
+            translator
+                .translate("2", uday(150))
+                .expect("translated")
+                .route,
             SorRoute::Parent
         );
         assert_eq!(translator.translate("3", uday(0)), None);
         // No version is valid before day 0, and the latest is used.
         assert_eq!(
-            translator.translate("1", uday(-5)).expect("translated").shak,
+            translator
+                .translate("1", uday(-5))
+                .expect("translated")
+                .shak,
             "1301022"
         );
     }

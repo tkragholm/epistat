@@ -138,9 +138,9 @@ use epistat_core::{DateCol, InputError};
 use crate::Error;
 use crate::codes::{CodeSet, EraCodeSet, Revision, revision_of};
 use crate::dates;
+pub use crate::door::{Comorbidity, ComorbidityScores, Index};
 use crate::error::{csr, length};
 use crate::events::{EventRows, Lookback};
-pub use crate::door::{Comorbidity, ComorbidityScores, Index};
 
 /// One condition of a comorbidity map.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -535,8 +535,11 @@ pub fn flags_at_index(
     let row_day = dates::required("day", &rows.day)?;
     let index_days = dates::required("index day", &indices.day)?;
     let history_start = dates::required("history_start", &indices.history_start)?;
-    let (row_day, index_days, history_start) =
-        (row_day.values(), index_days.values(), history_start.values());
+    let (row_day, index_days, history_start) = (
+        row_day.values(),
+        index_days.values(),
+        history_start.values(),
+    );
     let n = indices.person.len();
     length("day", n, index_days.len())?;
     length("history_start", n, history_start.len())?;

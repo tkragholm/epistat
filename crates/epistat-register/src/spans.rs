@@ -63,9 +63,9 @@ use epistat_core::{DateCol, Day, InputError};
 
 use crate::Error;
 use crate::dates;
+pub use crate::door::{MergeSpans, Spans};
 use crate::error::{length, row_count};
 use crate::stays::{Recorder, sweep_rows};
-pub use crate::door::{MergeSpans, Spans};
 
 /// The merged spans of a sorted set of intervals.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -312,9 +312,8 @@ impl Recorder for MergedSpans {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
+    use crate::test_days::*;
     use epistat_core::{Classify, Concept};
 
     /// The rule of the module documentation, written out as its own loop.
@@ -376,7 +375,7 @@ mod tests {
             first_row: vec![0],
             last_row: vec![1],
         };
-        let error = merged.bounds(&ucol(&[0]), &ucol(&[1])).unwrap_err();
+        let error = merged.bounds(&ucol([0]), &ucol([1])).unwrap_err();
         assert_eq!(error.code(), Concept::Domain);
         assert_eq!(
             error,
@@ -468,13 +467,13 @@ mod tests {
     fn bounds_give_the_start_and_the_latest_end_of_each_span() {
         let start = [0, 1, 20];
         let end = [10, 3, 25];
-        let m = merge_sorted_day_spans(&[true, false, false], &ucol(&start), &ucol(&end), 0).unwrap();
+        let m = merge_sorted_day_spans(&[true, false, false], &ucol(start), &ucol(end), 0).unwrap();
         assert_eq!(
-            m.bounds(&ucol(&start), &ucol(&end)).unwrap(),
+            m.bounds(&ucol(start), &ucol(end)).unwrap(),
             (udays(&[0, 20]), udays(&[10, 25]))
         );
         assert!(m.bounds(&ucol(&start[..2]), &ucol(&end[..2])).is_err());
-        assert!(m.bounds(&ucol(&start), &ucol(&end[..2])).is_err());
+        assert!(m.bounds(&ucol(start), &ucol(&end[..2])).is_err());
     }
 
     #[test]
@@ -482,7 +481,7 @@ mod tests {
         assert!(merge_sorted_spans(&[false], &[0], &[1], 0).is_err());
         assert!(merge_sorted_spans(&[true], &[2], &[1], 0).is_err());
         assert!(merge_sorted_spans(&[true], &[0, 1], &[1], 0).is_err());
-        assert!(merge_sorted_day_spans(&[true], &uocol(&[None]), &ucol(&[1]), 0).is_err());
+        assert!(merge_sorted_day_spans(&[true], &uocol([None]), &ucol([1]), 0).is_err());
     }
 
     #[test]
@@ -505,7 +504,7 @@ mod tests {
         let (start, end) = ([0, 7, 0, 8], [5, 9, 5, 9]);
         let counts = merge_sorted_spans(&keys, &start, &end, 2).unwrap();
         assert_eq!(
-            merge_sorted_day_spans(&keys, &ucol(&start), &ucol(&end), 2).unwrap(),
+            merge_sorted_day_spans(&keys, &ucol(start), &ucol(end), 2).unwrap(),
             counts
         );
         // SAS days count from another epoch; the spans are the same rows.
@@ -539,7 +538,7 @@ mod tests {
         assert_eq!(spans(5), [(0, 1), (2, 2)]);
         assert_eq!(spans(7), [(0, 2)]);
         // The same in seconds and in nanoseconds, with the grace converted.
-        let five = Duration::from_secs(5 * 3_600);
+        let five = Duration::from_hours(5);
         let expected = merge_sorted_spans(&keys, &start, &end, 5 * hour).unwrap();
         let seconds = |v: &[i64]| -> Vec<i64> { v.iter().map(|x| x / 1_000_000).collect() };
         let nanos = |v: &[i64]| -> Vec<i64> { v.iter().map(|x| x * 1_000).collect() };
@@ -555,7 +554,10 @@ mod tests {
     fn a_grace_must_be_a_whole_number_of_the_unit() {
         let one_and_a_half = Duration::from_millis(1_500);
         assert_eq!(InstantUnit::Milliseconds.count(one_and_a_half), Ok(1_500));
-        assert_eq!(InstantUnit::Microseconds.count(one_and_a_half), Ok(1_500_000));
+        assert_eq!(
+            InstantUnit::Microseconds.count(one_and_a_half),
+            Ok(1_500_000)
+        );
         assert!(matches!(
             InstantUnit::Seconds.count(one_and_a_half),
             Err(InputError::Domain { what: "grace", .. })

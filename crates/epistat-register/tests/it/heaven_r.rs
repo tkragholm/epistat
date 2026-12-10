@@ -8,7 +8,6 @@
 //! Both count whole days here, so agreement is exact. The differences are in
 //! the module documentation of `epistat_register::exposure`.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use epistat_register::exposure::{
     Assumption, Dispensings, DoseRule, Pauses, Stock, Supply, exposure_periods,

@@ -4,7 +4,6 @@
 //! look-back of `look.back * 365.25` days. The results are integers and
 //! strings, so agreement is exact.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use epistat_register::LeapBirthday;
 use epistat_register::comorbidity::IndexDay;
@@ -120,14 +119,24 @@ fn every_definition_agrees_with_r() {
         for (p, o) in g.iter().enumerate() {
             let label = format!("rule {k} person {p}");
             let day = |v: Option<f64>| v.map(|x| ints(&[x])[0]);
-            assert_eq!(o.first_in_window, day(e.first[p]).map(uday), "{label} first");
+            assert_eq!(
+                o.first_in_window,
+                day(e.first[p]).map(uday),
+                "{label} first"
+            );
             assert_eq!(o.case_day, day(e.case[p]).map(uday), "{label} case");
             assert_eq!(o.prior, status(&e.prior[p]), "{label} prior");
             assert_eq!(o.n_events_in_window, e.n[p], "{label} n");
             assert_eq!(o.n_before_history, e.before[p], "{label} before history");
             fp = fp
-                .u64(o.first_in_window.map_or(u64::MAX, |d| d.unix_days().cast_unsigned()))
-                .u64(o.case_day.map_or(u64::MAX, |d| d.unix_days().cast_unsigned()))
+                .u64(
+                    o.first_in_window
+                        .map_or(u64::MAX, |d| d.unix_days().cast_unsigned()),
+                )
+                .u64(
+                    o.case_day
+                        .map_or(u64::MAX, |d| d.unix_days().cast_unsigned()),
+                )
                 .u64(o.prior as u64)
                 .u64(u64::from(o.n_events_in_window));
             seen[0] += usize::from(o.prior == PriorStatus::Prevalent);

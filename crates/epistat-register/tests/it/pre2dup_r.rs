@@ -9,11 +9,10 @@
 //! additions of numbers below `10^4`, each off by at most half an ulp,
 //! `10 * eps` relative.
 
-#[allow(unused_imports)]
 use crate::days::*;
-use epistat_register::exposure::Pauses;
 use epistat_core::Col;
 use epistat_register::engine::{Purchases, drug_use_periods};
+use epistat_register::exposure::Pauses;
 use epistat_register::pre2dup::{GroupParameters, Pre2dup};
 use epistat_testkit::{Tolerance, assert_close, load_json};
 use serde::Deserialize;

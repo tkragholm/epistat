@@ -3,9 +3,8 @@
     reason = "test sizes are small draws from a generator"
 )]
 
-#[allow(unused_imports)]
-use crate::test_days::*;
 use super::*;
+use crate::test_days::*;
 
 fn draw_state(seed: u64) -> impl FnMut(u32) -> u32 {
     let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
@@ -205,5 +204,10 @@ fn first_events_refuse_bad_input() {
         first_events(&[0], &uocol([None]), &[64], 1),
         Err(Error::OutOfRange { what: "rank", .. })
     ));
-    assert_eq!(first_events(&[], &ucol(&[]), &[], 2).expect("no events").len(), 2);
+    assert_eq!(
+        first_events(&[], &ucol([]), &[], 2)
+            .expect("no events")
+            .len(),
+        2
+    );
 }

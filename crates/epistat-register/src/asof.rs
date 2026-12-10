@@ -99,9 +99,9 @@ use epistat_core::{Col, DateCol, Day, InputError};
 
 use crate::Error;
 use crate::dates;
+pub use crate::door::{AsOf, AsOfRows};
 use crate::error::{csr, length, row_count};
 use crate::person_time::year_from_days;
-pub use crate::door::{AsOf, AsOfRows};
 
 /// Dated records of keys, in CSR layout.
 #[derive(Clone, Debug)]
@@ -590,10 +590,9 @@ impl<D: DayColumn + ?Sized> Sides for Lookup<'_, D> {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
     use crate::person_time::days_from_civil;
+    use crate::test_days::*;
     use epistat_core::{Classify, Concept};
 
     #[test]
@@ -658,7 +657,7 @@ mod tests {
             key_offsets: &offsets,
             day: uocol(day),
         };
-        as_of_with(&records, &[0], &uocol(&[q]), rule).unwrap()[0]
+        as_of_with(&records, &[0], &uocol([q]), rule).unwrap()[0]
     }
 
     fn rule(policy: Roll) -> AsOfRule {
@@ -702,10 +701,7 @@ mod tests {
     fn a_gap_removes_distant_candidates_before_the_choice() {
         let day = [Some(10), Some(40)];
         let gap = |policy, g| with_gap(rule(policy), g);
-        assert_eq!(
-            one_key(&day, Some(20), &gap(Roll::OnOrBefore, 10)),
-            Some(0)
-        );
+        assert_eq!(one_key(&day, Some(20), &gap(Roll::OnOrBefore, 10)), Some(0));
         assert_eq!(one_key(&day, Some(21), &gap(Roll::OnOrBefore, 10)), None);
         assert_eq!(
             one_key(&day, Some(31), &gap(Roll::OnOrBeforeElseAfter, 10)),
@@ -724,10 +720,7 @@ mod tests {
     fn undated_records_rank_below_every_dated_one() {
         let day = [None, None, Some(10)];
         let earliest = |policy| rule(policy).undated(Undated::Earliest);
-        assert_eq!(
-            one_key(&day, Some(5), &earliest(Roll::OnOrBefore)),
-            Some(1)
-        );
+        assert_eq!(one_key(&day, Some(5), &earliest(Roll::OnOrBefore)), Some(1));
         assert_eq!(
             one_key(&day, Some(10), &earliest(Roll::OnOrBefore)),
             Some(2)
@@ -772,10 +765,7 @@ mod tests {
             one_key(&day, d(2017, 12, 31), &year(Roll::Nearest)),
             Some(2)
         );
-        assert_eq!(
-            one_key(&day, d(2018, 1, 1), &year(Roll::Nearest)),
-            Some(3)
-        );
+        assert_eq!(one_key(&day, d(2018, 1, 1), &year(Roll::Nearest)), Some(3));
     }
 
     #[test]
@@ -784,12 +774,12 @@ mod tests {
         let day = [Some(1), Some(5), Some(3)];
         let records = Records {
             key_offsets: &offsets,
-            day: uocol(&day),
+            day: uocol(day),
         };
         let got = as_of(
             &records,
             &[2, 0, 1, 0],
-            &uocol(&[Some(9), Some(4), Some(9), Some(0)]),
+            &uocol([Some(9), Some(4), Some(9), Some(0)]),
         )
         .unwrap();
         assert_eq!(got, [Some(2), Some(0), None, None]);

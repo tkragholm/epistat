@@ -305,6 +305,12 @@ impl Classify for Error {
             Self::Optim(error) => error.code(),
             Self::Refused(refusal) => refusal.code(),
             Self::Coefficient(error) => error.code(),
+            Self::Crosswalk {
+                problem: CrosswalkProblem::Repeated,
+                ..
+            }
+            | Self::DuplicateName { .. }
+            | Self::SharedCode { .. } => Concept::Duplicate,
             Self::EndBeforeStart { .. }
             | Self::OutOfRange { .. }
             | Self::FirstRowBeginsNoKey { .. }
@@ -312,17 +318,11 @@ impl Classify for Error {
             | Self::CodeItem { .. }
             | Self::UnknownName { .. }
             | Self::Supersedes { .. }
+            | Self::Crosswalk { .. }
             | Self::Pedigree { .. }
             | Self::GroupTooLarge { .. }
             | Self::MissingReferenceYear(_)
             | Self::MissingYears(_) => Concept::Domain,
-            Self::Crosswalk {
-                problem: CrosswalkProblem::Repeated,
-                ..
-            }
-            | Self::DuplicateName { .. }
-            | Self::SharedCode { .. } => Concept::Duplicate,
-            Self::Crosswalk { .. } => Concept::Domain,
             Self::NoItems { .. } | Self::Unsupported { .. } => Concept::UnsupportedOption,
             Self::Required { .. } => Concept::Role,
             Self::TooFew { .. } => Concept::Empty,

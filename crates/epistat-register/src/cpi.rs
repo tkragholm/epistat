@@ -334,8 +334,6 @@ pub const DENMARK_ANNUAL_CPI: &[(i32, f64)] = &[
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
 
     /// A table with the gap years 2011 to 2014 and 2016 to 2019 absent.

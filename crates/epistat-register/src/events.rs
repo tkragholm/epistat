@@ -84,11 +84,11 @@
 
 use crate::comorbidity::IndexDay;
 use crate::dates;
+pub use crate::door::{CaseOutcomes, Cases, Definition};
 use crate::error::{csr, length};
 use crate::person_time::add_years;
 use crate::{Error, LeapBirthday};
 use epistat_core::{DateCol, Day, InputError, check};
-pub use crate::door::{CaseOutcomes, Cases, Definition};
 
 /// How far back from the entry day the prior window reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -316,11 +316,7 @@ struct Days<'a> {
     history_start: &'a [i64],
 }
 
-fn validate(
-    rows: &EventRows<'_>,
-    days: &Days<'_>,
-    rules: &[Rule],
-) -> Result<usize, Error> {
+fn validate(rows: &EventRows<'_>, days: &Days<'_>, rules: &[Rule]) -> Result<usize, Error> {
     let offsets = rows.person_offsets;
     let persons = offsets.len().saturating_sub(1);
     csr("person_offsets", offsets, days.day.len())?;

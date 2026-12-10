@@ -10,7 +10,6 @@
 //! error of at most `2000 * eps` of the total, below `5e-13`; the crate's sum
 //! of at most eight supply shares adds less. `1e-12` covers both.
 
-#[allow(unused_imports)]
 use crate::days::*;
 use epistat_register::exposure::{
     Assumption, Dispensings, DoseMode, DoseRule, PointTable, Stock, Supply, Windows,

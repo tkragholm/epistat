@@ -3,8 +3,6 @@
 //! (`tests/data/stays_reference.R`), for transfer gaps of 0, 1 and 4 days.
 //! The results are integers, so agreement is exact.
 
-#[allow(unused_imports)]
-use crate::days::*;
 use epistat_register::stays::{Contacts, stays};
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;

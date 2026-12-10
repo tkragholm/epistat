@@ -257,8 +257,6 @@ impl Crosswalk {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
 
     #[test]

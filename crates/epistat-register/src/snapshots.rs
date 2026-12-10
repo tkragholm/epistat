@@ -85,10 +85,9 @@ pub fn agreed<T: PartialEq>(values: impl IntoIterator<Item = Option<T>>) -> Opti
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
     use crate::person_time::year_from_days;
+    use crate::test_days::*;
 
     /// The selection loop `at_index` had before it called `asof`.
     fn at_index_by_scan(days: &[Option<i64>], index: Option<i64>) -> Option<usize> {
@@ -148,7 +147,10 @@ mod tests {
         }
         for year in [i64::MIN, -1, i64::MAX] {
             let days = [None, Some(0), Some(-5)];
-            assert_eq!(in_force(&uodays(&days), year), in_force_by_scan(&days, year));
+            assert_eq!(
+                in_force(&uodays(&days), year),
+                in_force_by_scan(&days, year)
+            );
         }
     }
 
@@ -161,7 +163,10 @@ mod tests {
         assert_eq!(at_index(&uodays(&days), Some(uday(99))), Some(3));
         assert_eq!(at_index(&uodays(&days), None), None);
         assert_eq!(at_index(&[None, None], Some(uday(1))), None);
-        assert_eq!(at_index(&[Some(uday(10)), Some(uday(10))], Some(uday(12))), Some(1));
+        assert_eq!(
+            at_index(&[Some(uday(10)), Some(uday(10))], Some(uday(12))),
+            Some(1)
+        );
     }
 
     #[test]
@@ -178,7 +183,13 @@ mod tests {
         assert_eq!(in_force(&uodays(&from), 2009), Some(2));
         assert_eq!(in_force(&uodays(&from[..2]), 2009), None);
         // A tie on the first day goes to the later position, as do undated ones.
-        assert_eq!(in_force(&[day(2010, 1, 1).map(uday), day(2010, 1, 1).map(uday)], 2010), Some(1));
+        assert_eq!(
+            in_force(
+                &[day(2010, 1, 1).map(uday), day(2010, 1, 1).map(uday)],
+                2010
+            ),
+            Some(1)
+        );
         assert_eq!(in_force(&[None, None], 2010), Some(1));
         assert_eq!(in_force(&[], 2010), None);
     }

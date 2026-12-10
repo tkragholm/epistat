@@ -163,10 +163,10 @@ pub mod codes;
 pub mod comorbidity;
 pub mod costs;
 pub mod cpi;
-#[cfg(feature = "denmark")]
-pub mod education;
 mod dates;
 mod door;
+#[cfg(feature = "denmark")]
+pub mod education;
 pub mod engine;
 mod error;
 pub mod events;
@@ -230,15 +230,15 @@ mod test_days {
 pub use age::{Age, AgeRule, Ages, LeapBirthday, age_at, birthday_on_age};
 pub use asof::AsOf;
 pub use comorbidity::Comorbidity;
+pub use cpi::CpiTable;
+#[cfg(feature = "denmark")]
+pub use cpi::DENMARK_ANNUAL_CPI;
+pub use error::{CodeItemProblem, CrosswalkProblem, Error, PedigreeProblem};
 pub use events::Cases;
 pub use exposure::{CumulativeDose, ExposedOn, ExposurePeriods};
 pub use lexis::Lexis;
 pub use pre2dup::Pre2dup;
 pub use wtd::Wtd;
-pub use cpi::CpiTable;
-#[cfg(feature = "denmark")]
-pub use cpi::DENMARK_ANNUAL_CPI;
-pub use error::{CodeItemProblem, CrosswalkProblem, Error, PedigreeProblem};
 
 pub use epistat_core::Day;
 pub use icd10::{

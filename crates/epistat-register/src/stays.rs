@@ -461,8 +461,6 @@ fn reaches_further(reach: Option<i64>, end: Option<i64>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #[allow(unused_imports)]
-    use crate::test_days::*;
     use super::*;
     use epistat_core::Classify;
 

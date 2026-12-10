@@ -14,13 +14,12 @@
 //! `STUDY_PATH_PRINT=1 cargo test --test it study_path:: --features denmark -- --nocapture`.
 #![cfg(feature = "denmark")]
 
-#[allow(unused_imports)]
 use crate::days::*;
+use epistat_register::engine::merge_sorted_spans;
 use epistat_register::person_time::{
     EmptyYears, YearOverlapOptions, calendar_year_overlaps_with, civil_from_days, days_from_civil,
     year_from_days,
 };
-use epistat_register::engine::merge_sorted_spans;
 use epistat_register::{CpiTable, DENMARK_ANNUAL_CPI, connected_components};
 use epistat_testkit::{Fingerprint, SplitMix64};
 
