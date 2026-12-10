@@ -341,6 +341,13 @@ impl Strategy {
         &self.value
     }
 
+    /// The ratio to the reference strategy, `None` in a period where the
+    /// reference value is 0.
+    #[must_use]
+    pub fn ratio(&self) -> &[SimulatedEstimate] {
+        &self.ratio
+    }
+
     /// The difference from the reference strategy.
     #[must_use]
     pub fn difference(&self) -> &[SimulatedEstimate] {
