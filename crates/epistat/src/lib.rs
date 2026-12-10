@@ -245,6 +245,7 @@
 //! | `riskRegression::ipcw` | `survival::Ipcw` |
 //! | `adjustedCurves::adjustedsurv` | `survival::IptwKm` |
 //! | `ipw::ipwtm` | `survival::Ipwtm` |
+//! | `Epi::glm.Lexis` | `survival::LexisRates` |
 //! | `coxme::coxme` | `survival::LogNormalFrailty` |
 //! | `mstate::msfit` | `survival::Msfit` |
 //! | `multipleNCC::wpl` | `survival::Ncc` |
@@ -259,7 +260,7 @@
 //! | `rttright` | `survival::Rttright` |
 //! | `SCCS::standardsccs` | `survival::Sccs` |
 //! | `survSplit` | `survival::SplitTimes` |
-//! | `riskRegression::ate` | `survival::Standardise` |
+//! | `riskRegression::ate` | `survival::AipwSurvival`, `survival::Standardise` |
 //! | `Surv2` | `survival::Surv2` |
 //! | `survcheck` | `survival::Survcheck` |
 //! | `survdiff` | `survival::Survdiff` |
@@ -285,6 +286,7 @@
 //! | `cobalt::bal.tab` | `epi::balance::BalanceTable` |
 //! | `fisher.test` | `epi::fisher::Fisher` |
 //! | `ks.test` | `epi::balance::KolmogorovSmirnov` |
+//! | `Matching::Match` | `matching::abadie_imbens::AbadieImbens` |
 //! | `matchit` | `matching::MatchGroups` |
 //! | `marginaleffects::avg_comparisons` | `matching::MatchOutcome` |
 //! | `Epi::ccwc` | `matching::RiskSet` |
@@ -508,4 +510,3 @@ pub mod prelude {
     #[cfg(feature = "survival")]
     pub use epistat_survival::prelude::*;
 }
-
