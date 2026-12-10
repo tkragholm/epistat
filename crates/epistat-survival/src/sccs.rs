@@ -1744,13 +1744,15 @@ mod tests {
         let events = [0.0, 1.0];
         let x = Mat::from_fn(2, 1, |i, _| i as f64);
         let data = SccsData {
-            person: &person,
+            id: &person,
             length: &length,
             events: &events,
         };
-        let opts = SccsOptions {
+        let opts = Settings {
             max_iterations: 200,
-            ..SccsOptions::default()
+            tolerance: 1e-10,
+            alias_tolerance: f64::EPSILON.powf(0.75),
+            robust: false,
         };
         let f = fit(&data, x.as_ref(), &opts).unwrap();
         // The likelihood is p(b); its supremum is at p = 1, which is separation.
@@ -1789,7 +1791,7 @@ mod tests {
     fn seasons_and_calendar_periods_cut_on_the_calendar() {
         // Time is age in days from a birth on 2000-01-01, day 10_957. Seasons
         // start on 1 March and 1 September; a calendar cut on 2001-01-01.
-        let day = |y, m, d| Day::from_civil(y, m, d).unwrap();
+        let day = |y, m, d| Day::civil(y, m, d).unwrap();
         let birth = day(2000, 1, 1);
         let after = |d: Day| (d - birth) as f64;
         let march = after(day(2000, 3, 1));

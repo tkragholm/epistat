@@ -2001,6 +2001,7 @@ fn km_tables(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_core::Seed;
     use epistat_linalg::Mat;
     use epistat_rng::Stream;
 
@@ -2016,7 +2017,7 @@ mod tests {
     /// Confounded treatment and censoring that depends on the covariates, with
     /// times rounded to a quarter for ties of events and censorings, or not.
     fn cohort(n: usize, seed: u64, rounded: bool) -> Cohort {
-        let mut rng = Stream::seeded(seed);
+        let mut rng = Stream::seeded(Seed(seed));
         let (mut time, mut status, mut treated, mut cols) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for _ in 0..n {

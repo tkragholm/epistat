@@ -39,7 +39,7 @@ use std::collections::HashMap;
 
 use crate::engine::SurvData;
 use crate::survfit::{
-    ConfType, CurveIndex, GroupCurve, HazardType, ReadOptions, SurvfitOptions, SurvivalType,
+    ConfType, CurveIndex, GroupCurve, HazardType, ReadOptions, Survfit, SurvivalType,
     by_strata as estimate,
 };
 use epistat_testkit::{load_json, na_f64_vec};
@@ -330,32 +330,30 @@ fn estimated_lung_curve_read_matches_r() {
     for case in r.cases.iter().filter(|c| c.name != "cp") {
         let d = &r.datasets[&case.name];
         let status: Vec<i32> = d.status.iter().map(|&s| s as i32).collect();
-        let mut builder = SurvData::builder(&d.stop, &status).stratum(&d.g);
+        let mut builder = SurvData::builder(&d.stop, &status).strata(&d.g);
         if !d.start.is_empty() {
-            builder = builder.start(&d.start).id(&d.id);
+            builder = builder.entry(&d.start).id(&d.id);
         }
         let data = builder.build().unwrap();
-        let opts = SurvfitOptions {
-            survival: if case.stype == 1 {
+        let opts = Survfit::engine()
+            .survival(if case.stype == 1 {
                 SurvivalType::KaplanMeier
             } else {
                 SurvivalType::ExpCumulativeHazard
-            },
-            hazard: if case.ctype == 1 {
+            })
+            .hazard(if case.ctype == 1 {
                 HazardType::NelsonAalen
             } else {
                 HazardType::FlemingHarrington
-            },
-            conf_type: match case.conf_type.as_str() {
+            })
+            .conf_type(match case.conf_type.as_str() {
                 "log" => ConfType::Log,
                 "log-log" => ConfType::LogLog,
                 "plain" => ConfType::Plain,
                 "logit" => ConfType::Logit,
                 "none" => ConfType::None,
                 other => panic!("{other}"),
-            },
-            ..SurvfitOptions::default()
-        };
+            });
         let fit = estimate(&data, &opts).unwrap();
         for rd in &case.reads {
             let ropts = ReadOptions {
@@ -408,7 +406,7 @@ fn aalen_johansen_curves_are_read_by_the_same_index() {
     let status: Vec<i32> = cr.cause.iter().map(|&c| c as i32).collect();
     let data = SurvData::builder(&cr.stop, &status)
         .n_codes(2)
-        .stratum(&cr.g)
+        .strata(&cr.g)
         .build()
         .unwrap();
     let curves = aj(&data, &AalenJohansenOptions::default()).unwrap();

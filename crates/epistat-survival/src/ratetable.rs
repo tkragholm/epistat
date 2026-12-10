@@ -890,7 +890,7 @@ struct Named {
 ///     .col("sex", &sex)
 ///     .col("rate", &rate)
 ///     .build()?;
-/// let table = RateTable::from_long(&rates, "rate", Per::thousand_person_years())
+/// let table = RateTable::from_long_columns(&rates, "rate", Per::thousand_person_years())
 ///     .age("age")
 ///     .factor("sex")
 ///     .build()?;
@@ -1517,7 +1517,7 @@ mod tests {
         let start = [0.0, 2.0, 0.0, 0.0];
         let status = [0, 1, 0, 1];
         let data = SurvData::builder(&stop, &status)
-            .start(&start)
+            .entry(&start)
             .build()
             .unwrap();
         let age = [8.0, -5.0, 60.0, 99.9];
@@ -1534,7 +1534,7 @@ mod tests {
         let age = [10.0, 0.0, 0.0, 10.0];
         let sex = [1, 0, 1, 0];
         let rates = [0.2, 0.01, 0.1, 0.02];
-        let long = RateTable::from_long(
+        let long = RateTable::from_long_columns(
             &[
                 LongDim::Time {
                     start: &age,
@@ -1547,7 +1547,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(long, table());
-        let twice = RateTable::from_long(
+        let twice = RateTable::from_long_columns(
             &[
                 LongDim::Time {
                     start: &[0.0, 0.0],
@@ -1560,7 +1560,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(twice.to_string().contains("rows 0 and 1"), "{twice}");
-        let missing = RateTable::from_long(
+        let missing = RateTable::from_long_columns(
             &[
                 LongDim::Time {
                     start: &age[..3],
@@ -1578,7 +1578,7 @@ mod tests {
                 .contains("dimension 0 at 10, dimension 1 level 0"),
             "{missing}"
         );
-        let short_end = RateTable::from_long(
+        let short_end = RateTable::from_long_columns(
             &[LongDim::Time {
                 start: &[0.0, 10.0],
                 end: 10.0,
@@ -1588,7 +1588,7 @@ mod tests {
         );
         assert!(short_end.is_err());
         assert!(
-            RateTable::from_long(&[LongDim::Factor { level: &[0] }], &[0.1, 0.2], 1.0).is_err()
+            RateTable::from_long_columns(&[LongDim::Factor { level: &[0] }], &[0.1, 0.2], 1.0).is_err()
         );
     }
 

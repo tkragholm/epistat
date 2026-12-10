@@ -2173,9 +2173,9 @@ mod curve_tests {
         let mut builder = SurvData::builder(time, event)
             .n_codes(n_codes)
             .prior_weight(weight)
-            .stratum(group);
+            .strata(group);
         if let Some(entry) = entry {
-            builder = builder.start(entry);
+            builder = builder.entry(entry);
         }
         by_strata(
             &builder.build()?,
@@ -2526,7 +2526,7 @@ mod tests {
     #[test]
     fn replicates_in_lanes_have_the_bits_of_one_replicate_at_a_time() {
         let n = 301;
-        let mut stream = epistat_rng::Stream::seeded(3);
+        let mut stream = epistat_rng::Stream::seeded(Seed(3));
         let time: Vec<f64> = (0..n).map(|_| (stream.uniform() * 40.0).ceil()).collect();
         let event: Vec<i32> = (0..n)
             .map(|_| {
@@ -2547,7 +2547,7 @@ mod tests {
         let exposed: Vec<bool> = (0..n).map(|i| i % 2 == 0).collect();
         let data = SurvData::builder(&time, &event)
             .n_codes(2)
-            .case_weights(epistat_core::CaseWeights::new(&weight).unwrap())
+            .weights(epistat_core::CaseWeights::new(&weight).unwrap())
             .cluster(&family)
             .build()
             .unwrap();
@@ -2575,7 +2575,7 @@ mod tests {
                 )
                 .unwrap()
             });
-            let root = replicate_seed(19, 0);
+            let root = replicate_seed(Seed(19), 0);
             let n_shared = data.n_clusters();
             for c in 0..cells.len() {
                 let cell = Cell::gather(
@@ -2589,7 +2589,7 @@ mod tests {
                 )
                 .unwrap();
                 let (seed, n_families) = match draw {
-                    Draw::PerCell => (replicate_seed(19, c as u64), cell.n_families),
+                    Draw::PerCell => (replicate_seed(Seed(19), c as u64), cell.n_families),
                     Draw::Shared => (root, n_shared),
                 };
                 for r in 0..replicates {
@@ -2692,10 +2692,10 @@ mod estimate_tests {
     #[test]
     fn the_estimate_counts_its_rows_and_adds_up() {
         let data = SurvData::builder(&TIME, &EVENT)
-            .start(&START)
+            .entry(&START)
             .n_codes(2)
             .prior_weight(&WEIGHT)
-            .stratum(&GROUP)
+            .strata(&GROUP)
             .build()
             .unwrap();
         let new = by_strata(&data, &EXACT).unwrap();
@@ -2713,13 +2713,13 @@ mod estimate_tests {
         let strata: Vec<u32> = GROUP.iter().map(|&g| 10 + 20 * g).collect();
         let data = SurvData::builder(&TIME, &EVENT)
             .n_codes(2)
-            .stratum(&strata)
+            .strata(&strata)
             .build()
             .unwrap();
         let new = by_strata(&data, &EXACT).unwrap();
         let coded = SurvData::builder(&TIME, &EVENT)
             .n_codes(2)
-            .stratum(&GROUP)
+            .strata(&GROUP)
             .build()
             .unwrap();
         let old = by_strata(&coded, &EXACT).unwrap();
@@ -2735,7 +2735,7 @@ mod estimate_tests {
         let data = SurvData::builder(&TIME, &EVENT)
             .n_codes(2)
             .prior_weight(&weight)
-            .stratum(&GROUP)
+            .strata(&GROUP)
             .build()
             .unwrap();
         let new = by_strata(&data, &EXACT).unwrap();
@@ -2747,7 +2747,7 @@ mod estimate_tests {
         let kept = SurvData::builder(&kept_time, &kept_event)
             .n_codes(2)
             .prior_weight(&kept_weight)
-            .stratum(&kept_group)
+            .strata(&kept_group)
             .build()
             .unwrap();
         let old = by_strata(&kept, &EXACT).unwrap();
@@ -2930,7 +2930,7 @@ mod estimate_tests {
         let without = build().build().unwrap();
         assert!(run(&without, &exposed, 1).is_err(), "no cluster column");
         let start = vec![0.0; time.len()];
-        let entry = build().cluster(&family).start(&start).build().unwrap();
+        let entry = build().cluster(&family).entry(&start).build().unwrap();
         assert!(run(&entry, &exposed, 1).is_err(), "delayed entry");
     }
 }
@@ -2987,13 +2987,13 @@ mod variance_tests {
         let status = [0, 1, 1, 0];
         let id = [0, 0, 1, 2];
         let whole = SurvData::builder(&stop, &status)
-            .start(&start)
+            .entry(&start)
             .id(&id)
             .n_codes(1)
             .build()
             .unwrap();
         let rows = SurvData::builder(&stop, &status)
-            .start(&start)
+            .entry(&start)
             .n_codes(1)
             .build()
             .unwrap();
@@ -3084,7 +3084,7 @@ mod variance_tests {
         let opts = AalenJohansenOptions::default();
         for v in [
             AalenJohansenVarianceOptions {
-                horizons: vec![2.0, 1.0],
+                horizons: vec![2.0.into(), 1.0.into()],
                 influence_times: vec![],
             },
             AalenJohansenVarianceOptions {
@@ -3121,7 +3121,7 @@ mod risk_difference_tests {
     fn data() -> SurvData<'static> {
         SurvData::builder(&TIME, &STATUS)
             .n_codes(2)
-            .case_weights(CaseWeights::new(&WEIGHT).unwrap())
+            .weights(CaseWeights::new(&WEIGHT).unwrap())
             .cluster(&FAMILY)
             .build()
             .unwrap()
@@ -3163,7 +3163,7 @@ mod risk_difference_tests {
         let group: Vec<u32> = rows.clone().map(|r| u32::from(EXPOSED[r])).collect();
         let own = SurvData::builder(&TIME[..8], &STATUS[..8])
             .n_codes(2)
-            .case_weights(CaseWeights::new(&WEIGHT[..8]).unwrap())
+            .weights(CaseWeights::new(&WEIGHT[..8]).unwrap())
             .build()
             .unwrap();
         let curves = estimate(&own, Some(&group), &AalenJohansenOptions::default()).unwrap();

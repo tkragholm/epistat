@@ -6,6 +6,7 @@
 
 use super::jackknife::{Rows, sum_of_squares};
 use super::*;
+use epistat_core::Seed;
 use epistat_rng::Stream;
 
 use crate::order::by_key as order;
@@ -36,7 +37,7 @@ fn naive(rows: &Rows<'_>, times: &[f64], p: &[f64], q: &[f64]) -> Vec<f64> {
 
 #[test]
 fn the_running_sums_equal_the_sum_over_clusters() {
-    let mut rng = Stream::seeded(5);
+    let mut rng = Stream::seeded(Seed(5));
     for delayed in [false, true] {
         let n = 120;
         let mut start = Vec::new();
@@ -95,10 +96,10 @@ fn data_two_groups() -> (Vec<f64>, Vec<i32>, Vec<u32>) {
 fn a_curve_that_stays_above_the_level_has_no_quantile() {
     let (stop, status, stratum) = data_two_groups();
     let data = SurvData::builder(&stop, &status)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
-    let fit = by_strata(&data, &SurvfitOptions::default()).unwrap();
+    let fit = by_strata(&data, &Survfit::engine()).unwrap();
     assert_eq!(fit.groups.len(), 2);
     assert_eq!(fit.groups[1].group, 9);
     let censored = fit.group(9).unwrap().quantiles(&[0.0, 0.5]).unwrap();
@@ -116,42 +117,33 @@ fn input_that_survfit_cannot_use_is_refused() {
         .cluster(&clusters)
         .build()
         .unwrap();
-    let robust_false = SurvfitOptions {
-        robust: Some(false),
-        ..SurvfitOptions::default()
-    };
+    let robust_false = Survfit::engine().vcov(Vcov::ModelBased);
     assert!(by_strata(&data, &robust_false).is_err());
     let plain = SurvData::builder(&stop, &status).build().unwrap();
-    let none = SurvfitOptions {
-        conf_type: ConfType::None,
-        ..SurvfitOptions::default()
-    };
+    let none = Survfit::engine().conf_type(ConfType::None);
     assert_eq!(
         by_strata(&plain, &none).unwrap().groups[0].lower,
         Vec::<Option<f64>>::new()
     );
     let start = [0.0; 7];
     let counting = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
-    let robust_true = SurvfitOptions {
-        robust: Some(true),
-        ..SurvfitOptions::default()
-    };
+    let robust_true = Survfit::engine().vcov(Vcov::Robust);
     assert!(by_strata(&counting, &robust_true).is_err());
     let competing = SurvData::builder(&stop, &status)
         .n_codes(2)
         .build()
         .unwrap();
-    assert!(by_strata(&competing, &SurvfitOptions::default()).is_err());
+    assert!(by_strata(&competing, &Survfit::engine()).is_err());
     let zero = [0.0; 7];
     let nothing = SurvData::builder(&stop, &status)
         .prior_weight(&zero)
         .build()
         .unwrap();
-    assert!(by_strata(&nothing, &SurvfitOptions::default()).is_err());
-    let curve = &by_strata(&plain, &SurvfitOptions::default())
+    assert!(by_strata(&nothing, &Survfit::engine()).is_err());
+    let curve = &by_strata(&plain, &Survfit::engine())
         .unwrap()
         .groups[0];
     assert!(curve.quantiles(&[1.5]).is_err());
@@ -169,8 +161,8 @@ fn rows_of_weight_zero_change_nothing() {
         .build()
         .unwrap();
     let used = SurvData::builder(&stop[..5], &status[..5]).build().unwrap();
-    let a = by_strata(&all, &SurvfitOptions::default()).unwrap();
-    let b = by_strata(&used, &SurvfitOptions::default()).unwrap();
+    let a = by_strata(&all, &Survfit::engine()).unwrap();
+    let b = by_strata(&used, &Survfit::engine()).unwrap();
     assert_eq!((a.n_rows, a.n_used), (7, 5));
     assert_eq!(a.groups, b.groups);
 }

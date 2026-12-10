@@ -405,6 +405,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[cfg(test)]
 mod tests {
+    use epistat_core::ErrorKind;
+
     use super::*;
 
     #[test]
@@ -436,11 +438,12 @@ mod tests {
     #[test]
     fn wrapped_errors_keep_their_kind_and_code() {
         let length = Error::from(InputError::Empty { what: "time" });
-        assert_eq!(length.kind(), ErrorKind::Input);
-        assert_eq!(length.code(), "input.empty");
+        assert_eq!(length.code().kind(), ErrorKind::Input);
+        assert_eq!(length.code(), Concept::Empty);
         let model = Error::model("propensity model")(epistat_glm::Error::Aliased { column: 2 });
-        assert_eq!(model.kind(), ErrorKind::Numerical);
-        assert_eq!(model.code(), "glm.aliased");
+        assert_eq!(model.code().kind(), ErrorKind::Numerical);
+        assert_eq!(model.code(), Concept::Singular);
+        assert_eq!(model.origin(), "epistat-glm");
         assert_eq!(
             model.to_string(),
             "propensity model: design column 2 is aliased"
@@ -453,13 +456,13 @@ mod tests {
             },
             count: 2,
         };
-        assert_eq!(counted.code(), "input.not_finite");
+        assert_eq!(counted.code(), Concept::NotFinite);
         assert_eq!(
             counted.to_string(),
             "stop: 2 values are not finite; drop or resolve them before building, first at row 1"
         );
         assert_eq!(
-            Error::out_of_range("cause 3 is not a code").kind(),
+            Error::out_of_range("cause 3 is not a code").code().kind(),
             ErrorKind::Input
         );
     }

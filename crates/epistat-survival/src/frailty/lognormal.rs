@@ -953,10 +953,10 @@ mod tests {
             x[(i, 0)] = ((i * 13) % 7) as f64 / 7.0 - 0.5;
         }
         let buf = SurvBuf::builder(time, status)
-            .start(start)
+            .entry(start)
             .cluster(cluster)
-            .stratum(stratum)
-            .weight(weight)
+            .strata(stratum)
+            .weights(weight)
             .build()
             .unwrap();
         (buf, x)

@@ -1677,6 +1677,7 @@ pub(crate) fn variance_dfbeta(
 #[cfg(test)]
 mod tests {
     use super::{Plan, Rows, accumulate, bootstrap_rows, occupation};
+    use epistat_core::Seed;
     use epistat_testkit::Tolerance;
 
     // Person A moves from state 0 to 1 at 2 and stays until 5. Person B is
@@ -1764,7 +1765,7 @@ mod tests {
                 &[2.0, 4.0],
                 horizons,
                 0.0,
-                &[1, 2, 3],
+                &[Seed(1), Seed(2), Seed(3)],
                 3,
                 2,
                 1e-9,
@@ -1802,7 +1803,7 @@ mod tests {
                 &[2.0],
                 &[],
                 0.0,
-                &[1],
+                &[Seed(1)],
                 2,
                 states,
                 1e-9,
@@ -1827,7 +1828,7 @@ mod tests {
                 &[2.0],
                 &[],
                 0.0,
-                &[1],
+                &[Seed(1)],
                 1,
                 2,
                 1e-9,

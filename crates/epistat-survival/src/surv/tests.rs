@@ -48,7 +48,7 @@ fn no_rows_is_a_valid_input() {
     assert_eq!((weighted.n_rows(), weighted.n_used()), (0, 0));
     assert_eq!(weighted.weight(), Some(&[][..]));
     let owned = SurvBuf::builder(Vec::new(), Vec::new())
-        .weight(Vec::new())
+        .weights(Vec::new())
         .build()
         .unwrap();
     assert_eq!(owned.as_data().n_rows(), 0);
@@ -71,7 +71,7 @@ fn columns_of_different_lengths_are_refused() {
     assert!(
         message(
             SurvData::builder(&stop, &status)
-                .stratum(&[0, 1, 2, 3])
+                .strata(&[0, 1, 2, 3])
                 .build()
         )
         .contains("stratum has length 4")
@@ -109,7 +109,7 @@ fn non_finite_times_and_weights_are_refused_with_count_and_first_row() {
     );
     let start = [0.0, f64::NEG_INFINITY, 0.0];
     assert!(
-        message(SurvData::builder(&[1.0; 3], &status).start(&start).build())
+        message(SurvData::builder(&[1.0; 3], &status).entry(&start).build())
             .starts_with("start: 1 values are not finite")
     );
     let weight = [1.0, 1.0, f64::NAN];
@@ -196,13 +196,13 @@ fn an_interval_with_start_not_below_stop_is_refused() {
     assert_eq!(
         message(
             SurvData::builder(&stop, &status)
-                .start(&[0.0, 2.0, 4.0])
+                .entry(&[0.0, 2.0, 4.0])
                 .build()
         ),
         "start: 2 values are not below their stop, first at row 1"
     );
     let data = SurvData::builder(&stop, &status)
-        .start(&[0.0, 1.999, 2.0])
+        .entry(&[0.0, 1.999, 2.0])
         .build()
         .unwrap();
     assert_eq!(data.followup().start(), Some(&[0.0, 1.999, 2.0][..]));
@@ -220,7 +220,7 @@ fn already_dense_codes_are_borrowed_and_counted() {
     let (stop, status) = simple();
     let codes = [1_u32, 0, 1];
     let data = SurvData::builder(&stop, &status)
-        .stratum(&codes)
+        .strata(&codes)
         .build()
         .unwrap();
     assert_eq!(data.stratum().unwrap().as_ptr(), codes.as_ptr());
@@ -254,7 +254,7 @@ fn codes_starting_above_zero_are_recoded_even_when_contiguous() {
     let stop = [1.0; 3];
     let status = [0; 3];
     let data = SurvData::builder(&stop, &status)
-        .stratum(&[1, 2, 1])
+        .strata(&[1, 2, 1])
         .build()
         .unwrap();
     assert_eq!(data.stratum().unwrap(), &[0, 1, 0]);
@@ -266,7 +266,7 @@ fn a_single_code_gives_one_level() {
     let stop = [1.0; 3];
     let status = [0; 3];
     let data = SurvData::builder(&stop, &status)
-        .stratum(&[0, 0, 0])
+        .strata(&[0, 0, 0])
         .cluster(&[9, 9, 9])
         .build()
         .unwrap();
@@ -279,7 +279,7 @@ fn the_buffer_checks_like_the_borrowed_builder() {
     assert!(SurvBuf::builder(vec![1.0], vec![2]).build().is_err());
     assert!(
         SurvBuf::builder(vec![1.0, 2.0], vec![0, 1])
-            .start(vec![0.0, 2.0])
+            .entry(vec![0.0, 2.0])
             .build()
             .is_err()
     );
@@ -288,10 +288,10 @@ fn the_buffer_checks_like_the_borrowed_builder() {
 #[test]
 fn the_buffer_hands_out_the_same_data_as_the_borrowed_builder() {
     let buf = SurvBuf::builder(vec![1.0, 2.0, 3.0, 4.0], vec![0, 2, 1, 0])
-        .start(vec![0.0, 0.5, 0.5, 1.0])
+        .entry(vec![0.0, 0.5, 0.5, 1.0])
         .n_codes(2)
-        .weight(vec![1.0, 0.0, 2.0, 1.0])
-        .stratum(vec![5, 3, 5, 3])
+        .weights(vec![1.0, 0.0, 2.0, 1.0])
+        .strata(vec![5, 3, 5, 3])
         .cluster(vec![0, 1, 1, 0])
         .id(vec![10, 20, 20, 10])
         .istate(vec![1, 1, 2, 0])
@@ -338,9 +338,9 @@ fn timefix_replaces_only_the_times_and_only_when_a_tie_is_found() {
     let weight = [1.0, 2.0, 0.0, 1.0];
     let stratum = [3_u32, 1, 3, 1];
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .prior_weight(&weight)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
     let fixed = data.with_timefix(TimeFix::default()).unwrap();
@@ -454,7 +454,7 @@ fn timefix_refuses_what_fix_times_refuses() {
     let status = [1, 0];
     let start = [1.0, 0.0];
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     assert!(message(data.with_timefix(TimeFix::default())).contains("effective length 0"));
@@ -463,7 +463,7 @@ fn timefix_refuses_what_fix_times_refuses() {
 #[test]
 fn timefix_works_on_data_from_a_buffer_and_leaves_the_buffer_alone() {
     let buf = SurvBuf::builder(vec![1.0, 1.0 + NEAR, 3.0], vec![1, 0, 1])
-        .stratum(vec![9, 4, 9])
+        .strata(vec![9, 4, 9])
         .build()
         .unwrap();
     let fixed = buf.as_data().with_timefix(TimeFix::default()).unwrap();
@@ -479,7 +479,7 @@ fn timefix_works_on_data_from_a_buffer_and_leaves_the_buffer_alone() {
 fn already_dense_columns_have_no_level_map() {
     let (stop, status) = simple();
     let data = SurvData::builder(&stop, &status)
-        .stratum(&[1, 0, 1])
+        .strata(&[1, 0, 1])
         .build()
         .unwrap();
     let levels = data.stratum_levels().unwrap();
@@ -508,7 +508,7 @@ fn recoded_columns_map_each_level_back_to_the_callers_code() {
     // A maximum above it is recoded through sorting.
     let data = SurvData::builder(&stop, &status)
         .id(&[4_000_000_000, 7, 4_000_000_000, 100, 7])
-        .stratum(&[2, 3, 2, 3, 3])
+        .strata(&[2, 3, 2, 3, 3])
         .build()
         .unwrap();
     assert_eq!(data.id_levels().unwrap().to_vec(), [7, 100, 4_000_000_000]);
@@ -530,7 +530,7 @@ fn recoded_columns_map_each_level_back_to_the_callers_code() {
 #[test]
 fn the_buffer_keeps_the_level_maps() {
     let buf = SurvBuf::builder(vec![1.0; 4], vec![0; 4])
-        .stratum(vec![5, 3, 5, 3])
+        .strata(vec![5, 3, 5, 3])
         .cluster(vec![0, 1, 1, 0])
         .id(vec![10, 20, 20, 10])
         .build()

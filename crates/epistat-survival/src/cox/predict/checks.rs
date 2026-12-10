@@ -8,7 +8,8 @@ use crate::cox::predict::{
     predict_terms, survfit,
 };
 use crate::cox::{Cox, CoxModelFit, CoxTies, fit};
-use crate::{Covariance, SurvData};
+use crate::Covariance;
+use crate::engine::SurvData;
 use epistat_core::{Classify, ErrorKind};
 use epistat_linalg::Mat;
 
@@ -104,9 +105,9 @@ fn rows_of_weight_zero_change_no_baseline_bit() {
     let variance = [0.02, 0.0, 0.0, 0.03];
     let opts = Cox::engine();
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .prior_weight(&weight)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
     let model = with_coefficients(fit(&data, x.as_ref(), &opts).unwrap(), &beta, &variance);
@@ -126,9 +127,9 @@ fn rows_of_weight_zero_change_no_baseline_bit() {
     }
     let x2 = Mat::from_fn(n + extra, 2, |i, j| x[(i % n, j)]);
     let data2 = SurvData::builder(&stop2, &status2)
-        .start(&start2)
+        .entry(&start2)
         .prior_weight(&weight2)
-        .stratum(&stratum2)
+        .strata(&stratum2)
         .build()
         .unwrap();
     let model2 = with_coefficients(fit(&data2, x2.as_ref(), &opts).unwrap(), &beta, &variance);
@@ -166,9 +167,9 @@ fn curves_do_not_depend_on_the_means() {
     let (stop, start, status, weight, stratum, x) = simulated();
     let opts = Cox::engine();
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .prior_weight(&weight)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
     let model = with_coefficients(
@@ -234,9 +235,9 @@ fn refusals() {
     let (stop, start, status, weight, stratum, x) = simulated();
     let opts = Cox::engine();
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .prior_weight(&weight)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
     let model = with_coefficients(
@@ -344,7 +345,7 @@ fn refusals() {
         &fitted,
         &new,
         &CoxSurvfitOptions {
-            se_fit: false,
+            se: epistat_core::StandardErrors::None,
             ..CoxSurvfitOptions::default()
         },
     )

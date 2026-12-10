@@ -934,6 +934,7 @@ pub(crate) fn per_cluster(
 #[cfg(test)]
 mod tests {
     use super::{BLOCK, Output, Process, Request, run, run_with};
+    use epistat_core::Seed;
     use epistat_rng::Stream;
 
     struct Rows {
@@ -953,7 +954,7 @@ mod tests {
         reason = "a uniform draw times a small count is a small whole number"
     )]
     fn rows(states: usize, clusters: usize, seed: u64) -> Rows {
-        let mut stream = Stream::seeded(seed);
+        let mut stream = Stream::seeded(Seed(seed));
         let mut r = Rows {
             start: Vec::new(),
             stop: Vec::new(),
@@ -1032,7 +1033,7 @@ mod tests {
                 let p0: Vec<f64> = (0..states).map(|j| (j + 1) as f64).collect();
                 let total: f64 = p0.iter().sum();
                 let p0: Vec<f64> = p0.iter().map(|p| p / total).collect();
-                let mut stream = Stream::seeded(seed);
+                let mut stream = Stream::seeded(Seed(seed));
                 let u0: Vec<f64> = (0..clusters * states)
                     .map(|_| 1e-3 * (stream.uniform() - 0.5))
                     .collect();

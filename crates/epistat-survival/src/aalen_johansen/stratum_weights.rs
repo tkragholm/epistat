@@ -283,7 +283,7 @@ mod tests {
         fn data(&self) -> SurvData<'_> {
             SurvData::builder(&self.time, &self.event)
                 .n_codes(2)
-                .case_weights(CaseWeights::new(&self.baseline).unwrap())
+                .weights(CaseWeights::new(&self.baseline).unwrap())
                 .cluster(&self.family)
                 .build()
                 .unwrap()
@@ -314,7 +314,7 @@ mod tests {
         let event: Vec<i32> = rows.iter().map(|&i| cohort.event[i]).collect();
         let data = SurvData::builder(&time, &event)
             .n_codes(2)
-            .case_weights(CaseWeights::new(&weight).unwrap())
+            .weights(CaseWeights::new(&weight).unwrap())
             .build()
             .unwrap();
         let curves = estimate(&data, None, &AalenJohansenOptions::default()).unwrap();
@@ -336,7 +336,7 @@ mod tests {
         assert_eq!(out.fixed.len(), 3 * ages.len());
         for replicate in 0..3u64 {
             let mut draw = Vec::new();
-            dirichlet_weights(6, replicate_seed(9, replicate), &mut draw);
+            dirichlet_weights(6, replicate_seed(Seed(9), replicate), &mut draw);
             let weight: Vec<f64> = (0..c.time.len())
                 .map(|i| draw[c.family[i] as usize] * c.baseline[i])
                 .collect();
@@ -359,7 +359,7 @@ mod tests {
         let out = c.run(&ages, 1, 2);
         for replicate in 0..2u64 {
             let mut draw = Vec::new();
-            dirichlet_weights(6, replicate_seed(9, replicate), &mut draw);
+            dirichlet_weights(6, replicate_seed(Seed(9), replicate), &mut draw);
             let u = |i: usize| draw[c.family[i] as usize];
             let fixed_point = FixedPoint::new(15).unwrap();
             let count = |s: u32, arm: bool| {

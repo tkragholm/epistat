@@ -2641,7 +2641,7 @@ mod tests {
     }
 
     fn buf(status: &[i32], weight: &[f64], cluster: Option<&[u32]>) -> SurvBuf {
-        let mut builder = SurvBuf::builder(STOP.to_vec(), status.to_vec()).weight(weight.to_vec());
+        let mut builder = SurvBuf::builder(STOP.to_vec(), status.to_vec()).weights(weight.to_vec());
         if let Some(cluster) = cluster {
             builder = builder.cluster(cluster.to_vec());
         }
@@ -2702,12 +2702,12 @@ mod tests {
         let mut weight = [1.0; 8];
         weight[3] = -1.0;
         let error = SurvBuf::builder(STOP.to_vec(), EVENT.to_vec())
-            .weight(weight.to_vec())
+            .weights(weight.to_vec())
             .build()
             .unwrap_err();
         assert!(error.to_string().starts_with("weight:"), "{error}");
         let error = SurvBuf::builder(STOP.to_vec(), EVENT.to_vec())
-            .start(vec![0., 0., 2., 0., 0., 0., 0., 0.])
+            .entry(vec![0., 0., 2., 0., 0., 0., 0., 0.])
             .build()
             .unwrap_err();
         assert!(error.to_string().starts_with("start:"), "{error}");

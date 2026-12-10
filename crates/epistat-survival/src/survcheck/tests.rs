@@ -18,7 +18,7 @@ fn clean_follow_up_has_no_flags_and_chains_the_state() {
     let (start, stop) = ([0.0, 3.0, 0.0], [3.0, 7.0, 5.0]);
     let (status, id, istate) = ([2, 0, 0], [0, 0, 1], [1, 2, 1]);
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .n_codes(2)
         .id(&id)
         .istate(&istate)
@@ -63,7 +63,7 @@ fn each_flag_is_found_on_its_own_row_in_input_order() {
     let istate = [2, 1, 2, 1, 1, 1];
     let id = [7, 7, 7, 7, 7, 7];
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .n_codes(2)
         .id(&id)
         .istate(&istate)
@@ -82,7 +82,7 @@ fn each_flag_is_found_on_its_own_row_in_input_order() {
 fn without_istate_a_start_column_gives_no_jumps_or_teleports() {
     let (start, stop, status, id) = ([0.0, 5.0, 4.0], [3.0, 8.0, 9.0], [2, 0, 0], [1, 1, 1]);
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .n_codes(2)
         .id(&id)
         .build()
@@ -124,7 +124,7 @@ fn right_censored_rows_after_an_event_overlap_rather_than_teleport() {
 fn the_row_order_of_equal_keys_is_the_input_order() {
     let (start, stop, status, id) = ([0.0, 0.0], [5.0, 5.0], [0, 0], [0, 0]);
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .id(&id)
         .build()
         .unwrap();
@@ -135,7 +135,7 @@ fn the_row_order_of_equal_keys_is_the_input_order() {
 fn policy_follows_the_number_of_codes_and_names_the_first_row() {
     let (start, stop, status, id) = ([0.0, 1.0], [2.0, 3.0], [0, 0], [4, 4]);
     let binary = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .id(&id)
         .build()
         .unwrap();
@@ -145,7 +145,7 @@ fn policy_follows_the_number_of_codes_and_names_the_first_row() {
     check.enforce(Policy::for_data(&binary)).unwrap();
 
     let multi = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .n_codes(2)
         .id(&id)
         .build()
@@ -166,7 +166,7 @@ fn policy_follows_the_number_of_codes_and_names_the_first_row() {
 fn gaps_alone_are_allowed_under_the_strict_policy() {
     let (start, stop, status, id) = ([0.0, 5.0], [2.0, 6.0], [0, 0], [0, 0]);
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .n_codes(2)
         .id(&id)
         .build()
@@ -182,7 +182,7 @@ fn the_sparse_table_agrees_with_the_dense_one() {
     let istate = [1, 3, 1];
     let build = |n_codes: u32| {
         let data = SurvData::builder(&stop, &status)
-            .start(&start)
+            .entry(&start)
             .n_codes(n_codes)
             .id(&id)
             .istate(&istate)

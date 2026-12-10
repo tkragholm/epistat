@@ -843,6 +843,7 @@ impl MarkovTest {
 #[cfg(test)]
 mod tests {
     use super::{Rows, replicate_scores, risk_set_sums, run, titman_putter};
+    use epistat_core::Seed;
     use epistat_rng::Stream;
     use epistat_stats::sum::compensated;
 
@@ -868,7 +869,7 @@ mod tests {
     /// magnitude that leave a compensation, and a slot without variance.
     #[test]
     fn the_scores_over_the_nonzero_terms_have_the_bits_of_the_full_sums() {
-        let mut stream = Stream::seeded(11);
+        let mut stream = Stream::seeded(Seed(11));
         for n in [1usize, 7, 64, 1001] {
             let slots = 6;
             let centred: Vec<f64> = (0..slots * n)
@@ -898,7 +899,7 @@ mod tests {
                 .collect();
             let lists: Vec<&[(u32, f64)]> = lists.iter().map(Vec::as_slice).collect();
             for seed in 0..20 {
-                let mut normals = Stream::seeded(seed);
+                let mut normals = Stream::seeded(Seed(seed));
                 let multipliers: Vec<f64> = (0..n).map(|_| normals.normal()).collect();
                 let sparse = replicate_scores(&lists, &variances, &multipliers);
                 let dense = dense_replicate_scores(&centred, &variances, &multipliers);
@@ -1023,7 +1024,7 @@ mod tests {
             state: &state,
             event: &event,
         };
-        let seeds: Vec<u64> = (0..50).collect();
+        let seeds: Vec<Seed> = (0..50).map(Seed).collect();
         let first = run(&stays, &[1.0, 2.0, 3.0], 2, &seeds).unwrap();
         let second = run(&stays, &[1.0, 2.0, 3.0], 2, &seeds).unwrap();
         assert_eq!(

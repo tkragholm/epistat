@@ -8,8 +8,9 @@
     reason = "small integer-valued inputs, and counts that must be exact"
 )]
 
-use super::{ConcordanceOptions, TimeWeight, estimate};
+use super::{ConcordanceOptions, RowInfluence, ScoreDirection, TimeWeight, estimate};
 use crate::engine::SurvData;
+use epistat_core::Seed;
 use epistat_rng::Stream;
 
 /// What enumerating every pair gives for time weight `N`, as the five counts
@@ -79,7 +80,7 @@ struct Sim {
 }
 
 fn simulate(seed: u64, n: usize, delayed: bool) -> Sim {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut sim = Sim {
         start: vec![],
         stop: vec![],
@@ -107,14 +108,14 @@ fn simulate(seed: u64, n: usize, delayed: bool) -> Sim {
 fn check(sim: &Sim, delayed: bool, strata: bool) {
     let mut builder = SurvData::builder(&sim.stop, &sim.status).prior_weight(&sim.weight);
     if delayed {
-        builder = builder.start(&sim.start);
+        builder = builder.entry(&sim.start);
     }
     if strata {
-        builder = builder.stratum(&sim.stratum);
+        builder = builder.strata(&sim.stratum);
     }
     let data = builder.build().unwrap();
     let opts = ConcordanceOptions {
-        influence: true,
+        influence: RowInfluence::Keep,
         ..ConcordanceOptions::default()
     };
     let got = estimate(&data, &sim.x, &opts).unwrap();
@@ -164,11 +165,11 @@ fn counts_and_influences_match_enumeration() {
 fn reversing_swaps_the_counts_and_flips_the_influence() {
     let sim = simulate(11, 60, true);
     let data = SurvData::builder(&sim.stop, &sim.status)
-        .start(&sim.start)
+        .entry(&sim.start)
         .build()
         .unwrap();
     let forward = ConcordanceOptions {
-        influence: true,
+        influence: RowInfluence::Keep,
         ..ConcordanceOptions::default()
     };
     let a = estimate(&data, &sim.x, &forward).unwrap();
@@ -176,7 +177,7 @@ fn reversing_swaps_the_counts_and_flips_the_influence() {
         &data,
         &sim.x,
         &ConcordanceOptions {
-            reverse: true,
+            reverse: ScoreDirection::ShorterSurvival,
             ..forward
         },
     )
@@ -206,7 +207,7 @@ fn undefined_results_are_none_and_bad_input_is_an_error() {
     assert!(estimate(&data, &[1.0, f64::NAN, 3.0], &ConcordanceOptions::default()).is_err());
     let start = [0.0; 3];
     let counting = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     let opts = ConcordanceOptions {

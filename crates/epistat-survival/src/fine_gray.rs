@@ -1304,7 +1304,7 @@ fn prepare(
 
 #[cfg(test)]
 mod tests {
-    use epistat_core::Covariance;
+    use epistat_core::{Covariance, Seed};
     use epistat_linalg::Mat;
     use epistat_testkit::Tolerance;
 
@@ -1312,14 +1312,14 @@ mod tests {
     use epistat_rng::Stream;
 
     use super::{
-        CensoringStrata, Expansion, FineGrayOptions, FineGrayRows, RowsOptions, censoring_curve,
+        CensoringStrata, Expansion, FineGray, FineGrayRows, RowsOptions, censoring_curve,
         fit, risk_rows, row_codes, rows, with_expansion,
     };
     use crate::check::check_lengths;
     use crate::cox::{Cox, CoxModelFit, CoxTies};
     use crate::error::Result;
     use crate::step::Steps;
-    use crate::surv::SurvData;
+    use crate::surv::{Surv, SurvData};
     use crate::timefix::TimeFix;
 
     /// The fit as a weighted Cox fit on the rows of [`rows`], or with
@@ -1330,18 +1330,23 @@ mod tests {
     fn reference_fit(
         data: &SurvData<'_>,
         x: MatRef<'_, f64>,
-        opts: &FineGrayOptions,
+        opts: &FineGray,
         collapsed: bool,
     ) -> Result<CoxModelFit> {
         check_lengths(&[("stop", data.n_rows()), ("x", x.nrows())])?;
         if x.ncols() == 0 {
             return Err(epistat_core::InputError::Empty { what: "x" }.into());
         }
+        let censoring_strata = if data.stratum().is_some() {
+            CensoringStrata::ByStratum
+        } else {
+            CensoringStrata::Pooled
+        };
         with_expansion(
             data,
-            opts.cause,
-            opts.timefix,
-            opts.censoring_strata,
+            *opts.get_cause(),
+            *opts.get_timefix(),
+            censoring_strata,
             |expansion, index| {
                 let source =
                     |row: u32| index.map_or(row as usize, |index| index[row as usize] as usize);
@@ -1359,13 +1364,13 @@ mod tests {
                 // Clustered as the fit clusters: by the cluster column, else
                 // by individual. Exact ties have no robust variance.
                 let cluster: Option<Vec<u32>> =
-                    (opts.ties != CoxTies::Exact).then(|| match data.cluster() {
+                    (*opts.get_ties() != CoxTies::Exact).then(|| match data.cluster() {
                         Some(cluster) => rows.row.iter().map(|&row| cluster[source(row)]).collect(),
                         None => rows.row.iter().map(|&row| source(row) as u32).collect(),
                     });
                 let mut builder = SurvData::builder(&rows.stop, &rows.status)
                     .n_codes(1)
-                    .start(&rows.start)
+                    .entry(&rows.start)
                     .prior_weight(&rows.weight);
                 if let Some(cluster) = &cluster {
                     builder = builder.cluster(cluster);
@@ -1374,10 +1379,10 @@ mod tests {
                     &builder.build()?,
                     design.as_ref(),
                     &Cox::engine()
-                        .ties(opts.ties)
+                        .ties(*opts.get_ties())
                         .timefix(TimeFix::Exact)
-                        .tolerance(opts.tolerance)
-                        .max_iterations(opts.max_iterations),
+                        .tolerance(*opts.get_tolerance())
+                        .max_iterations(*opts.get_max_iterations()),
                 )
             },
         )
@@ -1447,7 +1452,7 @@ mod tests {
         let design = Mat::from_fn(rows.row.len(), 1, |k, _| x[rows.row[k] as usize]);
         let data = SurvData::builder(&rows.stop, &rows.status)
             .n_codes(1)
-            .start(&rows.start)
+            .entry(&rows.start)
             .prior_weight(&rows.weight)
             .build()
             .unwrap();
@@ -1612,12 +1617,8 @@ mod tests {
 
     /// The options of the tests, which read a stratum column as the
     /// censoring strata.
-    fn options(cause: u32, ties: CoxTies) -> FineGrayOptions {
-        FineGrayOptions {
-            ties,
-            censoring_strata: CensoringStrata::ByStratum,
-            ..FineGrayOptions::new(cause)
-        }
+    fn options(cause: u32, ties: CoxTies) -> FineGray {
+        FineGray::new(Surv::engine(), cause).ties(ties)
     }
 
     fn by_stratum() -> RowsOptions {
@@ -1703,8 +1704,8 @@ mod tests {
             assert!(Tolerance::exact().abs(1e-9).accepts(a.unwrap(), b.unwrap()));
         }
         assert!(Tolerance::exact().abs(1e-9).accepts(
-            plain.tests.score.unwrap().statistic,
-            clustered.tests.score.unwrap().statistic
+            plain.tests.score.unwrap().statistic().unwrap(),
+            clustered.tests.score.unwrap().statistic().unwrap()
         ));
         let robust = clustered.robust_covariance.as_ref().unwrap();
         assert_eq!(robust.dim(), 3);
@@ -1738,16 +1739,13 @@ mod tests {
         let mut nan = x.clone();
         nan[3] = f64::NAN;
         assert!(fit(&d, column(&nan).as_ref(), &options(1, CoxTies::Breslow)).is_err());
-        let loose = FineGrayOptions {
-            tolerance: 0.0,
-            ..options(1, CoxTies::Breslow)
-        };
+        let loose = options(1, CoxTies::Breslow).tolerance(0.0);
         assert!(fit(&d, column(&x).as_ref(), &loose).is_err());
 
         let start = [0.0; 20];
         let delayed = SurvData::builder(&TIME, &EVENT)
             .n_codes(2)
-            .start(&start)
+            .entry(&start)
             .build()
             .unwrap();
         let error = fit(&delayed, column(&x).as_ref(), &options(1, CoxTies::Breslow)).unwrap_err();
@@ -1846,7 +1844,7 @@ mod tests {
     }
 
     fn cohort(n: usize, seed: u64, grid: usize, censored: usize) -> Cohort {
-        let mut rng = Stream::seeded(seed);
+        let mut rng = Stream::seeded(Seed(seed));
         let mut c = Cohort {
             time: Vec::new(),
             event: Vec::new(),
@@ -1882,7 +1880,7 @@ mod tests {
                 .n_codes(3)
                 .prior_weight(&self.weight);
             if strata {
-                builder = builder.stratum(&self.stratum);
+                builder = builder.strata(&self.stratum);
             }
             if clusters {
                 builder = builder.cluster(&self.cluster);
@@ -2121,7 +2119,7 @@ mod tests {
                             for (slot, value) in largest.iter_mut().zip(absolute) {
                                 *slot = slot.max(value);
                             }
-                            let score = |fit: &CoxModelFit| fit.tests.score.unwrap().statistic;
+                            let score = |fit: &CoxModelFit| fit.tests.score.unwrap().statistic().unwrap();
                             assert!(
                                 (score(&got) - score(&want)).abs()
                                     <= 1e3 * rows as f64 * f64::EPSILON * score(&want).max(1.0),
@@ -2153,7 +2151,7 @@ mod tests {
         let one = SurvData::builder(&c.time, &c.event)
             .n_codes(3)
             .prior_weight(&c.weight)
-            .stratum(&single)
+            .strata(&single)
             .cluster(&c.cluster)
             .build()
             .unwrap();
