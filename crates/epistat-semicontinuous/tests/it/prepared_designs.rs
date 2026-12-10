@@ -60,8 +60,8 @@ fn design(n: usize, zero_share: f64, seed: u64) -> (Mat<f64>, Vec<f64>) {
         x[(i, 0)] = 1.0;
         let age = (stream.uniform() * stream.uniform() * 215.0).floor();
         x[(i, 1)] = age;
-        x[(i, 2)] = (age / 60.0).powi(3);
-        x[(i, 3)] = ((age - 12.0).max(0.0) / 60.0).powi(3);
+        x[(i, 2)] = math::powi(age / 60.0, 3);
+        x[(i, 3)] = math::powi((age - 12.0).max(0.0) / 60.0, 3);
         x[(i, 4)] = 2000.0 + (stream.uniform() * 19.0).floor();
         for (j, share) in (5..p).zip([
             0.6, 0.45, 0.3, 0.2, 0.15, 0.1, 0.05, 0.03, 0.02, 0.01, 0.005,
@@ -807,7 +807,7 @@ fn means_of_a_batch_have_the_bits_of_the_means_one_by_one() {
         (0..BATCH)
             .map(|k| {
                 (0..x.ncols())
-                    .map(|j| scale * ((k + 3 * j) as f64).sin())
+                    .map(|j| scale * math::sin((k + 3 * j) as f64))
                     .collect()
             })
             .collect()

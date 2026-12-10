@@ -124,7 +124,7 @@ fn distance(
             } else {
                 let squares: f64 = rows
                     .iter()
-                    .map(|&i| weights[i] * (x[(i, j)] - means[j]).powi(2))
+                    .map(|&i| weights[i] * math::powi(x[(i, j)] - means[j], 2))
                     .sum();
                 (squares / total).sqrt()
             }

@@ -923,7 +923,7 @@ pub(crate) fn log_likelihood(
         loglik += wi * ln_observed[i];
         if yi > 0.0 {
             let mu = mean_pos[i].max(1e-12);
-            phi_sum += wi * ((yi - mu).powi(2) / (mu * mu));
+            phi_sum += wi * (math::powi(yi - mu, 2) / (mu * mu));
             n_pos += wi;
         }
     }
@@ -1398,7 +1398,7 @@ mod tests {
             .iter()
             .map(|&i| {
                 let mu = math::exp(beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)]));
-                ((y[i] - mu) / mu).powi(2)
+                math::powi((y[i] - mu) / mu, 2)
             })
             .sum::<f64>()
             / (usize_to_f64(positive.len()) - 2.0);
@@ -1718,7 +1718,7 @@ mod tests {
             let betas = Matrix::from_fn(reps, 4, |draw, coef| {
                 let d = usize_to_f64(draw);
                 let c = usize_to_f64(coef);
-                0.001f64 * (-d) + (0.05f64 * c + (0.17f64 * d + (0.31 * c)).sin())
+                0.001f64 * (-d) + (0.05f64 * c + math::sin(0.17f64 * d + (0.31 * c)))
             })
             .expect("draws");
             for alpha in [0.01, 0.05, 0.10, 0.20] {

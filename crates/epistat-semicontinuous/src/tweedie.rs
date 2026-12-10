@@ -598,7 +598,7 @@ fn finalize_fit(
             let mut mu = linear_predictor(x, beta_final);
             exp_clamped_in_place(mu.col_as_slice_mut(0), LINEAR_PREDICTOR_CLIP);
             let weights = Mat::from_fn(mu.nrows(), 1, |i, _| {
-                prior[(i, 0)] * mu[(i, 0)].powf(2.0 - power)
+                prior[(i, 0)] * math::pow(mu[(i, 0)], 2.0 - power)
             });
             let mut xtwx = weighted_xtx_ref(x, weights.as_ref())?;
             if lambda > 0.0 {
@@ -607,7 +607,7 @@ fn finalize_fit(
             let dispersion = df_residual
                 .map(|df| {
                     pearson_statistic(prior.nrows(), Some(prior_weights), |i| {
-                        (y[(i, 0)] - mu[(i, 0)]) / mu[(i, 0)].powf(0.5 * power)
+                        (y[(i, 0)] - mu[(i, 0)]) / math::pow(mu[(i, 0)], 0.5 * power)
                     }) / df
                 })
                 .filter(|dispersion| dispersion.is_finite());
@@ -774,12 +774,12 @@ fn weighted_deviance(
         let yi = y[(i, 0)];
         let mui = mu[(i, 0)].max(1e-12);
         if yi == 0.0 {
-            deviance +=
-                sample_weight_at(sample_weights, i) * 2.0 * mui.powf(2.0 - power) / (2.0 - power);
+            deviance += sample_weight_at(sample_weights, i) * 2.0 * math::pow(mui, 2.0 - power)
+                / (2.0 - power);
         } else {
-            let term1 = yi.powf(2.0 - power) / ((1.0 - power) * (2.0 - power));
-            let term2 = yi * mui.powf(1.0 - power) / (1.0 - power);
-            let term3 = mui.powf(2.0 - power) / (2.0 - power);
+            let term1 = math::pow(yi, 2.0 - power) / ((1.0 - power) * (2.0 - power));
+            let term2 = yi * math::pow(mui, 1.0 - power) / (1.0 - power);
+            let term3 = math::pow(mui, 2.0 - power) / (2.0 - power);
             deviance += (sample_weight_at(sample_weights, i) * 2.0) * (term1 - term2 + term3);
         }
     }
@@ -823,7 +823,7 @@ fn robust_covariance(
     xtwx: &Mat<f64>,
 ) -> Result<(Option<Mat<f64>>, Option<usize>), Error> {
     let score_residual =
-        |i: usize| prior[(i, 0)] * (y[(i, 0)] - mu[(i, 0)]) * mu[(i, 0)].powf(1.0 - power);
+        |i: usize| prior[(i, 0)] * (y[(i, 0)] - mu[(i, 0)]) * math::pow(mu[(i, 0)], 1.0 - power);
     let (meat, cluster_count) = score_meat(x, score_residual, clusters)?;
     Ok((stabilized_sandwich(xtwx, &meat), cluster_count))
 }

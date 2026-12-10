@@ -52,7 +52,7 @@ fn logistic(value: f64) -> f64 {
 fn sample_standard_normal(rng: &mut Stream) -> f64 {
     let u1 = (1.0_f64 - rng.uniform()).max(f64::MIN_POSITIVE);
     let u2 = rng.uniform();
-    (-2.0_f64 * math::ln(u1)).sqrt() * (std::f64::consts::TAU * u2).cos()
+    (-2.0_f64 * math::ln(u1)).sqrt() * math::sin_cos_turns(u2).1
 }
 
 fn centered_time(period: usize, periods: usize) -> f64 {

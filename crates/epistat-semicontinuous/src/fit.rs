@@ -6,6 +6,7 @@ use epistat_linalg::MatRef;
 
 use crate::Error;
 use crate::error::ORIGIN;
+use epistat_kernels::math;
 
 mod sealed {
     /// Implemented by the fitted models of this crate only.
@@ -161,7 +162,7 @@ pub(crate) fn run_with_retries<O: Copy, T>(
                 ..
             } = strategy
         {
-            let scale = 10.0f64.powi(i32::try_from(attempt_idx - 1).unwrap_or(0));
+            let scale = math::powi(10.0f64, i32::try_from(attempt_idx - 1).unwrap_or(0));
             current = relax(base, fallback_lambda, scale);
         }
 

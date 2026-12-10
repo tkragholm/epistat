@@ -673,7 +673,8 @@ mod tests {
             }
         }
         let half_trace = f64::midpoint(information[0][0], information[1][1]);
-        let det = information[0][0] * information[1][1] + (-information[0][1].powi(2));
+        let det =
+            information[0][0] * information[1][1] + (-(information[0][1] * information[0][1]));
         let root = (half_trace * half_trace + (-det)).sqrt();
         let kappa = (half_trace + root) / (half_trace - root);
         let m = usize_to_f64(rows.len());

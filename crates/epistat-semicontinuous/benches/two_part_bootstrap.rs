@@ -1,5 +1,6 @@
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use epistat_core::{Level, Matrix};
+use epistat_kernels::math;
 use epistat_semicontinuous::two_part::percentile_intervals;
 
 fn usize_to_f64(value: usize) -> f64 {
@@ -24,7 +25,10 @@ fn build_betas(reps: usize, coefficients: usize) -> Matrix {
     Matrix::from_fn(reps, coefficients, |draw, coef| {
         let d = usize_to_f64(draw);
         let c = usize_to_f64(coef);
-        0.001f64.mul_add(-d, 0.05f64.mul_add(c, (0.17f64.mul_add(d, 0.31 * c)).sin()))
+        0.001f64.mul_add(
+            -d,
+            0.05f64.mul_add(c, math::sin(0.17f64.mul_add(d, 0.31 * c))),
+        )
     })
     .expect("finite draws")
 }
