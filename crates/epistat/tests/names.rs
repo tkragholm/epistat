@@ -24,7 +24,10 @@ fn listed<S: Specification>(path: &str, r: Option<&'static str>) -> Listed {
     // The type must be a specification; its setters are vocabulary.rs's.
     let _ = S::SETTERS;
     Listed {
-        path: path.replace(' ', "").trim_start_matches("epistat::").to_owned(),
+        path: path
+            .replace(' ', "")
+            .trim_start_matches("epistat::")
+            .to_owned(),
         r,
     }
 }
@@ -281,7 +284,10 @@ fn every_specification_has_its_own_name() {
         .map(|spec| spec.path.rsplit("::").next().unwrap_or(&spec.path))
         .filter(|name| !names.insert(*name))
         .collect();
-    assert!(repeated.is_empty(), "names of two specifications: {repeated:?}");
+    assert!(
+        repeated.is_empty(),
+        "names of two specifications: {repeated:?}"
+    );
 }
 
 #[test]
@@ -365,7 +371,6 @@ fn every_concept_has_one_code_and_kind() {
 /// below are written out and so shadow the globs: every crate's own `Error`
 /// and `Result`, and the modules several crates have, which a program
 /// reaches by path and never imports together.
-#[allow(unused_imports)]
 pub mod roots {
     pub use epistat::arrow::*;
     pub use epistat::causal::*;

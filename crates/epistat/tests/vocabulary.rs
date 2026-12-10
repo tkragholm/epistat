@@ -310,7 +310,10 @@ const ALLOWED: &[(&str, &str)] = &[
     ("hazard", CHOICE),
     ("history", CHOICE),
     ("history_start", ROLE),
-    ("horizon_index", "the interval number of the horizon, R's t0 in survtmle, not a Horizon"),
+    (
+        "horizon_index",
+        "the interval number of the horizon, R's t0 in survtmle, not a Horizon",
+    ),
     ("identification", CHOICE),
     (
         "include_followup_time",
@@ -347,7 +350,10 @@ const ALLOWED: &[(&str, &str)] = &[
     ("log_determinant", ALGORITHM),
     ("lognormal", PART),
     ("lookback", CHOICE),
-    ("lower", "the smallest model of a stepwise search, R's scope$lower"),
+    (
+        "lower",
+        "the smallest model of a stepwise search, R's scope$lower",
+    ),
     ("matching", ROLE),
     ("mediator", ROLE),
     ("mediator_level", CHOICE),

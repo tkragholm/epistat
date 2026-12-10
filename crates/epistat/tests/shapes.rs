@@ -342,7 +342,10 @@ fn data_operations_refuse_nulls_rather_than_take_missing() {
         .filter(|(_, setters)| setters.iter().any(|s| s.name == "missing"))
         .map(|(name, _)| name)
         .collect();
-    assert!(failures.is_empty(), "missing on a data operation: {failures:?}");
+    assert!(
+        failures.is_empty(),
+        "missing on a data operation: {failures:?}"
+    );
 }
 
 #[test]

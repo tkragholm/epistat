@@ -35,7 +35,14 @@ pub(crate) struct Finding {
 
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}: {}", self.file.display(), self.line, self.rule, self.text.trim())
+        write!(
+            f,
+            "{}:{}: {}: {}",
+            self.file.display(),
+            self.line,
+            self.rule,
+            self.text.trim()
+        )
     }
 }
 
@@ -47,7 +54,12 @@ fn formulas_are_latex() {
         return;
     }
     let crates = crate_dirs(&root);
-    assert!(crates.len() >= 20, "found only {} crates under {}", crates.len(), root.display());
+    assert!(
+        crates.len() >= 20,
+        "found only {} crates under {}",
+        crates.len(),
+        root.display()
+    );
     let findings: Vec<Finding> = crates.iter().flat_map(|c| check_crate(c)).collect();
     let shown: Vec<String> = findings.iter().take(200).map(ToString::to_string).collect();
     assert!(
@@ -66,7 +78,9 @@ pub(crate) fn crate_dirs(root: &Path) -> Vec<PathBuf> {
         .map(|e| e.path())
         .filter(|p| {
             p.join("src").is_dir()
-                && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("epistat"))
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("epistat"))
         })
         .collect();
     dirs.sort();
@@ -88,8 +102,11 @@ pub(crate) fn check_crate(dir: &Path) -> Vec<Finding> {
 }
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let mut entries: Vec<PathBuf> =
-        fs::read_dir(dir).expect("a source directory").filter_map(Result::ok).map(|e| e.path()).collect();
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .expect("a source directory")
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .collect();
     entries.sort();
     for path in entries {
         if path.is_dir() {
@@ -174,8 +191,13 @@ fn check_prose(file: &Path, prose: &Block, findings: &mut Vec<Finding>) {
         return;
     }
     let lines: Vec<usize> = prose.iter().map(|(n, _)| *n).collect();
-    let joined: Vec<char> =
-        prose.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n").chars().collect();
+    let joined: Vec<char> = prose
+        .iter()
+        .map(|(_, t)| t.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .chars()
+        .collect();
     let line_at = |pos: usize| lines[joined[..pos].iter().filter(|&&c| c == '\n').count()];
     let table_row = |pos: usize| {
         let row = joined[..pos].iter().filter(|&&c| c == '\n').count();
@@ -238,7 +260,13 @@ fn without_links(text: &str) -> Vec<char> {
         let end = if starts_with(&s, i, "](") {
             s[i..].iter().position(|&c| c == ')').map(|n| i + n)
         } else if starts_with(&s, i, "http://") || starts_with(&s, i, "https://") {
-            Some(s[i..].iter().position(|&c| c.is_whitespace() || c == '>').map_or(s.len(), |n| i + n) - 1)
+            Some(
+                s[i..]
+                    .iter()
+                    .position(|&c| c.is_whitespace() || c == '>')
+                    .map_or(s.len(), |n| i + n)
+                    - 1,
+            )
         } else {
             None
         };
@@ -309,8 +337,8 @@ fn is_math_char(c: char) -> bool {
 }
 
 const GREEK: &[&str] = &[
-    "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "kappa", "lambda", "mu", "nu",
-    "xi", "rho", "sigma", "tau", "phi", "chi", "psi", "omega",
+    "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "kappa", "lambda", "mu",
+    "nu", "xi", "rho", "sigma", "tau", "phi", "chi", "psi", "omega",
 ];
 
 const FUNCTIONS: &[&str] = &[
@@ -320,10 +348,16 @@ const FUNCTIONS: &[&str] = &[
 /// Whether a code span reads as Rust or R code rather than as a formula.
 fn reads_as_code(span: &[char]) -> bool {
     let s: String = span.iter().collect();
-    let words = ["let ", "mut ", "fn ", "Some(", "None", "Ok(", "Err(", "Vec<", "Option<", "f64", "usize"];
-    ["::", "$", "\"", "<-", "|>", ";", "=>", "&", "()"].iter().any(|m| s.contains(m))
+    let words = [
+        "let ", "mut ", "fn ", "Some(", "None", "Ok(", "Err(", "Vec<", "Option<", "f64", "usize",
+    ];
+    ["::", "$", "\"", "<-", "|>", ";", "=>", "&", "()"]
+        .iter()
+        .any(|m| s.contains(m))
         || words.iter().any(|w| s.contains(w))
-        || span.windows(2).any(|w| w[0] == '.' && (w[1].is_ascii_alphabetic() || w[1] == '_'))
+        || span
+            .windows(2)
+            .any(|w| w[0] == '.' && (w[1].is_ascii_alphabetic() || w[1] == '_'))
 }
 
 fn is_word(c: char) -> bool {
@@ -370,7 +404,8 @@ fn formula_rule(s: &[char], context: Context) -> Option<&'static str> {
         if c == '^'
             && i > 0
             && (s[i - 1].is_ascii_alphanumeric() || matches!(s[i - 1], ')' | ']' | '}'))
-            && s.get(i + 1).is_some_and(|&n| n.is_ascii_alphanumeric() || matches!(n, '(' | '{' | '-' | '+'))
+            && s.get(i + 1)
+                .is_some_and(|&n| n.is_ascii_alphanumeric() || matches!(n, '(' | '{' | '-' | '+'))
         {
             return Some("x^2 outside $");
         }
@@ -380,7 +415,12 @@ fn formula_rule(s: &[char], context: Context) -> Option<&'static str> {
         if start {
             for name in GREEK {
                 let end = i + name.len();
-                let lower: String = s.iter().skip(i).take(name.len()).collect::<String>().to_lowercase();
+                let lower: String = s
+                    .iter()
+                    .skip(i)
+                    .take(name.len())
+                    .collect::<String>()
+                    .to_lowercase();
                 let marked = match s.get(end) {
                     Some('^') => true,
                     Some('_') => subscript(s, end + 1),
@@ -420,7 +460,8 @@ fn formula_rule(s: &[char], context: Context) -> Option<&'static str> {
             && (s[i - 1].is_ascii_alphanumeric() || s[i - 1] == ')')
             && matches!(s.get(i + 1), Some('*' | '<' | '>'))
             && s.get(i + 2) == Some(&' ')
-            && s.get(i + 3).is_some_and(|&n| n.is_ascii_alphanumeric() || n == '(')
+            && s.get(i + 3)
+                .is_some_and(|&n| n.is_ascii_alphanumeric() || n == '(')
         {
             return Some("a < b outside $");
         }
@@ -436,14 +477,20 @@ fn subscript(s: &[char], from: usize) -> bool {
         return true;
     }
     let rest = &s[from.min(s.len())..];
-    let n = rest.iter().take_while(|c| c.is_ascii_alphanumeric()).count();
+    let n = rest
+        .iter()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .count();
     let capitals = n >= 2 && rest[..n].iter().all(char::is_ascii_uppercase);
     (1..=3).contains(&n) && !capitals && s.get(from + n).is_none_or(|&c| !is_word(c))
 }
 
 /// One to twelve characters with no space or parenthesis, then `)`.
 fn short_argument(s: &[char], from: usize) -> bool {
-    let n = s[from.min(s.len())..].iter().take_while(|&&c| !matches!(c, '(' | ')') && !c.is_whitespace()).count();
+    let n = s[from.min(s.len())..]
+        .iter()
+        .take_while(|&&c| !matches!(c, '(' | ')') && !c.is_whitespace())
+        .count();
     (1..=12).contains(&n) && s.get(from + n) == Some(&')')
 }
 
@@ -452,13 +499,29 @@ fn equation(s: &[char], from: usize) -> bool {
     let n = s[from..].iter().take_while(|&&c| is_word(c)).count();
     (1..=4).contains(&n)
         && starts_with(s, from + n, " = ")
-        && s.get(from + n + 3).is_some_and(|&c| c.is_alphanumeric() || matches!(c, '(' | '-'))
+        && s.get(from + n + 3)
+            .is_some_and(|&c| c.is_alphanumeric() || matches!(c, '(' | '-'))
 }
 
-fn check_plain(file: &Path, line: usize, text: &str, context: Context, findings: &mut Vec<Finding>) {
-    let s: Vec<char> = if context == Context::Code { text.chars().collect() } else { without_links(text) };
+fn check_plain(
+    file: &Path,
+    line: usize,
+    text: &str,
+    context: Context,
+    findings: &mut Vec<Finding>,
+) {
+    let s: Vec<char> = if context == Context::Code {
+        text.chars().collect()
+    } else {
+        without_links(text)
+    };
     if let Some(rule) = formula_rule(&s, context) {
-        findings.push(Finding { file: file.to_owned(), line, rule, text: text.to_owned() });
+        findings.push(Finding {
+            file: file.to_owned(),
+            line,
+            rule,
+            text: text.to_owned(),
+        });
     }
 }
 
@@ -470,12 +533,14 @@ fn math_hazard(m: &[char], table_row: bool) -> Option<&'static str> {
         let next = m.get(i + 1).copied();
         let rule = match c {
             '*' => Some("* in math (emphasis): \\ast, \\cdot or \\times"),
-            '\\' if next.is_some_and(|n| n.is_ascii_punctuation()) => {
-                Some("backslash before punctuation in math (a Markdown escape): \\thinspace, \\lbrace, \\Vert")
-            }
+            '\\' if next.is_some_and(|n| n.is_ascii_punctuation()) => Some(
+                "backslash before punctuation in math (a Markdown escape): \\thinspace, \\lbrace, \\Vert",
+            ),
             '\'' | '"' => Some("quote in math (made typographic): ^{\\prime}"),
             '~' => Some("~ in math (strikethrough): \\sim"),
-            '<' if next.is_some_and(|n| n.is_ascii_alphabetic() || matches!(n, '/' | '!' | '?')) => {
+            '<' if next
+                .is_some_and(|n| n.is_ascii_alphabetic() || matches!(n, '/' | '!' | '?')) =>
+            {
                 Some("< before a letter in math (an HTML tag): \\lt")
             }
             '_' if i > 0
@@ -493,7 +558,9 @@ fn math_hazard(m: &[char], table_row: bool) -> Option<&'static str> {
                 let line = rest.split('\n').next().unwrap_or("").trim_start();
                 if line.is_empty() && rest.contains('\n') {
                     Some("blank line in math (a new paragraph)")
-                } else if ["- ", "+ ", "> ", "# "].iter().any(|p| line.starts_with(p)) || line == "-" {
+                } else if ["- ", "+ ", "> ", "# "].iter().any(|p| line.starts_with(p))
+                    || line == "-"
+                {
                     Some("math line that Markdown reads as a list, quote or heading")
                 } else {
                     None
@@ -512,6 +579,11 @@ fn math_hazard(m: &[char], table_row: bool) -> Option<&'static str> {
 fn check_math(file: &Path, line: usize, math: &str, table_row: bool, findings: &mut Vec<Finding>) {
     let m: Vec<char> = math.chars().collect();
     if let Some(rule) = math_hazard(&m, table_row) {
-        findings.push(Finding { file: file.to_owned(), line, rule, text: math.to_owned() });
+        findings.push(Finding {
+            file: file.to_owned(),
+            line,
+            rule,
+            text: math.to_owned(),
+        });
     }
 }
