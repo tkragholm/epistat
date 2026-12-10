@@ -13,6 +13,21 @@ pub struct AalenJohansenOptions {
     pub timefix: TimeFix,
 }
 
+/// The curves of [`AalenJohansen::fit_data`] with the tie rule of `opts`,
+/// one group per code of `groups`, as the raw columns that [`variance`] lines
+/// up with. Data without a used row give curves without rows.
+///
+/// # Errors
+///
+/// An input error as for [`AalenJohansen::fit_data`].
+pub fn estimate(
+    data: &SurvData<'_>,
+    groups: Option<&[u32]>,
+    opts: &AalenJohansenOptions,
+) -> Result<Curves> {
+    by_strata(&data.with_groups(groups, "aalen_johansen", "groups")?, opts)
+}
+
 /// What [`variance`] reports besides the standard errors at each time.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AalenJohansenVarianceOptions {
@@ -195,7 +210,6 @@ pub fn cell_incidences(
     let n = bootstrap.replicates;
     let curve_opts = AalenJohansenOptions {
         timefix: opts.timefix,
-        ..AalenJohansenOptions::default()
     };
     (0..cells.len())
         .map(|cell| {

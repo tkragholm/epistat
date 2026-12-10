@@ -46,8 +46,9 @@ use std::collections::HashMap;
 
 use epistat_linalg::Mat;
 use epistat_survival::Level;
-use epistat_survival::SurvData;
-use epistat_survival::rmst::{RmstOptions, RmstRegression, Tau, rmst2_adjusted};
+use epistat_survival::engine::SurvData;
+use epistat_survival::rmst::{RmstHorizon, RmstRegression};
+use epistat_survival::engine::rmst::rmst2_adjusted;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -141,7 +142,7 @@ fn check(
     z_alpha: f64,
 ) {
     let p = want.coef.len();
-    assert_eq!(got.coefficients.len(), p, "{label}: width");
+    assert_eq!(got.estimates().len(), p, "{label}: width");
     let big = want.coef.iter().fold(1.0f64, |m, b| m.max(b.abs()));
     let stop = if log_link { 2.0 * want.stop_error } else { 0.0 };
     let tc = 16.0 * want.cond * (n + p as f64) * EPS * big + stop;
@@ -151,40 +152,40 @@ fn check(
         } else {
             0.0
         };
-    assert_eq!(got.ratio.is_some(), log_link, "{label}: ratio present");
+    assert_eq!(got.ratios().is_some(), log_link, "{label}: ratio present");
     for j in 0..p {
         let l = format!("{label} coefficient {j}");
-        w.see("coef", &l, got.coefficients[j], want.coef[j], tc);
+        w.see("coef", &l, got.estimates()[j], want.coef[j], tc);
         let se_tol = rel_se * want.se[j];
-        w.see("se", &l, got.se[j].unwrap(), want.se[j], se_tol);
+        w.see("se", &l, got.se()[j].unwrap(), want.se[j], se_tol);
         let rel_z = tc / want.coef[j].abs() + rel_se;
         w.see(
             "z",
             &l,
-            got.z[j].unwrap(),
+            got.z()[j].unwrap(),
             want.z[j],
             rel_z * want.z[j].abs() + 4.0 * EPS,
         );
         let p_tol = 0.8 * want.z[j].abs() * rel_z + 8.0 * EPS + EPS;
-        w.see("p", &l, got.p_value[j].unwrap(), want.p[j], p_tol);
+        w.see("p", &l, got.p_value()[j].unwrap(), want.p[j], p_tol);
         let limit_tol = tc + z_alpha * se_tol + 4.0 * EPS * z_alpha * want.se[j] + 4.0 * EPS * big;
         let scale = |v: f64| if log_link { v.exp() } else { 1.0 };
         let (lo, hi) = (want.lower[j], want.upper[j]);
         w.see(
             "lower",
             &l,
-            got.lower[j].unwrap(),
+            got.lower()[j].unwrap(),
             lo,
             limit_tol * if log_link { lo.abs() } else { 1.0 },
         );
         w.see(
             "upper",
             &l,
-            got.upper[j].unwrap(),
+            got.upper()[j].unwrap(),
             hi,
             limit_tol * if log_link { hi.abs() } else { 1.0 },
         );
-        if let (Some(g), Some(r)) = (&got.ratio, &want.ratio) {
+        if let (Some(g), Some(r)) = (&got.ratios(), &want.ratio) {
             w.see("ratio", &l, g[j], r[j], tc * scale(want.coef[j]));
         }
     }
@@ -218,8 +219,8 @@ fn rmst_covariates_agree_with_r() {
                 .flat_map(|i| (0..cols.len()).map(move |j| (i, j)))
                 .map(|(i, j)| x[(i, j)].abs())
                 .fold(1.0f64, f64::max);
-            let mut opts = RmstOptions::new(fit.tau_given.map_or(Tau::Largest, Tau::Fixed));
-            opts.level = Level::confidence(1.0 - fit.alpha).unwrap();
+            let opts = crate::common::rmst().horizon(fit.tau_given.map_or(RmstHorizon::Largest, RmstHorizon::from))
+                .level(Level::confidence(1.0 - fit.alpha).unwrap());
             let label = format!(
                 "{} {:?} tau {:?} alpha {}",
                 case.name, fit.covs, fit.tau_given, fit.alpha
@@ -227,17 +228,17 @@ fn rmst_covariates_agree_with_r() {
             let got = rmst2_adjusted(&data, &arm, Some(x.as_ref()), &opts)
                 .unwrap_or_else(|e| panic!("{label}: {e}"));
             assert_eq!(
-                got.difference.tau.to_bits(),
+                got.difference().tau().to_bits(),
                 fit.tau.to_bits(),
                 "{label}: tau"
             );
-            let z_alpha = epistat_stats::dist::normal::quantile(opts.level.upper_probability());
+            let z_alpha = epistat_stats::dist::normal::quantile(opts.get_level().upper_probability());
             // The arm is the stratum, with `xmax` at least 1 for it.
             let (nf, xm) = (n as f64, xmax);
             check(
                 &mut worst,
                 &format!("{label} difference"),
-                &got.difference,
+                &got.difference(),
                 &fit.difference,
                 false,
                 nf,
@@ -247,7 +248,7 @@ fn rmst_covariates_agree_with_r() {
             check(
                 &mut worst,
                 &format!("{label} ratio"),
-                &got.ratio,
+                &got.ratio(),
                 &fit.ratio,
                 true,
                 nf,
@@ -257,7 +258,7 @@ fn rmst_covariates_agree_with_r() {
             check(
                 &mut worst,
                 &format!("{label} loss ratio"),
-                &got.loss_ratio,
+                &got.loss_ratio(),
                 &fit.loss_ratio,
                 true,
                 nf,
@@ -275,20 +276,21 @@ fn rmst_covariates_agree_with_r() {
 
 #[test]
 fn rmst_regression_refuses_what_rmst2_does_not_take() {
-    use epistat_survival::rmst::{RmstEffect, rmst2_regression};
+    use epistat_survival::rmst::{RmstEffect};
+use epistat_survival::engine::rmst::{rmst2_regression};
     let time = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
     let status = [1, 0, 1, 1, 0, 1, 1, 1];
     let arm = [0u32, 0, 0, 0, 1, 1, 1, 1];
-    let opts = RmstOptions::new(Tau::Fixed(4.0));
+    let opts = crate::common::rmst().horizon(RmstHorizon::from(4.0));
     let weight = [1.0; 8];
     let start = [0.0; 8];
     let data = SurvData::builder(&time, &status)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     assert!(rmst2_regression(&data, &arm, None, RmstEffect::Difference, &opts).is_err());
     let data = SurvData::builder(&time, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     assert!(rmst2_regression(&data, &arm, None, RmstEffect::Difference, &opts).is_err());

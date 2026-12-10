@@ -9,6 +9,8 @@
 
 #[path = "../absrisk_naive/mod.rs"]
 mod absrisk_naive;
+#[path = "../engine/mod.rs"]
+mod common;
 #[path = "../golden_values/mod.rs"]
 mod golden_values;
 #[path = "../influence_bound/mod.rs"]

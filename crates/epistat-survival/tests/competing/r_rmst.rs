@@ -48,8 +48,8 @@
 use std::collections::HashMap;
 
 use epistat_survival::Level;
-use epistat_survival::SurvData;
-use epistat_survival::rmst::{GroupRmst, RmstContrast, RmstOptions, Tau};
+use epistat_survival::engine::SurvData;
+use epistat_survival::rmst::{GroupRmst, RmstHorizon};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -140,34 +140,34 @@ fn check_arm(w: &mut Worst, label: &str, got: &GroupRmst, r: &Arm, tau: f64, n: 
     let mean_tol = rel_mean * r.rmst.abs() + 2.0 * EPS * tau;
     let se_tol = 10.0 * (n + 2.0) * EPS * r.se + EPS;
     let limit_tol = mean_tol + z * se_tol + z * r.se * 4.0 * EPS + 3.0 * EPS * tau;
-    w.see("rmst", label, got.rmst, r.rmst, mean_tol);
-    w.see("rmst se", label, got.se.unwrap(), r.se, se_tol);
+    w.see("rmst", label, got.rmst(), r.rmst, mean_tol);
+    w.see("rmst se", label, got.se().unwrap(), r.se, se_tol);
     w.see(
         "rmst lower",
         label,
-        got.rmst_lower.unwrap(),
+        got.rmst_lower().unwrap(),
         r.rmst_lower,
         limit_tol,
     );
     w.see(
         "rmst upper",
         label,
-        got.rmst_upper.unwrap(),
+        got.rmst_upper().unwrap(),
         r.rmst_upper,
         limit_tol,
     );
-    w.see("rmtl", label, got.rmtl, r.rmtl, mean_tol);
+    w.see("rmtl", label, got.rmtl(), r.rmtl, mean_tol);
     w.see(
         "rmtl lower",
         label,
-        got.rmtl_lower.unwrap(),
+        got.rmtl_lower().unwrap(),
         r.rmtl_lower,
         limit_tol,
     );
     w.see(
         "rmtl upper",
         label,
-        got.rmtl_upper.unwrap(),
+        got.rmtl_upper().unwrap(),
         r.rmtl_upper,
         limit_tol,
     );
@@ -197,10 +197,10 @@ fn rmst2_agrees_with_survrm2() {
         let data = SurvData::builder(stop, &status).build().unwrap();
         for (i, fit) in case.fits.iter().enumerate() {
             let label = format!("{} fit {i} (tau {:?})", case.name, fit.tau_given);
-            let tau = fit.tau_given.map_or(Tau::Largest, Tau::Fixed);
-            let mut opts = RmstOptions::new(tau);
-            opts.level = Level::confidence(1.0 - fit.alpha).unwrap();
-            let got = epistat_survival::rmst::estimate(&data, &arm, &opts);
+            let tau = fit.tau_given.map_or(RmstHorizon::Largest, RmstHorizon::from);
+            let opts = crate::common::rmst().horizon(tau)
+                .level(Level::confidence(1.0 - fit.alpha).unwrap());
+            let got = opts.fit_data(&data, &arm);
             if fit.error {
                 assert!(got.is_err(), "{label}: R refuses the horizon");
                 refused += 1;
@@ -209,14 +209,14 @@ fn rmst2_agrees_with_survrm2() {
             let got = got.unwrap_or_else(|e| panic!("{label}: {e}"));
             compared += 1;
             let r_tau = fit.tau.unwrap();
-            assert_eq!(got.tau.to_bits(), r_tau.to_bits(), "{label}: tau");
+            assert_eq!(got.tau().to_bits(), r_tau.to_bits(), "{label}: tau");
             let (r0, r1) = (fit.arm0.as_ref().unwrap(), fit.arm1.as_ref().unwrap());
             let z = epistat_stats::dist::normal::quantile(1.0 - fit.alpha / 2.0);
             let (n0, n1) = (n_arm(0), n_arm(1));
             check_arm(
                 &mut worst,
                 &format!("{label} arm 0"),
-                &got.group0,
+                &got.group0(),
                 r0,
                 r_tau,
                 n0,
@@ -225,14 +225,14 @@ fn rmst2_agrees_with_survrm2() {
             check_arm(
                 &mut worst,
                 &format!("{label} arm 1"),
-                &got.group1,
+                &got.group1(),
                 r1,
                 r_tau,
                 n1,
                 z,
             );
-            assert_eq!(got.group0.group, 0);
-            assert_eq!(got.group1.group, 1);
+            assert_eq!(got.group0().group(), "0");
+            assert_eq!(got.group1().group(), "1");
 
             let n = n0.max(n1);
             let rel_mean = 8.0 * (n + 2.0) * EPS;
@@ -248,7 +248,7 @@ fn rmst2_agrees_with_survrm2() {
             check_contrast(
                 &mut worst,
                 &format!("{label} difference"),
-                &got.difference,
+                &crate::common::parts(Some(&got.contrast().difference)),
                 rd,
                 diff_se,
                 [diff_tol, diff_se_tol, limit_tol, limit_tol],
@@ -258,14 +258,14 @@ fn rmst2_agrees_with_survrm2() {
             for (name, got_row, want, a, b) in [
                 (
                     "ratio",
-                    &got.ratio,
+                    &crate::common::parts(got.contrast().ratio.as_ref()),
                     fit.ratio.as_ref().unwrap(),
                     (r1.rmst, mean_tol(r1)),
                     (r0.rmst, mean_tol(r0)),
                 ),
                 (
                     "loss ratio",
-                    &got.loss_ratio,
+                    &crate::common::parts(got.loss_ratio()),
                     fit.loss_ratio.as_ref().unwrap(),
                     (r1.rmtl, mean_tol(r1)),
                     (r0.rmtl, mean_tol(r0)),
@@ -313,7 +313,7 @@ fn rmst2_agrees_with_survrm2() {
 fn check_contrast(
     w: &mut Worst,
     label: &str,
-    got: &RmstContrast,
+    got: &crate::common::ContrastParts,
     want: &Row,
     want_se: f64,
     tolerances: [f64; 4],

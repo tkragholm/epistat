@@ -13,14 +13,14 @@
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::markov::{MarkovOptions, test};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::markov::{MarkovOptions, test};
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]
 fn markov_test_does_not_depend_on_the_number_of_threads() {
-    let mut rng = Stream::seeded(41);
+    let mut rng = Stream::seeded(Seed(41));
     let (mut start, mut stop, mut status, mut istate, mut person) =
         (vec![], vec![], vec![], vec![], vec![]);
     for id in 0..350_u32 {
@@ -51,7 +51,7 @@ fn markov_test_does_not_depend_on_the_number_of_threads() {
         }
     }
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .n_codes(3)
         .id(&person)
         .istate(&istate)
@@ -67,15 +67,15 @@ fn markov_test_does_not_depend_on_the_number_of_threads() {
     };
     assert_same_on_pools(&POOLS, || {
         let t = test(&data, &[1, 2], 2, &grid, seeds, &opts).unwrap();
-        assert!(t.p_value.iter().all(Option::is_some));
-        assert!(t.variance.iter().any(|&v| v > 0.0));
-        let mut out = t.trace.clone();
-        for column in [&t.variance, &t.n_occupied, &t.n_events_after] {
+        assert!(t.p_value().iter().all(Option::is_some));
+        assert!(t.variance().iter().any(|&v| v > 0.0));
+        let mut out = t.trace().to_vec();
+        for column in [&t.variance(), &t.n_occupied(), &t.n_events_after()] {
             out.extend(column.iter().copied());
         }
-        out.extend(t.statistic.iter().copied().map(absent));
-        out.extend(t.p_value.iter().copied().map(absent));
-        out.extend([t.n_rows as f64, t.n_used as f64]);
-        out
+        out.extend(t.statistic().iter().copied().map(absent));
+        out.extend(t.p_value().iter().copied().map(absent));
+        out.extend([t.n_rows() as f64, t.n_used() as f64]);
+        out.to_vec()
     });
 }

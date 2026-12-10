@@ -47,17 +47,19 @@
     reason = "status codes are small positive integers"
 )]
 
+use epistat_survival::absrisk::EventFree;
+use epistat_core::StandardErrors;
 use crate::absrisk_naive;
 
 use absrisk_naive::{NCase, NModel, model_pieces, naive_se};
 use epistat_linalg::{Mat, Side};
 use epistat_stats::dist::normal;
 use epistat_survival::Level;
-use epistat_survival::absrisk::{
-    CauseSpecificCox, CscOptions, InfluenceForm, NewRows, RiskLimits, RiskOptions, SurvType,
-};
-use epistat_survival::cox::{CoxOptions, Ties};
-use epistat_survival::{SurvBuf, SurvData};
+use epistat_survival::absrisk::{CauseSpecificCox, InfluenceForm, NewRows, RiskLimits, SurvType};
+use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
+use epistat_survival::Cox;
+use epistat_survival::CoxTies;
+use epistat_survival::engine::{SurvBuf, SurvData};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -153,7 +155,7 @@ fn limit(kind: RiskLimits, f: f64, se: f64, z: f64) -> (f64, f64) {
             let t = q(-f * f.ln());
             (f.powf((z * t).exp()), f.powf((-z * t).exp()))
         }
-        RiskLimits::CLogLog => {
+        RiskLimits::Cloglog => {
             let t = q(-(1.0 - f) * (1.0 - f).ln());
             (
                 1.0 - (1.0 - f).powf((-z * t).exp()),
@@ -215,13 +217,13 @@ fn absolute_risk_matches_r() {
         let n_codes = *case.status.iter().max().unwrap();
         let mut builder = SurvData::builder(&case.time, &case.status).n_codes(n_codes as u32);
         if let Some(stratum) = &case.stratum {
-            builder = builder.stratum(stratum);
+            builder = builder.strata(stratum);
         }
         let data = builder.build().unwrap();
         let ties = if case.ties == "efron" {
-            Ties::Efron
+            CoxTies::Efron
         } else {
-            Ties::Breslow
+            CoxTies::Breslow
         };
         // R's models are listed with the cause first. For the hazard type
         // ours are in the order of the codes.
@@ -322,7 +324,7 @@ fn absolute_risk_matches_r() {
         let stratum_dense: Vec<usize> = case.stratum.as_ref().map_or_else(
             || vec![0; n],
             |s| {
-                let mut levels = s.clone();
+                let mut levels = s.to_vec();
                 levels.sort_unstable();
                 levels.dedup();
                 s.iter().map(|c| levels.binary_search(c).unwrap()).collect()
@@ -342,7 +344,7 @@ fn absolute_risk_matches_r() {
             let any: Vec<i32> = case.status.iter().map(|&s| i32::from(s != 0)).collect();
             let mut b = SurvBuf::builder(case.time.clone(), any);
             if let Some(s) = &case.stratum {
-                b = b.stratum(s.clone());
+                b = b.strata(s.clone());
             }
             b.build().unwrap()
         });
@@ -362,7 +364,7 @@ fn absolute_risk_matches_r() {
                 &grid,
                 n_strata,
             );
-            let code = model_options[m].cause;
+            let code = model_options[m].get_cause().copied();
             n_models.push(NModel {
                 p: designs[m].ncols(),
                 x: (0..n)
@@ -377,7 +379,7 @@ fn absolute_risk_matches_r() {
                     .iter()
                     .map(|&s| code.map_or(s != 0, |c| s == c as i32))
                     .collect(),
-                beta: fit.coefficients().iter().map(|c| c.unwrap()).collect(),
+                beta: fit.estimates().iter().map(|c| c.unwrap()).collect(),
                 v: v_matrix,
                 lam,
                 if_beta,
@@ -412,8 +414,8 @@ fn absolute_risk_matches_r() {
 
         for res in &case.results {
             let ropts = RiskOptions {
-                product_limit: res.product_limit,
-                se: true,
+                product_limit: if res.product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
+                se: StandardErrors::Compute,
                 // riskRegression's first-order form, which the reference has.
                 influence: InfluenceForm::Exponential,
                 limits: RiskLimits::LogLog,
@@ -435,7 +437,7 @@ fn absolute_risk_matches_r() {
                 )
                 .unwrap();
             assert_eq!(
-                exact.risk, got.risk,
+                exact.risk(), got.risk(),
                 "{name}: the form does not move the risk"
             );
             let plain = model
@@ -443,11 +445,11 @@ fn absolute_risk_matches_r() {
                     &new,
                     &case.times,
                     case.cause,
-                    &RiskOptions { se: false, ..ropts },
+                    &RiskOptions { se: StandardErrors::None, ..ropts },
                 )
                 .unwrap();
-            assert_eq!(plain.risk, got.risk, "{name}: se does not move the risk");
-            assert!(plain.se.is_none() && plain.lower.is_none());
+            assert_eq!(plain.risk(), got.risk(), "{name}: se does not move the risk");
+            assert!(plain.se().is_none() && plain.lower().is_none());
             let n_times = case.times.len();
             let z = normal::quantile(0.975);
             naive_case.product_limit = res.product_limit;
@@ -459,7 +461,7 @@ fn absolute_risk_matches_r() {
                         .fold(f64::NEG_INFINITY, f64::max)
                 })
                 .collect();
-            for r in 0..got.n_rows {
+            for r in 0..got.n_rows() {
                 let s = case.new_stratum.as_ref().map_or(0, |ns| {
                     let mut levels = case.stratum.clone().unwrap();
                     levels.sort_unstable();
@@ -504,7 +506,7 @@ fn absolute_risk_matches_r() {
                     let expect_se = res.se[r][t_idx];
                     let beyond = t > last[s];
                     // The values at the time.
-                    match (got.risk[at], expect_risk) {
+                    match (got.risk()[at], expect_risk) {
                         (Some(g), Some(e)) => {
                             let bound = b_row[r] * e.abs().max(f64::MIN_POSITIVE);
                             let dev = ratio((g - e).abs(), bound);
@@ -514,7 +516,7 @@ fn absolute_risk_matches_r() {
                         (None, None) => assert!(beyond, "{name}: undefined without cause"),
                         other => panic!("{name} risk [{r},{t_idx}]: {other:?}"),
                     }
-                    let sum = got.se.as_ref().unwrap()[at];
+                    let sum = got.se().as_ref().unwrap()[at];
                     let mut cond = 1.0;
                     if counts[t_idx] > 0 && !beyond {
                         let (se_naive, se_abs) = *naive_iter.next().unwrap();
@@ -533,7 +535,7 @@ fn absolute_risk_matches_r() {
                         cond = (se_abs / se_naive).max(1.0);
                         // The exact form against its own direct evaluation.
                         let (se_x, se_x_abs) = *naive_exact_iter.next().unwrap();
-                        let gx = exact.se.as_ref().unwrap()[at].unwrap();
+                        let gx = exact.se().as_ref().unwrap()[at].unwrap();
                         let fast_bound_x = b_row[r]
                             * (p_max * kappa).max(1.0)
                             * (se_x_abs / se_x).max(1.0)
@@ -575,7 +577,7 @@ fn absolute_risk_matches_r() {
                                 (RiskLimits::Plain, &res.lower_none, &res.upper_none, "none"),
                                 (RiskLimits::Log, &res.lower_log, &res.upper_log, "log"),
                                 (
-                                    RiskLimits::CLogLog,
+                                    RiskLimits::Cloglog,
                                     &res.lower_cloglog,
                                     &res.upper_cloglog,
                                     "cloglog",
@@ -595,8 +597,8 @@ fn absolute_risk_matches_r() {
                                     .unwrap();
                                 let (bl, bu) = limit_bound(kind, f, e, z, b_row[r], b_se);
                                 for (got_l, want_l, b, side) in [
-                                    (lim.lower.as_ref().unwrap()[at], lo[r][t_idx], bl, "lower"),
-                                    (lim.upper.as_ref().unwrap()[at], up[r][t_idx], bu, "upper"),
+                                    (lim.lower().as_ref().unwrap()[at], lo[r][t_idx], bl, "lower"),
+                                    (lim.upper().as_ref().unwrap()[at], up[r][t_idx], bu, "upper"),
                                 ] {
                                     match (got_l, want_l) {
                                         (Some(g), Some(w)) => {
@@ -632,7 +634,7 @@ fn absolute_risk_matches_r() {
             let nose = &res.absrisk_nose;
             for (r, row) in nose.iter().enumerate() {
                 for (t_idx, &expected) in row.iter().enumerate() {
-                    match (plain.risk[r * n_times + t_idx], expected) {
+                    match (plain.risk()[r * n_times + t_idx], expected) {
                         (Some(g), Some(e)) => {
                             let dev =
                                 ratio((g - e).abs(), b_row[r] * e.abs().max(f64::MIN_POSITIVE));
@@ -660,25 +662,15 @@ fn absolute_risk_matches_r() {
 
 /// The options of the models, as the library builds them, for the direct
 /// evaluation. The event code is `None` for the model of any event.
-fn opts_for(opts: &CscOptions, n_codes: u32, hazard_type: bool, cause: u32) -> Vec<CoxOptions> {
-    let base = CoxOptions {
-        ties: opts.ties,
-        timefix: opts.timefix,
-        ..CoxOptions::default()
-    };
+fn opts_for(opts: &CscOptions, n_codes: u32, hazard_type: bool, cause: u32) -> Vec<Cox> {
+    let base = crate::common::cox().ties(opts.ties).timefix(opts.timefix);
     if hazard_type {
         (1..=n_codes)
-            .map(|code| CoxOptions {
-                cause: Some(code),
-                ..base.clone()
-            })
+            .map(|code| base.clone().cause(code))
             .collect()
     } else {
         vec![
-            CoxOptions {
-                cause: Some(cause),
-                ..base.clone()
-            },
+            base.clone().cause(cause),
             base,
         ]
     }

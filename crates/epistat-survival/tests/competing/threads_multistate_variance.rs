@@ -13,9 +13,11 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_core::Horizon;
+use epistat_survival::Seed;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::multistate::{MultistateOptions, OccupationVarianceOptions, variance};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::multistate::{MultistateOptions, OccupationVarianceOptions, variance};
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -30,7 +32,7 @@ struct Process {
 }
 
 fn process(people: usize, seed: u64) -> Process {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut p = Process {
         start: Vec::new(),
         stop: Vec::new(),
@@ -79,18 +81,18 @@ fn process(people: usize, seed: u64) -> Process {
 
 fn data(p: &Process) -> SurvData<'_> {
     SurvData::builder(&p.stop, &p.status)
-        .start(&p.start)
+        .entry(&p.start)
         .n_codes(3)
         .id(&p.person)
         .istate(&p.istate)
         .cluster(&p.cluster)
-        .case_weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
         .build()
         .unwrap()
 }
 
 fn event_times(p: &Process) -> Vec<f64> {
-    let mut times = p.stop.clone();
+    let mut times = p.stop.to_vec();
     times.sort_by(f64::total_cmp);
     times.dedup();
     times
@@ -108,21 +110,21 @@ fn variance_does_not_depend_on_the_number_of_threads() {
         ..MultistateOptions::default()
     };
     let mut v = OccupationVarianceOptions::new(0.0);
-    v.horizons = vec![0.5, 3.0, 20.0];
+    v.horizons = [0.5, 3.0, 20.0].map(Horizon::from).to_vec();
     v.influence_times = vec![0.0, 1.5, 6.0, 30.0];
     assert_same_on_pools(&POOLS, || {
         let got = variance(&data, &times, &opts, &v).unwrap();
-        assert_eq!(got.n_clusters, 700);
-        assert!(got.se.iter().any(|&x| x > 0.0));
-        let mut out = got.probabilities.clone();
-        out.extend(&got.se);
-        out.extend(&got.cumhaz);
-        out.extend(&got.se_cumhaz);
-        out.extend(&got.se_time);
-        out.extend(&got.se_initial);
-        out.extend(&got.se_rmean);
-        let inf = got.influence.as_ref().unwrap();
+        assert_eq!(got.n_clusters(), 700);
+        assert!(got.se().iter().any(|&x| x > 0.0));
+        let mut out = got.probabilities().to_vec();
+        out.extend(got.se());
+        out.extend(got.cumhaz());
+        out.extend(got.se_cumhaz());
+        out.extend(got.se_time());
+        out.extend(got.se_initial());
+        out.extend(got.se_rmean());
+        let inf = got.influence().unwrap();
         out.extend((0..inf.n_columns()).flat_map(|j| inf.column(j).to_vec()));
-        out
+        out.to_vec()
     });
 }

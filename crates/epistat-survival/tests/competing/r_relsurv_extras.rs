@@ -24,12 +24,10 @@
 )]
 
 use epistat_survival::Level;
-use epistat_survival::SurvData;
+use epistat_survival::engine::SurvData;
 use epistat_survival::ratetable::{LongDim, RateDim, RateTable};
-use epistat_survival::relsurv::{
-    ExpectedHazard, ExpectedMethod, ICSS, NetMethod, NetOptions, NetTransform, crude_mortality,
-    expected_survival, net_survival, net_survival_test, standardise_net,
-};
+use epistat_survival::relsurv::{ExpectedHazard, ICSS, NetMethod, NetTransform};
+use epistat_survival::engine::relsurv::{ExpectedMethod, NetOptions, crude_mortality, expected_survival, net_survival, net_survival_test, standardise_net};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -211,7 +209,7 @@ fn a_long_table_is_the_table_of_the_script() {
             }
         }
     }
-    let long = RateTable::from_long(
+    let long = RateTable::from_long_columns(
         &[
             LongDim::Time {
                 start: &age,
@@ -238,7 +236,7 @@ fn expected_survival_against_survexp() {
     let c = &r.cohort_a;
     let cols = columns(c);
     let data = SurvData::builder(&c.time, &cols.status)
-        .stratum(&cols.grp)
+        .strata(&cols.grp)
         .build()
         .unwrap();
     let expected =
@@ -249,7 +247,7 @@ fn expected_survival_against_survexp() {
     let ederer = expected_survival(&data, &expected, asked, ExpectedMethod::EdererI).unwrap();
     for (got, want) in ederer.iter().zip(&r.survexp.ederer) {
         for k in 0..asked.len() {
-            worst.rel("Ederer I", got.survival[k].unwrap(), want[k], 1e-12);
+            worst.rel("Ederer I", got.survival()[k].unwrap(), want[k], 1e-12);
         }
     }
     for (method, refs, name) in [
@@ -269,8 +267,8 @@ fn expected_survival_against_survexp() {
         let curves = expected_survival(&data, &expected, asked, method).unwrap();
         for (got, want) in curves.iter().zip(refs) {
             for k in 0..asked.len() {
-                assert_eq!(got.n[k] as f64, want.n[k], "{name} n at {}", asked[k]);
-                match got.survival[k] {
+                assert_eq!(got.n()[k] as f64, want.n[k], "{name} n at {}", asked[k]);
+                match got.survival()[k] {
                     Some(s) => worst.rel(name, s, want.surv[k], 1e-12),
                     None => assert_eq!(want.n[k], 0.0, "{name} at {}", asked[k]),
                 }
@@ -287,7 +285,7 @@ fn relative_survival_of_ederer_one_and_hakulinen() {
     let c = &r.cohort_a;
     let cols = columns(c);
     let data = SurvData::builder(&c.time, &cols.status)
-        .stratum(&cols.grp)
+        .strata(&cols.grp)
         .build()
         .unwrap();
     let expected =
@@ -304,12 +302,12 @@ fn relative_survival_of_ederer_one_and_hakulinen() {
     )
     .unwrap();
     for (got, want) in e1.iter().zip(&r.ederer1) {
-        assert_eq!(got.times, want.time);
-        for k in 0..got.times.len() {
-            worst.rel("Ederer I", got.survival[k], want.surv[k], 1e-12);
+        assert_eq!(got.times(), want.time);
+        for k in 0..got.times().len() {
+            worst.rel("Ederer I", got.survival()[k], want.surv[k], 1e-12);
             worst.rel(
                 "Ederer I std.err",
-                got.variance[k].sqrt(),
+                got.variance()[k].sqrt(),
                 want.std_err[k],
                 1e-12,
             );
@@ -326,16 +324,16 @@ fn relative_survival_of_ederer_one_and_hakulinen() {
     .unwrap();
     let mut rule = Worst::default();
     for ((got, exact), rs) in hak.iter().zip(&r.hakulinen_exact).zip(&r.hakulinen) {
-        assert_eq!(got.times, exact.time);
-        for k in 0..got.times.len() {
-            worst.rel("Hakulinen", got.survival[k], exact.surv[k], 1e-12);
+        assert_eq!(got.times(), exact.time);
+        for k in 0..got.times().len() {
+            worst.rel("Hakulinen", got.survival()[k], exact.surv[k], 1e-12);
             // relsurv reports at its own steps too; its value at an exit time
             // differs from the exact one by at most the bound in Lambda, so
             // by that share of the survival.
-            let j = rs.time.iter().position(|&x| x == got.times[k]).unwrap();
+            let j = rs.time.iter().position(|&x| x == got.times()[k]).unwrap();
             rule.rel(
                 "rs.surv Hakulinen",
-                got.survival[k],
+                got.survival()[k],
                 rs.surv[j],
                 exact.bound,
             );
@@ -352,7 +350,7 @@ fn age_standardised_net_survival() {
     let c = &r.cohort_a;
     let cols = columns(c);
     let data = SurvData::builder(&c.time, &cols.status)
-        .stratum(&cols.agegr)
+        .strata(&cols.agegr)
         .build()
         .unwrap();
     let expected =
@@ -379,10 +377,10 @@ fn age_standardised_net_survival() {
     for (k, want) in r.standardised.values.iter().enumerate() {
         // Ederer II agrees with rs.surv at precision 0.5 to about 1e-11
         // (r_relsurv.rs), and the weighted sum keeps that.
-        worst.rel("survival", s.survival[k].unwrap(), want[0], 1e-11);
-        worst.rel("se", s.se[k].unwrap(), want[1], 1e-10);
-        worst.rel("lower", s.lower[k].unwrap(), want[2], 1e-10);
-        worst.rel("upper", s.upper[k].unwrap(), want[3], 1e-10);
+        worst.rel("survival", s.survival()[k].unwrap(), want[0], 1e-11);
+        worst.rel("se", s.se()[k].unwrap(), want[1], 1e-10);
+        worst.rel("lower", s.lower()[k].unwrap(), want[2], 1e-10);
+        worst.rel("upper", s.upper()[k].unwrap(), want[3], 1e-10);
     }
     worst.report("standardised net survival");
     // Beyond the follow-up of a group the curve is undefined.
@@ -394,7 +392,7 @@ fn age_standardised_net_survival() {
         NetTransform::LogLog,
     )
     .unwrap();
-    assert_eq!(late.survival, vec![None]);
+    assert_eq!(late.survival(), vec![None]);
 }
 
 #[test]
@@ -409,46 +407,46 @@ fn crude_probabilities_against_cmp_rel() {
     // against cmp.rel, which leaves them out.
     for (entry, refs) in [(&c.start, &r.crude), (&zero, &r.crude_relsurv)] {
         let data = SurvData::builder(&c.time, &cols.status)
-            .start(entry)
-            .stratum(&cols.grp)
+            .entry(entry)
+            .strata(&cols.grp)
             .build()
             .unwrap();
         let expected =
             ExpectedHazard::from_table(&t, &data, &[&c.age0, &c.date0], &[&cols.sex]).unwrap();
         let crude = crude_mortality(&data, &expected, Level::default()).unwrap();
         for (got, want) in crude.iter().zip(refs) {
-            assert_eq!(got.times, want.time);
-            for k in 0..got.times.len() {
+            assert_eq!(got.times(), want.time);
+            for k in 0..got.times().len() {
                 // The probabilities start at 0 and grow, so their error is
                 // relative to the total probability of death, at most 1.
-                let scale = got.disease[k] + got.other[k];
+                let scale = got.disease()[k] + got.other()[k];
                 worst.abs(
                     "disease",
-                    got.disease[k],
+                    got.disease()[k],
                     want.disease[k],
                     1e-11 * scale.max(1e-300),
                 );
                 worst.abs(
                     "other",
-                    got.other[k],
+                    got.other()[k],
                     want.other[k],
                     1e-11 * scale.max(1e-300),
                 );
                 worst.rel(
                     "disease variance",
-                    got.disease_variance[k],
+                    got.disease_variance()[k],
                     want.disease_var[k],
                     1e-10,
                 );
                 if want.other_var[k] > 0.0 {
                     worst.rel(
                         "other variance",
-                        got.other_variance[k],
+                        got.other_variance()[k],
                         want.other_var[k],
                         1e-10,
                     );
                 }
-                let sum = got.disease[k] + got.other[k] + got.survival[k];
+                let sum = got.disease()[k] + got.other()[k] + got.survival()[k];
                 worst.abs("1 - S", sum, 1.0, 1e-13);
             }
         }
@@ -502,41 +500,41 @@ fn test_of_equal_net_survival_against_rs_diff() {
         ),
     ] {
         let cols = columns(c);
-        let mut builder = SurvData::builder(&c.time, &cols.status).start(entry);
+        let mut builder = SurvData::builder(&c.time, &cols.status).entry(entry);
         if stratified {
-            builder = builder.stratum(&cols.sex);
+            builder = builder.strata(&cols.sex);
         }
         let data = builder.build().unwrap();
         let expected =
             ExpectedHazard::from_table(&t, &data, &[&c.age0, &c.date0], &[&cols.sex]).unwrap();
         let got = net_survival_test(&data, &cols.grp, &expected, Some(1.0)).unwrap();
-        assert_eq!(got.df, want.df, "{name}");
+        assert_eq!(got.test().df(), Some(want.df as f64), "{name}");
         worst.rel(
             &format!("{name} statistic"),
-            got.statistic,
+            got.test().statistic().unwrap(),
             want.statistic,
             1e-10,
         );
-        let r = got.df;
+        let r = want.df;
         for a in 0..r {
-            worst.rel(&format!("{name} z"), got.z[a], want.z[a], 1e-10);
+            worst.rel(&format!("{name} z"), got.z()[a], want.z[a], 1e-10);
             for b in 0..r {
                 let diag =
-                    (got.covariance.get(a, a).unwrap() * got.covariance.get(b, b).unwrap()).sqrt();
+                    (got.covariance().get(a, a).unwrap() * got.covariance().get(b, b).unwrap()).sqrt();
                 worst.abs(
                     &format!("{name} covariance"),
-                    got.covariance.get(a, b).unwrap(),
+                    got.covariance().get(a, b).unwrap(),
                     want.covariance[a * r + b],
                     1e-11 * diag,
                 );
             }
         }
-        let total: f64 = got.z.iter().sum();
+        let total: f64 = got.z().iter().sum();
         worst.abs(
             &format!("{name} z sums to 0"),
             total,
             0.0,
-            1e-10 * got.z[0].abs(),
+            1e-10 * got.z()[0].abs(),
         );
     }
     worst.report("net survival test");

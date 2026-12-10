@@ -40,14 +40,17 @@
     reason = "a weight of 0 must be exactly 0, and two copies of one reference value are equal"
 )]
 
+use epistat_core::StandardErrors;
+use epistat_survival::metrics::brier::CensoringTies;
 use std::collections::BTreeMap;
 
 use epistat_linalg::Mat;
-use epistat_survival::cox::predict::{CoxSurvfitOptions, FittedModel, NewData, survfit};
-use epistat_survival::cox::{CoxOptions, fit};
-use epistat_survival::metrics::brier::{self, BrierOptions};
-use epistat_survival::metrics::rttright::{self, RttrightOptions};
-use epistat_survival::{SurvData, timefix::TimeFix};
+use epistat_survival::engine::cox::{CoxSurvfitOptions, FittedModel, NewData, survfit};
+use crate::common::fit;
+use epistat_survival::engine::metrics::brier::BrierOptions;
+use epistat_survival::engine::metrics::rttright::RttrightOptions;
+use epistat_survival::engine::SurvData;
+use epistat_survival::timefix::TimeFix;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -166,10 +169,10 @@ fn rttright_against_survival() {
         let mut builder = SurvData::builder(&d.time, status).n_codes(n_codes);
         if let Some(name) = &case.weights {
             assert_eq!(name, "w");
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.w).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&d.w).unwrap());
         }
         if case.rhs.contains("strata") {
-            builder = builder.stratum(&d.sex);
+            builder = builder.strata(&d.sex);
         }
         let data = builder.build().unwrap();
         let opts = RttrightOptions {
@@ -177,18 +180,18 @@ fn rttright_against_survival() {
             renorm: case.renorm.unwrap_or(true),
             ..Default::default()
         };
-        let got = rttright::estimate(&data, case.times.as_deref(), &opts).unwrap();
+        let got = epistat_survival::engine::metrics::rttright::estimate(&data, case.times.as_deref(), &opts).unwrap();
         let want: Vec<Vec<f64>> = match &case.w {
             Weights::Vector(v) => v.iter().map(|&x| vec![x]).collect(),
             Weights::Matrix(m) => m.clone(),
         };
-        assert_eq!(got.weights.n_rows(), n, "{}", case.name);
-        assert_eq!(got.weights.n_columns(), want[0].len(), "{}", case.name);
+        assert_eq!(got.weights().n_rows(), n, "{}", case.name);
+        assert_eq!(got.weights().n_columns(), want[0].len(), "{}", case.name);
         let bound = 2.0 * (3.0 * n as f64 + 4.0) * eps;
         let mut worst_here = 0.0f64;
         for (i, row) in want.iter().enumerate() {
             for (j, &w) in row.iter().enumerate() {
-                let g = got.weights.get(i, j).unwrap();
+                let g = got.weights().get(i, j).unwrap();
                 if w == 0.0 {
                     assert!(g == 0.0, "{}: weight ({i},{j}) is {g}, R has 0", case.name);
                 } else {
@@ -206,8 +209,8 @@ fn rttright_against_survival() {
         // The weights of a stratum add to its total, so a weighted mean of a
         // constant is the constant, at every time.
         if case.times.is_some() && !case.rhs.contains("strata") && case.renorm.unwrap_or(true) {
-            for j in 0..got.weights.n_columns() {
-                let sum: f64 = (0..n).map(|i| got.weights.get(i, j).unwrap()).sum();
+            for j in 0..got.weights().n_columns() {
+                let sum: f64 = (0..n).map(|i| got.weights().get(i, j).unwrap()).sum();
                 assert!(sum.is_finite());
             }
         }
@@ -225,7 +228,7 @@ fn probabilities(
     coefficients: &[f64],
     times: &[f64],
 ) -> Mat<f64> {
-    let opts = CoxOptions::default();
+    let opts = crate::common::cox();
     let mut model = fit(data, x.as_ref(), &opts).unwrap();
     let new_coefficients: Vec<Option<f64>> = coefficients.iter().copied().map(Some).collect();
     model = model
@@ -242,15 +245,15 @@ fn probabilities(
         .unwrap();
     let fitted = FittedModel::new(&model, data, x.as_ref()).unwrap();
     let sopts = CoxSurvfitOptions {
-        se_fit: false,
+        se: StandardErrors::None,
         ..CoxSurvfitOptions::default()
     };
     let curves = survfit(&fitted, &NewData::new(x.as_ref()), &sopts).unwrap();
     Mat::from_fn(x.nrows(), times.len(), |i, j| {
-        let curve = &curves.curves[i];
-        let at = &curves.times_of(i).unwrap().time;
+        let curve = &curves.curves()[i];
+        let at = &curves.times_of(i).unwrap().time();
         let k = at.partition_point(|&u| u <= times[j]);
-        1.0 - if k == 0 { 1.0 } else { curve.survival[k - 1] }
+        1.0 - if k == 0 { 1.0 } else { curve.survival()[k - 1] }
     })
 }
 
@@ -268,22 +271,22 @@ fn brier_against_survival() {
         let nf = n as f64;
         let mut builder = SurvData::builder(&d.time, &d.event);
         if case.weights.is_some() {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.wb).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&d.wb).unwrap());
         }
         let data = builder.build().unwrap();
         let opts = BrierOptions {
             timefix: timefix_of(case.timefix),
-            ties: case.ties,
+            ties: if case.ties { CensoringTies::Shift } else { CensoringTies::Keep },
             ..Default::default()
         };
         let times = if case.times_given {
             case.times.clone()
         } else {
-            brier::event_times(&data, opts.timefix).unwrap()
+            epistat_survival::engine::metrics::brier::event_times(&data, opts.timefix).unwrap()
         };
         assert_eq!(times, case.times, "{}: the default times", case.name);
         let phat = Mat::from_fn(n, times.len(), |i, j| case.phat[j][i]);
-        let got = brier::estimate(&data, phat.as_ref(), &times, &opts).unwrap();
+        let got = epistat_survival::engine::metrics::brier::estimate(&data, phat.as_ref(), &times, &opts).unwrap();
 
         let b_scale = 4.0 * (3.0 * nf + 3.0) * eps;
         let p_err = 4.0 * (2.0 * nf + 3.0) * eps;
@@ -319,21 +322,21 @@ fn brier_against_survival() {
             );
         }
         for j in 0..times.len() {
-            check("p0", j, got.p0[j], case.p0_asked[j], p_err / 2.0);
+            check("p0", j, got.p0()[j], case.p0_asked[j], p_err / 2.0);
             if !honoured {
                 continue;
             }
-            let b0 = got.null_brier[j];
+            let b0 = got.null_brier()[j];
             let bound_b = b_scale * case.brier[j];
             let bound_null = b_scale * b0 + p_err;
-            check("brier", j, got.brier[j], case.brier[j], bound_b);
-            let r2 = got.rsquared[j].unwrap();
+            check("brier", j, got.brier()[j], case.brier[j], bound_b);
+            let r2 = got.rsquared()[j].unwrap();
             let bound_r2 = (bound_b + (case.brier[j] / b0) * bound_null) / b0;
             check("rsquared", j, r2, case.rsquared[j], bound_r2);
             check(
                 "eff_n",
                 j,
-                got.eff_n[j],
+                got.eff_n()[j],
                 case.eff_n[j],
                 (4.0 * (2.0 * nf + 3.0) + 2.0 * nf) * eps * case.eff_n[j],
             );
@@ -353,10 +356,10 @@ fn brier_against_survival() {
                 dp = dp.max((p1[(i, j)] - case.phat[j][i]).abs());
             }
         }
-        let piped = brier::estimate(&data, p1.as_ref(), &times, &opts).unwrap();
+        let piped = epistat_survival::engine::metrics::brier::estimate(&data, p1.as_ref(), &times, &opts).unwrap();
         for (j, &t) in times.iter().enumerate() {
             let bound = b_scale * case.brier[j] + 2.0 * dp;
-            let dev = (piped.brier[j] - case.brier[j]).abs() / bound;
+            let dev = (piped.brier()[j] - case.brier[j]).abs() / bound;
             assert!(dev <= 1.0, "{}: pipeline brier at time {t}", case.name);
             worst.put("brier from the crate's curves", dev);
         }

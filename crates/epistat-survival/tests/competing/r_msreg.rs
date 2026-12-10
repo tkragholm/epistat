@@ -35,11 +35,10 @@
 //! The worst deviation in units of its bound is printed for each output.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::Ties;
-use epistat_survival::msreg::{
-    MsBaseline, MsOptions, MsTerm, MsTerms, ProbTransOptions, fit, probtrans,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::CoxTies;
+use epistat_survival::msreg::{MsBaseline, MsTerm, MsTerms};
+use epistat_survival::engine::msreg::{MsOptions, ProbTransOptions, fit, probtrans};
 use epistat_testkit::{NanRule, load_json, worst_deviation};
 use serde::Deserialize;
 
@@ -119,11 +118,11 @@ struct RMsfit {
     probtrans200: Vec<RProb>,
 }
 
-fn ties_of(name: &str) -> Ties {
+fn ties_of(name: &str) -> CoxTies {
     if name == "efron" {
-        Ties::Efron
+        CoxTies::Efron
     } else {
-        Ties::Breslow
+        CoxTies::Breslow
     }
 }
 
@@ -166,7 +165,7 @@ fn fits_match_coxph() {
     let d = &reference.data;
     let x = design(d);
     let data = SurvData::builder(&d.stop, &d.status)
-        .start(&d.start)
+        .entry(&d.start)
         .id(&d.id)
         .istate(&d.istate)
         .n_codes(3)
@@ -195,12 +194,12 @@ fn fits_match_coxph() {
             ..MsOptions::default()
         };
         let model = fit(&data, x.as_ref(), &opts).unwrap();
-        assert!(model.fit.converged(), "{}", r.name);
-        assert_eq!(model.fit.iterations(), r.iterations, "{}", r.name);
-        assert_eq!(model.fit.n_rows(), d.stop.len());
-        assert_eq!(model.n_ids, 700);
+        assert!(model.fit().converged(), "{}", r.name);
+        assert_eq!(model.fit().iterations(), r.iterations, "{}", r.name);
+        assert_eq!(model.fit().n_rows(), d.stop.len());
+        assert_eq!(model.n_ids(), 700);
         assert_eq!(
-            model.transitions.iter().map(|t| t.n_events).sum::<usize>(),
+            model.transitions().iter().map(|t| t.n_events()).sum::<usize>(),
             r.n_events,
             "{}",
             r.name
@@ -208,8 +207,8 @@ fn fits_match_coxph() {
         let p = r.coefficients.len() as f64;
         let bound = 8.0 * r.information_condition * f64::EPSILON;
         let coefficients: Vec<f64> = model
-            .fit
-            .coefficients()
+            .fit()
+            .estimates()
             .iter()
             .map(|c| c.unwrap())
             .collect();
@@ -224,14 +223,14 @@ fn fits_match_coxph() {
         // compensation, which leaves a relative error of up to `m eps` in the
         // sum of `m` operations, and each of the `D` events takes the logarithm
         // of one, so the log likelihood carries `D m eps` more.
-        let sums = r.n_events as f64 * model.n_stacked as f64 * f64::EPSILON;
-        let loglik = (model.fit.log_likelihood().unwrap() - r.loglik).abs()
+        let sums = r.n_events as f64 * model.n_stacked() as f64 * f64::EPSILON;
+        let loglik = (model.fit().log_likelihood().unwrap() - r.loglik).abs()
             / (bound * r.loglik.abs().max(1.0) + sums);
-        let null = (model.fit.null_log_likelihood().unwrap() - r.loglik_null).abs()
+        let null = (model.fit().null_log_likelihood().unwrap() - r.loglik_null).abs()
             / (bound * r.loglik_null.abs().max(1.0) + sums);
         let covariance = covariance_deviation(
             model
-                .fit
+                .fit()
                 .vcov(epistat_core::VarianceKind::ModelBased)
                 .unwrap()
                 .as_slice(),
@@ -240,7 +239,7 @@ fn fits_match_coxph() {
         );
         let robust = covariance_deviation(
             model
-                .fit
+                .fit()
                 .vcov(epistat_core::VarianceKind::Robust)
                 .ok()
                 .as_ref()
@@ -278,7 +277,7 @@ fn predictions_match_mstate() {
     let d = &reference.data;
     let x = design(d);
     let data = SurvData::builder(&d.stop, &d.status)
-        .start(&d.start)
+        .entry(&d.start)
         .id(&d.id)
         .istate(&d.istate)
         .n_codes(3)
@@ -312,11 +311,11 @@ fn predictions_match_mstate() {
         let h = model
             .msfit(
                 &r.profile,
-                &epistat_survival::msreg::MsFitOptions::default(),
+                &epistat_survival::engine::msreg::MsFitOptions::default(),
             )
             .unwrap();
-        assert_eq!(h.time, r.time, "{}: the times", r.name);
-        let n_t = h.time.len() as f64;
+        assert_eq!(h.time(), r.time, "{}: the times", r.name);
+        let n_t = h.time().len() as f64;
         let p = init.len() as f64;
         let xb = 2.0 * init.iter().map(|b| b.abs()).sum::<f64>();
         let hazard_bound = 8.0 * f64::EPSILON * (n_t + p + 4.0 + xb);
@@ -335,7 +334,7 @@ fn predictions_match_mstate() {
         };
         let mut worst = [0.0f64; 5];
         for k in 0..3 {
-            for (g, e) in h.cumulative_hazard[k].iter().zip(&r.haz[k]) {
+            for (g, e) in h.cumulative_hazard()[k].iter().zip(&r.haz[k]) {
                 worst[0] =
                     worst[0].max((g - e).abs() / (hazard_bound * e.abs().max(f64::MIN_POSITIVE)));
             }
@@ -358,7 +357,7 @@ fn predictions_match_mstate() {
             }
         }
         let hmax = h
-            .cumulative_hazard
+            .cumulative_hazard()
             .iter()
             .flat_map(|c| c.iter().copied())
             .fold(0.0, f64::max);
@@ -371,8 +370,8 @@ fn predictions_match_mstate() {
         for (predt, probs) in [(0.0, &r.probtrans0), (200.0, &r.probtrans200)] {
             let pt = probtrans(&h, predt, &ProbTransOptions::default()).unwrap();
             for (s, prob) in probs.iter().enumerate() {
-                assert_eq!(pt.time, prob.time, "{} {predt}: times", r.name);
-                for (ti, _) in pt.time.iter().enumerate() {
+                assert_eq!(pt.time(), prob.time, "{} {predt}: times", r.name);
+                for (ti, _) in pt.time().iter().enumerate() {
                     for to in 0..3 {
                         let e = prob.p[ti][to];
                         worst[2] = worst[2]

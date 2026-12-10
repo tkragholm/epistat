@@ -17,9 +17,9 @@
 //! is the bound for the totals. The checks print the largest deviation in units
 //! of its bound.
 
-use epistat_survival::SurvData;
-use epistat_survival::lexis::cells::CellKey;
-use epistat_survival::lexis::{LexisOptions, TimeScale, split_cells};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::lexis::CellKey;
+use epistat_survival::engine::lexis::{LexisOptions, TimeScale, split_cells};
 use epistat_survival::ratetable::{RateDim, RateTable};
 use epistat_testkit::{Fingerprint, assert_same_on_threads, load_json};
 use serde::Deserialize;
@@ -52,9 +52,9 @@ fn reference() -> Reference {
 }
 
 fn table(r: &Reference) -> RateTable {
-    let mut age = r.age_cuts.clone();
+    let mut age = r.age_cuts.to_vec();
     age.push(1e6);
-    let mut year = r.year_cuts.clone();
+    let mut year = r.year_cuts.to_vec();
     year[0] = -1e6;
     year.push(1e6);
     RateTable::new(
@@ -78,18 +78,18 @@ fn expected_counts_match_pyears() {
     for c in &r.cohorts {
         let status = vec![0; c.stop.len()];
         let data = SurvData::builder(&c.stop, &status)
-            .start(&c.start)
+            .entry(&c.start)
             .build()
             .unwrap();
         let e = t.expected(&data, &[&c.age0, &c.date0], &[&c.sex]).unwrap();
-        assert!(e.offtable.abs() < 1e-300, "{}", c.name);
-        let total = (e.total - c.expected).abs() / (2.2e-11 * c.expected);
+        assert!(e.offtable().abs() < 1e-300, "{}", c.name);
+        let total = (e.total() - c.expected).abs() / (2.2e-11 * c.expected);
         worst_total = worst_total.max(total);
         for (i, want) in c.per_row.iter().enumerate() {
-            let ratio = (e.per_row[i] - want).abs() / (1.3e-14 * want);
+            let ratio = (e.per_row()[i] - want).abs() / (1.3e-14 * want);
             worst_row = worst_row.max(ratio);
         }
-        eprintln!("{}: total {:e} against {:e}", c.name, e.total, c.expected);
+        eprintln!("{}: total {:e} against {:e}", c.name, e.total(), c.expected);
     }
     eprintln!("total {worst_total:.3}, per row {worst_row:.3} of the bound");
     assert!(worst_total <= 1.0 && worst_row <= 1.0);
@@ -100,9 +100,9 @@ fn follow_up_before_the_first_cut_is_reported() {
     let r = reference();
     // The table as given, with its own outer cuts: calendar years from 1940 and
     // ages to 110 years, with an end for the last year.
-    let mut age = r.age_cuts.clone();
+    let mut age = r.age_cuts.to_vec();
     age.push(120.0 * 365.25);
-    let mut year = r.year_cuts.clone();
+    let mut year = r.year_cuts.to_vec();
     year.push(year[80] + 366.0);
     let t = RateTable::new(
         vec![
@@ -117,7 +117,7 @@ fn follow_up_before_the_first_cut_is_reported() {
     let c = &r.cohorts[1];
     let status = vec![0; c.stop.len()];
     let data = SurvData::builder(&c.stop, &status)
-        .start(&c.start)
+        .entry(&c.start)
         .build()
         .unwrap();
     let e = t.expected(&data, &[&c.age0, &c.date0], &[&c.sex]).unwrap();
@@ -126,14 +126,14 @@ fn follow_up_before_the_first_cut_is_reported() {
         .sum();
     assert!(before > 0.0);
     assert!(
-        (e.offtable - before).abs() <= 1e-9 * before,
+        (e.offtable() - before).abs() <= 1e-9 * before,
         "{} {before}",
-        e.offtable
+        e.offtable()
     );
     let extended = table(&r)
         .expected(&data, &[&c.age0, &c.date0], &[&c.sex])
         .unwrap();
-    assert!(e.total < extended.total);
+    assert!(e.total() < extended.total());
 }
 
 #[test]
@@ -143,14 +143,14 @@ fn cells_from_a_split_agree_on_any_number_of_threads() {
     let c = &r.cohorts[0];
     let status = vec![0; c.stop.len()];
     let data = SurvData::builder(&c.stop, &status)
-        .start(&c.start)
+        .entry(&c.start)
         .build()
         .unwrap();
     let age_entry: Vec<f64> = c.age0.iter().zip(&c.start).map(|(a, s)| a + s).collect();
     let year_entry: Vec<f64> = c.date0.iter().zip(&c.start).map(|(a, s)| a + s).collect();
-    let mut age_breaks = r.age_cuts.clone();
+    let mut age_breaks = r.age_cuts.to_vec();
     age_breaks.push(1e6);
-    let mut year_breaks = r.year_cuts.clone();
+    let mut year_breaks = r.year_cuts.to_vec();
     year_breaks[0] = -1e6;
     year_breaks.push(1e6);
     let run = || {
@@ -175,26 +175,26 @@ fn cells_from_a_split_agree_on_any_number_of_threads() {
         )
         .unwrap();
         t.expected_keyed(
-            &[&cells.codes[0], &cells.codes[2], &cells.codes[1]],
-            &cells.length,
+            &[&cells.codes()[0], &cells.codes()[2], &cells.codes()[1]],
+            &cells.length(),
         )
         .unwrap()
     };
     let k = run();
-    assert!(k.offtable.abs() < 1e-300);
+    assert!(k.offtable().abs() < 1e-300);
     // The split sums pieces in blocks, the walk row by row, so the totals agree
     // to rounding of the sums, not to the bit.
     let want = c.expected;
     assert!(
-        (k.total - want).abs() <= 1e-10 * want,
+        (k.total() - want).abs() <= 1e-10 * want,
         "{} against {want}",
-        k.total
+        k.total()
     );
     assert_same_on_threads(|| {
         let k = run();
-        let mut v = k.per_cell.clone();
-        v.push(k.total);
-        v
+        let mut v = k.per_cell().to_vec();
+        v.push(k.total());
+        v.to_vec()
     });
 }
 
@@ -205,14 +205,14 @@ fn fingerprint_of_the_expected_counts() {
     let c = &r.cohorts[0];
     let status = vec![0; c.stop.len()];
     let data = SurvData::builder(&c.stop, &status)
-        .start(&c.start)
+        .entry(&c.start)
         .build()
         .unwrap();
     let e = t.expected(&data, &[&c.age0, &c.date0], &[&c.sex]).unwrap();
     let hash = Fingerprint::new()
-        .f64(e.total)
-        .f64s(&e.cells[..500])
-        .f64s(&e.per_row)
+        .f64(e.total())
+        .f64s(&e.cells()[..500])
+        .f64s(&e.per_row())
         .finish();
     eprintln!("ratetable fingerprint {hash:#018x}");
     assert_eq!(hash, 0x6ead_1275_33cd_2924);

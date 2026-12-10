@@ -10,36 +10,36 @@
     reason = "the counts and grid values are far below the limits of the casts"
 )]
 
+use epistat_survival::msreg::TransitionCovariance;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::msreg::{
-    CumulativeHazards, MsFitOptions, MsOptions, MsProfile, MsVarType, ProbTrans,
-    ProbTransDirection, ProbTransMethod, ProbTransOptions, fit, probtrans_many,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::msreg::{CumulativeHazards, MsProfile, MsVarType, ProbTrans, ProbTransDirection, ProbTransMethod};
+use epistat_survival::engine::msreg::{MsFitOptions, MsOptions, ProbTransOptions, fit, probtrans_many};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn push_hazards(out: &mut Vec<f64>, h: &CumulativeHazards) {
-    out.extend_from_slice(&h.time);
-    for c in &h.cumulative_hazard {
+    out.extend_from_slice(&h.time());
+    for c in h.cumulative_hazard() {
         out.extend_from_slice(c);
     }
-    for c in h.covariance.as_ref().unwrap() {
+    for c in h.covariance().unwrap() {
         out.extend(c.as_slice().iter().map(|v| v.unwrap()));
     }
 }
 
 fn push_probabilities(out: &mut Vec<f64>, pt: &ProbTrans) {
-    out.extend_from_slice(&pt.time);
-    out.extend_from_slice(&pt.probability);
+    out.extend_from_slice(&pt.time());
+    out.extend_from_slice(&pt.probability());
     out.extend(
-        pt.se
+        pt.se()
             .as_ref()
             .unwrap()
             .iter()
             .map(|v| v.unwrap_or(f64::NAN)),
     );
-    for c in pt.covariance.iter().flatten() {
+    for c in pt.covariance().into_iter().flatten() {
         out.extend(c.as_slice().iter().map(|v| v.unwrap()));
     }
 }
@@ -47,7 +47,7 @@ fn push_probabilities(out: &mut Vec<f64>, pt: &ProbTrans) {
 #[test]
 fn msreg_more_does_not_depend_on_the_number_of_threads() {
     let n = 3001_u32;
-    let mut rng = Stream::seeded(2027);
+    let mut rng = Stream::seeded(Seed(2027));
     let (mut id, mut start, mut stop, mut status, mut istate, mut weight) = (
         Vec::new(),
         Vec::new(),
@@ -89,18 +89,18 @@ fn msreg_more_does_not_depend_on_the_number_of_threads() {
     let x = Mat::from_fn(covariates.len(), 2, |i, j| covariates[i][j]);
     let none = Mat::<f64>::zeros(covariates.len(), 0);
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .id(&id)
         .istate(&istate)
         .n_codes(3)
         .build()
         .unwrap();
     let weighted = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .id(&id)
         .istate(&istate)
         .n_codes(3)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let rows = [vec![1.0, 1.0], vec![0.0, 0.5], vec![1.0, 0.0]];
@@ -113,13 +113,13 @@ fn msreg_more_does_not_depend_on_the_number_of_threads() {
     ];
     let options = [
         ProbTransOptions {
-            covariance: true,
+            covariance: TransitionCovariance::Keep,
             ..ProbTransOptions::default()
         },
         ProbTransOptions {
             direction: ProbTransDirection::FixedHorizon,
             method: ProbTransMethod::Greenwood,
-            covariance: true,
+            covariance: TransitionCovariance::Keep,
             ..ProbTransOptions::default()
         },
         ProbTransOptions {

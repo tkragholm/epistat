@@ -12,14 +12,16 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxModelFit, Ties};
-use epistat_survival::fine_gray::{
-    FineGrayOptions, FineGrayRows, RowsOptions, fit, risk_rows, rows,
-};
-use epistat_survival::lowlevel::float_codes;
+use epistat_survival::engine::SurvData;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::CoxTies;
+use epistat_survival::fine_gray::{FineGrayRows};
+use crate::common::fine_gray_fit as fit;
+use epistat_survival::engine::fine_gray::{RowsOptions, risk_rows, rows};
+use epistat_survival::engine::lowlevel::float_codes;
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
@@ -32,7 +34,7 @@ struct Sample {
 }
 
 fn sample(n: usize, seed: u64) -> Sample {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut s = Sample {
         time: Vec::new(),
         status: Vec::new(),
@@ -65,18 +67,18 @@ fn sample(n: usize, seed: u64) -> Sample {
 }
 
 fn rows_bits(rows: &FineGrayRows) -> Vec<f64> {
-    let mut out: Vec<f64> = rows.row.iter().map(|&r| f64::from(r)).collect();
-    out.extend(&rows.start);
-    out.extend(&rows.stop);
-    out.extend(rows.status.iter().map(|&e| f64::from(e)));
-    out.extend(&rows.weight);
+    let mut out: Vec<f64> = rows.row().iter().map(|&r| f64::from(r)).collect();
+    out.extend(rows.start());
+    out.extend(rows.stop());
+    out.extend(rows.status().iter().map(|&e| f64::from(e)));
+    out.extend(rows.weight());
     out
 }
 
 fn data(s: &Sample, clustered: bool) -> SurvData<'_> {
     let builder = SurvData::builder(&s.time, &s.status)
         .n_codes(3)
-        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
+        .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
     if clustered {
         builder.cluster(&s.cluster).build().unwrap()
     } else {
@@ -108,7 +110,7 @@ fn fine_gray_rows() {
 
 /// Every number of a fit, with an absent one as a marker.
 fn fit_bits(fit: &CoxModelFit) -> Vec<f64> {
-    let mut out: Vec<f64> = fit.coefficients().iter().copied().map(absent).collect();
+    let mut out: Vec<f64> = fit.estimates().iter().copied().map(absent).collect();
     out.extend(
         fit.se(epistat_core::VarianceKind::ModelBased)
             .unwrap()
@@ -136,7 +138,7 @@ fn fit_bits(fit: &CoxModelFit) -> Vec<f64> {
         fit.vcov(epistat_core::VarianceKind::Robust)
             .ok()
             .into_iter()
-            .flat_map(epistat_survival::Covariance::as_slice)
+            .flat_map(|c| c.as_slice())
             .copied()
             .map(absent),
     );
@@ -144,14 +146,14 @@ fn fit_bits(fit: &CoxModelFit) -> Vec<f64> {
         out.push(absent(value));
     }
     for test in [
-        fit.tests().wald,
-        fit.tests().robust_wald,
-        fit.tests().score,
-        fit.tests().robust_score,
-        fit.tests().likelihood_ratio,
+        fit.tests().wald(),
+        fit.tests().robust_wald(),
+        fit.tests().score(),
+        fit.tests().robust_score(),
+        fit.tests().likelihood_ratio(),
     ] {
-        out.push(absent(test.map(|t| t.statistic)));
-        out.push(absent(test.map(|t| t.p_value)));
+        out.push(absent(test.and_then(|t| t.statistic())));
+        out.push(absent(test.and_then(|t| t.p_value())));
     }
     out.extend([
         fit.n_events(),
@@ -176,17 +178,14 @@ fn fine_gray_fit_all_options() {
         2 => f64::from(u8::from(s.cluster[i] % 3 == 1)),
         _ => f64::from(u8::from(s.cluster[i] % 3 == 2)),
     });
-    for ties in [Ties::Breslow, Ties::Efron] {
+    for ties in [CoxTies::Breslow, CoxTies::Efron] {
         for clustered in [false, true] {
             let d = data(&s, clustered);
             assert_same_on_pools(&POOLS, || {
                 let fit = fit(
                     &d,
                     x.as_ref(),
-                    &FineGrayOptions {
-                        ties,
-                        ..FineGrayOptions::new(1)
-                    },
+                    &crate::common::fine_gray(1).ties(ties),
                 )
                 .unwrap();
                 assert!(fit.converged() && fit.rank() == 4);

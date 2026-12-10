@@ -11,15 +11,15 @@
 //! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
+use epistat_core::Fitted;
 use crate::relsurv_sim;
 
 use epistat_linalg::Mat;
 use epistat_survival::Level;
-use epistat_survival::SurvData;
-use epistat_survival::flexpar::{self, FlexParOptions, FlexparScale};
-use epistat_survival::relsurv::{
-    ExcessOptions, Grid, NetMethod, NetOptions, NetTransform, excess_hazard, net_survival,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::flexpar::FlexparScale;
+use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
+use epistat_survival::relsurv::{Grid, NetMethod, NetTransform};
 use epistat_testkit::Fingerprint;
 use relsurv_sim::{cohort, table};
 
@@ -57,18 +57,18 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
             };
             let mut v = Vec::new();
             for s in net_survival(&data, &expected, &opts).unwrap() {
-                v.extend(&s.times);
-                v.extend(&s.cumulative_excess_hazard);
-                v.extend(&s.variance);
-                v.extend(&s.survival);
+                v.extend(s.times());
+                v.extend(s.cumulative_excess_hazard());
+                v.extend(s.variance());
+                v.extend(s.survival());
                 v.extend(
-                    s.lower
+                    s.lower()
                         .iter()
-                        .chain(&s.upper)
+                        .chain(s.upper())
                         .map(|x| x.unwrap_or(f64::NAN)),
                 );
-                v.extend(&s.n_at_risk);
-                v.extend(&s.events);
+                v.extend(s.n_at_risk());
+                v.extend(s.events());
             }
             out.push((format!("{name} {label}"), v));
         }
@@ -87,33 +87,33 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         };
         let f = excess_hazard(
             &plain,
-            epistat_survival::Mat::from_fn(x[0].len(), x.len(), |i, j| x[j][i]).as_ref(),
+            epistat_survival::engine::Mat::from_fn(x[0].len(), x.len(), |i, j| x[j][i]).as_ref(),
             &expected,
             &opts,
         )
         .unwrap();
         let mut v: Vec<f64> = f
-            .coefficients
+            .estimates()
             .iter()
             .map(|x| x.unwrap_or(f64::NAN))
             .collect();
         v.extend(
-            f.covariance
+            f.covariance()
                 .iter()
-                .flat_map(epistat_survival::Covariance::as_slice)
+                .flat_map(|c| c.as_slice())
                 .map(|x| x.unwrap_or(f64::NAN)),
         );
         v.extend([
-            f.log_likelihood,
-            f.deviance,
-            f.iterations as f64,
-            f.n_cells as f64,
+            f.log_likelihood(),
+            f.deviance(),
+            f.diagnostics().convergence().unwrap().iterations as f64,
+            f.n_cells() as f64,
         ]);
         v.extend(
-            f.events
+            f.events()
                 .iter()
-                .chain(&f.expected_events)
-                .chain(&f.person_time),
+                .chain(f.expected_events())
+                .chain(f.person_time()),
         );
         out.push((format!("excess {label}"), v));
     }
@@ -124,25 +124,25 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     let time: Vec<f64> = c.time.iter().map(|v| v / 365.25).collect();
     let start: Vec<f64> = c.start.iter().map(|v| v / 365.25).collect();
     let years = SurvData::builder(&time, &c.status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     let x = Mat::from_fn(n, 2, |i, j| if j == 0 { c.x1[i] } else { c.x2[i] });
-    let opts = FlexParOptions::new(FlexparScale::Hazard, 4);
-    let f = flexpar::fit(&years, x.as_ref(), Some(&bh), &opts).unwrap();
-    let mut v = f.gamma.clone();
-    v.extend(f.beta.iter().map(|b| b.unwrap_or(f64::NAN)));
+    let opts = crate::common::flexpar(FlexparScale::Hazard, 4);
+    let f = crate::common::flexpar_fit(&years, x.as_ref(), Some(&bh), &opts).unwrap();
+    let mut v = f.gamma().to_vec();
+    v.extend(f.beta().iter().map(|b| b.unwrap_or(f64::NAN)));
     v.extend(
-        f.covariance
+        f.covariance()
             .iter()
-            .flat_map(epistat_survival::Covariance::as_slice)
+            .flat_map(|c| c.as_slice())
             .map(|x| x.unwrap_or(f64::NAN)),
     );
     v.extend([
-        f.log_likelihood,
-        f64::from(u32::try_from(f.iterations).unwrap()),
+        f.log_likelihood(),
+        f64::from(u32::try_from(f.diagnostics().convergence().unwrap().iterations).unwrap()),
     ]);
-    out.push(("flexpar bhazard".to_string(), v));
+    out.push(("flexpar bhazard".to_string(), v.to_vec()));
     out
 }
 

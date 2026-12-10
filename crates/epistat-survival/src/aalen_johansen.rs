@@ -894,16 +894,6 @@ impl AalenJohansen {
     }
 }
 
-/// [`AalenJohansen::fit_data`] with the tie rule of `opts`, for the steps
-/// of other estimators.
-pub(crate) fn estimate(
-    data: &SurvData<'_>,
-    groups: Option<&[u32]>,
-    opts: &AalenJohansenOptions,
-) -> Result<Curves> {
-    by_strata(&data.with_groups(groups, "aalen_johansen", "groups")?, opts)
-}
-
 /// [`AalenJohansen::fit_data`] with the stratum column of `data` as the groups.
 pub(crate) fn by_strata(data: &SurvData<'_>, opts: &AalenJohansenOptions) -> Result<Curves> {
     let data = data.clone().with_timefix(opts.timefix)?;

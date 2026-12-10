@@ -11,16 +11,17 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
+use epistat_survival::metrics::brier::CensoringTies;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::metrics::brier::{self, BrierOptions};
-use epistat_survival::metrics::calibration::{self, CalibrationOptions, Groups};
-use epistat_survival::metrics::rttright::{self, RttrightOptions};
-use epistat_survival::metrics::score::{
-    ControlSet, HorizonRule, ScoreCensoring, ScoreOptions, auc, brier as score_brier, ipa,
-    null_brier,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::metrics::brier::BrierOptions;
+use epistat_survival::engine::metrics::calibration::CalibrationOptions;
+use epistat_survival::metrics::calibration::Groups;
+use epistat_survival::engine::metrics::rttright::RttrightOptions;
+use epistat_survival::metrics::score::{ControlSet, HorizonRule};
+use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, auc, brier as score_brier, ipa, null_brier};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 struct Sample {
@@ -32,7 +33,7 @@ struct Sample {
 }
 
 fn sample(n: usize, n_times: usize, seed: u64) -> Sample {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut s = Sample {
         time: Vec::new(),
         status: Vec::new(),
@@ -62,7 +63,7 @@ fn score_metrics_and_calibration() {
     let s = sample(4001, n_times, 17);
     let data = SurvData::builder(&s.time, &s.status)
         .n_codes(2)
-        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .build()
         .unwrap();
     let times: Vec<f64> = (1..=n_times).map(|j| 0.4 * j as f64).collect();
@@ -70,7 +71,7 @@ fn score_metrics_and_calibration() {
     for controls in [ControlSet::EventFree, ControlSet::EventFreeAndCompeting] {
         for horizon in [HorizonRule::Inclusive, HorizonRule::Exclusive] {
             let opts = ScoreOptions {
-                keep_influence: true,
+                influence: epistat_survival::concordance::RowInfluence::Keep,
                 controls,
                 horizon,
                 cause: Some(1),
@@ -79,7 +80,7 @@ fn score_metrics_and_calibration() {
             assert_same_on_pools(&POOLS, || {
                 let b = score_brier(
                     &data,
-                    epistat_survival::metrics::score::Predictions::risk(s.risk.as_ref()),
+                    epistat_survival::engine::metrics::score::Predictions::risk(s.risk.as_ref()),
                     &times,
                     &ScoreCensoring::KaplanMeier,
                     &opts,
@@ -96,24 +97,24 @@ fn score_metrics_and_calibration() {
                 )
                 .unwrap();
                 let mut out = Vec::new();
-                out.extend(&b.brier);
-                out.extend(b.se.iter().map(|&v| absent(v)));
-                out.extend(&z.brier);
-                out.extend(p.ipa.iter().map(|&v| absent(v)));
-                out.extend(p.se.iter().map(|&v| absent(v)));
-                out.extend(a.auc.iter().map(|&v| absent(v)));
-                out.extend(a.se.iter().map(|&v| absent(v)));
-                out.extend(a.n_cases.iter().map(|&v| v as f64));
-                let inf = b.influence.unwrap();
+                out.extend(b.brier());
+                out.extend(b.se().iter().map(|&v| absent(v)));
+                out.extend(z.brier());
+                out.extend(p.ipa().iter().map(|&v| absent(v)));
+                out.extend(p.se().iter().map(|&v| absent(v)));
+                out.extend(a.auc().iter().map(|&v| absent(v)));
+                out.extend(a.se().iter().map(|&v| absent(v)));
+                out.extend(a.n_cases().iter().map(|&v| v as f64));
+                let inf = b.influence().unwrap();
                 out.extend((0..inf.n_columns()).flat_map(|j| inf.column(j).to_vec()));
-                let inf = a.influence.unwrap();
+                let inf = a.influence().unwrap();
                 out.extend((0..inf.n_columns()).flat_map(|j| inf.column(j).to_vec()));
                 out
             });
         }
     }
     assert_same_on_pools(&POOLS, || {
-        let c = calibration::estimate(
+        let c = epistat_survival::engine::metrics::calibration::estimate(
             &data,
             &column,
             2.0,
@@ -123,17 +124,17 @@ fn score_metrics_and_calibration() {
             },
         )
         .unwrap();
-        let mut out = c.breaks.clone();
-        for g in &c.groups {
+        let mut out = c.breaks().to_vec();
+        for g in c.groups() {
             out.extend([
-                g.lower,
-                g.upper,
-                g.n as f64,
-                g.predicted,
-                absent(g.observed),
+                g.lower(),
+                g.upper(),
+                g.n() as f64,
+                g.predicted(),
+                absent(g.observed()),
             ]);
         }
-        out
+        out.to_vec()
     });
 }
 
@@ -146,41 +147,41 @@ fn rttright_and_brier() {
     let times: Vec<f64> = (1..=n_times).map(|j| 0.4 * j as f64).collect();
     let competing = SurvData::builder(&s.time, &s.status)
         .n_codes(2)
-        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
-        .stratum(&s.stratum)
+        .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
+        .strata(&s.stratum)
         .build()
         .unwrap();
     let binary = SurvData::builder(&s.time, &single)
-        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .build()
         .unwrap();
     for ties in [true, false] {
         assert_same_on_pools(&POOLS, || {
             let w =
-                rttright::estimate(&competing, Some(&times), &RttrightOptions::default()).unwrap();
-            let end = rttright::estimate(&competing, None, &RttrightOptions::default()).unwrap();
-            let b = brier::estimate(
+                epistat_survival::engine::metrics::rttright::estimate(&competing, Some(&times), &RttrightOptions::default()).unwrap();
+            let end = epistat_survival::engine::metrics::rttright::estimate(&competing, None, &RttrightOptions::default()).unwrap();
+            let b = epistat_survival::engine::metrics::brier::estimate(
                 &binary,
                 probability.as_ref(),
                 &times,
                 &BrierOptions {
-                    ties,
+                    ties: if ties { CensoringTies::Shift } else { CensoringTies::Keep },
                     ..BrierOptions::default()
                 },
             )
             .unwrap();
             let mut out = Vec::new();
             out.extend(
-                (0..w.weights.n_rows())
-                    .flat_map(|i| (0..w.weights.n_columns()).map(move |j| (i, j)))
-                    .map(|(i, j)| w.weights.get(i, j).unwrap()),
+                (0..w.weights().n_rows())
+                    .flat_map(|i| (0..w.weights().n_columns()).map(move |j| (i, j)))
+                    .map(|(i, j)| w.weights().get(i, j).unwrap()),
             );
-            out.extend((0..end.weights.n_rows()).map(|i| end.weights.get(i, 0).unwrap()));
-            out.extend(&b.brier);
-            out.extend(&b.null_brier);
-            out.extend(b.rsquared.iter().map(|&v| absent(v)));
-            out.extend(&b.p0);
-            out.extend(&b.eff_n);
+            out.extend((0..end.weights().n_rows()).map(|i| end.weights().get(i, 0).unwrap()));
+            out.extend(b.brier());
+            out.extend(b.null_brier());
+            out.extend(b.rsquared().iter().map(|&v| absent(v)));
+            out.extend(b.p0());
+            out.extend(b.eff_n());
             out
         });
     }

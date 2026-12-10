@@ -2,8 +2,9 @@
 //! that the bound on influence held at once changes no value, and that the
 //! cumulative hazard with no transition in a stratum is 0 there.
 
-use epistat_survival::SurvData;
-use epistat_survival::pseudo::{StateOptions, StateTarget, pseudo_states};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::pseudo::{StateOptions, pseudo_states};
+use epistat_survival::pseudo::StateTarget;
 
 // Three subjects in state 1, one moving to 2 at 2, one to 3 at 3, one
 // censored at 4, and a second stratum of two subjects with one move to 2.
@@ -17,10 +18,10 @@ const STRATUM: [u32; 9] = [1, 1, 1, 1, 1, 2, 2, 2, 2];
 fn data() -> SurvData<'static> {
     SurvData::builder(&STOP, &STATUS)
         .n_codes(3)
-        .start(&START)
+        .entry(&START)
         .id(&ID)
         .istate(&ISTATE)
-        .stratum(&STRATUM)
+        .strata(&STRATUM)
         .build()
         .unwrap()
 }
@@ -58,10 +59,10 @@ fn what_is_refused() {
     let crossing = [1u32, 1, 1, 1, 1, 2, 1, 2, 2];
     let c = SurvData::builder(&STOP, &STATUS)
         .n_codes(3)
-        .start(&START)
+        .entry(&START)
         .id(&ID)
         .istate(&ISTATE)
-        .stratum(&crossing)
+        .strata(&crossing)
         .build()
         .unwrap();
     assert!(pseudo_states(&c, &[2.0], &o).is_err());
@@ -85,8 +86,8 @@ fn the_bound_changes_no_value() {
             o.max_influence_values = Some(limit);
             let chunked = pseudo_states(&d, &times, &o).unwrap();
             assert_eq!(
-                bits(&whole.values),
-                bits(&chunked.values),
+                bits(&whole.values()),
+                bits(&chunked.values()),
                 "{target:?} {limit}"
             );
         }
@@ -103,15 +104,15 @@ fn a_transition_absent_from_a_stratum_has_the_value_zero_there() {
     )
     .unwrap();
     // Stratum 1 has 1->2, 1->3 and 2->3, stratum 2 only 1->2.
-    assert_eq!(p.transitions, [(0, 1), (0, 2), (1, 2)]);
-    let first_of_second: usize = p.groups[0].n_subjects;
-    for c in 0..p.groups[1].n_subjects {
+    assert_eq!(p.transitions(), [(0, 1), (0, 2), (1, 2)]);
+    let first_of_second: usize = p.groups()[0].n_subjects();
+    for c in 0..p.groups()[1].n_subjects() {
         for slot in 0..2 {
             for t in [1, 2] {
-                let v = p.values[((first_of_second + c) * 2 + slot) * p.width + t];
+                let v = p.values()[((first_of_second + c) * 2 + slot) * p.width() + t];
                 assert_eq!(v.to_bits(), 0.0f64.to_bits());
             }
         }
     }
-    assert!(p.groups[1].estimate[p.width] > 0.0);
+    assert!(p.groups()[1].estimate()[p.width()] > 0.0);
 }

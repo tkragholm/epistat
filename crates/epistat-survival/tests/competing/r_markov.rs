@@ -30,8 +30,8 @@
 #![expect(clippy::float_cmp, reason = "the event column holds exactly 0 and 1")]
 
 use epistat_core::{Bootstrap, Seed};
-use epistat_survival::SurvData;
-use epistat_survival::markov::{MarkovOptions, test};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::markov::{MarkovOptions, test};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -155,7 +155,7 @@ fn markov_test_matches_mstate() {
         let s = &case.stays;
         let f = follow(s, q);
         let data = SurvData::builder(&f.stop, &f.status)
-            .start(&f.start)
+            .entry(&f.start)
             .n_codes(u32::try_from(q).unwrap() + 1)
             .id(&f.person)
             .istate(&f.istate)
@@ -171,8 +171,8 @@ fn markov_test_matches_mstate() {
             &MarkovOptions::default(),
         )
         .unwrap();
-        assert_eq!(out.n_rows, s.person.len(), "{name}");
-        assert_eq!(out.n_used, s.person.len(), "{name}");
+        assert_eq!(out.n_rows(), s.person.len(), "{name}");
+        assert_eq!(out.n_used(), s.person.len(), "{name}");
         // The events that the status gives are the reference's, at the stays
         // at risk.
         for row in (0..s.person.len()).filter(|&row| s.state[row] == 0) {
@@ -195,24 +195,24 @@ fn markov_test_matches_mstate() {
         // most (2 n + 8) u.
         let variance_bound = 2.0 * (2.0 * n + 8.0) * U;
 
-        assert_eq!(out.n_events_after, case.nobs_grid, "{name}: events after");
+        assert_eq!(out.n_events_after(), case.nobs_grid, "{name}: events after");
         let mut worst = [0.0f64; 4];
         let mut stat_bound = vec![0.0f64; q];
         for landmark in 0..k {
             for (code, bound) in stat_bound.iter_mut().enumerate() {
                 let slot = landmark * q + code;
                 assert!(
-                    out.n_occupied[slot].to_bits() == case.occupied[landmark][code].to_bits(),
+                    out.n_occupied()[slot].to_bits() == case.occupied[landmark][code].to_bits(),
                     "{name}: occupancy at landmark {landmark}, state {code}"
                 );
                 let v_r = by_code(&case.variance, landmark, code);
-                let v = out.variance[slot];
+                let v = out.variance()[slot];
                 // The trace is a sum of at most n_occ products of a
                 // martingale residual and 0 or 1. Each residual carries the
                 // error of the Nelson-Aalen sum, at most (n + 2) u h_max
                 // absolute at each of its two evaluations, and the sum adds
                 // at most (n + 1) u times the sum of absolute terms.
-                let occupied = out.n_occupied[slot];
+                let occupied = out.n_occupied()[slot];
                 let trace_bound = 2.0
                     * U
                     * ((n + 1.0) * case.trace_abs[landmark][code]
@@ -224,7 +224,7 @@ fn markov_test_matches_mstate() {
                         v.to_bits() == 0,
                         "{name}: variance at landmark {landmark}, state {code}"
                     );
-                    assert_eq!(out.normalised_trace[slot], None, "{name}");
+                    assert_eq!(out.normalised_trace()[slot], None, "{name}");
                     assert!(
                         z_r.abs() <= trace_bound,
                         "{name}: residue {z_r} beyond {trace_bound}"
@@ -235,7 +235,7 @@ fn markov_test_matches_mstate() {
                 let v_tol = variance_bound * v_r;
                 worst[0] = worst[0].max((v - v_r).abs() / v_tol);
                 assert!((v - v_r).abs() <= v_tol, "{name}: variance {v} vs {v_r}");
-                let z = out.normalised_trace[slot].expect("the variance is positive");
+                let z = out.normalised_trace()[slot].expect("the variance is positive");
                 let z_tol = trace_bound / v_r.sqrt() + z_r.abs() * (n + 4.0) * U * 2.0;
                 worst[1] = worst[1].max((z - z_r).abs() / z_tol);
                 assert!(
@@ -248,7 +248,7 @@ fn markov_test_matches_mstate() {
         for (code, bound) in stat_bound.iter().enumerate() {
             let r_stat = case.orig_stat[case.col_of_code[code] - 1];
             let tol = bound + 2.0 * U * r_stat;
-            let got = out.statistic[code].expect("the state has a positive variance");
+            let got = out.statistic()[code].expect("the state has a positive variance");
             worst[2] = worst[2].max((got - r_stat).abs() / tol);
             assert!(
                 (got - r_stat).abs() <= tol,
@@ -260,7 +260,7 @@ fn markov_test_matches_mstate() {
         let (b_r, b_rust) = (case.draws as f64, RUST_DRAWS as f64);
         for code in 0..q {
             let p_r = case.p_stat_wb[case.col_of_code[code] - 1];
-            let p_rust = out.p_value[code].expect("draws were given");
+            let p_rust = out.p_value()[code].expect("draws were given");
             let exceeding = p_rust * (b_rust + 1.0) - 1.0;
             let share_rust = exceeding / b_rust;
             let pooled = (p_r * b_r + exceeding + 1.0) / (b_r + b_rust + 2.0);

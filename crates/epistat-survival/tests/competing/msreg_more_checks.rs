@@ -3,12 +3,12 @@
 //! other end, several profiles that are the profiles one by one, and the input
 //! checks.
 
+use epistat_survival::msreg::TransitionCovariance;
+use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::msreg::{
-    MsBaseline, MsFitOptions, MsOptions, MsProfile, MsTerm, MsTerms, MsVarType, ProbTransDirection,
-    ProbTransMethod, ProbTransOptions, fit, probtrans,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::msreg::{MsBaseline, MsProfile, MsTerm, MsTerms, MsVarType, ProbTransDirection, ProbTransMethod};
+use epistat_survival::engine::msreg::{MsFitOptions, MsOptions, ProbTransOptions, fit, probtrans};
 use epistat_testkit::{Tolerance, assert_close};
 
 /// Five subjects in state 1: a move to state 2 at 1, to 3 at 1, to 3 at 2, a
@@ -45,9 +45,9 @@ fn greenwood_variance_by_hand() {
             },
         )
         .unwrap();
-    assert_eq!(h.time, vec![1.0, 2.0, 4.0]);
+    assert_eq!(h.time(), vec![1.0, 2.0, 4.0]);
     // Transition 0 is 1 -> 2 and transition 1 is 1 -> 3, at risk 5, 3, 1.
-    assert_close(&[h.cumulative_hazard[0][2]], &[1.0 / 5.0 + 1.0], CLOSE);
+    assert_close(&[h.cumulative_hazard()[0][2]], &[1.0 / 5.0 + 1.0], CLOSE);
     let var12 = 4.0 / 125.0;
     let var13 = 4.0 / 125.0 + 2.0 / 27.0;
     let cov = -1.0 / 125.0;
@@ -87,8 +87,8 @@ fn fixed_horizon_is_the_product_from_the_other_end() {
         .unwrap();
         // The first row is P(0, predt), the forward product up to the last
         // event time that is not after predt.
-        let last = h.time.iter().filter(|&&t| t <= predt).count();
-        assert_eq!(fixed.time[0].to_bits(), 0.0f64.to_bits());
+        let last = h.time().iter().filter(|&&t| t <= predt).count();
+        assert_eq!(fixed.time()[0].to_bits(), 0.0f64.to_bits());
         for from in 0..3 {
             for to in 0..3 {
                 assert_close(
@@ -100,8 +100,8 @@ fn fixed_horizon_is_the_product_from_the_other_end() {
         }
         // After the last event time it is the identity: the rows are the last
         // event time and `predt`, or `predt` alone when it is an event time.
-        let rows = fixed.time.len();
-        assert_eq!(fixed.time[rows - 1].to_bits(), predt.to_bits());
+        let rows = fixed.time().len();
+        assert_eq!(fixed.time()[rows - 1].to_bits(), predt.to_bits());
         for from in 0..3 {
             for to in 0..3 {
                 assert_eq!(
@@ -142,12 +142,12 @@ fn profiles_one_by_one_and_together() {
     assert_eq!(together[2], model.msfit(&b, &opts).unwrap());
     // A profile that differs by transition has each transition's own value.
     assert_eq!(
-        together[1].cumulative_hazard[0],
-        together[0].cumulative_hazard[0]
+        together[1].cumulative_hazard()[0],
+        together[0].cumulative_hazard()[0]
     );
     assert_eq!(
-        together[1].cumulative_hazard[1],
-        together[2].cumulative_hazard[1]
+        together[1].cumulative_hazard()[1],
+        together[2].cumulative_hazard()[1]
     );
 }
 
@@ -185,7 +185,7 @@ fn input_checks() {
     .unwrap();
     assert!(err(shared.msfit(&[], &greenwood)).contains("baseline hazard of its own"));
     let no_se = MsFitOptions {
-        se: false,
+        se: StandardErrors::None,
         ..greenwood
     };
     assert!(shared.msfit(&[], &no_se).is_ok());
@@ -230,13 +230,13 @@ fn input_checks() {
         .msfit(
             &[1.0],
             &MsFitOptions {
-                se: false,
+                se: StandardErrors::None,
                 ..MsFitOptions::default()
             },
         )
         .unwrap();
     let covariance = ProbTransOptions {
-        covariance: true,
+        covariance: TransitionCovariance::Keep,
         method: ProbTransMethod::Greenwood,
         ..ProbTransOptions::default()
     };

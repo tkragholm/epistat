@@ -7,26 +7,23 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::metrics::contrast::{ContrastOptions, auc_difference, brier_difference};
-use epistat_survival::metrics::recalibration::{
-    Bandwidth, RecalibrationOptions, RecalibrationScale, SmoothOptions, slope_intercept,
-    smoothed_curve,
-};
-use epistat_survival::metrics::rttright::{self, RttrightOptions};
-use epistat_survival::metrics::score::{
-    CoxCensoring, ScoreCensoring, ScoreOptions, auc, brier, null_brier,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::metrics::contrast::{ContrastOptions, auc_difference, brier_difference};
+use epistat_survival::metrics::recalibration::{Bandwidth, RecalibrationScale};
+use epistat_survival::engine::metrics::recalibration::{RecalibrationOptions, SmoothOptions, slope_intercept, smoothed_curve};
+use epistat_survival::engine::metrics::rttright::RttrightOptions;
+use epistat_survival::metrics::score::CoxCensoring;
+use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, auc, brier, null_brier};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 /// Times, status, censoring covariates and the predictions of two models.
 type Grid = (Vec<f64>, Vec<i32>, Mat<f64>, Mat<f64>, Mat<f64>);
 
 fn grid_sample(n: usize, n_times: usize, seed: u64) -> Grid {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let (mut time, mut status) = (Vec::new(), Vec::new());
     let mut x = Mat::zeros(n, 2);
     let mut a = Mat::zeros(n, n_times);
@@ -59,18 +56,18 @@ fn cox_censoring_contrasts_and_calibration() {
         .unwrap();
     let times: Vec<f64> = (1..=n_times).map(|j| 0.4 * j as f64).collect();
     let opts = ScoreOptions {
-        keep_influence: true,
+        influence: epistat_survival::concordance::RowInfluence::Keep,
         cause: Some(1),
         ..ScoreOptions::default()
     };
     let censoring = ScoreCensoring::Cox(CoxCensoring {
         x: x.as_ref(),
-        options: CoxOptions::default(),
+        options: crate::common::cox(),
     });
     assert_same_on_pools(&POOLS, || {
         let sa = brier(
             &data,
-            epistat_survival::metrics::score::Predictions::risk(a.as_ref()),
+            epistat_survival::engine::metrics::score::Predictions::risk(a.as_ref()),
             &times,
             &censoring,
             &opts,
@@ -78,7 +75,7 @@ fn cox_censoring_contrasts_and_calibration() {
         .unwrap();
         let sb = brier(
             &data,
-            epistat_survival::metrics::score::Predictions::risk(b.as_ref()),
+            epistat_survival::engine::metrics::score::Predictions::risk(b.as_ref()),
             &times,
             &censoring,
             &opts,
@@ -90,19 +87,19 @@ fn cox_censoring_contrasts_and_calibration() {
         let level = ContrastOptions::default();
         let mut out = Vec::new();
         for s in [&sa, &sb, &s0] {
-            out.extend(&s.brier);
-            out.extend(s.se.iter().map(|&v| absent(v)));
+            out.extend(s.brier());
+            out.extend(s.se().iter().map(|&v| absent(v)));
         }
         for c in [
             brier_difference(&sb, &sa, &level).unwrap(),
             brier_difference(&sa, &s0, &level).unwrap(),
             auc_difference(&ab, &aa, &level).unwrap(),
         ] {
-            for column in [&c.difference, &c.se, &c.lower, &c.upper, &c.p_value] {
+            for column in [&c.difference(), &c.se(), &c.lower(), &c.upper(), &c.p_value()] {
                 out.extend(column.iter().map(|&v| absent(v)));
             }
         }
-        let inf = sa.influence.unwrap();
+        let inf = sa.influence().unwrap();
         out.extend((0..inf.n_columns()).flat_map(|j| inf.column(j).to_vec()));
         out
     });
@@ -121,9 +118,9 @@ fn cox_censoring_contrasts_and_calibration() {
             },
         )
         .unwrap();
-        let mut out = vec![curve.bandwidth];
-        for p in &curve.points {
-            out.extend([p.predicted, p.observed, p.n_neighbors as f64]);
+        let mut out = vec![curve.bandwidth()];
+        for p in curve.points() {
+            out.extend([p.predicted(), p.observed(), p.n_neighbours() as f64]);
         }
         for scale in [RecalibrationScale::Logit, RecalibrationScale::Cloglog] {
             let r = slope_intercept(
@@ -136,8 +133,8 @@ fn cox_censoring_contrasts_and_calibration() {
                 },
             )
             .unwrap();
-            out.extend([r.intercept, r.slope, r.information_condition]);
-            out.extend(r.covariance.as_slice().iter().map(|v| v.unwrap()));
+            out.extend([r.intercept(), r.slope(), r.information_condition()]);
+            out.extend(r.covariance().as_slice().iter().map(|v| v.unwrap()));
         }
         out
     });
@@ -146,7 +143,7 @@ fn cox_censoring_contrasts_and_calibration() {
 #[test]
 fn rttright_with_a_start() {
     let n: u32 = 2501;
-    let mut rng = Stream::seeded(41);
+    let mut rng = Stream::seeded(Seed(41));
     let (mut id, mut start, mut stop, mut status, mut weight, mut stratum) = (
         Vec::new(),
         Vec::new(),
@@ -183,10 +180,10 @@ fn rttright_with_a_start() {
         }
     }
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .id(&id)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
-        .stratum(&stratum)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .strata(&stratum)
         .n_codes(2)
         .build()
         .unwrap();
@@ -194,11 +191,11 @@ fn rttright_with_a_start() {
     assert_same_on_pools(&POOLS, || {
         let mut out = Vec::new();
         for given in [None, Some(times.as_slice())] {
-            let w = rttright::estimate(&data, given, &RttrightOptions::default()).unwrap();
+            let w = epistat_survival::engine::metrics::rttright::estimate(&data, given, &RttrightOptions::default()).unwrap();
             out.extend(
-                (0..w.weights.n_rows())
-                    .flat_map(|i| (0..w.weights.n_columns()).map(move |j| (i, j)))
-                    .map(|(i, j)| w.weights.get(i, j).unwrap()),
+                (0..w.weights().n_rows())
+                    .flat_map(|i| (0..w.weights().n_columns()).map(move |j| (i, j)))
+                    .map(|(i, j)| w.weights().get(i, j).unwrap()),
             );
         }
         out

@@ -23,11 +23,11 @@
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
-use epistat_survival::aalen_johansen::{
-    AalenJohansenOptions, BootstrapOptions, Draw, RowWindows, bootstrap, estimate,
-};
+use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, BootstrapOptions, RowWindows, bootstrap};
+use epistat_survival::aalen_johansen::Draw;
+use epistat_survival::engine::aalen_johansen::estimate;
 use epistat_survival::timefix::TimeFix;
-use epistat_survival::{SurvBuf, SurvData};
+use epistat_survival::engine::{SurvBuf, SurvData};
 use epistat_testkit::bits;
 
 use crate::golden_values;
@@ -41,7 +41,7 @@ struct Input {
 }
 
 fn input(n: usize, seed: u64, causes: usize, zero_weights: bool) -> Input {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut s = Input {
         time: Vec::new(),
         event: Vec::new(),
@@ -76,22 +76,22 @@ fn push_curves(
 ) {
     out.push((
         format!("{name} causes"),
-        c.causes.iter().map(|&k| u64::from(k)).collect(),
+        c.causes().iter().map(|&k| u64::from(k)).collect(),
     ));
     out.push((
         format!("{name} group"),
-        c.group.iter().map(|&g| u64::from(g)).collect(),
+        c.group().iter().map(|&g| u64::from(g)).collect(),
     ));
     for (label, column) in [
-        ("time", &c.time),
-        ("n_risk", &c.n_risk),
-        ("n_at_risk", &c.n_at_risk),
-        ("n_event", &c.n_event),
-        ("event_free", &c.event_free),
+        ("time", &c.time()),
+        ("n_risk", &c.n_risk()),
+        ("n_at_risk", &c.n_at_risk()),
+        ("n_event", &c.n_event()),
+        ("event_free", &c.event_free()),
     ] {
         out.push((format!("{name} {label}"), bits(column)));
     }
-    for (k, column) in c.cif.iter().enumerate() {
+    for (k, column) in c.cif().iter().enumerate() {
         out.push((format!("{name} cif {k}"), bits(column)));
     }
 }
@@ -99,15 +99,10 @@ fn push_curves(
 /// Times are compared as they are.
 const EXACT: AalenJohansenOptions = AalenJohansenOptions {
     timefix: TimeFix::Exact,
-    _extensible: epistat_core::Extensible::NEW,
 };
 
 /// The curves of rows with the given columns, one stratum per group code, and
 /// `n_codes` causes.
-#[expect(
-    deprecated,
-    reason = "inputs with weights of zero in every row, which CaseWeights refuses where it is made"
-)]
 fn curves(
     time: &[f64],
     event: &[i32],
@@ -116,13 +111,15 @@ fn curves(
     entry: Option<&[f64]>,
     n_codes: u32,
 ) -> Result<epistat_survival::aalen_johansen::Curves, epistat_survival::Error> {
-    let mut builder = SurvData::builder(time, event)
+    // Owned data keeps weights that are zero in every row, which
+    // CaseWeights refuses where it is made.
+    let mut builder = SurvBuf::builder(time.to_vec(), event.to_vec())
         .n_codes(n_codes)
-        .weight(weight);
+        .weights(weight.to_vec());
     if let Some(entry) = entry {
-        builder = builder.start(entry);
+        builder = builder.entry(entry.to_vec());
     }
-    estimate(&builder.build()?, Some(group), &EXACT)
+    estimate(&builder.build()?.as_data(), Some(group), &EXACT)
 }
 
 fn curve_cases(out: &mut Vec<(String, Vec<u64>)>) {
@@ -179,12 +176,12 @@ fn curve_cases(out: &mut Vec<(String, Vec<u64>)>) {
 /// The rows, the arm of each and the windows of every cell.
 fn frame(n: usize) -> (SurvBuf, Vec<bool>, RowWindows) {
     let s = input(n, 4, 3, true);
-    let mut rng = Stream::seeded(5);
+    let mut rng = Stream::seeded(Seed(5));
     let exposed: Vec<bool> = (0..n).map(|_| rng.below(2) == 0).collect();
     let family: Vec<u32> = (0..n).map(|_| rng.below(40) as u32).collect();
     let data = SurvBuf::builder(s.time, s.event)
         .n_codes(3)
-        .weight(s.weight)
+        .weights(s.weight)
         .cluster(family)
         .build()
         .unwrap();

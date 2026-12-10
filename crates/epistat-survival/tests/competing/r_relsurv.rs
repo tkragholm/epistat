@@ -14,19 +14,17 @@
     reason = "statuses, sexes, groups and levels are small whole numbers written by R as doubles"
 )]
 
+use epistat_core::Fitted;
 use std::collections::BTreeMap;
 
 use epistat_linalg::Mat;
 use epistat_survival::Level;
-use epistat_survival::SurvData;
-use epistat_survival::flexpar::{
-    self, FlexParOptions, FlexparPredictOptions, FlexparScale, Predict,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::flexpar::{FlexparPredictType, FlexparScale};
+use epistat_survival::engine::flexpar::FlexparPredictOptions;
 use epistat_survival::ratetable::{RateDim, RateTable};
-use epistat_survival::relsurv::{
-    ExcessOptions, ExpectedHazard, Grid, NetMethod, NetOptions, NetTransform, excess_hazard,
-    net_survival,
-};
+use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
+use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod, NetTransform};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -173,9 +171,9 @@ fn reference() -> Reference {
 /// The table of the script, with the last cell of each time dimension
 /// reaching far out, as the last cell of an R rate table does.
 fn table(r: &Reference) -> RateTable {
-    let mut age = r.age_cuts.clone();
+    let mut age = r.age_cuts.to_vec();
     age.push(1e9);
-    let mut year = r.year_cuts.clone();
+    let mut year = r.year_cuts.to_vec();
     year.push(1e9);
     RateTable::new(
         vec![
@@ -292,7 +290,7 @@ fn net_survival_matches_relsurv() {
     let c = &r.cohort_a;
     let cols = columns(c);
     let data = SurvData::builder(&c.time, &cols.status)
-        .stratum(&cols.grp)
+        .strata(&cols.grp)
         .build()
         .unwrap();
     let expected =
@@ -331,11 +329,11 @@ fn net_survival_matches_relsurv() {
         let curves = net_survival(&data, &expected, &opts).unwrap();
         assert_eq!(curves.len(), run.strata.len());
         for (g, (got, want)) in curves.iter().zip(&run.strata).enumerate() {
-            assert_eq!(got.times, want.time, "{} times", run.method);
-            assert_eq!(got.n_at_risk, want.n_risk, "{} at risk", run.method);
-            assert_eq!(got.events, want.events, "{} events", run.method);
+            assert_eq!(got.times(), want.time, "{} times", run.method);
+            assert_eq!(got.n_at_risk(), want.n_risk, "{} at risk", run.method);
+            assert_eq!(got.events(), want.events, "{} events", run.method);
             let kind = |what: &str| format!("rs.surv {} {what}", run.method);
-            assert_eq!(bounds[g].len(), got.times.len());
+            assert_eq!(bounds[g].len(), got.times().len());
             for (k, &rule_bound) in bounds[g].iter().enumerate() {
                 // Ederer II has relsurv's sums of the hazards of about 5000
                 // steps, so rounding of about 1e-12 relative; Pohar Perme the
@@ -346,23 +344,23 @@ fn net_survival_matches_relsurv() {
                 } else {
                     1e-11
                 };
-                worst.rel(&kind("survival"), got.survival[k], want.surv[k], 1.0, bound);
+                worst.rel(&kind("survival"), got.survival()[k], want.surv[k], 1.0, bound);
                 // The variance has no integral, only rounding.
                 worst.rel(
                     &kind("std.err"),
-                    got.variance[k].sqrt(),
+                    got.variance()[k].sqrt(),
                     want.std_err[k],
                     1e-300,
                     1e-11,
                 );
-                assert_eq!(got.lower[k].is_some(), want.lower[k].is_some());
+                assert_eq!(got.lower()[k].is_some(), want.lower[k].is_some());
                 // The limits are the estimate times a factor of the standard
                 // error, divided by Lambda on the log log scale, which moves
                 // by up to the bound relative to Lambda.
-                let se = got.variance[k].sqrt();
-                let lambda = got.cumulative_excess_hazard[k].abs();
+                let se = got.variance()[k].sqrt();
+                let lambda = got.cumulative_excess_hazard()[k].abs();
                 let limit_bound = bound * (1.0 + 2.0 * Z95 * se / lambda.max(1e-3)) + 1e-11;
-                for (a, b) in [(got.lower[k], want.lower[k]), (got.upper[k], want.upper[k])] {
+                for (a, b) in [(got.lower()[k], want.lower[k]), (got.upper()[k], want.upper[k])] {
                     if let (Some(a), Some(b)) = (a, b) {
                         worst.rel(
                             &kind(&format!("{} limits", run.conf)),
@@ -386,8 +384,8 @@ fn exact_estimators_match_their_definition() {
     let c = &r.cohort_e;
     let cols = columns(c);
     let data = SurvData::builder(&c.time, &cols.status)
-        .start(&c.start)
-        .stratum(&cols.grp)
+        .entry(&c.start)
+        .strata(&cols.grp)
         .build()
         .unwrap();
     let expected =
@@ -403,23 +401,23 @@ fn exact_estimators_match_their_definition() {
         };
         let curves = net_survival(&data, &expected, &opts).unwrap();
         for (got, want) in curves.iter().zip(refs) {
-            assert_eq!(got.times, want.time);
-            assert_eq!(got.n_at_risk, want.n);
-            assert_eq!(got.events, want.events);
+            assert_eq!(got.times(), want.time);
+            assert_eq!(got.n_at_risk(), want.n);
+            assert_eq!(got.events(), want.events);
             // Each of up to 600 increments carries an error of a few eps, the
             // script's log of a ratio of sums near 1 the most, so 1e-11
             // absolute; the variance is a sum of positive terms.
-            for k in 0..got.times.len() {
+            for k in 0..got.times().len() {
                 worst.rel(
                     &format!("exact {name} Lambda"),
-                    got.cumulative_excess_hazard[k],
+                    got.cumulative_excess_hazard()[k],
                     want.lambda[k],
                     1.0,
                     1e-11,
                 );
                 worst.rel(
                     &format!("exact {name} variance"),
-                    got.variance[k],
+                    got.variance()[k],
                     want.variance[k],
                     1e-300,
                     1e-12,
@@ -451,7 +449,7 @@ fn interval_estimators_match_their_definition() {
     };
     let cols = columns(&c);
     let data = SurvData::builder(&c.time, &cols.status)
-        .start(&c.start)
+        .entry(&c.start)
         .build()
         .unwrap();
     let expected =
@@ -469,28 +467,28 @@ fn interval_estimators_match_their_definition() {
             ..NetOptions::default()
         };
         let got = net_survival(&data, &expected, &opts).unwrap().remove(0);
-        assert_eq!(got.times, run.res.time);
-        assert_eq!(got.events, run.res.events);
+        assert_eq!(got.times(), run.res.time);
+        assert_eq!(got.events(), run.res.events);
         // The same sums in another order: each increment is a difference of
         // sums of about 200 terms of up to 3 times the increment, so about
         // 1e3 eps of the increment, and Lambda adds up to 100 of them.
         let kind = |what: &str| format!("interval {} {what}", run.method);
-        for k in 0..got.times.len() {
+        for k in 0..got.times().len() {
             worst.rel(
                 &kind("Lambda"),
-                got.cumulative_excess_hazard[k],
+                got.cumulative_excess_hazard()[k],
                 run.res.lambda[k],
                 1e-2,
                 1e-11,
             );
             worst.rel(
                 &kind("variance"),
-                got.variance[k],
+                got.variance()[k],
                 run.res.variance[k],
                 1e-300,
                 1e-12,
             );
-            worst.rel(&kind("at risk"), got.n_at_risk[k], run.res.n[k], 1.0, 1e-12);
+            worst.rel(&kind("at risk"), got.n_at_risk()[k], run.res.n[k], 1.0, 1e-12);
         }
     }
     worst.finish();
@@ -511,9 +509,9 @@ fn cohort_c(r: &Reference) -> (Columns, Vec<f64>, Vec<f64>) {
 
 fn compare_glm(worst: &mut Worst, kind: &str, fit: &epistat_survival::relsurv::ExcessFit, g: &Glm) {
     let d = g.coef.len();
-    assert_eq!(fit.coefficients.len(), d);
-    assert!(fit.converged, "{kind}");
-    let cov = fit.covariance.as_ref().unwrap();
+    assert_eq!(fit.estimates().len(), d);
+    assert!(fit.diagnostics().converged().unwrap(), "{kind}");
+    let cov = fit.covariance().unwrap();
     // glm stops at a relative change of 1e-14 in the deviance, after which a
     // quadratically convergent iteration leaves an error far below the square
     // root of that change in the coefficients; both are compared at 1e-9
@@ -521,7 +519,7 @@ fn compare_glm(worst: &mut Worst, kind: &str, fit: &epistat_survival::relsurv::E
     for j in 0..d {
         worst.rel(
             &format!("{kind} coefficients"),
-            fit.coefficients[j].unwrap(),
+            fit.estimates()[j].unwrap(),
             g.coef[j],
             1e-2,
             1e-9,
@@ -538,7 +536,7 @@ fn compare_glm(worst: &mut Worst, kind: &str, fit: &epistat_survival::relsurv::E
     }
     worst.rel(
         &format!("{kind} deviance"),
-        fit.deviance,
+        fit.deviance(),
         g.deviance,
         1.0,
         1e-12,
@@ -552,7 +550,7 @@ fn excess_hazard_matches_relpois_and_glm() {
     let c = &r.cohort_c;
     let (cols, x3_1, x3_2) = cohort_c(&r);
     let data = SurvData::builder(&c.time, &cols.status)
-        .start(&c.start)
+        .entry(&c.start)
         .build()
         .unwrap();
     let expected =
@@ -561,13 +559,13 @@ fn excess_hazard_matches_relpois_and_glm() {
 
     let fit = excess_hazard(
         &data,
-        epistat_survival::Mat::from_fn(c.x1.len(), 2, |i, j| [&c.x1, &c.x2][j][i]).as_ref(),
+        epistat_survival::engine::Mat::from_fn(c.x1.len(), 2, |i, j| [&c.x1, &c.x2][j][i]).as_ref(),
         &expected,
         &ExcessOptions::new(&r.cuts),
     )
     .unwrap();
-    assert_eq!(Some(fit.n_cells), r.relpois.n_records);
-    assert!(fit.at_bound.iter().all(|&b| !b));
+    assert_eq!(Some(fit.n_cells()), r.relpois.n_records);
+    assert!(fit.at_bound().iter().all(|&b| !b));
     compare_glm(&mut worst, "relpois", &fit, &r.relpois);
 
     let opts = ExcessOptions {
@@ -576,7 +574,7 @@ fn excess_hazard_matches_relpois_and_glm() {
     };
     let fit = excess_hazard(
         &data,
-        epistat_survival::Mat::from_fn(
+        epistat_survival::engine::Mat::from_fn(
             [&c.x2, &x3_1, &x3_2][0].len(),
             [&c.x2, &x3_1, &x3_2].len(),
             |i, j| [&c.x2, &x3_1, &x3_2][j][i],
@@ -586,7 +584,7 @@ fn excess_hazard_matches_relpois_and_glm() {
         &opts,
     )
     .unwrap();
-    assert_eq!(Some(fit.n_cells), r.aggregated.n_cells);
+    assert_eq!(Some(fit.n_cells()), r.aggregated.n_cells);
     compare_glm(&mut worst, "aggregated glm", &fit, &r.aggregated);
     worst.finish();
 }
@@ -614,31 +612,31 @@ fn flexible_excess_model_matches_stpm2() {
         let start: Vec<f64> = c.start.iter().map(|v| v / year).collect();
         let mut b = SurvData::builder(&time, &cols.status);
         if s.entry {
-            b = b.start(&start);
+            b = b.entry(&start);
         }
         let data = b.build().unwrap();
         let x = Mat::from_fn(n, 2, |i, j| if j == 0 { c.x1[i] } else { c.x2[i] });
-        let opts = FlexParOptions::new(FlexparScale::Hazard, s.df);
-        let f = flexpar::fit(&data, x.as_ref(), Some(&bh), &opts).unwrap();
-        assert!(f.converged);
+        let opts = crate::common::flexpar(FlexparScale::Hazard, s.df);
+        let f = crate::common::flexpar_fit(&data, x.as_ref(), Some(&bh), &opts).unwrap();
+        assert!(f.diagnostics().converged().unwrap());
         let label = format!("stpm2 df {}{}", s.df, if s.entry { " entry" } else { "" });
         // rstpm2 stops at a relative change of 1e-14 in the log likelihood,
         // its covariance is from a numerical Hessian, and its limits are formed
         // from that, as in r_flexpar.
         worst.rel(
             &format!("{label} loglik"),
-            f.log_likelihood,
+            f.log_likelihood(),
             s.loglik,
             1.0,
             1e-10,
         );
-        let cov = f.covariance.as_ref().unwrap();
+        let cov = f.covariance().unwrap();
         for j in 0..2 {
             let bj = s.coef[1 + j];
             let sj = s.se[1 + j];
             worst.note(
                 &format!("{label} beta in se"),
-                (f.beta[j].unwrap() - bj).abs() / sj,
+                (f.beta()[j].unwrap() - bj).abs() / sj,
                 1e-5,
             );
             let k = f.beta_index(j).unwrap().unwrap();
@@ -653,10 +651,10 @@ fn flexible_excess_model_matches_stpm2() {
         let times = [0.1, 0.3, 0.6, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0];
         let profiles = Mat::from_fn(2, 2, |i, j| [[0.5, 1.0], [-0.7, 0.0]][i][j]);
         for (what, bands) in [
-            (Predict::Survival, &s.preds.surv),
-            (Predict::Hazard, &s.preds.hazard),
+            (FlexparPredictType::Survival, &s.preds.surv),
+            (FlexparPredictType::Hazard, &s.preds.hazard),
         ] {
-            let p = flexpar::predict(
+            let p = epistat_survival::engine::flexpar::predict(
                 &f,
                 profiles.as_ref(),
                 &times,
@@ -668,7 +666,7 @@ fn flexible_excess_model_matches_stpm2() {
                 for (k, pr) in row.iter().enumerate() {
                     worst.rel(
                         &format!("{label} {what:?}"),
-                        pr.estimate,
+                        pr.estimate().unwrap(),
                         band.estimate[k],
                         1e-300,
                         1e-6,
@@ -676,14 +674,14 @@ fn flexible_excess_model_matches_stpm2() {
                     // With bhazard rstpm2 forms the limits of the hazard on its
                     // own scale and those of the survival on the log scale, so
                     // the standard errors they imply are compared.
-                    let se = if what == Predict::Hazard {
+                    let se = if what == FlexparPredictType::Hazard {
                         (band.upper[k] - band.lower[k]) / (2.0 * Z95)
                     } else {
                         band.estimate[k] * (band.upper[k] / band.lower[k]).ln() / (2.0 * Z95)
                     };
                     worst.rel(
                         &format!("{label} {what:?} se"),
-                        pr.se.unwrap(),
+                        pr.se().unwrap(),
                         se,
                         1e-300,
                         1e-5,

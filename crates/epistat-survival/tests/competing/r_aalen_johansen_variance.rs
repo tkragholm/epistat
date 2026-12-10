@@ -12,12 +12,11 @@
     reason = "the times in the data are exact integers and the sizes are far below the limits of the casts"
 )]
 
+use epistat_core::Horizon;
 use crate::influence_bound;
 
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{
-    AalenJohansenOptions, AalenJohansenVarianceOptions, variance,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, AalenJohansenVarianceOptions, variance};
 use epistat_testkit::load_json;
 use influence_bound::{Row, influence_bound, kappa};
 use serde::Deserialize;
@@ -119,7 +118,7 @@ fn matches_r_survfit() {
         let n = case.time.len();
         let mut builder = SurvData::builder(&case.time, &case.status).n_codes(3);
         if case.use_entry {
-            builder = builder.start(&case.entry);
+            builder = builder.entry(&case.entry);
         }
         match case.uses.as_str() {
             "cluster" => builder = builder.cluster(&case.cluster),
@@ -128,7 +127,7 @@ fn matches_r_survfit() {
         }
         if case.weight.iter().any(|&w| w != 1.0) {
             builder =
-                builder.case_weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
+                builder.weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
         }
         let data = builder.build().unwrap();
 
@@ -140,22 +139,22 @@ fn matches_r_survfit() {
         all_times.sort_by(f64::total_cmp);
         all_times.dedup();
         let opts = AalenJohansenVarianceOptions {
-            horizons: case.tau.clone(),
+            horizons: case.tau.iter().map(|&t| Horizon::from(t)).collect(),
             influence_times: all_times.clone(),
             ..Default::default()
         };
         let groups = case.use_group.then_some(case.group.as_slice());
         let got = variance(&data, groups, &AalenJohansenOptions::default(), &opts).unwrap();
-        assert_eq!(got.origin, case.t0, "{}", case.name);
-        assert_eq!(got.n_rows, n);
+        assert_eq!(got.origin(), case.t0, "{}", case.name);
+        assert_eq!(got.n_rows(), n);
 
         for (gi, rg) in case.groups.iter().enumerate() {
             let rows_of_group: Vec<usize> = (0..n)
                 .filter(|&i| !case.use_group || case.group[i] == rg.group)
                 .collect();
             // clusters of the group: as the data do
-            let labels = &got.groups[gi].clusters;
-            assert_eq!(got.groups[gi].group, rg.group);
+            let labels = &got.groups()[gi].clusters();
+            assert_eq!(got.groups()[gi].group(), rg.group);
             let label_of = |i: usize| match case.uses.as_str() {
                 "cluster" => case.cluster[i],
                 "id" => case.id[i],
@@ -188,36 +187,36 @@ fn matches_r_survfit() {
                 |tau: f64| width(tau) * 2.0 * (kap + times.len() as f64 + 2.0) * eps * norm;
 
             // The rows of the result in this group.
-            let ours: Vec<usize> = (0..got.time.len())
-                .filter(|&r| got.group[r] == rg.group)
+            let ours: Vec<usize> = (0..got.time().len())
+                .filter(|&r| got.group()[r] == rg.group)
                 .collect();
             for (rt, &t) in rg.time.iter().enumerate() {
                 let r = *ours
                     .iter()
-                    .find(|&&r| got.time[r] == t)
+                    .find(|&&r| got.time()[r] == t)
                     .unwrap_or_else(|| panic!("{}: time {t} missing", case.name));
                 let what = |s: &str| format!("{} group {} t={t} {s}", case.name, rg.group);
                 let w = &mut worst;
                 // state 0 is the event-free state
                 w[0].1.see(
                     &what("std.err s0"),
-                    (got.se_event_free[r] - rg.std_err[0][rt]).abs(),
+                    (got.se_event_free()[r] - rg.std_err[0][rt]).abs(),
                     tol_se,
                 );
                 w[2].1.see(
                     &what("std.auc s0"),
-                    (got.se_time_event_free[r] - rg.std_auc[0][rt]).abs(),
+                    (got.se_time_event_free()[r] - rg.std_auc[0][rt]).abs(),
                     tol_auc(t),
                 );
                 for c in 0..3 {
                     w[0].1.see(
                         &what(&format!("std.err {c}")),
-                        (got.se_cif[c][r] - rg.std_err[c + 1][rt]).abs(),
+                        (got.se_cif()[c][r] - rg.std_err[c + 1][rt]).abs(),
                         tol_se,
                     );
                     w[2].1.see(
                         &what(&format!("std.auc {c}")),
-                        (got.se_time[c][r] - rg.std_auc[c + 1][rt]).abs(),
+                        (got.se_time()[c][r] - rg.std_auc[c + 1][rt]).abs(),
                         tol_auc(t),
                     );
                     let col = case
@@ -227,13 +226,13 @@ fn matches_r_survfit() {
                         .unwrap();
                     w[1].1.see(
                         &what(&format!("std.chaz {c}")),
-                        (got.se_cumhaz[c][r] - rg.std_chaz[col][rt]).abs(),
+                        (got.se_cumhaz()[c][r] - rg.std_chaz[col][rt]).abs(),
                         tol_se,
                     );
                     let value = rg.cumhaz[col][rt];
                     w[5].1.see(
                         &what(&format!("cumhaz {c}")),
-                        (got.cumhaz[c][r] - value).abs(),
+                        (got.cumhaz()[c][r] - value).abs(),
                         2.0 * (2 * rows.len() + times.len() + 4) as f64
                             * eps
                             * value.abs().max(1.0),
@@ -244,7 +243,7 @@ fn matches_r_survfit() {
             // se(rmean) at each tau: R uses the influence for it.
             for (ti, &tau) in case.tau.iter().enumerate() {
                 for s in 0..STATES {
-                    let ours = got.groups[gi].se_rmean[ti * STATES + s];
+                    let ours = got.groups()[gi].se_rmean()[ti * STATES + s];
                     worst[3].1.see(
                         &format!("{} group {} tau={tau} state {s}", case.name, rg.group),
                         (ours - case.rmean[ti][gi].se[s]).abs(),
@@ -261,8 +260,8 @@ fn matches_r_survfit() {
                         for (rt, &t) in rg.time.iter().enumerate() {
                             let k = all_times.iter().position(|&x| x == t).unwrap();
                             // R's influence is on the dfbeta scale, `1 / n` of ours.
-                            let column = got.groups[gi]
-                                .influence
+                            let column = got.groups()[gi]
+                                .influence()
                                 .as_ref()
                                 .unwrap()
                                 .column(k * STATES + s);

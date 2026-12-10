@@ -17,9 +17,9 @@
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::lowlevel::integrate;
-use epistat_survival::multistate::{MultistateOptions, bootstrap, estimate};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::lowlevel::integrate;
+use epistat_survival::engine::multistate::{MultistateOptions, bootstrap, estimate};
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -34,7 +34,7 @@ struct Process {
 }
 
 fn process(people: usize, seed: u64) -> Process {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut p = Process {
         start: Vec::new(),
         stop: Vec::new(),
@@ -83,18 +83,18 @@ fn process(people: usize, seed: u64) -> Process {
 
 fn data(p: &Process) -> SurvData<'_> {
     SurvData::builder(&p.stop, &p.status)
-        .start(&p.start)
+        .entry(&p.start)
         .n_codes(3)
         .id(&p.person)
         .istate(&p.istate)
         .cluster(&p.cluster)
-        .case_weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
         .build()
         .unwrap()
 }
 
 fn event_times(p: &Process) -> Vec<f64> {
-    let mut times = p.stop.clone();
+    let mut times = p.stop.to_vec();
     times.sort_by(f64::total_cmp);
     times.dedup();
     times
@@ -114,22 +114,22 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
     let p = process(500, 21);
     let data = data(&p);
     let ascending = event_times(&p);
-    let mut descending = ascending.clone();
+    let mut descending = ascending.to_vec();
     descending.reverse();
     for times in [&ascending, &descending] {
         assert_same_on_pools(&POOLS, || {
             let got = estimate(&data, times, &options()).unwrap();
-            assert!(got.at_risk.iter().any(|&v| v > 0.0));
-            let mut out = got.probabilities.clone();
-            out.extend(&got.at_risk);
-            out.extend(&got.initial);
-            out.extend([got.n_rows as f64, got.n_used as f64]);
+            assert!(got.at_risk().iter().any(|&v| v > 0.0));
+            let mut out = got.probabilities().to_vec();
+            out.extend(got.at_risk());
+            out.extend(got.initial());
+            out.extend([got.n_rows() as f64, got.n_used() as f64]);
             for (horizon, origin) in [(5.0, 0.0), (20.0, 1.3), (0.5, 0.0)] {
                 out.extend(
-                    integrate(&got.probabilities, times, &got.initial, 3, horizon, origin).unwrap(),
+                    integrate(&got.probabilities(), times, &got.initial(), 3, horizon, origin).unwrap(),
                 );
             }
-            out
+            out.to_vec()
         });
     }
 }
@@ -139,17 +139,17 @@ fn bootstrap_does_not_depend_on_the_number_of_threads() {
     let p = process(400, 22);
     let data = data(&p);
     let ascending = event_times(&p);
-    let mut descending = ascending.clone();
+    let mut descending = ascending.to_vec();
     descending.reverse();
     let seeds = Bootstrap::new(41, Seed(500));
     for times in [&ascending, &descending] {
         for horizons in [vec![], vec![2.0, 7.5, 30.0]] {
             assert_same_on_pools(&POOLS, || {
                 let got = bootstrap(&data, times, &horizons, 0.5, seeds, &options()).unwrap();
-                assert_eq!(got.n_replicates, 41);
-                let mut out = got.values;
-                out.extend([got.n_rows as f64, got.n_used as f64]);
-                out
+                assert_eq!(got.n_replicates(), 41);
+                let mut out = got.values().to_vec();
+                out.extend([got.n_rows() as f64, got.n_used() as f64]);
+                out.to_vec()
             });
         }
     }

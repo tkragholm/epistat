@@ -12,13 +12,16 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
+use epistat_survival::pseudo::regression::TimeEffects;
+use epistat_survival::Seed;
+use epistat_core::Fitted;
 use epistat_glm::Link;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::pseudo::{
-    Pseudo, PseudoMethod, PseudoOptions, PseudoRegressionOptions, Target,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::pseudo::{PseudoMethod, Target};
+use epistat_survival::PseudoValues;
+use epistat_survival::engine::pseudo::PseudoOptions;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 struct Sample {
@@ -31,7 +34,7 @@ struct Sample {
 }
 
 fn sample(n: usize, seed: u64) -> Sample {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut s = Sample {
         start: Vec::new(),
         stop: Vec::new(),
@@ -65,15 +68,15 @@ fn sample(n: usize, seed: u64) -> Sample {
     s
 }
 
-fn flatten(p: &Pseudo, out: &mut Vec<f64>) {
-    out.extend([p.n_rows as f64, p.n_used as f64]);
-    out.extend(p.group.iter().map(|&g| f64::from(g)));
-    out.extend(p.subject.iter().map(|&g| f64::from(g)));
-    out.extend_from_slice(&p.values);
-    for g in &p.groups {
-        out.push(f64::from(g.group));
-        out.extend_from_slice(&g.estimate);
-        out.extend(g.beyond.iter().map(|&b| f64::from(u8::from(b))));
+fn flatten(p: &PseudoValues, out: &mut Vec<f64>) {
+    out.extend([p.n_rows() as f64, p.n_used() as f64]);
+    out.extend(p.group().iter().map(|&g| f64::from(g)));
+    out.extend(p.subject().iter().map(|&g| f64::from(g)));
+    out.extend_from_slice(p.values());
+    for g in p.groups() {
+        out.push(f64::from(g.group()));
+        out.extend_from_slice(g.estimate());
+        out.extend(g.beyond().iter().map(|&b| f64::from(u8::from(b))));
     }
 }
 
@@ -84,11 +87,11 @@ fn pseudo_does_not_depend_on_the_number_of_threads() {
     for with_start in [false, true] {
         let mut builder = SurvData::builder(&s.stop, &s.status)
             .n_codes(2)
-            .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
-            .stratum(&s.stratum)
+            .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
+            .strata(&s.stratum)
             .id(&s.id);
         if with_start {
-            builder = builder.start(&s.start);
+            builder = builder.entry(&s.start);
         }
         let data = builder.build().unwrap();
         for target in [
@@ -107,7 +110,7 @@ fn pseudo_does_not_depend_on_the_number_of_threads() {
                 let mut opts = PseudoOptions::new(target);
                 opts.method = method;
                 assert_same_on_pools(&POOLS, || {
-                    let p = epistat_survival::pseudo::estimate(&data, &times, &opts).unwrap();
+                    let p = epistat_survival::engine::pseudo::estimate(&data, &times, &opts).unwrap();
                     let mut out = Vec::new();
                     flatten(&p, &mut out);
                     assert!(out.len() > 5000);
@@ -125,7 +128,7 @@ fn regression_does_not_depend_on_the_number_of_threads() {
     // The pseudo-values of the whole sample, regressed on a covariate.
     let data = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .id(&s.id)
         .build()
         .unwrap();
@@ -136,22 +139,22 @@ fn regression_does_not_depend_on_the_number_of_threads() {
     ] {
         let opts = PseudoOptions::new(target);
         assert_same_on_pools(&POOLS, || {
-            let p = epistat_survival::pseudo::estimate(&data, &times, &opts).unwrap();
+            let p = epistat_survival::engine::pseudo::estimate(&data, &times, &opts).unwrap();
             let n = p.n_subjects();
             let covariate = Mat::from_fn(n, 2, |i, j| {
                 if j == 0 {
-                    f64::from(p.subject[i].is_multiple_of(2))
+                    f64::from(p.subject()[i].is_multiple_of(2))
                 } else {
-                    f64::from(p.subject[i] % 7) / 7.0
+                    f64::from(p.subject()[i] % 7) / 7.0
                 }
             });
-            let mut gee = PseudoRegressionOptions::new(link);
-            gee.max_iterations = 200;
-            let fit = p.regress(Some(covariate.as_ref()), true, &gee).unwrap();
-            let mut out = fit.coefficients.clone();
-            out.extend(fit.covariance.as_slice().iter().map(|v| v.unwrap()));
-            out.extend_from_slice(&fit.fitted);
-            out.extend([fit.information_condition, fit.iterations as f64]);
+            let mut gee = crate::common::pseudo_glm(link);
+            gee = gee.max_iterations(200);
+            let fit = p.regress(Some(covariate.as_ref()), TimeEffects::Factor, &gee).unwrap();
+            let mut out = fit.estimates().to_vec();
+            out.extend(fit.covariance().as_slice().iter().map(|v| v.unwrap()));
+            out.extend_from_slice(&fit.fitted());
+            out.extend([fit.information_condition(), fit.diagnostics().convergence().unwrap().iterations as f64]);
             out
         });
     }
@@ -163,8 +166,8 @@ fn bounded_influence_does_not_depend_on_the_number_of_threads() {
     let times = [0.5, 1.5, 3.0, 6.0, 12.0];
     let data = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
-        .stratum(&s.stratum)
+        .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
+        .strata(&s.stratum)
         .id(&s.id)
         .build()
         .unwrap();
@@ -176,7 +179,7 @@ fn bounded_influence_does_not_depend_on_the_number_of_threads() {
         // Some 1500 subjects and 3 states, a few exit times in a pass.
         opts.max_influence_values = Some(20_000);
         assert_same_on_pools(&POOLS, || {
-            let p = epistat_survival::pseudo::estimate(&data, &times, &opts).unwrap();
+            let p = epistat_survival::engine::pseudo::estimate(&data, &times, &opts).unwrap();
             let mut out = Vec::new();
             flatten(&p, &mut out);
             out

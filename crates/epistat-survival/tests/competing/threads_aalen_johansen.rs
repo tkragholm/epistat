@@ -13,10 +13,10 @@
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{
-    AalenJohansenOptions, BootstrapOptions, Draw, RowWindows, bootstrap, estimate,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, BootstrapOptions, RowWindows, bootstrap};
+use epistat_survival::aalen_johansen::Draw;
+use epistat_survival::engine::aalen_johansen::estimate;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 struct Sample {
@@ -29,7 +29,7 @@ struct Sample {
 }
 
 fn sample(n: usize, seed: u64) -> Sample {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut s = Sample {
         start: Vec::new(),
         stop: Vec::new(),
@@ -70,20 +70,20 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
     for start in [None, Some(s.start.as_slice())] {
         let mut builder = SurvData::builder(&s.stop, &s.status)
             .n_codes(3)
-            .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
+            .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
         if let Some(start) = start {
-            builder = builder.start(start);
+            builder = builder.entry(start);
         }
         let data = builder.build().unwrap();
         assert_same_on_pools(&POOLS, || {
             let c = estimate(&data, Some(&s.stratum), &AalenJohansenOptions::default()).unwrap();
-            let mut out: Vec<f64> = c.causes.iter().map(|&k| f64::from(k)).collect();
-            out.extend(c.group.iter().map(|&g| f64::from(g)));
-            out.extend([c.n_rows as f64, c.n_used as f64]);
-            for column in [&c.time, &c.n_risk, &c.n_at_risk, &c.n_event, &c.event_free] {
+            let mut out: Vec<f64> = c.causes().iter().map(|&k| f64::from(k)).collect();
+            out.extend(c.group().iter().map(|&g| f64::from(g)));
+            out.extend([c.n_rows() as f64, c.n_used() as f64]);
+            for column in [&c.time(), &c.n_risk(), &c.n_at_risk(), &c.n_event(), &c.event_free()] {
                 push(&mut out, column);
             }
-            for column in &c.cif {
+            for column in c.cif() {
                 push(&mut out, column);
             }
             out
@@ -97,11 +97,11 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
 fn bootstrap_does_not_depend_on_the_number_of_threads() {
     let n = 2401;
     let s = sample(n, 22);
-    let mut rng = Stream::seeded(23);
+    let mut rng = Stream::seeded(Seed(23));
     let exposed: Vec<bool> = (0..n).map(|_| rng.below(2) == 0).collect();
     let data = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .cluster(&s.cluster)
         .build()
         .unwrap();

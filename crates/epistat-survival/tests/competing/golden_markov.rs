@@ -24,9 +24,10 @@
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
-use epistat_survival::markov::{MarkovOptions, MarkovTest, test};
+use epistat_survival::engine::markov::{MarkovOptions, test};
+use epistat_survival::markov::MarkovTest;
 use epistat_survival::timefix::TimeFix;
-use epistat_survival::{SurvBuf, SurvData};
+use epistat_survival::engine::{SurvBuf, SurvData};
 use epistat_testkit::{Fingerprint, absent_all};
 
 /// `(name, length, digest)` of each recorded field.
@@ -184,12 +185,12 @@ fn check_text(name: &str, text: &str) {
 }
 
 fn check_test(name: &str, t: &MarkovTest) {
-    check(&format!("{name}/trace"), &t.trace);
-    check(&format!("{name}/variance"), &t.variance);
-    check(&format!("{name}/n_occupied"), &t.n_occupied);
-    check(&format!("{name}/n_events_after"), &t.n_events_after);
-    check(&format!("{name}/statistic"), &absent_all(&t.statistic));
-    check(&format!("{name}/p_value"), &absent_all(&t.p_value));
+    check(&format!("{name}/trace"), &t.trace());
+    check(&format!("{name}/variance"), &t.variance());
+    check(&format!("{name}/n_occupied"), &t.n_occupied());
+    check(&format!("{name}/n_events_after"), &t.n_events_after());
+    check(&format!("{name}/statistic"), &absent_all(&t.statistic()));
+    check(&format!("{name}/p_value"), &absent_all(&t.p_value()));
 }
 
 /// The stays of a process as the columns of a `SurvData`: the state occupied
@@ -207,7 +208,7 @@ struct Columns {
 impl Columns {
     fn buf(&self) -> Result<SurvBuf, epistat_survival::Error> {
         SurvBuf::builder(self.stop.clone(), self.status.clone())
-            .start(self.start.clone())
+            .entry(self.start.clone())
             .id(self.person.clone())
             .istate(self.istate.clone())
             .n_codes(self.n_codes)
@@ -218,7 +219,6 @@ impl Columns {
 /// The options of every test here: times are compared as they are.
 const OPTIONS: MarkovOptions = MarkovOptions {
     timefix: TimeFix::Exact,
-    _extensible: epistat_core::Extensible::NEW,
 };
 
 /// The test of the transition from the first qualifying code to code 2.
@@ -236,7 +236,7 @@ fn run(
 /// State 2 absorbs. Code `s + 1` is state `s`. With `delayed` some people
 /// enter after 0, and `code` maps the person number to the code given.
 fn process(people: usize, seed: u64, delayed: bool, code: impl Fn(usize) -> u32) -> Columns {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut c = Columns {
         person: Vec::new(),
         start: Vec::new(),
@@ -460,25 +460,25 @@ fn refusals() {
         &message(run(&c, &[], &[1], Bootstrap::new(0, Seed(0)))),
     );
     let short = SurvBuf::builder(c.stop.clone(), c.status.clone())
-        .start(c.start[1..].to_vec())
+        .entry(c.start[1..].to_vec())
         .id(c.person.clone())
         .istate(c.istate.clone())
         .n_codes(3)
         .build();
     check_text("refuse/lengths", &message(short));
-    let mut bad = c.start.clone();
+    let mut bad = c.start.to_vec();
     bad[2] = f64::NAN;
     let nan = SurvData::builder(&c.stop, &c.status)
-        .start(&bad)
+        .entry(&bad)
         .id(&c.person)
         .istate(&c.istate)
         .n_codes(3)
         .build();
     check_text("refuse/nan start", &message(nan));
-    let mut bad = c.stop.clone();
+    let mut bad = c.stop.to_vec();
     bad[1] = f64::INFINITY;
     let infinite = SurvData::builder(&bad, &c.status)
-        .start(&c.start)
+        .entry(&c.start)
         .id(&c.person)
         .istate(&c.istate)
         .n_codes(3)

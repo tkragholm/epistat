@@ -4,12 +4,12 @@
 //! with a zero expected hazard is the ordinary one, and invalid input is an
 //! error.
 
+use epistat_core::Fitted;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::flexpar::{self, FlexParOptions, FlexparScale};
-use epistat_survival::relsurv::{
-    ExcessOptions, ExpectedHazard, Grid, NetMethod, NetOptions, excess_hazard, net_survival,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::flexpar::FlexparScale;
+use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
+use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod};
 
 use crate::relsurv_sim;
 use relsurv_sim::{cohort, table};
@@ -41,7 +41,7 @@ fn interval_estimate_converges_to_the_exact_one() {
         )
         .unwrap()
         .remove(0);
-        let target = *exact.cumulative_excess_hazard.last().unwrap();
+        let target = *exact.cumulative_excess_hazard().last().unwrap();
         let errors: Vec<f64> = [80.0, 40.0, 20.0, 10.0, 5.0]
             .iter()
             .map(|&w| {
@@ -56,8 +56,8 @@ fn interval_estimate_converges_to_the_exact_one() {
                 )
                 .unwrap()
                 .remove(0);
-                assert_eq!(g.times.last(), exact.times.last());
-                (g.cumulative_excess_hazard.last().unwrap() - target).abs()
+                assert_eq!(g.times().last(), exact.times().last());
+                (g.cumulative_excess_hazard().last().unwrap() - target).abs()
             })
             .collect();
         println!("{method:?}: errors at the last time {errors:?}");
@@ -73,9 +73,9 @@ fn interval_estimate_converges_to_the_exact_one() {
             NetMethod::EdererII | NetMethod::EdererI | NetMethod::Hakulinen => 1e-12,
             NetMethod::PoharPerme => {
                 let observed: f64 = exact
-                    .events
+                    .events()
                     .iter()
-                    .zip(&exact.n_at_risk)
+                    .zip(exact.n_at_risk())
                     .map(|(d, n)| d / n)
                     .sum();
                 let lambda_max = t.rates().iter().copied().fold(0.0, f64::max);
@@ -111,28 +111,28 @@ fn an_interval_without_events_is_at_the_boundary() {
         };
         let fit = excess_hazard(
             &data,
-            epistat_survival::Mat::from_fn(c.x2.len(), 1, |i, _| c.x2[i]).as_ref(),
+            epistat_survival::engine::Mat::from_fn(c.x2.len(), 1, |i, _| c.x2[i]).as_ref(),
             &expected,
             &opts,
         )
         .unwrap();
-        assert!(fit.converged);
-        assert_eq!(fit.at_bound, [false, true, false, false, false, false]);
-        assert_eq!(fit.coefficients[1], Some(f64::NEG_INFINITY));
+        assert!(fit.diagnostics().converged().unwrap());
+        assert_eq!(fit.at_bound(), [false, true, false, false, false, false]);
+        assert_eq!(fit.estimates()[1], Some(f64::NEG_INFINITY));
         assert!(
-            fit.coefficients
+            fit.estimates()
                 .iter()
                 .enumerate()
                 .all(|(k, b)| k == 1 || b.unwrap().is_finite())
         );
-        let cov = fit.covariance.as_ref().unwrap();
+        let cov = fit.covariance().unwrap();
         let d = cuts.len();
         for k in 0..d {
             assert!(cov.get(1, k).is_none() && cov.get(k, 1).is_none());
         }
         assert!(cov.get(0, 0).unwrap() > 0.0);
-        assert_eq!(fit.events[1].to_bits(), 0.0_f64.to_bits());
-        assert!(fit.expected_events[1] > 0.0);
+        assert_eq!(fit.events()[1].to_bits(), 0.0_f64.to_bits());
+        assert!(fit.expected_events()[1] > 0.0);
     }
 }
 
@@ -174,40 +174,40 @@ fn an_interval_with_few_deaths_reaches_the_boundary_when_it_should() {
         let expected = full.expected(&t, &data);
         let fit = excess_hazard(
             &data,
-            epistat_survival::Mat::from_fn(full.x2.len(), 1, |i, _| full.x2[i]).as_ref(),
+            epistat_survival::engine::Mat::from_fn(full.x2.len(), 1, |i, _| full.x2[i]).as_ref(),
             &expected,
             &opts,
         )
         .unwrap();
-        assert!(fit.converged);
-        assert!(fit.at_bound.iter().all(|&b| !b), "{:?}", fit.at_bound);
-        assert!(fit.coefficients.iter().all(|b| b.unwrap().is_finite()));
+        assert!(fit.diagnostics().converged().unwrap());
+        assert!(fit.at_bound().iter().all(|&b| !b), "{:?}", fit.at_bound());
+        assert!(fit.estimates().iter().all(|b| b.unwrap().is_finite()));
 
         let data = few.data(false);
         let expected = few.expected(&t, &data);
         let fit = excess_hazard(
             &data,
-            epistat_survival::Mat::from_fn(few.x2.len(), 1, |i, _| few.x2[i]).as_ref(),
+            epistat_survival::engine::Mat::from_fn(few.x2.len(), 1, |i, _| few.x2[i]).as_ref(),
             &expected,
             &opts,
         )
         .unwrap();
-        assert!(fit.converged);
-        assert_eq!(fit.events[1].to_bits(), 1.0_f64.to_bits());
-        assert!(fit.expected_events[1] > fit.events[1]);
-        let cov = fit.covariance.as_ref().unwrap();
+        assert!(fit.diagnostics().converged().unwrap());
+        assert_eq!(fit.events()[1].to_bits(), 1.0_f64.to_bits());
+        assert!(fit.expected_events()[1] > fit.events()[1]);
+        let cov = fit.covariance().unwrap();
         if aggregate {
-            assert_eq!(fit.at_bound, [false, true, false, false, false, false]);
-            assert_eq!(fit.coefficients[1], Some(f64::NEG_INFINITY));
+            assert_eq!(fit.at_bound(), [false, true, false, false, false, false]);
+            assert_eq!(fit.estimates()[1], Some(f64::NEG_INFINITY));
             for k in 0..cuts.len() {
                 assert!(cov.get(1, k).is_none() && cov.get(k, 1).is_none());
             }
         } else {
-            assert!(fit.at_bound.iter().all(|&b| !b), "{:?}", fit.at_bound);
+            assert!(fit.at_bound().iter().all(|&b| !b), "{:?}", fit.at_bound());
             assert!(cov.get(1, 1).unwrap() > 0.0);
         }
         assert!(
-            fit.coefficients
+            fit.estimates()
                 .iter()
                 .enumerate()
                 .all(|(k, b)| (aggregate && k == 1) || b.unwrap().is_finite())
@@ -221,7 +221,7 @@ fn zero_expected_hazard_gives_the_ordinary_flexible_model() {
     let time: Vec<f64> = c.time.iter().map(|v| v / 365.25).collect();
     let start: Vec<f64> = c.start.iter().map(|v| v / 365.25).collect();
     let data = SurvData::builder(&time, &c.status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     let x = Mat::from_fn(
@@ -230,22 +230,22 @@ fn zero_expected_hazard_gives_the_ordinary_flexible_model() {
         |i, j| if j == 0 { c.x1[i] } else { c.x2[i] },
     );
     let zero = vec![0.0; c.time.len()];
-    let plain = flexpar::fit(
+    let plain = crate::common::flexpar_fit(
         &data,
         x.as_ref(),
         None,
-        &FlexParOptions::new(FlexparScale::Hazard, 3),
+        &crate::common::flexpar(FlexparScale::Hazard, 3),
     )
     .unwrap();
-    let opts = FlexParOptions::new(FlexparScale::Hazard, 3);
-    let excess = flexpar::fit(&data, x.as_ref(), Some(&zero), &opts).unwrap();
+    let opts = crate::common::flexpar(FlexparScale::Hazard, 3);
+    let excess = crate::common::flexpar_fit(&data, x.as_ref(), Some(&zero), &opts).unwrap();
     // Debug prints each float so that it reads back to the same bits.
     assert_eq!(format!("{plain:?}"), format!("{excess:?}"));
-    let odds = FlexParOptions::new(FlexparScale::Odds, 3);
-    assert!(flexpar::fit(&data, x.as_ref(), Some(&zero), &odds).is_err());
+    let odds = crate::common::flexpar(FlexparScale::Odds, 3);
+    assert!(crate::common::flexpar_fit(&data, x.as_ref(), Some(&zero), &odds).is_err());
     let negative = vec![-1e-3; c.time.len()];
-    let bad = FlexParOptions::new(FlexparScale::Hazard, 3);
-    assert!(flexpar::fit(&data, x.as_ref(), Some(&negative), &bad).is_err());
+    let bad = crate::common::flexpar(FlexparScale::Hazard, 3);
+    assert!(crate::common::flexpar_fit(&data, x.as_ref(), Some(&negative), &bad).is_err());
 }
 
 #[test]
@@ -257,8 +257,8 @@ fn rows_of_weight_zero_are_left_out() {
         .map(|i| if i % 3 == 1 { 0.0 } else { 1.0 })
         .collect();
     let weighted = SurvData::builder(&c.time, &c.status)
-        .start(&c.start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .entry(&c.start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let pick = |v: &[f64]| keep.iter().map(|&i| v[i]).collect::<Vec<f64>>();
@@ -267,7 +267,7 @@ fn rows_of_weight_zero_are_left_out() {
     let sex: Vec<u32> = keep.iter().map(|&i| c.sex[i]).collect();
     let x2 = pick(&c.x2);
     let subset = SurvData::builder(&time, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     let e_w = ExpectedHazard::from_table(&t, &weighted, &[&c.age0, &c.date0], &[&c.sex]).unwrap();
@@ -285,7 +285,7 @@ fn rows_of_weight_zero_are_left_out() {
     let cuts = [0.0, 365.0, 1000.0, 2700.0];
     let a = excess_hazard(
         &weighted,
-        epistat_survival::Mat::from_fn([&c.x2][0].len(), [&c.x2].len(), |i, j| [&c.x2][j][i])
+        epistat_survival::engine::Mat::from_fn([&c.x2][0].len(), [&c.x2].len(), |i, j| [&c.x2][j][i])
             .as_ref(),
         &e_w,
         &ExcessOptions::new(&cuts),
@@ -293,7 +293,7 @@ fn rows_of_weight_zero_are_left_out() {
     .unwrap();
     let b = excess_hazard(
         &subset,
-        epistat_survival::Mat::from_fn([&x2][0].len(), [&x2].len(), |i, j| [&x2][j][i]).as_ref(),
+        epistat_survival::engine::Mat::from_fn([&x2][0].len(), [&x2].len(), |i, j| [&x2][j][i]).as_ref(),
         &e_s,
         &ExcessOptions::new(&cuts),
     )
@@ -320,7 +320,7 @@ fn invalid_input_is_an_error() {
     // Weights other than 0 and 1.
     let w = vec![2.0; c.time.len()];
     let weighted = SurvData::builder(&c.time, &c.status)
-        .case_weights(epistat_survival::CaseWeights::new(&w).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&w).unwrap())
         .build()
         .unwrap();
     assert!(net_survival(&weighted, &expected, &NetOptions::default()).is_err());
@@ -333,7 +333,7 @@ fn invalid_input_is_an_error() {
         assert!(
             excess_hazard(
                 &data,
-                epistat_survival::Mat::<f64>::zeros(data.n_rows(), 0).as_ref(),
+                epistat_survival::engine::Mat::<f64>::zeros(data.n_rows(), 0).as_ref(),
                 &expected,
                 &ExcessOptions::new(cuts)
             )
@@ -344,7 +344,7 @@ fn invalid_input_is_an_error() {
     assert!(
         excess_hazard(
             &data,
-            epistat_survival::Mat::from_fn(
+            epistat_survival::engine::Mat::from_fn(
                 [&c.x1, &twice][0].len(),
                 [&c.x1, &twice].len(),
                 |i, j| [&c.x1, &twice][j][i]

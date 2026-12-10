@@ -36,8 +36,9 @@
 
 use std::collections::HashMap;
 
-use epistat_survival::SurvData;
-use epistat_survival::pseudo::{StateOptions, StateTarget, pseudo_states};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::pseudo::{StateOptions, pseudo_states};
+use epistat_survival::pseudo::StateTarget;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -155,12 +156,12 @@ fn multistate_pseudo_agrees_with_r() {
         let ist: Vec<u32> = d.ist.iter().map(|&s| s as u32).collect();
         let mut builder = SurvData::builder(&d.stop, &status)
             .n_codes(3)
-            .start(&d.start)
+            .entry(&d.start)
             .id(&d.id)
             .istate(&ist);
         let multi = d.group.iter().any(|&g| g != d.group[0]);
         if multi {
-            builder = builder.stratum(&d.group);
+            builder = builder.strata(&d.group);
         }
         let data = builder.build().unwrap();
         let target = match case.kind.as_str() {
@@ -173,16 +174,16 @@ fn multistate_pseudo_agrees_with_r() {
             .unwrap_or_else(|e| panic!("{label}: {e}"));
         let k = case.times.len();
         let width = case.outputs.len();
-        assert_eq!(got.width, width, "{label}: width");
-        assert_eq!(got.group, case.group, "{label}: groups");
-        assert_eq!(got.subject, case.subject, "{label}: subjects");
-        assert_eq!(got.values.len(), case.values.len(), "{label}: shape");
+        assert_eq!(got.width(), width, "{label}: width");
+        assert_eq!(got.group(), case.group, "{label}: groups");
+        assert_eq!(got.subject(), case.subject, "{label}: subjects");
+        assert_eq!(got.values().len(), case.values.len(), "{label}: shape");
         let mut first = 0;
-        for (g, estimate) in got.groups.iter().enumerate() {
-            assert_eq!(estimate.n_subjects, case.n_subjects[g], "{label}: n");
-            let n = estimate.n_subjects;
+        for (g, estimate) in got.groups().iter().enumerate() {
+            assert_eq!(estimate.n_subjects(), case.n_subjects[g], "{label}: n");
+            let n = estimate.n_subjects();
             let rows: Vec<usize> = (0..d.stop.len())
-                .filter(|&i| !multi || d.group[i] == estimate.group)
+                .filter(|&i| !multi || d.group[i] == estimate.group())
                 .collect();
             let (m, h, a, b) = tables(d, &rows);
             let sc = |t: f64, value: f64| match target {
@@ -215,12 +216,12 @@ fn multistate_pseudo_agrees_with_r() {
                             * (2.0 * a + b + 1.0)
                             + est_tol;
                         let at = format!("{label} subject {subject} time {t} output {o}");
-                        see("value", &at, got.values[idx], case.values[idx], tol);
+                        see("value", &at, got.values()[idx], case.values[idx], tol);
                         if c == 0 {
                             see(
                                 "estimate",
                                 &at,
-                                estimate.estimate[j * width + o],
+                                estimate.estimate()[j * width + o],
                                 want_est,
                                 est_tol,
                             );

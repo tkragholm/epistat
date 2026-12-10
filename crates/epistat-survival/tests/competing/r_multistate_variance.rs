@@ -10,12 +10,11 @@
     reason = "the times in the data are exact integers and the sizes are far below the limits of the casts"
 )]
 
+use epistat_core::Horizon;
 use crate::influence_bound;
 
-use epistat_survival::SurvData;
-use epistat_survival::multistate::{
-    MultistateOptions, OccupationVarianceOptions, estimate, variance,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::multistate::{MultistateOptions, OccupationVarianceOptions, estimate, variance};
 use epistat_testkit::load_json;
 use influence_bound::{Row, influence_bound, kappa};
 use serde::Deserialize;
@@ -116,7 +115,7 @@ fn matches_r_survfit() {
         let n = case.stop.len();
         let istate: Vec<u32> = case.from.clone();
         let mut builder = SurvData::builder(&case.stop, &case.status)
-            .start(&case.start)
+            .entry(&case.start)
             .n_codes(STATES as u32)
             .id(&case.id)
             .istate(&istate);
@@ -125,7 +124,7 @@ fn matches_r_survfit() {
         }
         if case.weights != "none" {
             builder =
-                builder.case_weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
+                builder.weights(epistat_survival::CaseWeights::new(&case.weight).unwrap());
         }
         let data = builder.build().unwrap();
         let opts = MultistateOptions {
@@ -135,24 +134,24 @@ fn matches_r_survfit() {
         let all_taus = case.tau.clone();
         let influence_times = case.time.clone();
         let mut v = OccupationVarianceOptions::new(case.t0);
-        v.horizons = all_taus.clone();
+        v.horizons = all_taus.iter().map(|&t| Horizon::from(t)).collect();
         v.influence_times = influence_times.clone();
         let got = variance(&data, &case.time, &opts, &v).unwrap();
-        assert_eq!(got.n_rows, n);
+        assert_eq!(got.n_rows(), n);
 
         // The same recursion as the estimate, up to rounding.
         let est = estimate(&data, &case.time, &opts).unwrap();
-        for (a, b) in got.probabilities.iter().zip(&est.probabilities) {
+        for (a, b) in got.probabilities().iter().zip(est.probabilities()) {
             assert!((a - b).abs() <= 2.0 * (4 * case.time.len() + 2 * n) as f64 * eps);
         }
         // The rows of a time, read by position.
-        let k = est.n_states;
-        assert_eq!(est.at(0), Some(&est.probabilities[..k]));
-        assert_eq!(got.se_at(0), Some(&got.se[..k]));
+        let k = est.n_states();
+        assert_eq!(est.at(0), Some(&est.probabilities()[..k]));
+        assert_eq!(got.se_at(0), Some(&got.se()[..k]));
         assert_eq!(est.at(case.time.len()), None);
 
         // Clusters and rows, as the data have them.
-        let labels = &got.clusters;
+        let labels = &got.clusters();
         let label_of = |i: usize| {
             if case.cluster.is_empty() {
                 case.id[i]
@@ -196,7 +195,7 @@ fn matches_r_survfit() {
             (tau - case.t0).max(0.0) * 2.0 * (kap + case.time.len() as f64 + 2.0) * eps * norm
         };
 
-        let h = got.transitions.len();
+        let h = got.transitions().len();
         assert_eq!(h, case.cname.len(), "{}", case.name);
         let w = &mut worst;
         for t in 0..case.time.len() {
@@ -204,27 +203,27 @@ fn matches_r_survfit() {
             for s in 0..STATES {
                 w[0].1.see(
                     &at(&format!("std.err {s}")),
-                    (got.se[t * STATES + s] - case.std_err[s][t]).abs(),
+                    (got.se()[t * STATES + s] - case.std_err[s][t]).abs(),
                     tol_se,
                 );
                 w[2].1.see(
                     &at(&format!("std.auc {s}")),
-                    (got.se_time[t * STATES + s] - case.std_auc[s][t]).abs(),
+                    (got.se_time()[t * STATES + s] - case.std_auc[s][t]).abs(),
                     tol_auc(case.time[t]),
                 );
             }
-            for (jk, &(from, to)) in got.transitions.iter().enumerate() {
+            for (jk, &(from, to)) in got.transitions().iter().enumerate() {
                 let name = format!("{}:{}", from + 1, to + 1);
                 let col = case.cname.iter().position(|x| *x == name).unwrap();
                 w[1].1.see(
                     &at(&format!("std.chaz {name}")),
-                    (got.se_cumhaz[t * h + jk] - case.std_chaz[col][t]).abs(),
+                    (got.se_cumhaz()[t * h + jk] - case.std_chaz[col][t]).abs(),
                     tol_se,
                 );
                 let value = case.cumhaz[col][t];
                 w[6].1.see(
                     &at(&format!("cumhaz {name}")),
-                    (got.cumhaz[t * h + jk] - value).abs(),
+                    (got.cumhaz()[t * h + jk] - value).abs(),
                     2.0 * (2 * n + case.time.len() + 4) as f64 * eps * value.abs().max(1.0),
                 );
             }
@@ -233,7 +232,7 @@ fn matches_r_survfit() {
             for s in 0..STATES {
                 w[3].1.see(
                     &format!("{} tau={tau} state {s}", case.name),
-                    (got.se_rmean[ti * STATES + s] - case.rmean[ti].se[s]).abs(),
+                    (got.se_rmean()[ti * STATES + s] - case.rmean[ti].se[s]).abs(),
                     tol_auc(tau),
                 );
             }
@@ -242,12 +241,12 @@ fn matches_r_survfit() {
             for s in 0..STATES {
                 w[5].1.see(
                     &format!("{} se0 state {s}", case.name),
-                    (got.se_initial[s] - case.se0[s]).abs(),
+                    (got.se_initial()[s] - case.se0[s]).abs(),
                     2.0 * kap * eps * opening.iter().map(|x| x * x).sum::<f64>().sqrt(),
                 );
             }
         } else {
-            assert!(got.se_initial.iter().all(|&x| x == 0.0), "{}", case.name);
+            assert!(got.se_initial().iter().all(|&x| x == 0.0), "{}", case.name);
         }
         if let (Some(uclust), Some(influence)) = (&case.uclust, &case.influence) {
             for (s, per_state) in influence.iter().enumerate() {
@@ -255,7 +254,7 @@ fn matches_r_survfit() {
                     let g = labels.binary_search(&uclust[cr]).unwrap();
                     for (t, &value) in values.iter().enumerate() {
                         // R's influence is on the dfbeta scale, `1 / n` of ours.
-                        let column = got.influence.as_ref().unwrap().column(t * STATES + s);
+                        let column = got.influence().as_ref().unwrap().column(t * STATES + s);
                         let got_value = column[g] / column.len() as f64;
                         w[4].1.see(
                             &format!(

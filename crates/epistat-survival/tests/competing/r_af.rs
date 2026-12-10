@@ -24,12 +24,15 @@
 //! 800 persons and a baseline of up to 800 jumps the bound is 3% relative, and
 //! the largest deviation seen is about 2%. The observed deviation is reported.
 
+use epistat_core::StandardErrors;
 use epistat_glm::attributable::IntervalScale;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, Ties, fit};
-use epistat_survival::standardise::attributable::af_from_standardised;
-use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions};
+use epistat_survival::engine::SurvData;
+use crate::common::fit;
+use epistat_survival::CoxTies;
+use epistat_survival::engine::standardise::af_from_standardised;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel};
+use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -80,15 +83,10 @@ fn the_attributable_fraction_function_matches_afcoxph() {
         let data = SurvData::builder(&c.time, &c.status).build().unwrap();
         let x = matrix(&c.design);
         let x0 = matrix(&c.design0);
-        let options = CoxOptions {
-            ties: Ties::Breslow,
-            tolerance: 1e-12,
-            max_iterations: 100,
-            ..CoxOptions::default()
-        };
+        let options = crate::common::cox().ties(CoxTies::Breslow).tolerance(1e-12).max_iterations(100);
         let model = fit(&data, x.as_ref(), &options).unwrap();
         for (j, b) in c.coef.iter().enumerate() {
-            let got = model.coefficients()[j].unwrap();
+            let got = model.estimates()[j].unwrap();
             assert!(
                 (got - b).abs()
                     <= 1e-8 * model.se(epistat_core::VarianceKind::ModelBased).unwrap()[j].unwrap(),
@@ -99,10 +97,10 @@ fn the_attributable_fraction_function_matches_afcoxph() {
         let observed = ExposureLevel::single(Counterfactual::Columns(&[]));
         let unexposed = ExposureLevel::single(Counterfactual::Design(x0.as_ref()));
         let opts = StandardiseOptions {
-            se: true,
+            se: StandardErrors::Compute,
             ..StandardiseOptions::default()
         };
-        let s = epistat_survival::standardise::cox(
+        let s = epistat_survival::engine::standardise::cox(
             &data,
             x.as_ref(),
             &model,
@@ -124,15 +122,15 @@ fn the_attributable_fraction_function_matches_afcoxph() {
         let t = c.times.len();
         let mut worst = [0.0f64; 4];
         let mut af_package_ratio = (f64::INFINITY, 0.0f64);
-        let cov = s.covariance.as_ref().unwrap();
+        let cov = s.covariance().unwrap();
         for k in 0..t {
-            let f0 = s.risk[k].unwrap();
-            let f1 = s.risk[t + k].unwrap();
+            let f0 = s.risk()[k].unwrap();
+            let f1 = s.risk()[t + k].unwrap();
             worst[0] = worst[0].max(((1.0 - f1) - c.s[k]).abs() / c.s[k]);
             worst[0] = worst[0].max(((1.0 - f0) - c.s0[k]).abs() / c.s0[k]);
-            let af = curve.af[k].unwrap();
+            let af = curve.af()[k].unwrap();
             worst[0] = worst[0].max((af - c.af[k]).abs() / c.af[k].abs());
-            let var = curve.se[k].unwrap().powi(2);
+            let var = curve.se()[k].unwrap().powi(2);
             worst[1] = worst[1].max((var - c.jk_af_var[k]).abs() / c.jk_af_var[k]);
             let v1 = cov[k].get(1, 1).unwrap();
             let v0 = cov[k].get(0, 0).unwrap();

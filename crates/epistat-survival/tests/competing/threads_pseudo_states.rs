@@ -10,9 +10,11 @@
     reason = "the grid values and counts are far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::pseudo::{StateOptions, StatePseudo, StateTarget, pseudo_states};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::pseudo::{StateOptions, pseudo_states};
+use epistat_survival::pseudo::{StatePseudo, StateTarget};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 struct Sample {
@@ -28,7 +30,7 @@ struct Sample {
 /// Subjects that start in state 1, move to 2 or 3 and from 2 to 3, with
 /// tied times on a grid of tenths and censoring.
 fn sample(subjects: usize, seed: u64) -> Sample {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut s = Sample {
         start: Vec::new(),
         stop: Vec::new(),
@@ -76,19 +78,19 @@ fn sample(subjects: usize, seed: u64) -> Sample {
 }
 
 fn flatten(p: &StatePseudo, out: &mut Vec<f64>) {
-    out.extend([p.n_rows as f64, p.n_used as f64, p.width as f64]);
+    out.extend([p.n_rows() as f64, p.n_used() as f64, p.width() as f64]);
     out.extend(
-        p.transitions
+        p.transitions()
             .iter()
             .flat_map(|&(a, b)| [f64::from(a), f64::from(b)]),
     );
-    out.extend(p.group.iter().map(|&g| f64::from(g)));
-    out.extend(p.subject.iter().map(|&g| f64::from(g)));
-    out.extend_from_slice(&p.values);
-    for g in &p.groups {
-        out.push(f64::from(g.group));
-        out.extend_from_slice(&g.estimate);
-        out.extend(g.beyond.iter().map(|&b| f64::from(u8::from(b))));
+    out.extend(p.group().iter().map(|&g| f64::from(g)));
+    out.extend(p.subject().iter().map(|&g| f64::from(g)));
+    out.extend_from_slice(&p.values());
+    for g in p.groups() {
+        out.push(f64::from(g.group()));
+        out.extend_from_slice(&g.estimate());
+        out.extend(g.beyond().iter().map(|&b| f64::from(u8::from(b))));
     }
 }
 
@@ -98,9 +100,9 @@ fn multistate_pseudo_does_not_depend_on_the_number_of_threads() {
     let times = [0.5, 1.5, 3.0, 6.0, 12.0];
     let data = SurvData::builder(&s.stop, &s.status)
         .n_codes(3)
-        .start(&s.start)
-        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
-        .stratum(&s.stratum)
+        .entry(&s.start)
+        .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
+        .strata(&s.stratum)
         .id(&s.id)
         .istate(&s.istate)
         .build()

@@ -26,10 +26,10 @@
 
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
-use epistat_survival::lowlevel::integrate;
-use epistat_survival::multistate::{MultistateOptions, bootstrap, estimate};
+use epistat_survival::engine::lowlevel::integrate;
+use epistat_survival::engine::multistate::{MultistateOptions, bootstrap, estimate};
 use epistat_survival::timefix::TimeFix;
-use epistat_survival::{SurvBuf, SurvData};
+use epistat_survival::engine::{SurvBuf, SurvData};
 use epistat_testkit::Fingerprint;
 
 /// `(name, length, digest)` of each recorded field.
@@ -168,7 +168,7 @@ struct Process {
 /// some moves are to a state that is left out of the analysis, which ends the
 /// follow-up with status 0.
 fn process(people: usize, seed: u64, delayed: bool, zeros: bool, outside: bool) -> Process {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut p = Process {
         starts: Vec::new(),
         stops: Vec::new(),
@@ -248,10 +248,10 @@ impl Process {
         n_codes: u32,
     ) -> Result<SurvBuf, epistat_survival::Error> {
         let mut builder = SurvBuf::builder(self.stops.clone(), self.status.clone())
-            .start(self.starts.clone())
+            .entry(self.starts.clone())
             .id(self.person.clone())
             .istate(self.istate.clone())
-            .weight(weights.to_vec())
+            .weights(weights.to_vec())
             .n_codes(n_codes);
         if let Some(clusters) = clusters {
             builder = builder.cluster(clusters);
@@ -261,7 +261,7 @@ impl Process {
 }
 
 fn event_times(p: &Process) -> Vec<f64> {
-    let mut times = p.stops.clone();
+    let mut times = p.stops.to_vec();
     times.sort_by(f64::total_cmp);
     times.dedup();
     times
@@ -290,7 +290,7 @@ fn padded(times: &[f64]) -> Vec<f64> {
 
 fn shuffled(times: &[f64], seed: u64) -> Vec<f64> {
     let mut out = times.to_vec();
-    Stream::seeded(seed).shuffle(&mut out);
+    Stream::seeded(Seed(seed)).shuffle(&mut out);
     out
 }
 
@@ -323,12 +323,12 @@ fn curve_case(
 ) {
     let buf = p.buf(weights, None, states).unwrap();
     let occupation = estimate(&buf.as_data(), times, &options(Some(initial))).unwrap();
-    check(&format!("{name}/probabilities"), &occupation.probabilities);
-    check(&format!("{name}/at_risk"), &occupation.at_risk);
+    check(&format!("{name}/probabilities"), &occupation.probabilities());
+    check(&format!("{name}/at_risk"), &occupation.at_risk());
     let mut totals = Vec::new();
     for (horizon, origin) in HORIZONS {
         let integral = integrate(
-            &occupation.probabilities,
+            &occupation.probabilities(),
             times,
             initial,
             states as usize,
@@ -453,13 +453,13 @@ fn occupation_refusals() {
         &message(estimate(&data, &times, &tolerance)),
     );
     let lengths = SurvData::builder(&[1.0, 2.0], &[0, 0])
-        .start(&[0.0])
+        .entry(&[0.0])
         .build();
     check_text("refuse/interval lengths", &message(lengths));
-    let mut broken = p.starts.clone();
+    let mut broken = p.starts.to_vec();
     broken[3] = f64::NAN;
     let nan = SurvData::builder(&p.stops, &p.status)
-        .start(&broken)
+        .entry(&broken)
         .id(&p.person)
         .istate(&p.istate)
         .n_codes(3)
@@ -467,14 +467,14 @@ fn occupation_refusals() {
     check_text("refuse/nan start", &message(nan));
     // A zero-length row is not an interval.
     let zero = SurvData::builder(&[3.0, 1.0], &[0, 1])
-        .start(&[0.0, 1.0])
+        .entry(&[0.0, 1.0])
         .id(&[0, 1])
         .istate(&[1, 1])
         .n_codes(2)
         .build();
     check_text("refuse/zero length", &message(zero));
     let empty = SurvData::builder(&[], &[])
-        .start(&[])
+        .entry(&[])
         .id(&[])
         .istate(&[])
         .n_codes(3)
@@ -503,7 +503,7 @@ fn bootstrap_case(
     let seeds = Bootstrap::new(6, Seed(500));
     for (label, horizons) in [("curves", vec![]), ("restricted", vec![2.0, 7.5, 30.0])] {
         let out = bootstrap(&data, times, &horizons, 0.5, seeds, &options(None)).unwrap();
-        check(&format!("{name}/{label}"), &out.values);
+        check(&format!("{name}/{label}"), &out.values());
     }
     // One seed, and no seeds.
     let single = bootstrap(
@@ -515,7 +515,7 @@ fn bootstrap_case(
         &options(None),
     )
     .unwrap();
-    check(&format!("{name}/single seed"), &single.values);
+    check(&format!("{name}/single seed"), &single.values());
     let none = bootstrap(
         &data,
         times,
@@ -525,7 +525,7 @@ fn bootstrap_case(
         &options(None),
     )
     .unwrap();
-    check(&format!("{name}/no seeds"), &none.values);
+    check(&format!("{name}/no seeds"), &none.values());
 }
 
 #[test]

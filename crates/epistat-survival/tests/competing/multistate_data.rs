@@ -11,10 +11,11 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
+use epistat_survival::engine::SurvBuf;
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::multistate::{MultistateOptions, bootstrap, estimate};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::multistate::{MultistateOptions, bootstrap, estimate};
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::bits;
 
@@ -34,7 +35,7 @@ struct Process {
 /// is left out, which ends the follow-up. With `integer` the times are whole
 /// numbers, otherwise tenths.
 fn process(people: usize, seed: u64, integer: bool, zeros: bool) -> Process {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut p = Process {
         start: Vec::new(),
         stop: Vec::new(),
@@ -99,7 +100,7 @@ fn process(people: usize, seed: u64, integer: bool, zeros: bool) -> Process {
 }
 
 fn event_times(p: &Process) -> Vec<f64> {
-    let mut times = p.stop.clone();
+    let mut times = p.stop.to_vec();
     times.sort_by(f64::total_cmp);
     times.dedup();
     times
@@ -125,13 +126,13 @@ fn columns(p: &Process) -> Columns {
 
 fn data<'a>(p: &'a Process, c: &'a Columns, weighted: bool) -> SurvData<'a> {
     let builder = SurvData::builder(&p.stop, &c.status)
-        .start(&p.start)
+        .entry(&p.start)
         .n_codes(3)
         .id(&p.person)
         .istate(&c.istate)
         .cluster(&c.cluster);
     if weighted {
-        builder.case_weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
+        builder.weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
     } else {
         builder
     }
@@ -151,7 +152,7 @@ fn estimate_reports_its_rows_and_takes_the_distribution_it_formed() {
         let c = columns(&p);
         let data = data(&p, &c, weighted);
         let mut times = event_times(&p);
-        let mut descending = times.clone();
+        let mut descending = times.to_vec();
         descending.reverse();
         times.insert(0, 0.0);
         for times in [&times, &descending] {
@@ -171,22 +172,22 @@ fn estimate_reports_its_rows_and_takes_the_distribution_it_formed() {
                 },
             )
             .unwrap();
-            assert_eq!(derived.n_rows, p.start.len());
+            assert_eq!(derived.n_rows(), p.start.len());
             assert_eq!(
-                derived.n_used,
+                derived.n_used(),
                 p.weight.iter().filter(|&&w| !weighted || w > 0.0).count()
             );
-            assert!((derived.initial.iter().sum::<f64>() - 1.0).abs() < 1e-14);
+            assert!((derived.initial().iter().sum::<f64>() - 1.0).abs() < 1e-14);
 
             // The distribution formed from the data, given, changes nothing.
             let given = MultistateOptions {
                 timefix,
-                initial: Some(derived.initial.clone()),
+                initial: Some(derived.initial().to_vec()),
                 ..MultistateOptions::default()
             };
             let again = estimate(&data, times, &given).unwrap();
-            assert_eq!(bits(&derived.probabilities), bits(&again.probabilities));
-            assert_eq!(bits(&derived.at_risk), bits(&again.at_risk));
+            assert_eq!(bits(&derived.probabilities()), bits(&again.probabilities()));
+            assert_eq!(bits(&derived.at_risk()), bits(&again.at_risk()));
         }
     }
 }
@@ -203,7 +204,7 @@ fn the_initial_distribution_is_the_weighted_opening_states() {
     }
     let total: f64 = expected.iter().sum();
     for (state, weight) in expected.iter().enumerate() {
-        assert!((got.initial[state] - weight / total).abs() < 1e-14);
+        assert!((got.initial()[state] - weight / total).abs() < 1e-14);
     }
 }
 
@@ -218,7 +219,7 @@ fn bootstrap_reports_its_shape() {
         let c = columns(&p);
         let data = data(&p, &c, weighted);
         let ascending = event_times(&p);
-        let mut descending = ascending.clone();
+        let mut descending = ascending.to_vec();
         descending.reverse();
         let seeds = Bootstrap::new(6, Seed(500));
         let options = MultistateOptions {
@@ -232,15 +233,15 @@ fn bootstrap_reports_its_shape() {
         for (horizons, width) in [(vec![], 3), (vec![2.0, 7.5, 30.0], 3)] {
             for times in [&ascending, &descending] {
                 let out = bootstrap(&data, times, &horizons, 0.5, seeds, &options).unwrap();
-                assert_eq!(out.n_replicates, seeds.replicates);
-                assert_eq!(out.n_states, 3);
-                assert_eq!(out.n_rows, p.start.len());
+                assert_eq!(out.n_replicates(), seeds.replicates);
+                assert_eq!(out.n_states(), 3);
+                assert_eq!(out.n_rows(), p.start.len());
                 let per_replicate = if horizons.is_empty() {
                     times.len() * width
                 } else {
                     horizons.len() * width
                 };
-                assert_eq!(out.values.len(), seeds.replicates * per_replicate);
+                assert_eq!(out.values().len(), seeds.replicates * per_replicate);
             }
         }
     }
@@ -269,19 +270,19 @@ fn rows_of_weight_zero_are_not_used_and_change_nothing() {
     ]
     .concat();
     let padded = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .n_codes(3)
         .id(&id)
         .istate(&istate)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let got = estimate(&padded, &times, &MultistateOptions::default()).unwrap();
-    assert_eq!(got.n_rows, 2 * n);
-    assert_eq!(got.n_used, n);
-    assert_eq!(bits(&got.probabilities), bits(&base.probabilities));
-    assert_eq!(bits(&got.at_risk), bits(&base.at_risk));
-    assert_eq!(bits(&got.initial), bits(&base.initial));
+    assert_eq!(got.n_rows(), 2 * n);
+    assert_eq!(got.n_used(), n);
+    assert_eq!(bits(&got.probabilities()), bits(&base.probabilities()));
+    assert_eq!(bits(&got.at_risk()), bits(&base.at_risk()));
+    assert_eq!(bits(&got.initial()), bits(&base.initial()));
 }
 
 struct Cols<'a> {
@@ -289,10 +290,6 @@ struct Cols<'a> {
     status: &'a [i32],
     cluster: &'a [u32],
 }
-#[expect(
-    deprecated,
-    reason = "inputs with weights of zero in every row, which CaseWeights refuses where it is made"
-)]
 fn build<'a>(
     cols: &Cols<'a>,
     start: &'a [f64],
@@ -301,10 +298,10 @@ fn build<'a>(
     weight: &'a [f64],
 ) -> SurvData<'a> {
     let mut builder = SurvData::builder(cols.stop, cols.status)
-        .start(start)
+        .entry(start)
         .n_codes(2)
         .cluster(cols.cluster)
-        .weight(weight);
+        .weights(epistat_survival::CaseWeights::new(weight).unwrap());
     if let Some(istate) = istate {
         builder = builder.istate(istate);
     }
@@ -368,8 +365,18 @@ fn the_data_are_checked_before_estimating() {
     let data = build(&cols, &start, Some(&jumping), Some(&id), &ones);
     assert!(estimate_of(&data, &options).contains("teleport"));
     // No row of positive weight.
-    let data = build(&cols, &start, Some(&istate), Some(&id), &[0.0; 3]);
-    assert!(estimate_of(&data, &options).contains("positive weight"));
+    // Owned data keep weights of zero in every row, which CaseWeights
+    // refuses where it is made.
+    let zero = SurvBuf::builder(cols.stop.to_vec(), cols.status.to_vec())
+        .entry(start.to_vec())
+        .n_codes(2)
+        .cluster(cols.cluster.to_vec())
+        .weights(vec![0.0; 3])
+        .istate(istate.to_vec())
+        .id(id.to_vec())
+        .build()
+        .unwrap();
+    assert!(estimate_of(&zero.as_data(), &options).contains("positive weight"));
     // A distribution that is not one.
     for initial in [
         vec![0.5, 0.4],
@@ -406,7 +413,7 @@ fn the_data_are_checked_before_estimating() {
             .contains("in each replicate")
     );
     let no_cluster = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .n_codes(2)
         .id(&id)
         .istate(&istate)

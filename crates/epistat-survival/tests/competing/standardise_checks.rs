@@ -28,14 +28,19 @@
     reason = "the inputs are a few hundred rows"
 )]
 
+use epistat_survival::absrisk::EventFree;
+use epistat_survival::Seed;
+use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::absrisk::{CauseSpecificCox, CscOptions, NewRows, RiskOptions};
-use epistat_survival::cox::{self, CoxModelFit, CoxOptions, Ties};
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, InfluenceForm, StandardiseOptions,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::absrisk::{CauseSpecificCox, NewRows};
+use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
+use epistat_survival::CoxTies;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::Cox;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm};
+use epistat_survival::engine::standardise::StandardiseOptions;
 
 struct Sim {
     stop: Vec<f64>,
@@ -45,7 +50,7 @@ struct Sim {
 }
 
 fn sim(n: usize, seed: u64, tied: bool, causes: i32) -> Sim {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut stop = Vec::new();
     let mut status = Vec::new();
     let mut stratum = Vec::new();
@@ -81,14 +86,14 @@ fn sim(n: usize, seed: u64, tied: bool, causes: i32) -> Sim {
 const SET0: [(usize, f64); 1] = [(0, 0.0)];
 const SET1: [(usize, f64); 1] = [(0, 1.0)];
 
-fn precise(cause: Option<u32>) -> CoxOptions {
-    CoxOptions {
-        ties: Ties::Breslow,
+fn precise(cause: Option<u32>) -> Cox {
+    crate::common::with_cause(
+        crate::common::cox()
+            .ties(CoxTies::Breslow)
+            .tolerance(1e-14)
+            .max_iterations(100),
         cause,
-        tolerance: 1e-14,
-        max_iterations: 100,
-        ..CoxOptions::default()
-    }
+    )
 }
 
 /// The estimate for case weights `w`: a table of levels by times.
@@ -102,8 +107,8 @@ fn check(
     unit: &epistat_survival::standardise::Standardised,
 ) {
     let eps = f64::EPSILON;
-    let l = unit.n_levels;
-    let t = unit.n_times;
+    let l = unit.n_levels();
+    let t = unit.n_times();
     let h = 1e-4;
     let mut influence = vec![vec![0.0; n]; l * t];
     let mut tol = vec![vec![0.0; n]; l * t];
@@ -124,13 +129,13 @@ fn check(
         for q in 0..l * t {
             let rich = (4.0 * d[1][q] - d[0][q]) / 3.0;
             influence[q][i] = rich;
-            let f = unit.risk[q].unwrap();
+            let f = unit.risk()[q].unwrap();
             tol[q][i] =
                 2.0 * (d[0][q] - d[1][q]).abs() + 4.0 * n_terms as f64 * eps * f.abs() / (h / 2.0);
         }
     }
     let mut worst_cov = 0.0f64;
-    let cov = unit.covariance.as_ref().unwrap();
+    let cov = unit.covariance().unwrap();
     for k in 0..t {
         for a in 0..l {
             for b in 0..l {
@@ -168,13 +173,13 @@ fn influence_cox_tied_strata() {
     let status = &s.status;
     let estimator = |w: &[f64]| -> Vec<f64> {
         let data = SurvData::builder(&s.stop, status)
-            .stratum(&s.stratum)
-            .case_weights(epistat_survival::CaseWeights::new(w).unwrap())
+            .strata(&s.stratum)
+            .weights(epistat_survival::CaseWeights::new(w).unwrap())
             .build()
             .unwrap();
         let options = precise(None);
-        let fit = cox::fit(&data, s.design.as_ref(), &options).unwrap();
-        let out = epistat_survival::standardise::cox(
+        let fit = crate::common::fit(&data, s.design.as_ref(), &options).unwrap();
+        let out = epistat_survival::engine::standardise::cox(
             &data,
             s.design.as_ref(),
             &fit,
@@ -184,15 +189,15 @@ fn influence_cox_tied_strata() {
             &StandardiseOptions::default(),
         )
         .unwrap();
-        out.risk.iter().map(|r| r.unwrap()).collect()
+        out.risk().iter().map(|r| r.unwrap()).collect()
     };
     let data = SurvData::builder(&s.stop, status)
-        .stratum(&s.stratum)
+        .strata(&s.stratum)
         .build()
         .unwrap();
     let options = precise(None);
-    let fit = cox::fit(&data, s.design.as_ref(), &options).unwrap();
-    let unit = epistat_survival::standardise::cox(
+    let fit = crate::common::fit(&data, s.design.as_ref(), &options).unwrap();
+    let unit = epistat_survival::engine::standardise::cox(
         &data,
         s.design.as_ref(),
         &fit,
@@ -200,7 +205,7 @@ fn influence_cox_tied_strata() {
         &levels,
         &times,
         &StandardiseOptions {
-            se: true,
+            se: StandardErrors::Compute,
             ..StandardiseOptions::default()
         },
     )
@@ -219,15 +224,15 @@ fn csc_run(
 ) -> epistat_survival::standardise::Standardised {
     let mut builder = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .stratum(&s.stratum);
+        .strata(&s.stratum);
     if let Some(w) = w {
-        builder = builder.case_weights(epistat_survival::CaseWeights::new(w).unwrap());
+        builder = builder.weights(epistat_survival::CaseWeights::new(w).unwrap());
     }
     let data = builder.build().unwrap();
     let x2 = Mat::from_fn(s.design.nrows(), 2, |i, j| s.design[(i, j)]);
     let designs = [s.design.as_ref(), x2.as_ref()];
     let fits: Vec<CoxModelFit> = (0..2)
-        .map(|m| cox::fit(&data, designs[m], &precise(Some(m as u32 + 1))).unwrap())
+        .map(|m| crate::common::fit(&data, designs[m], &precise(Some(m as u32 + 1))).unwrap())
         .collect();
     let levels = [
         ExposureLevel {
@@ -243,20 +248,20 @@ fn csc_run(
             ],
         },
     ];
-    epistat_survival::standardise::cause_specific(
+    epistat_survival::engine::standardise::cause_specific(
         &data,
         &designs,
         &fits,
         cause,
         &CscOptions {
-            ties: Ties::Breslow,
+            ties: CoxTies::Breslow,
             ..CscOptions::default()
         },
         &levels,
         times,
         &StandardiseOptions {
-            se: std_err,
-            product_limit,
+            se: if std_err { StandardErrors::Compute } else { StandardErrors::None },
+            product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
             influence,
             ..StandardiseOptions::default()
         },
@@ -283,7 +288,7 @@ fn influence_cause_specific_tied_strata() {
                     false,
                     cause,
                 )
-                .risk
+                .risk()
                 .iter()
                 .map(|r| r.unwrap())
                 .collect()
@@ -339,11 +344,10 @@ fn first_order_form_differs_from_exact_under_the_product_limit() {
                 cause,
             );
             for (a, b) in exact
-                .se
-                .as_ref()
+                .se()
                 .unwrap()
                 .iter()
-                .zip(first.se.as_ref().unwrap())
+                .zip(first.se().unwrap())
             {
                 let (a, b) = (a.unwrap(), b.unwrap());
                 gap = gap.max((a - b).abs() / a);
@@ -363,9 +367,9 @@ fn first_order_form_differs_from_exact_under_the_product_limit() {
 fn build<'a>(s: &'a Sim, w: Option<&'a [f64]>) -> SurvData<'a> {
     let mut builder = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .stratum(&s.stratum);
+        .strata(&s.stratum);
     if let Some(w) = w {
-        builder = builder.case_weights(epistat_survival::CaseWeights::new(w).unwrap());
+        builder = builder.weights(epistat_survival::CaseWeights::new(w).unwrap());
     }
     builder.build().unwrap()
 }
@@ -399,14 +403,14 @@ fn absrisk_standard_error_is_the_derivative() {
     let predict = |w: Option<&[f64]>, product_limit: bool, form: InfluenceForm, se: bool| {
         let data = build(&s, w);
         let fits: Vec<CoxModelFit> = (0..2)
-            .map(|m| cox::fit(&data, designs[m], &precise(Some(m as u32 + 1))).unwrap())
+            .map(|m| crate::common::fit(&data, designs[m], &precise(Some(m as u32 + 1))).unwrap())
             .collect();
         let model = CauseSpecificCox::from_fits(
             &data,
             &designs,
             fits,
             &CscOptions {
-                ties: Ties::Breslow,
+                ties: CoxTies::Breslow,
                 ..CscOptions::default()
             },
         )
@@ -420,8 +424,8 @@ fn absrisk_standard_error_is_the_derivative() {
                         &times,
                         cause,
                         &RiskOptions {
-                            product_limit,
-                            se,
+                            product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
+                            se: if se { StandardErrors::Compute } else { StandardErrors::None },
                             influence: form,
                             ..RiskOptions::default()
                         },
@@ -450,7 +454,7 @@ fn absrisk_standard_error_is_the_derivative() {
                     .map(|c| {
                         (0..times.len())
                             .map(|t| {
-                                (up[c].risk[t].unwrap() - down[c].risk[t].unwrap()) / (2.0 * step)
+                                (up[c].risk()[t].unwrap() - down[c].risk()[t].unwrap()) / (2.0 * step)
                             })
                             .collect::<Vec<f64>>()
                     })
@@ -459,7 +463,7 @@ fn absrisk_standard_error_is_the_derivative() {
             for c in 0..2 {
                 for t in 0..times.len() {
                     influence[c][t][i] = (4.0 * d[1][c][t] - d[0][c][t]) / 3.0;
-                    let f = unit[c].risk[t].unwrap();
+                    let f = unit[c].risk()[t].unwrap();
                     tol[c][t][i] = 2.0 * (d[0][c][t] - d[1][c][t]).abs()
                         + 4.0 * (6 * n + 80) as f64 * eps * f.abs() / (h / 2.0);
                 }
@@ -475,7 +479,7 @@ fn absrisk_standard_error_is_the_derivative() {
                         2.0 * influence[c][t][i].abs() * tol[c][t][i] + tol[c][t][i] * tol[c][t][i]
                     })
                     .sum();
-                let got = unit[c].se.as_ref().unwrap()[t].unwrap();
+                let got = unit[c].se().unwrap()[t].unwrap();
                 let bound = bound_sq / got.max(direct);
                 worst = worst.max((got - direct).abs() / bound);
                 assert!(
@@ -483,7 +487,7 @@ fn absrisk_standard_error_is_the_derivative() {
                     "product limit {product_limit}, cause {}, time {t}: {got} against {direct}, bound {bound}",
                     c + 1
                 );
-                let f = first[c].se.as_ref().unwrap()[t].unwrap();
+                let f = first[c].se().unwrap()[t].unwrap();
                 gap_first = gap_first.max((f - direct).abs() / direct);
             }
         }
@@ -537,13 +541,13 @@ fn one_profile_is_one_prediction() {
                     &times,
                     cause,
                     &RiskOptions {
-                        product_limit,
-                        se: true,
+                        product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
+                        se: StandardErrors::Compute,
                         ..RiskOptions::default()
                     },
                 )
                 .unwrap();
-            let got = epistat_survival::standardise::cause_specific(
+            let got = epistat_survival::engine::standardise::cause_specific(
                 &data,
                 &designs,
                 model.fits(),
@@ -552,16 +556,16 @@ fn one_profile_is_one_prediction() {
                 &levels,
                 &times,
                 &StandardiseOptions {
-                    se: true,
-                    product_limit,
+                    se: StandardErrors::Compute,
+                    product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
                     ..StandardiseOptions::default()
                 },
             )
             .unwrap();
             let bound = 8.0 * (n as f64 + n_events) * f64::EPSILON;
             for k in 0..times.len() {
-                let (a, b) = (want.risk[k], got.risk[k]);
-                let (sa, sb) = (want.se.as_ref().unwrap()[k], got.se.as_ref().unwrap()[k]);
+                let (a, b) = (want.risk()[k], got.risk()[k]);
+                let (sa, sb) = (want.se().unwrap()[k], got.se().unwrap()[k]);
                 assert_eq!(a.is_some(), b.is_some());
                 if let (Some(a), Some(b)) = (a, b) {
                     let e = (a - b).abs() / a.abs().max(f64::MIN_POSITIVE);

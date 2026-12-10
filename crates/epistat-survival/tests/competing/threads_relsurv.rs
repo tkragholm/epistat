@@ -3,11 +3,10 @@
 //! threads, for cohorts that span several blocks.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::flexpar::{self, FlexParOptions, FlexparScale};
-use epistat_survival::relsurv::{
-    ExcessFit, ExcessOptions, Grid, NetMethod, NetOptions, NetSurvival, excess_hazard, net_survival,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::flexpar::FlexparScale;
+use epistat_survival::relsurv::{ExcessFit, Grid, NetMethod, NetSurvival};
+use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 use crate::relsurv_sim;
@@ -16,29 +15,29 @@ use relsurv_sim::{cohort, table};
 fn flat_net(curves: &[NetSurvival]) -> Vec<f64> {
     let mut out = Vec::new();
     for c in curves {
-        out.extend(&c.times);
-        out.extend(&c.cumulative_excess_hazard);
-        out.extend(&c.variance);
-        out.extend(c.lower.iter().map(|v| v.unwrap_or(f64::NAN)));
-        out.extend(&c.n_at_risk);
+        out.extend(c.times());
+        out.extend(c.cumulative_excess_hazard());
+        out.extend(c.variance());
+        out.extend(c.lower().iter().map(|v| v.unwrap_or(f64::NAN)));
+        out.extend(c.n_at_risk());
     }
     out
 }
 
 fn flat_excess(f: &ExcessFit) -> Vec<f64> {
     let mut out: Vec<f64> = f
-        .coefficients
+        .estimates()
         .iter()
         .map(|v| v.unwrap_or(f64::NAN))
         .collect();
     out.extend(
-        f.covariance
+        f.covariance()
             .iter()
-            .flat_map(epistat_survival::Covariance::as_slice)
+            .flat_map(|c| c.as_slice())
             .map(|v| v.unwrap_or(f64::NAN)),
     );
-    out.extend([f.log_likelihood, f.deviance]);
-    out.extend(&f.expected_events);
+    out.extend([f.log_likelihood(), f.deviance()]);
+    out.extend(f.expected_events());
     out
 }
 
@@ -83,7 +82,7 @@ fn excess_hazard_on_threads() {
             flat_excess(
                 &excess_hazard(
                     &data,
-                    epistat_survival::Mat::from_fn(x[0].len(), x.len(), |i, j| x[j][i]).as_ref(),
+                    epistat_survival::engine::Mat::from_fn(x[0].len(), x.len(), |i, j| x[j][i]).as_ref(),
                     &expected,
                     &opts,
                 )
@@ -106,22 +105,22 @@ fn flexible_excess_model_on_threads() {
     let time: Vec<f64> = c.time.iter().map(|v| v / 365.25).collect();
     let start: Vec<f64> = c.start.iter().map(|v| v / 365.25).collect();
     let data = SurvData::builder(&time, &c.status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     let x = Mat::from_fn(n, 2, |i, j| if j == 0 { c.x1[i] } else { c.x2[i] });
-    let opts = FlexParOptions::new(FlexparScale::Hazard, 3);
+    let opts = crate::common::flexpar(FlexparScale::Hazard, 3);
     assert_same_on_pools(&POOLS, || {
-        let f = flexpar::fit(&data, x.as_ref(), Some(&bh), &opts).unwrap();
-        let mut out = f.gamma.clone();
-        out.extend(f.beta.iter().map(|b| b.unwrap_or(f64::NAN)));
+        let f = crate::common::flexpar_fit(&data, x.as_ref(), Some(&bh), &opts).unwrap();
+        let mut out = f.gamma().to_vec();
+        out.extend(f.beta().iter().map(|b| b.unwrap_or(f64::NAN)));
         out.extend(
-            f.covariance
+            f.covariance()
                 .iter()
-                .flat_map(epistat_survival::Covariance::as_slice)
+                .flat_map(|c| c.as_slice())
                 .map(|v| v.unwrap_or(f64::NAN)),
         );
-        out.push(f.log_likelihood);
-        out
+        out.push(f.log_likelihood());
+        out.to_vec()
     });
 }

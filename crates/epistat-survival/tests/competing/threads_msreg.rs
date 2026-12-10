@@ -11,12 +11,12 @@
     reason = "the counts and grid values are far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::msreg::{
-    MsBaseline, MsFitOptions, MsModel, MsOptions, MsTerms, ProbTransOptions, fit, probtrans,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::msreg::{MsBaseline, MsModel, MsTerms};
+use epistat_survival::engine::msreg::{MsFitOptions, MsOptions, ProbTransOptions, fit, probtrans};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn push(out: &mut Vec<f64>, values: &[Option<f64>]) {
@@ -25,11 +25,11 @@ fn push(out: &mut Vec<f64>, values: &[Option<f64>]) {
 
 fn bits_of(model: &MsModel, profile: &[f64]) -> Vec<f64> {
     let mut out = Vec::new();
-    push(&mut out, model.fit.coefficients());
+    push(&mut out, model.fit().estimates());
     push(
         &mut out,
         model
-            .fit
+            .fit()
             .vcov(epistat_core::VarianceKind::ModelBased)
             .unwrap()
             .as_slice(),
@@ -37,25 +37,25 @@ fn bits_of(model: &MsModel, profile: &[f64]) -> Vec<f64> {
     push(
         &mut out,
         model
-            .fit
+            .fit()
             .vcov(epistat_core::VarianceKind::Robust)
             .ok()
             .unwrap()
             .as_slice(),
     );
-    out.push(model.fit.log_likelihood().unwrap());
+    out.push(model.fit().log_likelihood().unwrap());
     let h = model.msfit(profile, &MsFitOptions::default()).unwrap();
-    out.extend_from_slice(&h.time);
-    for c in &h.cumulative_hazard {
+    out.extend_from_slice(&h.time());
+    for c in h.cumulative_hazard() {
         out.extend_from_slice(c);
     }
-    for c in h.covariance.as_ref().unwrap() {
+    for c in h.covariance().unwrap() {
         out.extend(c.as_slice().iter().map(|v| v.unwrap()));
     }
     for predt in [0.0, 5.0] {
         let pt = probtrans(&h, predt, &ProbTransOptions::default()).unwrap();
-        out.extend_from_slice(&pt.probability);
-        push(&mut out, pt.se.as_ref().unwrap());
+        out.extend_from_slice(&pt.probability());
+        push(&mut out, pt.se().unwrap());
     }
     out
 }
@@ -63,7 +63,7 @@ fn bits_of(model: &MsModel, profile: &[f64]) -> Vec<f64> {
 #[test]
 fn msreg_does_not_depend_on_the_number_of_threads() {
     let n = 4001_u32;
-    let mut rng = Stream::seeded(2026);
+    let mut rng = Stream::seeded(Seed(2026));
     let (mut id, mut start, mut stop, mut status, mut istate) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut covariates = Vec::new();
@@ -97,7 +97,7 @@ fn msreg_does_not_depend_on_the_number_of_threads() {
     }
     let x = Mat::from_fn(covariates.len(), 2, |i, j| covariates[i][j]);
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .id(&id)
         .istate(&istate)
         .n_codes(3)

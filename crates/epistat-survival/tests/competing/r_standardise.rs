@@ -31,13 +31,15 @@
     reason = "row counts and codes are small"
 )]
 
+use epistat_survival::absrisk::EventFree;
+use epistat_core::StandardErrors;
 use epistat_linalg::{Mat, Side};
-use epistat_survival::SurvData;
-use epistat_survival::absrisk::CscOptions;
-use epistat_survival::cox::{self, CoxModelFit, CoxOptions, Ties};
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, InfluenceForm, StandardiseOptions, Standardised,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::absrisk::CscOptions;
+use epistat_survival::CoxTies;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm, Standardised};
+use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -152,7 +154,7 @@ impl Worst {
 
 fn run_case(
     case: &Case,
-    ties: Ties,
+    ties: CoxTies,
     std_err: bool,
     influence: InfluenceForm,
     worst: &mut Worst,
@@ -161,19 +163,18 @@ fn run_case(
     let n_codes = *case.status.iter().max().unwrap() as u32;
     let mut builder = SurvData::builder(&case.time, &case.status).n_codes(n_codes);
     if let Some(stratum) = &case.stratum {
-        builder = builder.stratum(stratum);
+        builder = builder.strata(stratum);
     }
     let data = builder.build().unwrap();
     let designs: Vec<Mat<f64>> = case.designs.iter().map(|d| matrix(d)).collect();
     let refs: Vec<_> = designs.iter().map(Mat::as_ref).collect();
     let mut fits: Vec<CoxModelFit> = Vec::new();
     for (m, design) in refs.iter().enumerate() {
-        let options = CoxOptions {
-            ties,
-            cause: (case.kind == "csc").then_some(m as u32 + 1),
-            ..CoxOptions::default()
-        };
-        let mut fit = cox::fit(&data, *design, &options).unwrap();
+        let options = crate::common::with_cause(
+            crate::common::cox().ties(ties),
+            (case.kind == "csc").then_some(m as u32 + 1),
+        );
+        let mut fit = crate::common::fit(&data, *design, &options).unwrap();
         let new_coefficients: Vec<Option<f64>> =
             case.coefficients[m].iter().copied().map(Some).collect();
         let p = case.coefficients[m].len();
@@ -205,17 +206,14 @@ fn run_case(
         })
         .collect();
     let opts = StandardiseOptions {
-        se: std_err,
-        product_limit: case.product_limit.unwrap_or(true),
+        se: if std_err { StandardErrors::Compute } else { StandardErrors::None },
+        product_limit: if case.product_limit.unwrap_or(true) { EventFree::ProductLimit } else { EventFree::Exponential },
         influence,
         ..StandardiseOptions::default()
     };
     let out = if case.kind == "cox" {
-        let options = CoxOptions {
-            ties,
-            ..CoxOptions::default()
-        };
-        epistat_survival::standardise::cox(
+        let options = crate::common::cox().ties(ties);
+        epistat_survival::engine::standardise::cox(
             &data,
             refs[0],
             &fits[0],
@@ -226,7 +224,7 @@ fn run_case(
         )
         .unwrap()
     } else {
-        epistat_survival::standardise::cause_specific(
+        epistat_survival::engine::standardise::cause_specific(
             &data,
             &refs,
             &fits,
@@ -270,20 +268,19 @@ fn standardised_risks_match_r() {
         // riskRegression's first-order form, which the reference has.
         let out = run_case(
             case,
-            Ties::Efron,
+            CoxTies::Efron,
             true,
             InfluenceForm::Exponential,
             &mut worst,
         );
         {
-            let exact = run_case(case, Ties::Efron, true, InfluenceForm::Exact, &mut worst);
+            let exact = run_case(case, CoxTies::Efron, true, InfluenceForm::Exact, &mut worst);
             let (mut gap, mut gap_cov) = (0.0f64, 0.0f64);
             for (a, b) in out
-                .se
-                .as_ref()
+                .se()
                 .unwrap()
                 .iter()
-                .zip(exact.se.as_ref().unwrap())
+                .zip(exact.se().unwrap())
             {
                 let (a, b) = (a.unwrap(), b.unwrap());
                 if a > 0.0 {
@@ -291,18 +288,18 @@ fn standardised_risks_match_r() {
                 }
             }
             for (a, b) in out
-                .covariance
+                .covariance()
                 .as_ref()
                 .unwrap()
                 .iter()
-                .flat_map(epistat_survival::Covariance::as_slice)
+                .flat_map(|c| c.as_slice())
                 .zip(
                     exact
-                        .covariance
+                        .covariance()
                         .as_ref()
                         .unwrap()
                         .iter()
-                        .flat_map(epistat_survival::Covariance::as_slice),
+                        .flat_map(|c| c.as_slice()),
                 )
             {
                 let (a, b) = (a.unwrap(), b.unwrap());
@@ -311,7 +308,7 @@ fn standardised_risks_match_r() {
                 }
             }
             assert_eq!(
-                out.risk, exact.risk,
+                out.risk(), exact.risk(),
                 "{name}: the form does not move the risk"
             );
             eprintln!(
@@ -361,7 +358,7 @@ fn standardised_risks_match_r() {
         };
         for row in &case.ate.mean {
             let (l, k) = (level_of(&row.treatment), k_of(row.time));
-            let f = out.risk[l * t + k].unwrap();
+            let f = out.risk()[l * t + k].unwrap();
             worst.put(
                 &format!("{name} risk"),
                 (f - row.estimate).abs(),
@@ -370,11 +367,11 @@ fn standardised_risks_match_r() {
             if tied {
                 continue;
             }
-            let se = out.se.as_ref().unwrap()[l * t + k].unwrap();
+            let se = out.se().as_ref().unwrap()[l * t + k].unwrap();
             worst.put(&format!("{name} se"), (se - row.se).abs(), b_se * row.se);
             let (lo, up) = (
-                out.lower.as_ref().unwrap()[l * t + k].unwrap(),
-                out.upper.as_ref().unwrap()[l * t + k].unwrap(),
+                out.lower().as_ref().unwrap()[l * t + k].unwrap(),
+                out.upper().as_ref().unwrap()[l * t + k].unwrap(),
             );
             let bl = b_risk * row.estimate + 2.0 * 1.96 * b_se * row.se;
             worst.put(&format!("{name} lower"), (lo - row.lower).abs(), bl);
@@ -384,7 +381,7 @@ fn standardised_risks_match_r() {
             let mut gap = 0.0f64;
             for row in &case.ate.mean {
                 let (l, k) = (level_of(&row.treatment), k_of(row.time));
-                let se = out.se.as_ref().unwrap()[l * t + k].unwrap();
+                let se = out.se().as_ref().unwrap()[l * t + k].unwrap();
                 gap = gap.max((se - row.se).abs() / row.se);
             }
             eprintln!(
@@ -396,13 +393,13 @@ fn standardised_risks_match_r() {
                 let (a, b, k) = (level_of(&row.a), level_of(&row.b), k_of(row.time));
                 let c = out.contrast(b, a).unwrap();
                 let (estimate, inference) = if ratio {
-                    (c.ratio[k].unwrap(), c.ratio_inference.unwrap())
+                    (c.ratio()[k].unwrap(), c.ratio_inference().unwrap())
                 } else {
-                    (c.difference[k].unwrap(), c.difference_inference.unwrap())
+                    (c.difference()[k].unwrap(), c.difference_inference().unwrap())
                 };
                 let label = if ratio { "ratio" } else { "diff" };
-                let fa = out.risk[a * t + k].unwrap();
-                let fb = out.risk[b * t + k].unwrap();
+                let fa = out.risk()[a * t + k].unwrap();
+                let fb = out.risk()[b * t + k].unwrap();
                 let b_est = if ratio {
                     2.0 * b_risk * row.estimate
                 } else {
@@ -416,18 +413,18 @@ fn standardised_risks_match_r() {
                 if tied {
                     continue;
                 }
-                let se = inference.se[k].unwrap();
+                let se = inference.se()[k].unwrap();
                 worst.put(
                     &format!("{name} {label} se"),
                     (se - row.se).abs(),
                     b_se * row.se * 2.0,
                 );
-                let lo = inference.lower[k].unwrap();
-                let up = inference.upper[k].unwrap();
+                let lo = inference.lower()[k].unwrap();
+                let up = inference.upper()[k].unwrap();
                 let bl = b_est + 2.0 * 1.96 * 2.0 * b_se * row.se;
                 worst.put(&format!("{name} {label} lower"), (lo - row.lower).abs(), bl);
                 worst.put(&format!("{name} {label} upper"), (up - row.upper).abs(), bl);
-                let pv = inference.p_value[k].unwrap();
+                let pv = inference.p_value()[k].unwrap();
                 // p = 2 Phi(-|z|) with z = (estimate - null) / se: the change in p
                 // is 2 phi(z) |z| times the relative changes of its two parts.
                 let null = if ratio { 1.0 } else { 0.0 };
@@ -455,11 +452,8 @@ fn stdreg_check(reference: &StdReg, case: &Case, b_se: f64) {
     let n = case.time.len();
     let design = Mat::from_fn(n, 3, |i, j| case.designs[0][i][j]);
     let data = SurvData::builder(&case.time, &case.status).build().unwrap();
-    let options = CoxOptions {
-        ties: Ties::Breslow,
-        ..CoxOptions::default()
-    };
-    let mut fit = cox::fit(&data, design.as_ref(), &options).unwrap();
+    let options = crate::common::cox().ties(CoxTies::Breslow);
+    let mut fit = crate::common::fit(&data, design.as_ref(), &options).unwrap();
     let new_coefficients: Vec<Option<f64>> =
         reference.coefficients.iter().copied().map(Some).collect();
     fit = fit
@@ -480,7 +474,7 @@ fn stdreg_check(reference: &StdReg, case: &Case, b_se: f64) {
         ExposureLevel::single(Counterfactual::Columns(&set0)),
         ExposureLevel::single(Counterfactual::Columns(&set1)),
     ];
-    let out = epistat_survival::standardise::cox(
+    let out = epistat_survival::engine::standardise::cox(
         &data,
         design.as_ref(),
         &fit,
@@ -488,7 +482,7 @@ fn stdreg_check(reference: &StdReg, case: &Case, b_se: f64) {
         &levels,
         &reference.times,
         &StandardiseOptions {
-            se: true,
+            se: StandardErrors::Compute,
             ..StandardiseOptions::default()
         },
     )
@@ -498,10 +492,10 @@ fn stdreg_check(reference: &StdReg, case: &Case, b_se: f64) {
     let mut worst_var = 0.0f64;
     for k in 0..t {
         for l in 0..2 {
-            let r = out.risk[l * t + k].unwrap();
+            let r = out.risk()[l * t + k].unwrap();
             worst_risk = worst_risk.max((1.0 - r - reference.survival[k][l]).abs());
         }
-        let cov = &out.covariance.as_ref().unwrap()[k];
+        let cov = &out.covariance().as_ref().unwrap()[k];
         for (a, row) in reference.vcov[k].iter().enumerate().take(2) {
             for (b, &theirs) in row.iter().enumerate().take(2) {
                 let ours = cov.get(a, b).unwrap();

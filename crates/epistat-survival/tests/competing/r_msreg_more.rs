@@ -27,14 +27,14 @@
 //!   cumulative hazards and their covariances only through sums of at most `T`
 //!   terms, as in `r_msreg.rs`, in both directions.
 
+use epistat_core::Vcov;
+use epistat_survival::msreg::TransitionCovariance;
+use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::Ties;
-use epistat_survival::msreg::{
-    CumulativeHazards, MsBaseline, MsFitOptions, MsModel, MsOptions, MsProfile, MsTerm, MsTerms,
-    MsVarType, ProbTransDirection, ProbTransMethod, ProbTransOptions, fit, probtrans,
-    probtrans_many,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::CoxTies;
+use epistat_survival::msreg::{CumulativeHazards, MsBaseline, MsModel, MsProfile, MsTerm, MsTerms, MsVarType, ProbTransDirection, ProbTransMethod};
+use epistat_survival::engine::msreg::{MsFitOptions, MsOptions, ProbTransOptions, fit, probtrans, probtrans_many};
 use epistat_testkit::{NanRule, load_json, worst_deviation};
 use serde::Deserialize;
 
@@ -149,11 +149,11 @@ fn load() -> Reference {
     reference
 }
 
-fn ties_of(name: &str) -> Ties {
+fn ties_of(name: &str) -> CoxTies {
     if name == "efron" {
-        Ties::Efron
+        CoxTies::Efron
     } else {
-        Ties::Breslow
+        CoxTies::Breslow
     }
 }
 
@@ -201,7 +201,7 @@ fn build(reference: &Reference, case: &RCase) -> Built {
         &reference.data
     };
     let data = SurvData::builder(&d.stop, &d.status)
-        .start(&d.start)
+        .entry(&d.start)
         .id(&d.id)
         .istate(&d.istate)
         .n_codes(3)
@@ -284,8 +284,8 @@ fn check_profile(
     worst: &mut Worst,
 ) {
     let null = case.kind == "null";
-    assert_eq!(h.time, profile.time, "{name}: the times");
-    let n_t = h.time.len() as f64;
+    assert_eq!(h.time(), profile.time, "{name}: the times");
+    let n_t = h.time().len() as f64;
     let p = built.coefficients.len().max(1) as f64;
     let xb = 2.0 * built.coefficients.iter().map(|b| b.abs()).sum::<f64>();
     let hazard_bound = 8.0 * f64::EPSILON * (n_t + p + 4.0 + xb);
@@ -293,7 +293,7 @@ fn check_profile(
     let cov_bound = hazard_bound * p * kappa_v;
     let absolute = if null { 2.0 * f64::EPSILON } else { 0.0 };
     for k in 0..3 {
-        for (g, e) in h.cumulative_hazard[k].iter().zip(&profile.haz[k]) {
+        for (g, e) in h.cumulative_hazard()[k].iter().zip(&profile.haz[k]) {
             worst.hazard = worst
                 .hazard
                 .max((g - e).abs() / (hazard_bound * e.abs() + absolute).max(f64::MIN_POSITIVE));
@@ -316,7 +316,7 @@ fn check_profile(
         }
     }
     let hmax = h
-        .cumulative_hazard
+        .cumulative_hazard()
         .iter()
         .flat_map(|c| c.iter().copied())
         .fold(0.0, f64::max);
@@ -341,16 +341,16 @@ fn check_profile(
             h,
             pt.predt,
             &ProbTransOptions {
-                se: true,
+                se: StandardErrors::Compute,
                 method,
                 direction,
-                covariance: pt.covariance,
+                covariance: if pt.covariance { TransitionCovariance::Keep } else { TransitionCovariance::Omit },
                 ..Default::default()
             },
         )
         .unwrap();
-        assert_eq!(got.time, pt.time, "{label}: times");
-        let rows = got.time.len();
+        assert_eq!(got.time(), pt.time, "{label}: times");
+        let rows = got.time().len();
         for s in 0..3 {
             for ti in 0..rows {
                 for to in 0..3 {
@@ -388,7 +388,7 @@ fn check_profile(
                 }
                 assert_eq!(slices[0], slices[1], "{label}: first slice");
             }
-            let covariance = got.covariance.as_ref().unwrap();
+            let covariance = got.covariance().unwrap();
             for (ti, matrix) in covariance.iter().enumerate().take(rows) {
                 let expected: Option<&Vec<Vec<f64>>> = if fixed {
                     slices.get(ti + 1)
@@ -405,7 +405,7 @@ fn check_profile(
                 }
             }
         } else {
-            assert!(got.covariance.is_none());
+            assert!(got.covariance().is_none());
         }
     }
 }
@@ -485,7 +485,7 @@ fn predictions_match_mstate() {
         }
         // Several sets of hazards in one call.
         let popts = ProbTransOptions {
-            covariance: true,
+            covariance: TransitionCovariance::Keep,
             direction: ProbTransDirection::FixedHorizon,
             ..ProbTransOptions::default()
         };
@@ -504,7 +504,7 @@ fn time_varying_fits_match_coxph() {
     let d = &reference.tvdata;
     let x = design(d, 4);
     let data = SurvData::builder(&d.stop, &d.status)
-        .start(&d.start)
+        .entry(&d.start)
         .id(&d.id)
         .istate(&d.istate)
         .n_codes(3)
@@ -528,15 +528,15 @@ fn time_varying_fits_match_coxph() {
             },
         )
         .unwrap();
-        assert!(model.fit.converged(), "{}", case.name);
+        assert!(model.fit().converged(), "{}", case.name);
         assert_eq!(
-            model.fit.iterations(),
+            model.fit().iterations(),
             case.iterations.unwrap(),
             "{}",
             case.name
         );
         assert_eq!(
-            model.transitions.iter().map(|t| t.n_events).sum::<usize>(),
+            model.transitions().iter().map(|t| t.n_events()).sum::<usize>(),
             case.n_events.unwrap()
         );
         let coefficients = case.coefficients.as_ref().unwrap();
@@ -544,8 +544,8 @@ fn time_varying_fits_match_coxph() {
         let kappa = case.information_condition.unwrap();
         let bound = 8.0 * kappa * f64::EPSILON;
         let got: Vec<f64> = model
-            .fit
-            .coefficients()
+            .fit()
+            .estimates()
             .iter()
             .map(|c| c.unwrap())
             .collect();
@@ -556,7 +556,7 @@ fn time_varying_fits_match_coxph() {
             for b in 0..p {
                 let scale = (vcov[a][a] * vcov[b][b]).sqrt();
                 let g = model
-                    .fit
+                    .fit()
                     .vcov(epistat_core::VarianceKind::ModelBased)
                     .unwrap()
                     .get(a, b)
@@ -564,8 +564,8 @@ fn time_varying_fits_match_coxph() {
                 covariance = covariance.max((g - vcov[a][b]).abs() / (p as f64 * bound * scale));
             }
         }
-        let sums = case.n_events.unwrap() as f64 * model.n_stacked as f64 * f64::EPSILON;
-        let loglik_got = model.fit.log_likelihood().unwrap();
+        let sums = case.n_events.unwrap() as f64 * model.n_stacked() as f64 * f64::EPSILON;
+        let loglik_got = model.fit().log_likelihood().unwrap();
         let loglik_want = case.loglik.unwrap();
         let loglik = (loglik_got - loglik_want).abs() / (bound * loglik_want.abs().max(1.0) + sums);
         eprintln!(
@@ -593,11 +593,11 @@ fn weighted_hazards_match_survfit() {
     let x = design(d, 3);
     let weight: Vec<f64> = d.id.iter().map(|&i| 0.5 + f64::from(i % 4) / 2.0).collect();
     let data = SurvData::builder(&d.stop, &d.status)
-        .start(&d.start)
+        .entry(&d.start)
         .id(&d.id)
         .istate(&d.istate)
         .n_codes(3)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     for w in &reference.weights {
@@ -609,7 +609,7 @@ fn weighted_hazards_match_survfit() {
                 ties: ties_of(&w.ties),
                 start: Some(init.clone()),
                 max_iterations: 0,
-                robust: false,
+                vcov: Vcov::ModelBased,
                 ..MsOptions::default()
             },
         )
@@ -619,7 +619,7 @@ fn weighted_hazards_match_survfit() {
         let vcov: Vec<Vec<f64>> = (0..9)
             .map(|i| (0..9).map(|j| w.vcov[at(i)][at(j)]).collect())
             .collect();
-        let n_t = h.time.len() as f64;
+        let n_t = h.time().len() as f64;
         let xb = 2.0 * init.iter().map(|b| b.abs()).sum::<f64>();
         let hazard_bound = 8.0 * f64::EPSILON * (n_t + 9.0 + 4.0 + xb);
         let cov_bound = hazard_bound * 9.0 * kappa_of(&vcov);
@@ -629,7 +629,7 @@ fn weighted_hazards_match_survfit() {
                 // The curve of `survfit` has a row at every time of the data,
                 // the hazards here at event times and the last time, carried
                 // forward.
-                let ti = h.time.partition_point(|&g| g <= t);
+                let ti = h.time().partition_point(|&g| g <= t);
                 if ti == 0 {
                     assert_eq!(curve.cumhaz[i].to_bits(), 0.0f64.to_bits());
                     continue;
@@ -637,7 +637,7 @@ fn weighted_hazards_match_survfit() {
                 let ti = ti - 1;
                 let e = curve.cumhaz[i];
                 worst[0] = worst[0].max(
-                    (h.cumulative_hazard[k][ti] - e).abs()
+                    (h.cumulative_hazard()[k][ti] - e).abs()
                         / (hazard_bound * e).max(f64::MIN_POSITIVE),
                 );
                 let v = curve.std_err[i] * curve.std_err[i];

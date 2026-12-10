@@ -42,9 +42,9 @@
 
 use std::collections::HashMap;
 
-use epistat_survival::SurvData;
-use epistat_survival::pseudo::{PseudoMethod, PseudoOptions, Target};
-use epistat_survival::survfit::{ConfType, SurvfitOptions, estimate};
+use epistat_survival::engine::SurvData;
+use epistat_survival::pseudo::{PseudoMethod, Target};
+use epistat_survival::engine::pseudo::PseudoOptions;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -169,53 +169,34 @@ fn greenwood(d: &Dataset, group: u32) -> (usize, f64, f64) {
         .iter()
         .map(|&i| d.weight.get(i).copied().unwrap_or(1.0))
         .collect();
-    let mut builder = SurvData::builder(&stop, &status)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap());
-    if !d.start.is_empty() {
-        builder = builder.start(&start);
-    }
-    let id: Vec<u32> = rows
-        .iter()
-        .map(|&i| d.id.get(i).copied().unwrap_or(0))
-        .collect();
-    if !d.id.is_empty() {
-        builder = builder.id(&id);
-    }
-    let data = builder.build().unwrap();
-    let curve = estimate(
-        &data,
-        None,
-        &SurvfitOptions {
-            conf_type: ConfType::None,
-            robust: Some(false),
-            ..SurvfitOptions::default()
-        },
-    );
-    // A cluster or an id makes the model-based variance unavailable for some
-    // inputs, and only the risk sets are used here.
-    let curve = curve.unwrap_or_else(|_| {
-        estimate(
-            &data,
-            None,
-            &SurvfitOptions {
-                conf_type: ConfType::None,
-                robust: None,
-                ..SurvfitOptions::default()
-            },
-        )
-        .unwrap()
-    });
-    let g = &curve.groups[0];
+    // The risk sets of `survfit`: every distinct exit time, the weight at
+    // risk just before it and the weight of the events at it.
+    let mut times = stop.clone();
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    let at = |t: f64| -> (f64, f64) {
+        let mut y = 0.0;
+        let mut e = 0.0;
+        for i in 0..stop.len() {
+            if start[i] < t && t <= stop[i] {
+                y += weight[i];
+                if stop[i] == t && status[i] == 1 {
+                    e += weight[i];
+                }
+            }
+        }
+        (y, e)
+    };
     let (mut a, mut b) = (0.0f64, 0.0f64);
-    for i in 0..g.time.len() {
-        let (y, e) = (g.n_risk[i], g.n_event[i]);
+    for &t in &times {
+        let (y, e) = at(t);
         if e > 0.0 {
             let rest = if y - e > 0.0 { y - e } else { y };
             a += e / (y * rest);
             b = b.max(1.0 / rest);
         }
     }
-    (g.time.len(), a, b)
+    (times.len(), a, b)
 }
 
 #[test]
@@ -247,13 +228,13 @@ fn pseudo_agrees_with_r() {
         let mut builder =
             SurvData::builder(&d.stop, &status).n_codes(if case.kind == "km" { 1 } else { 2 });
         if !d.start.is_empty() {
-            builder = builder.start(&d.start);
+            builder = builder.entry(&d.start);
         }
         if !d.group.is_empty() {
-            builder = builder.stratum(&d.group);
+            builder = builder.strata(&d.group);
         }
         if !d.weight.is_empty() {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&d.weight).unwrap());
         }
         if !d.id.is_empty() {
             builder = builder.id(&d.id);
@@ -272,7 +253,7 @@ fn pseudo_agrees_with_r() {
             "{} {} {} {}",
             case.name, case.kind, case.target, case.method
         );
-        let got = epistat_survival::pseudo::estimate(&data, &case.times, &opts)
+        let got = epistat_survival::engine::pseudo::estimate(&data, &case.times, &opts)
             .unwrap_or_else(|e| panic!("{label}: {e}"));
         compared += 1;
         let k = case.times.len();
@@ -284,9 +265,9 @@ fn pseudo_agrees_with_r() {
             .iter()
             .map(|&s| if row_labels { s - 1 } else { s })
             .collect();
-        assert_eq!(got.subject, want_labels, "{label}: subjects");
-        assert_eq!(got.group, case.group, "{label}: groups");
-        assert_eq!(got.values.len(), case.values.len(), "{label}: shape");
+        assert_eq!(got.subject(), want_labels, "{label}: subjects");
+        assert_eq!(got.group(), case.group, "{label}: groups");
+        assert_eq!(got.values().len(), case.values.len(), "{label}: shape");
         // R's values are written subject by subject, the times within each.
         let mut start = 0;
         let area = matches!(
@@ -301,10 +282,10 @@ fn pseudo_agrees_with_r() {
             opts.target,
             Target::CumulativeIncidence { .. } | Target::RestrictedTimeLost { .. }
         ) && opts.method == PseudoMethod::InfinitesimalJackknife;
-        for (g, estimate_g) in got.groups.iter().enumerate() {
-            assert_eq!(estimate_g.n_subjects, case.n_subjects[g], "{label}: n");
-            let n = estimate_g.n_subjects;
-            let (m, a, b) = greenwood(d, estimate_g.group);
+        for (g, estimate_g) in got.groups().iter().enumerate() {
+            assert_eq!(estimate_g.n_subjects(), case.n_subjects[g], "{label}: n");
+            let n = estimate_g.n_subjects();
+            let (m, a, b) = greenwood(d, estimate_g.group());
             let (m, nf) = (m as f64, n as f64);
             for (j, &t) in case.times.iter().enumerate() {
                 let scale = if area { t.max(1.0) } else { 1.0 };
@@ -321,8 +302,8 @@ fn pseudo_agrees_with_r() {
                 let est_tol = 12.0 * (m + 4.0) * EPS * value_scale;
                 worst.see(
                     "estimate",
-                    &format!("{label} group {} time {t}", estimate_g.group),
-                    estimate_g.estimate[j],
+                    &format!("{label} group {} time {t}", estimate_g.group()),
+                    estimate_g.estimate()[j],
                     case.estimate[g * k + j],
                     est_tol,
                 );
@@ -330,17 +311,17 @@ fn pseudo_agrees_with_r() {
                     .stop
                     .iter()
                     .enumerate()
-                    .filter(|&(i, _)| d.group.is_empty() || d.group[i] == estimate_g.group)
+                    .filter(|&(i, _)| d.group.is_empty() || d.group[i] == estimate_g.group())
                     .map(|(_, &s)| s)
                     .fold(f64::NEG_INFINITY, f64::max);
                 assert_eq!(
-                    estimate_g.beyond[j],
+                    estimate_g.beyond()[j],
                     t > last_time,
                     "{label}: beyond at {t}"
                 );
                 for c in 0..n {
                     let row = start + c;
-                    let value = got.values[row * k + j];
+                    let value = got.values()[row * k + j];
                     let want = case.values[row * k + j];
                     let tol = if case.method == "jack" {
                         2.0 * nf * est_tol
@@ -361,7 +342,7 @@ fn pseudo_agrees_with_r() {
                             (0..d.stop.len())
                                 .filter(|&i| {
                                     label_of(i) == case.subject[row]
-                                        && (d.group.is_empty() || d.group[i] == estimate_g.group)
+                                        && (d.group.is_empty() || d.group[i] == estimate_g.group())
                                 })
                                 .map(|i| d.weight[i])
                                 .sum()
@@ -389,7 +370,7 @@ fn pseudo_agrees_with_r() {
         // survival::pseudo itself, where it has the same subjects.
         if let Some(r) = &case.r_pseudo {
             same_as_pseudo += 1;
-            for (i, (&mine, &theirs)) in got.values.iter().zip(r).enumerate() {
+            for (i, (&mine, &theirs)) in got.values().iter().zip(r).enumerate() {
                 assert!(
                     (mine - theirs).abs() <= 1e-9 * (1.0 + theirs.abs()),
                     "{label}: survival::pseudo differs from the pseudo-values here at {i}"
@@ -420,7 +401,7 @@ fn jackknife_agrees_with_the_pseudo_package() {
     ));
     let (time, pkg) = (&reference.plain.time, &reference.pkg);
     let n = time.len();
-    let mut distinct = time.clone();
+    let mut distinct = time.to_vec();
     distinct.sort_by(f64::total_cmp);
     distinct.dedup();
     let m = distinct.len() as f64;
@@ -455,9 +436,9 @@ fn jackknife_agrees_with_the_pseudo_package() {
     ] {
         let mut opts = PseudoOptions::new(target);
         opts.method = PseudoMethod::Jackknife;
-        let got = epistat_survival::pseudo::estimate(data, &pkg.times, &opts).unwrap();
-        assert_eq!(got.values.len(), n * k);
-        for (i, (&mine, &theirs)) in got.values.iter().zip(want).enumerate() {
+        let got = epistat_survival::engine::pseudo::estimate(data, &pkg.times, &opts).unwrap();
+        assert_eq!(got.values().len(), n * k);
+        for (i, (&mine, &theirs)) in got.values().iter().zip(want).enumerate() {
             let scale = if area { pkg.times[i % k] } else { 1.0 };
             let tolerance = 2.0 * n as f64 * 12.0 * (m + 4.0) * EPS * scale;
             worst.see(name, &format!("value {i}"), mine, theirs, tolerance);

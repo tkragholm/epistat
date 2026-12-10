@@ -45,10 +45,9 @@
 use std::collections::HashMap;
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::pseudo::{
-    IpcwMethod, PseudoIpcwOptions, PseudoMethod, PseudoOptions, Target, pseudo_ipcw,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::pseudo::{IpcwMethod, PseudoMethod, Target};
+use epistat_survival::engine::pseudo::{PseudoIpcwOptions, PseudoOptions, pseudo_ipcw};
 use epistat_testkit::{load_json, na_f64_vec};
 use serde::Deserialize;
 
@@ -139,7 +138,7 @@ fn eventglm_pseudo_observations_agree() {
     let competing: Vec<i32> = d.status.iter().map(|&s| s as i32).collect();
     let single: Vec<i32> = d.status.iter().map(|&s| i32::from(s > 0.0)).collect();
     let stratum: Vec<u32> = d.x1.iter().map(|&x| x as u32).collect();
-    let mut distinct = d.time.clone();
+    let mut distinct = d.time.to_vec();
     distinct.sort_by(f64::total_cmp);
     distinct.dedup();
     let t_count = distinct.len() as f64;
@@ -186,7 +185,7 @@ fn eventglm_pseudo_observations_agree() {
             };
             let got = pseudo_ipcw(&data, x.as_ref(), &case.times, &opts)
                 .unwrap_or_else(|e| panic!("{label}: {e}"));
-            assert_eq!(got.values.len(), n * k, "{label}: shape");
+            assert_eq!(got.values().len(), n * k, "{label}: shape");
             let beta = case.beta.as_ref().unwrap();
             let big = beta.iter().fold(1.0f64, |m, b| m.max(b.abs()));
             let xmax = (0..n)
@@ -207,7 +206,7 @@ fn eventglm_pseudo_observations_agree() {
             let times_before_all = case.times[0] < distinct[0];
             for i in 0..n {
                 for (slot, &t) in case.times.iter().enumerate() {
-                    let (mine, theirs) = (got.values[i * k + slot], case.po[i * k + slot]);
+                    let (mine, theirs) = (got.values()[i * k + slot], case.po[i * k + slot]);
                     let at = format!("{label} row {i} time {t}");
                     if times_before_all && slot == 0 {
                         // eventglm takes the probability of not being censored at
@@ -239,22 +238,22 @@ fn eventglm_pseudo_observations_agree() {
             }
             let mut builder = SurvData::builder(&d.time, status).n_codes(codes);
             if let Some(s) = strata_col {
-                builder = builder.stratum(s);
+                builder = builder.strata(s);
             }
             let data = builder.build().unwrap();
             let mut opts = PseudoOptions::new(target);
             opts.method = PseudoMethod::Jackknife;
-            let got = epistat_survival::pseudo::estimate(&data, &case.times, &opts)
+            let got = epistat_survival::engine::pseudo::estimate(&data, &case.times, &opts)
                 .unwrap_or_else(|e| panic!("{label}: {e}"));
             // The subjects are in the order of the strata and then the rows, and
             // eventglm's are in the order of the rows.
             let mut position = vec![0usize; n];
-            for (r, &s) in got.subject.iter().enumerate() {
+            for (r, &s) in got.subject().iter().enumerate() {
                 position[s as usize] = r;
             }
             for (i, &row) in position.iter().enumerate() {
                 for (slot, &t) in case.times.iter().enumerate() {
-                    let mine = got.values[row * k + slot];
+                    let mine = got.values()[row * k + slot];
                     let theirs = case.po[i * k + slot];
                     if theirs.is_nan() {
                         // eventglm's jackknife is undefined beyond the last time of
@@ -308,19 +307,19 @@ fn ipcw_refuses_what_eventglm_does_not_take() {
     // Delayed entry, weights and strata.
     let start = [0.0; 8];
     let delayed = SurvData::builder(&time, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     assert!(pseudo_ipcw(&delayed, z.as_ref(), &[3.0], &ok).is_err());
     let weight = [1.0; 8];
     let weighted = SurvData::builder(&time, &status)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     assert!(pseudo_ipcw(&weighted, z.as_ref(), &[3.0], &ok).is_err());
     let stratum = [0u32, 1, 0, 1, 0, 1, 0, 1];
     let stratified = SurvData::builder(&time, &status)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
     assert!(pseudo_ipcw(&stratified, z.as_ref(), &[3.0], &ok).is_err());

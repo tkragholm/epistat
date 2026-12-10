@@ -3,9 +3,9 @@
 //! istate =)` and the restricted mean time in state of `summary(fit, rmean =)`.
 //! The bootstrap has no R counterpart and is not checked here.
 
-use epistat_survival::SurvData;
-use epistat_survival::lowlevel::integrate;
-use epistat_survival::multistate::{MultistateOptions, estimate};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::lowlevel::integrate;
+use epistat_survival::engine::multistate::{MultistateOptions, estimate};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -155,7 +155,7 @@ fn occupation_and_restricted_time_match_r() {
             .collect();
         let istate: Vec<u32> = case.from.iter().map(|&from| from + 1).collect();
         let builder = SurvData::builder(&case.stop, &status)
-            .start(&case.start)
+            .entry(&case.start)
             .n_codes(u32::try_from(STATES).unwrap())
             .id(&id)
             .istate(&istate);
@@ -164,7 +164,7 @@ fn occupation_and_restricted_time_match_r() {
         let data = if case.weights == "none" {
             builder
         } else {
-            builder.case_weights(epistat_survival::CaseWeights::new(&case.weight).unwrap())
+            builder.weights(epistat_survival::CaseWeights::new(&case.weight).unwrap())
         }
         .build()
         .unwrap();
@@ -173,8 +173,8 @@ fn occupation_and_restricted_time_match_r() {
             ..MultistateOptions::default()
         };
         let got = estimate(&data, &case.time, &options).unwrap();
-        assert_eq!(got.n_rows, case.start.len(), "{}", case.name);
-        assert_eq!(got.n_used, case.start.len(), "{}", case.name);
+        assert_eq!(got.n_rows(), case.start.len(), "{}", case.name);
+        assert_eq!(got.n_used(), case.start.len(), "{}", case.name);
         assert!(
             (case.p0.iter().sum::<f64>() - 1.0).abs() <= 4.0 * eps,
             "{}",
@@ -193,7 +193,7 @@ fn occupation_and_restricted_time_match_r() {
         let times = case.time.len();
 
         let mut deviation = 0.0f64;
-        for (a, b) in got.at_risk.iter().zip(&case.n_risk) {
+        for (a, b) in got.at_risk().iter().zip(&case.n_risk) {
             deviation = deviation.max((a - b).abs());
         }
         // The total at risk is a sum of up to `STATES` counts, each as above.
@@ -205,7 +205,7 @@ fn occupation_and_restricted_time_match_r() {
             cumulated.push(bound);
             let mut sum = 0.0f64;
             for (s, column) in case.pstate.iter().enumerate() {
-                sum += (got.probabilities[t * STATES + s] - column[t]).abs();
+                sum += (got.probabilities()[t * STATES + s] - column[t]).abs();
             }
             probability_worst.see(&case.name, sum, bound);
         }
@@ -221,7 +221,7 @@ fn occupation_and_restricted_time_match_r() {
             let bound =
                 length * cumulated[last.max(1) - 1] + 2.0 * (times as f64 + 1.0) * eps * length;
             let mine = integrate(
-                &got.probabilities,
+                &got.probabilities(),
                 &case.time,
                 &case.p0,
                 STATES,
@@ -238,7 +238,7 @@ fn occupation_and_restricted_time_match_r() {
         let length = tau - case.t0;
         let bound = length * cumulated[times - 1] + 2.0 * (times as f64 + 1.0) * eps * length;
         let mine = integrate(
-            &got.probabilities,
+            &got.probabilities(),
             &case.time,
             &case.p0,
             STATES,

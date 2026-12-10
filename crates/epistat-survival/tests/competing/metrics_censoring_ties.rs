@@ -21,9 +21,10 @@
 //! largest risk score. The Rust fit is run at the same tight convergence as R's.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, Ties};
-use epistat_survival::metrics::score::{CoxCensoring, ScoreCensoring, ScoreOptions, brier};
+use epistat_survival::engine::SurvData;
+use epistat_survival::CoxTies;
+use epistat_survival::metrics::score::CoxCensoring;
+use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, brier};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -58,26 +59,22 @@ fn influence_with_tied_censoring_times_against_numerical_derivatives() {
     let x = Mat::from_fn(n, 2, |i, j| if j == 0 { r.x1[i] } else { r.x2[i] });
     let risk = Mat::from_fn(n, t, |i, j| r.risk[i][j]);
     let opts = ScoreOptions {
-        keep_influence: true,
+        influence: epistat_survival::concordance::RowInfluence::Keep,
         ..ScoreOptions::default()
     };
     let censoring = ScoreCensoring::Cox(CoxCensoring {
         x: x.as_ref(),
-        options: CoxOptions {
-            ties: Ties::Breslow,
-            tolerance: 1e-14,
-            ..CoxOptions::default()
-        },
+        options: crate::common::cox().ties(CoxTies::Breslow).tolerance(1e-14),
     });
     let score = brier(
         &data,
-        epistat_survival::metrics::score::Predictions::risk(risk.as_ref()),
+        epistat_survival::engine::metrics::score::Predictions::risk(risk.as_ref()),
         &r.times,
         &censoring,
         &opts,
     )
     .unwrap();
-    let influence = score.influence.as_ref().unwrap();
+    let influence = score.influence().unwrap();
     let eps = f64::EPSILON;
     let m = r.status.iter().filter(|&&s| s == 0).count() as f64;
     let b_b = 4.0 * (nf + m + 3.0) * eps * r.wmax;
@@ -85,7 +82,7 @@ fn influence_with_tied_censoring_times_against_numerical_derivatives() {
     let mut worst_value = 0.0f64;
     for j in 0..t {
         // The score itself is the same as the refit's at unit weights.
-        let dev = (score.brier[j] - r.brier[j]).abs();
+        let dev = (score.brier()[j] - r.brier[j]).abs();
         assert!(dev <= b_b, "brier {dev}");
         worst_value = worst_value.max(dev);
         for k in 0..n {

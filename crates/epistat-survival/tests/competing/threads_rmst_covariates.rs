@@ -8,16 +8,18 @@
     reason = "the grid values are far below the limits of the casts"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::rmst::{RmstOptions, Tau, rmst2_adjusted};
+use epistat_survival::engine::SurvData;
+use epistat_survival::rmst::RmstHorizon;
+use epistat_survival::engine::rmst::rmst2_adjusted;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn adjusted_rmst_does_not_depend_on_the_number_of_threads() {
     let n = 9001;
-    let mut rng = Stream::seeded(71);
+    let mut rng = Stream::seeded(Seed(71));
     let (mut stop, mut status, mut arm) = (Vec::new(), Vec::new(), Vec::new());
     let x = {
         let mut cells = Vec::new();
@@ -33,33 +35,33 @@ fn adjusted_rmst_does_not_depend_on_the_number_of_threads() {
         Mat::from_fn(n, 2, |i, j| if j == 0 { cells[i].0 } else { cells[i].1 })
     };
     let data = SurvData::builder(&stop, &status).build().unwrap();
-    let opts = RmstOptions::new(Tau::Fixed(3.0));
+    let opts = crate::common::rmst().horizon(RmstHorizon::from(3.0));
     assert_same_on_pools(&POOLS, || {
         let r = rmst2_adjusted(&data, &arm, Some(x.as_ref()), &opts).unwrap();
         let mut out = Vec::new();
-        for f in [&r.difference, &r.ratio, &r.loss_ratio] {
-            out.extend_from_slice(&f.coefficients);
+        for f in [&r.difference(), &r.ratio(), &r.loss_ratio()] {
+            out.extend_from_slice(&f.estimates());
             out.extend_from_slice(
-                &f.se
+                &f.se()
                     .iter()
                     .map(|v| v.unwrap_or(f64::NAN))
                     .collect::<Vec<f64>>(),
             );
-            out.extend(f.covariance.as_slice().iter().map(|v| v.unwrap()));
+            out.extend(f.covariance().as_slice().iter().map(|v| v.unwrap()));
             out.extend_from_slice(
-                &f.p_value
-                    .iter()
-                    .map(|v| v.unwrap_or(f64::NAN))
-                    .collect::<Vec<f64>>(),
-            );
-            out.extend_from_slice(
-                &f.lower
+                &f.p_value()
                     .iter()
                     .map(|v| v.unwrap_or(f64::NAN))
                     .collect::<Vec<f64>>(),
             );
             out.extend_from_slice(
-                &f.upper
+                &f.lower()
+                    .iter()
+                    .map(|v| v.unwrap_or(f64::NAN))
+                    .collect::<Vec<f64>>(),
+            );
+            out.extend_from_slice(
+                &f.upper()
                     .iter()
                     .map(|v| v.unwrap_or(f64::NAN))
                     .collect::<Vec<f64>>(),

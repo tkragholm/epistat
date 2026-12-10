@@ -9,13 +9,17 @@
 //! it computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
+use epistat_core::StandardErrors;
+use epistat_survival::Seed;
 use epistat_glm::attributable::IntervalScale;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, Ties, fit};
-use epistat_survival::standardise::attributable::af_from_standardised;
-use epistat_survival::standardise::{Counterfactual, ExposureLevel, StandardiseOptions};
+use epistat_survival::engine::SurvData;
+use crate::common::fit;
+use epistat_survival::CoxTies;
+use epistat_survival::engine::standardise::af_from_standardised;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel};
+use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_testkit::{Fingerprint, absent_all};
 
 /// `(name, length, digest)` of each recorded field.
@@ -58,7 +62,7 @@ fn check(name: &str, values: &[f64]) {
 
 #[test]
 fn attributable_fraction_bits_are_recorded() {
-    let mut rng = Stream::seeded(67);
+    let mut rng = Stream::seeded(Seed(67));
     let n = 500_usize;
     let z: Vec<f64> = (0..n)
         .map(|_| {
@@ -78,13 +82,10 @@ fn attributable_fraction_bits_are_recorded() {
     let x = Mat::from_fn(n, 3, |i, j| [e[i], z[i], e[i] * z[i]][j]);
     let x0 = Mat::from_fn(n, 3, |i, j| if j == 1 { x[(i, j)] } else { 0.0 });
     let data = SurvData::builder(&time, &status).build().unwrap();
-    let options = CoxOptions {
-        ties: Ties::Breslow,
-        ..CoxOptions::default()
-    };
+    let options = crate::common::cox().ties(CoxTies::Breslow);
     let model = fit(&data, x.as_ref(), &options).unwrap();
     let times = [1.0, 2.0, 4.0, 8.0];
-    let s = epistat_survival::standardise::cox(
+    let s = epistat_survival::engine::standardise::cox(
         &data,
         x.as_ref(),
         &model,
@@ -95,7 +96,7 @@ fn attributable_fraction_bits_are_recorded() {
         ],
         &times,
         &StandardiseOptions {
-            se: true,
+            se: StandardErrors::Compute,
             ..StandardiseOptions::default()
         },
     )
@@ -107,11 +108,11 @@ fn attributable_fraction_bits_are_recorded() {
         let c = af_from_standardised(&s, &times, 0, 1, epistat_survival::Level::default(), scale)
             .unwrap();
         for (field, v) in [
-            ("af", &c.af),
-            ("se", &c.se),
-            ("lower", &c.lower),
-            ("upper", &c.upper),
-            ("ratio", &c.ratio),
+            ("af", &c.af()),
+            ("se", &c.se()),
+            ("lower", &c.lower()),
+            ("upper", &c.upper()),
+            ("ratio", &c.ratio()),
         ] {
             check(&format!("{name}/{field}"), &absent_all(v));
         }

@@ -13,18 +13,18 @@
     reason = "the times in the data are exact integers and the sizes are far below the limits of the casts"
 )]
 
+use epistat_core::Horizon;
+use epistat_survival::Seed;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{
-    AalenJohansenOptions, AalenJohansenVarianceOptions, variance,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::{AalenJohansenOptions, AalenJohansenVarianceOptions, variance};
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn variance_does_not_depend_on_the_number_of_threads() {
     let n = 4200usize;
-    let mut rng = Stream::seeded(77);
+    let mut rng = Stream::seeded(Seed(77));
     let mut stop = Vec::new();
     let mut start = Vec::new();
     let mut status = Vec::new();
@@ -46,9 +46,9 @@ fn variance_does_not_depend_on_the_number_of_threads() {
         stratum.push(g);
     }
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .n_codes(3)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .cluster(&cluster)
         .build()
         .unwrap();
@@ -57,29 +57,29 @@ fn variance_does_not_depend_on_the_number_of_threads() {
         ..Default::default()
     };
     let v = AalenJohansenVarianceOptions {
-        horizons: vec![0.5, 3.0, 20.0, 40.0],
+        horizons: [0.5, 3.0, 20.0, 40.0].map(Horizon::from).to_vec(),
         influence_times: vec![0.5, 4.0, 9.0, 30.0],
         ..Default::default()
     };
     assert_same_on_pools(&POOLS, || {
         let got = variance(&data, Some(&stratum), &opts, &v).unwrap();
-        assert!(got.groups.iter().any(|g| g.clusters.len() > 512));
-        let mut out = got.time.clone();
-        out.extend(&got.event_free);
-        out.extend(&got.se_event_free);
-        out.extend(&got.se_time_event_free);
+        assert!(got.groups().iter().any(|g| g.clusters().len() > 512));
+        let mut out = got.time().to_vec();
+        out.extend(got.event_free());
+        out.extend(got.se_event_free());
+        out.extend(got.se_time_event_free());
         for c in 0..3 {
-            out.extend(&got.cif[c]);
-            out.extend(&got.se_cif[c]);
-            out.extend(&got.cumhaz[c]);
-            out.extend(&got.se_cumhaz[c]);
-            out.extend(&got.se_time[c]);
+            out.extend(&got.cif()[c]);
+            out.extend(&got.se_cif()[c]);
+            out.extend(&got.cumhaz()[c]);
+            out.extend(&got.se_cumhaz()[c]);
+            out.extend(&got.se_time()[c]);
         }
-        for g in &got.groups {
-            out.extend(&g.se_rmean);
-            let inf = g.influence.as_ref().unwrap();
+        for g in got.groups() {
+            out.extend(g.se_rmean());
+            let inf = g.influence().unwrap();
             out.extend((0..inf.n_columns()).flat_map(|j| inf.column(j).to_vec()));
         }
-        out
+        out.to_vec()
     });
 }

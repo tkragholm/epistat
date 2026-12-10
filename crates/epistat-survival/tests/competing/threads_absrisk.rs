@@ -6,12 +6,14 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
+use epistat_survival::absrisk::EventFree;
+use epistat_core::StandardErrors;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::absrisk::{
-    CauseSpecificCox, CscOptions, InfluenceForm, NewRows, RiskOptions, SurvType,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::absrisk::{CauseSpecificCox, InfluenceForm, NewRows, SurvType};
+use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn flat(values: &[Option<f64>]) -> impl Iterator<Item = f64> + '_ {
@@ -21,7 +23,7 @@ fn flat(values: &[Option<f64>]) -> impl Iterator<Item = f64> + '_ {
 #[test]
 fn risk_standard_error_and_limits() {
     let n = 611;
-    let mut rng = Stream::seeded(71);
+    let mut rng = Stream::seeded(Seed(71));
     let mut stop = Vec::new();
     let mut status = Vec::new();
     let mut stratum = Vec::new();
@@ -56,7 +58,7 @@ fn risk_standard_error_and_limits() {
     let times = [0.5, 2.0, 5.5, 9.0, 14.0, 30.0];
     let data = SurvData::builder(&stop, &status)
         .n_codes(2)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
     for surv_type in [SurvType::Hazard, SurvType::Survival { cause: 1 }] {
@@ -88,17 +90,17 @@ fn risk_standard_error_and_limits() {
                         &times,
                         1,
                         &RiskOptions {
-                            product_limit,
+                            product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
                             influence,
-                            se: true,
+                            se: StandardErrors::Compute,
                             ..RiskOptions::default()
                         },
                     )
                     .unwrap();
-                let mut all: Vec<f64> = flat(&out.risk).collect();
-                all.extend(flat(out.se.as_ref().unwrap()));
-                all.extend(flat(out.lower.as_ref().unwrap()));
-                all.extend(flat(out.upper.as_ref().unwrap()));
+                let mut all: Vec<f64> = flat(&out.risk()).collect();
+                all.extend(flat(out.se().as_ref().unwrap()));
+                all.extend(flat(out.lower().as_ref().unwrap()));
+                all.extend(flat(out.upper().as_ref().unwrap()));
                 all
             });
         }

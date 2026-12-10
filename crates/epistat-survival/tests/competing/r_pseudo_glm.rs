@@ -35,10 +35,11 @@
 //! `(32 kappa (n + p) eps + 8 tc) sqrt(V_ii V_jj)`, with `tc` the allowance
 //! of the coefficients.
 
+use epistat_core::Fitted;
 use epistat_glm::Link;
 use epistat_glm::robust::SandwichType;
 use epistat_linalg::Mat;
-use epistat_survival::pseudo::regression::{PseudoRegressionOptions, fit};
+use crate::common::pseudo_glm_fit as fit;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -88,9 +89,9 @@ fn run(case: &Case, worst: &mut (f64, f64, String, f64)) {
     let n = case.y.len();
     let p = case.p;
     let x = Mat::from_fn(n, p, |i, j| case.x[i * p + j]);
-    let mut opts = PseudoRegressionOptions::new(link_of(&case.link));
-    opts.tolerance = 1e-13;
-    opts.max_iterations = 200;
+    let mut opts = crate::common::pseudo_glm(link_of(&case.link));
+    opts = opts.tolerance(1e-13);
+    opts = opts.max_iterations(200);
     let got = fit(
         &epistat_survival::pseudo::PseudoData::builder(x.as_ref(), &case.y, &case.id)
             .build()
@@ -98,15 +99,15 @@ fn run(case: &Case, worst: &mut (f64, f64, String, f64)) {
         &opts,
     )
     .unwrap_or_else(|e| panic!("{}: {e}", case.name));
-    assert!(got.converged, "{}: converged", case.name);
-    let kappa = got.information_condition;
+    assert!(got.diagnostics().converged().unwrap(), "{}: converged", case.name);
+    let kappa = got.information_condition();
     let big = case.coef.iter().fold(1.0f64, |m, b| m.max(b.abs()));
     let mut tc = 2e-12 * big + 16.0 * kappa * (n + p) as f64 * EPS * big;
     if case.method.as_deref() == Some("glm.fit") && case.link != "identity" {
         let norm_a = (0..p)
             .map(|j| {
                 (0..p)
-                    .map(|i| got.information[i * p + j].abs())
+                    .map(|i| got.information()[i * p + j].abs())
                     .sum::<f64>()
             })
             .fold(0.0f64, f64::max);
@@ -114,18 +115,18 @@ fn run(case: &Case, worst: &mut (f64, f64, String, f64)) {
         let ss: f64 = case
             .y
             .iter()
-            .zip(&got.fitted)
+            .zip(got.fitted())
             .map(|(y, m)| (y - m).powi(2))
             .sum();
         tc += 9.0 * (1e-13 * (ss + 0.1) / (2.0 * lambda_min)).sqrt();
     }
     for j in 0..p {
-        let ratio = (got.coefficients[j] - case.coef[j]).abs() / tc;
+        let ratio = (got.estimates()[j] - case.coef[j]).abs() / tc;
         assert!(
             ratio <= 1.0,
             "{} coefficient {j}: got {:e}, R {:e}, tolerance {tc:e}",
             case.name,
-            got.coefficients[j],
+            got.estimates()[j],
             case.coef[j]
         );
         worst.0 = worst.0.max(ratio);
@@ -134,13 +135,13 @@ fn run(case: &Case, worst: &mut (f64, f64, String, f64)) {
         for j in 0..p {
             let tv = (32.0 * kappa * (n + p) as f64 * EPS + 8.0 * tc)
                 * (case.vcov[i * p + i] * case.vcov[j * p + j]).sqrt();
-            let diff = (got.covariance.get(i, j).unwrap() - case.vcov[i * p + j]).abs();
+            let diff = (got.covariance().get(i, j).unwrap() - case.vcov[i * p + j]).abs();
             let ratio = diff / tv;
             assert!(
                 ratio <= 1.0,
                 "{} covariance ({i}, {j}): got {:e}, R {:e}, tolerance {tv:e}",
                 case.name,
-                got.covariance.get(i, j).unwrap(),
+                got.covariance().get(i, j).unwrap(),
                 case.vcov[i * p + j]
             );
             if ratio >= worst.1 {
@@ -157,8 +158,7 @@ fn run(case: &Case, worst: &mut (f64, f64, String, f64)) {
     // `1 / (1 - h_max)^2`, for the size of the entries relative to HC0.
     if case.method.as_deref() == Some("glm.fit") {
         let want = case.vcov_hc3.as_ref().expect("eventglm's covariance");
-        let mut hc3 = opts.clone();
-        hc3.covariance = SandwichType::Hc3;
+        let hc3 = opts.clone().sandwich(SandwichType::Hc3);
         let got = fit(
             &epistat_survival::pseudo::PseudoData::builder(x.as_ref(), &case.y, &case.id)
                 .build()
@@ -167,7 +167,7 @@ fn run(case: &Case, worst: &mut (f64, f64, String, f64)) {
         )
         .unwrap_or_else(|e| panic!("{}: {e}", case.name));
         let h_max = got
-            .leverage
+            .leverage()
             .as_ref()
             .unwrap()
             .iter()
@@ -178,12 +178,12 @@ fn run(case: &Case, worst: &mut (f64, f64, String, f64)) {
                 let tv = (32.0 * kappa * (n + p) as f64 * EPS + 8.0 * tc)
                     * amplification
                     * (want[i * p + i] * want[j * p + j]).sqrt();
-                let ratio = (got.covariance.get(i, j).unwrap() - want[i * p + j]).abs() / tv;
+                let ratio = (got.covariance().get(i, j).unwrap() - want[i * p + j]).abs() / tv;
                 assert!(
                     ratio <= 1.0,
                     "{} HC3 covariance ({i}, {j}): got {:e}, R {:e}, tolerance {tv:e}",
                     case.name,
-                    got.covariance.get(i, j).unwrap(),
+                    got.covariance().get(i, j).unwrap(),
                     want[i * p + j]
                 );
                 if ratio >= worst.3 {

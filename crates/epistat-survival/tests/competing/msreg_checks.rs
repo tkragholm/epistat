@@ -3,14 +3,14 @@
 //! weight 0 change nothing, an offset is a change of reference, and the input
 //! checks.
 
+use epistat_core::Vcov;
+use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
+use epistat_survival::engine::SurvData;
 use epistat_survival::cox::predict::CoxHazardType;
-use epistat_survival::msreg::{
-    MsBaseline, MsFitOptions, MsOptions, MsTerm, MsTerms, ProbTransOptions, fit,
-    observed_transitions, probtrans,
-};
-use epistat_survival::multistate::{MultistateOptions, estimate};
+use epistat_survival::msreg::{MsBaseline, MsTerm, MsTerms};
+use epistat_survival::engine::msreg::{MsFitOptions, MsOptions, ProbTransOptions, fit, observed_transitions, probtrans};
+use epistat_survival::engine::multistate::{MultistateOptions, estimate};
 use epistat_survival::timefix::TimeFix;
 
 /// Illness-death data for `n` subjects with two covariates: rows with `start`,
@@ -88,7 +88,7 @@ fn illness_death(n: usize, seed: u64) -> Data {
 
 fn data_of(d: &Data) -> SurvData<'_> {
     SurvData::builder(&d.stop, &d.status)
-        .start(&d.start)
+        .entry(&d.start)
         .id(&d.id)
         .istate(&d.istate)
         .n_codes(3)
@@ -102,23 +102,23 @@ fn the_model_without_covariates_is_the_aalen_johansen_estimate() {
     let data = data_of(&d);
     let x = Mat::<f64>::zeros(d.stop.len(), 0);
     let model = fit(&data, x.as_ref(), &MsOptions::default()).unwrap();
-    assert!(model.terms.is_empty() && model.coefficients().is_empty());
+    assert!(model.terms().is_empty() && model.estimates().is_empty());
     assert_eq!(
-        model.fit.coefficients().len()
+        model.fit().estimates().len()
             + model
-                .fit
+                .fit()
                 .vcov(epistat_core::VarianceKind::ModelBased)
                 .unwrap()
                 .dim(),
         0
     );
-    assert_eq!(model.fit.rank(), 0);
+    assert_eq!(model.fit().rank(), 0);
     let h = model
         .msfit(
             &[],
             &MsFitOptions {
                 hazard: Some(CoxHazardType::Breslow),
-                se: false,
+                se: StandardErrors::None,
                 ..MsFitOptions::default()
             },
         )
@@ -127,28 +127,28 @@ fn the_model_without_covariates_is_the_aalen_johansen_estimate() {
         &h,
         0.0,
         &ProbTransOptions {
-            se: false,
+            se: StandardErrors::None,
             ..ProbTransOptions::default()
         },
     )
     .unwrap();
     let aj = estimate(
         &data,
-        &h.time,
+        &h.time(),
         &MultistateOptions {
             initial: Some(vec![1.0, 0.0, 0.0]),
             ..MultistateOptions::default()
         },
     )
     .unwrap();
-    assert_eq!(pt.time.len(), h.time.len() + 1);
+    assert_eq!(pt.time().len(), h.time().len() + 1);
     // Both are products of at most `T` factors, each adding a few epsilon.
-    let bound = 8.0 * h.time.len() as f64 * f64::EPSILON;
+    let bound = 8.0 * h.time().len() as f64 * f64::EPSILON;
     let mut worst = 0.0f64;
-    for (t, _) in h.time.iter().enumerate() {
+    for (t, _) in h.time().iter().enumerate() {
         for state in 0..3 {
             worst = worst.max(
-                (pt.probability_of(t + 1, 0, state).unwrap() - aj.probabilities[t * 3 + state])
+                (pt.probability_of(t + 1, 0, state).unwrap() - aj.probabilities()[t * 3 + state])
                     .abs(),
             );
         }
@@ -168,10 +168,10 @@ fn common_coefficients_on_one_baseline_make_one_hazard() {
     };
     let model = fit(&data, d.x.as_ref(), &opts).unwrap();
     let h = model.msfit(&[1.0, 1.5], &MsFitOptions::default()).unwrap();
-    let k = h.transitions.len();
+    let k = h.transitions().len();
     assert_eq!(k, 3);
     for a in 0..k {
-        assert_eq!(h.cumulative_hazard[a], h.cumulative_hazard[0]);
+        assert_eq!(h.cumulative_hazard()[a], h.cumulative_hazard()[0]);
         for b in 0..k {
             let (va, cab) = (
                 h.covariance_of(a, a).unwrap(),
@@ -194,10 +194,10 @@ fn rows_of_weight_zero_change_nothing() {
         .collect();
     let keep: Vec<usize> = (0..n).filter(|&i| d.id[i] >= 130).collect();
     let data = SurvData::builder(&d.stop, &d.status)
-        .start(&d.start)
+        .entry(&d.start)
         .id(&d.id)
         .istate(&d.istate)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .n_codes(3)
         .build()
         .unwrap();
@@ -207,7 +207,7 @@ fn rows_of_weight_zero_change_nothing() {
     let id: Vec<u32> = keep.iter().map(|&i| d.id[i]).collect();
     let istate: Vec<u32> = keep.iter().map(|&i| d.istate[i]).collect();
     let reduced = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .id(&id)
         .istate(&istate)
         .n_codes(3)
@@ -216,10 +216,10 @@ fn rows_of_weight_zero_change_nothing() {
     let x_reduced = Mat::from_fn(keep.len(), 2, |i, j| d.x[(keep[i], j)]);
     let a = fit(&data, d.x.as_ref(), &MsOptions::default()).unwrap();
     let b = fit(&reduced, x_reduced.as_ref(), &MsOptions::default()).unwrap();
-    assert_eq!(a.fit.n_rows(), n);
-    assert_eq!(b.fit.n_rows(), keep.len());
-    assert_eq!(a.n_stacked, b.n_stacked);
-    for (u, v) in a.fit.coefficients().iter().zip(b.fit.coefficients()) {
+    assert_eq!(a.fit().n_rows(), n);
+    assert_eq!(b.fit().n_rows(), keep.len());
+    assert_eq!(a.n_stacked(), b.n_stacked());
+    for (u, v) in a.fit().estimates().iter().zip(b.fit().estimates()) {
         assert_eq!(u.unwrap().to_bits(), v.unwrap().to_bits());
     }
 }
@@ -231,7 +231,7 @@ fn an_offset_in_the_model_is_a_change_of_reference() {
     let offset = vec![0.7; d.stop.len()];
     let plain = fit(&data, d.x.as_ref(), &MsOptions::default()).unwrap();
     let shifted_data = SurvData::builder(&d.stop, &d.status)
-        .start(&d.start)
+        .entry(&d.start)
         .id(&d.id)
         .istate(&d.istate)
         .n_codes(3)
@@ -249,7 +249,7 @@ fn an_offset_in_the_model_is_a_change_of_reference() {
             },
         )
         .unwrap();
-    for (a, b) in h0.cumulative_hazard.iter().zip(&h1.cumulative_hazard) {
+    for (a, b) in h0.cumulative_hazard().iter().zip(h1.cumulative_hazard()) {
         for (x, y) in a.iter().zip(b) {
             assert!((x - y).abs() <= 1e-9 * x.abs().max(1e-300), "{x} {y}");
         }
@@ -276,8 +276,8 @@ fn the_transitions_are_those_observed_in_order() {
         },
     )
     .unwrap();
-    assert_eq!(model.transitions.len(), 2);
-    assert_eq!(model.n_states, 3);
+    assert_eq!(model.transitions().len(), 2);
+    assert_eq!(model.n_states(), 3);
 }
 
 fn err<T>(r: epistat_survival::Result<T>) -> String {
@@ -349,14 +349,14 @@ fn bad_input_is_refused_with_the_reason() {
     // Data without an id, with one status code, with an overlap.
     let status1: Vec<i32> = d.status.iter().map(|&s| i32::from(s > 0)).collect();
     let one_code_data = SurvData::builder(&d.stop, &status1)
-        .start(&d.start)
+        .entry(&d.start)
         .id(&d.id)
         .build()
         .unwrap();
     let msg = err(fit(&one_code_data, x.as_ref(), &MsOptions::default()));
     assert!(msg.contains("one code"), "{msg}");
     let no_id = SurvData::builder(&d.stop, &d.status)
-        .start(&d.start)
+        .entry(&d.start)
         .istate(&d.istate)
         .n_codes(3)
         .build()
@@ -364,13 +364,13 @@ fn bad_input_is_refused_with_the_reason() {
     let msg = err(fit(&no_id, x.as_ref(), &MsOptions::default()));
     assert!(msg.contains("id"), "{msg}");
     // A row that ends in the state it starts in.
-    let mut same = d.status.clone();
+    let mut same = d.status.to_vec();
     let first = (0..n)
         .find(|&i| d.istate[i] == 2 && d.status[i] == 3)
         .unwrap();
     same[first] = 2;
     let data_same = SurvData::builder(&d.stop, &same)
-        .start(&d.start)
+        .entry(&d.start)
         .id(&d.id)
         .istate(&d.istate)
         .n_codes(3)
@@ -379,11 +379,11 @@ fn bad_input_is_refused_with_the_reason() {
     let msg = err(fit(&data_same, x.as_ref(), &MsOptions::default()));
     assert!(msg.contains("the state it starts in"), "{msg}");
     // A row that overlaps the one before it.
-    let mut start = d.start.clone();
+    let mut start = d.start.to_vec();
     let second = (0..n).find(|&i| d.istate[i] == 2).unwrap();
     start[second] -= 1.0;
     let data_overlap = SurvData::builder(&d.stop, &d.status)
-        .start(&start)
+        .entry(&start)
         .id(&d.id)
         .istate(&d.istate)
         .n_codes(3)
@@ -406,14 +406,14 @@ fn bad_input_is_refused_with_the_reason() {
         &data,
         x.as_ref(),
         &MsOptions {
-            robust: false,
+            vcov: Vcov::ModelBased,
             ..MsOptions::default()
         },
     )
     .unwrap();
     assert!(
         model_only
-            .fit
+            .fit()
             .vcov(epistat_core::VarianceKind::Robust)
             .ok()
             .is_none()
@@ -427,7 +427,7 @@ fn bad_input_is_refused_with_the_reason() {
         .msfit(
             &[1.0, 0.0],
             &MsFitOptions {
-                se: false,
+                se: StandardErrors::None,
                 ..MsFitOptions::default()
             },
         )

@@ -40,16 +40,16 @@
     reason = "evaluation times are written and read back exactly"
 )]
 
+use epistat_survival::metrics::score::CensoringUncertainty;
 use std::collections::BTreeMap;
 
 use epistat_inference::Influence;
 use epistat_linalg::{Attempt, Mat, inverse};
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxOptions, fit};
-use epistat_survival::metrics::contrast::{ContrastOptions, auc_difference, brier_difference};
-use epistat_survival::metrics::score::{
-    CoxCensoring, ScoreCensoring, ScoreOptions, auc, brier, ipa, null_brier,
-};
+use epistat_survival::engine::SurvData;
+use crate::common::fit;
+use epistat_survival::engine::metrics::contrast::{ContrastOptions, auc_difference, brier_difference};
+use epistat_survival::metrics::score::CoxCensoring;
+use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, auc, brier, ipa, null_brier};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -140,10 +140,7 @@ fn condition(x: &Mat<f64>, data: &SurvData<'_>) -> f64 {
     let model = fit(
         data,
         x.as_ref(),
-        &CoxOptions {
-            tolerance: 1e-6,
-            ..CoxOptions::default()
-        },
+        &crate::common::cox().tolerance(1e-6),
     )
     .unwrap();
     let v = Mat::from_fn(p, p, |i, j| {
@@ -204,18 +201,15 @@ fn cox_censoring_and_contrasts_against_riskregression() {
         for run in &case.runs {
             let tag = format!("{} / conservative {}", case.name, run.conservative);
             let opts = ScoreOptions {
-                keep_influence: true,
-                conservative: run.conservative,
+                influence: epistat_survival::concordance::RowInfluence::Keep,
+                conservative: if run.conservative { CensoringUncertainty::Ignored } else { CensoringUncertainty::Included },
                 cause: Some(1),
                 ..ScoreOptions::default()
             };
             let censoring = if run.cens == "cox" {
                 ScoreCensoring::Cox(CoxCensoring {
                     x: x.as_ref(),
-                    options: CoxOptions {
-                        tolerance: 1e-6,
-                        ..CoxOptions::default()
-                    },
+                    options: crate::common::cox().tolerance(1e-6),
                 })
             } else {
                 ScoreCensoring::KaplanMeier
@@ -225,7 +219,7 @@ fn cox_censoring_and_contrasts_against_riskregression() {
             let b_a = 8.0 * (nf + m + 3.0) * eps * ka;
             let sa = brier(
                 &data,
-                epistat_survival::metrics::score::Predictions::risk(ma.as_ref()),
+                epistat_survival::engine::metrics::score::Predictions::risk(ma.as_ref()),
                 &d.times,
                 &censoring,
                 &opts,
@@ -233,7 +227,7 @@ fn cox_censoring_and_contrasts_against_riskregression() {
             .unwrap();
             let sb = brier(
                 &data,
-                epistat_survival::metrics::score::Predictions::risk(mb.as_ref()),
+                epistat_survival::engine::metrics::score::Predictions::risk(mb.as_ref()),
                 &d.times,
                 &censoring,
                 &opts,
@@ -242,35 +236,35 @@ fn cox_censoring_and_contrasts_against_riskregression() {
             let s0 = null_brier(&data, &d.times, &censoring, &opts).unwrap();
             let aa = auc(&data, ma.as_ref(), &d.times, &censoring, &opts).unwrap();
             let ab = auc(&data, mb.as_ref(), &d.times, &censoring, &opts).unwrap();
-            let big = |m: &Option<Influence>| {
-                let m = m.as_ref().unwrap();
+            let big = |m: &Option<&Influence>| {
+                let m = m.unwrap();
                 (0..t)
                     .flat_map(|j| m.column(j).iter().map(|v| v.abs()))
                     .fold(0.0f64, f64::max)
             };
-            let u = big(&sa.influence)
-                .max(big(&sb.influence))
-                .max(big(&s0.influence))
-                .max(big(&aa.influence))
-                .max(big(&ab.influence));
+            let u = big(&sa.influence())
+                .max(big(&sb.influence()))
+                .max(big(&s0.influence()))
+                .max(big(&aa.influence()))
+                .max(big(&ab.influence()));
             let b_se = 8.0 * (nf + m + 3.0) * eps * u * ka;
             let ipa_a = ipa(&sa, &s0).unwrap();
             for (name, score, area) in [("a", &sa, &aa), ("b", &sb, &ab)] {
                 let rm = &run.models[name];
                 for j in 0..t {
-                    worst.check(&tag, "brier", score.brier[j], rm.brier[j], b_b);
-                    worst.check(&tag, "brier se", score.se[j].unwrap(), rm.brier_se[j], b_se);
+                    worst.check(&tag, "brier", score.brier()[j], rm.brier[j], b_b);
+                    worst.check(&tag, "brier se", score.se()[j].unwrap(), rm.brier_se[j], b_se);
                     worst.check(
                         &tag,
                         "auc",
-                        area.auc[j].unwrap(),
+                        area.auc()[j].unwrap(),
                         rm.auc.as_ref().unwrap()[j],
                         b_a,
                     );
                     worst.check(
                         &tag,
                         "auc se",
-                        area.se[j].unwrap(),
+                        area.se()[j].unwrap(),
                         rm.auc_se.as_ref().unwrap()[j],
                         b_se,
                     );
@@ -279,11 +273,11 @@ fn cox_censoring_and_contrasts_against_riskregression() {
             let rz = &run.models["Null model"];
             let ra_model = &run.models["a"];
             for j in 0..t {
-                let (bj, zj) = (sa.brier[j], s0.brier[j]);
+                let (bj, zj) = (sa.brier()[j], s0.brier()[j]);
                 worst.check(
                     &tag,
                     "null brier se",
-                    s0.se[j].unwrap(),
+                    s0.se()[j].unwrap(),
                     rz.brier_se[j],
                     b_se,
                 );
@@ -292,14 +286,14 @@ fn cox_censoring_and_contrasts_against_riskregression() {
                 worst.check(
                     &tag,
                     "ipa",
-                    ipa_a.ipa[j].unwrap(),
+                    ipa_a.ipa()[j].unwrap(),
                     ra_model.ipa.as_ref().unwrap()[j],
                     b_ipa,
                 );
                 worst.check(
                     &tag,
                     "ipa se",
-                    ipa_a.se[j].unwrap(),
+                    ipa_a.se()[j].unwrap(),
                     ra_model.ipa_se.as_ref().unwrap()[j],
                     b_se * 2.0 * (1.0 / zj + bj / (zj * zj)),
                 );
@@ -367,29 +361,29 @@ fn check_contrast(
     worst.check(
         tag,
         &name("difference"),
-        c.difference[j].unwrap(),
+        c.difference()[j].unwrap(),
         delta,
         b_delta,
     );
-    worst.check(tag, &name("difference se"), c.se[j].unwrap(), row.se, b_se);
+    worst.check(tag, &name("difference se"), c.se()[j].unwrap(), row.se, b_se);
     worst.check(
         tag,
         &name("lower"),
-        c.lower[j].unwrap(),
+        c.lower()[j].unwrap(),
         row.lower,
         b_delta + z * b_se + 4.0 * f64::EPSILON * row.lower.abs(),
     );
     worst.check(
         tag,
         &name("upper"),
-        c.upper[j].unwrap(),
+        c.upper()[j].unwrap(),
         row.upper,
         b_delta + z * b_se + 4.0 * f64::EPSILON * row.upper.abs(),
     );
     worst.check(
         tag,
         &name("p"),
-        c.p_value[j].unwrap(),
+        c.p_value()[j].unwrap(),
         row.p,
         (0.8 * b_delta + 0.5 * b_se) / row.se,
     );

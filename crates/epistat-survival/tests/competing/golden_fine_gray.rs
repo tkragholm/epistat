@@ -27,19 +27,22 @@
     reason = "the table holds recorded bit patterns, and the counts are a few hundred"
 )]
 
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxModelFit, Ties};
-use epistat_survival::fine_gray::{
-    CensoringStrata, FineGrayOptions, FineGrayRows, RowsOptions, fit, risk_rows, rows,
-};
-use epistat_survival::lowlevel::float_codes;
+use epistat_survival::engine::SurvData;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::CoxTies;
+use epistat_survival::fine_gray::{CensoringStrata, FineGrayRows};
+use crate::common::fine_gray_fit as fit;
+use epistat_survival::FineGray;
+use epistat_survival::engine::fine_gray::{RowsOptions, risk_rows, rows};
+use epistat_survival::engine::lowlevel::float_codes;
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::Fingerprint;
 
 mod input {
-    use super::Stream;
+    use super::{Seed, Stream};
 
     pub struct Sample {
         pub name: &'static str,
@@ -65,7 +68,7 @@ mod input {
         fractional: bool,
         censored: usize,
     ) -> Sample {
-        let mut rng = Stream::seeded(seed);
+        let mut rng = Stream::seeded(Seed(seed));
         let mut s = Sample {
             name,
             time: Vec::new(),
@@ -109,7 +112,7 @@ fn samples() -> Vec<input::Sample> {
         input::sample("heavy_censoring", 45, 105, 2, 8, 1.0, 10, true, 85),
     ];
     // A continuous covariate with every value distinct, and times without ties.
-    let mut rng = Stream::seeded(106);
+    let mut rng = Stream::seeded(Seed(106));
     let mut distinct = input::sample("distinct", 40, 106, 2, 1, 1.0, 5, true, 30);
     for i in 0..40 {
         distinct.time[i] = 0.5 + i as f64 * 0.37 + rng.uniform() * 0.01;
@@ -124,22 +127,22 @@ fn bits(values: &[f64]) -> u64 {
 }
 
 fn rows_record(rows: &FineGrayRows) -> Vec<u64> {
-    let mut out = vec![rows.row.len() as u64];
+    let mut out = vec![rows.row().len() as u64];
     out.push(
-        rows.row
+        rows.row()
             .iter()
             .fold(Fingerprint::new(), |hash, &r| hash.u64(u64::from(r)))
             .finish(),
     );
-    out.push(bits(&rows.start));
-    out.push(bits(&rows.stop));
+    out.push(bits(&rows.start()));
+    out.push(bits(&rows.stop()));
     out.push(
-        rows.status
+        rows.status()
             .iter()
             .fold(Fingerprint::new(), |hash, &e| hash.u64(e as u64))
             .finish(),
     );
-    out.push(bits(&rows.weight));
+    out.push(bits(&rows.weight()));
     out
 }
 
@@ -150,7 +153,7 @@ fn opt_bits(value: Option<f64>) -> u64 {
 fn fit_record(fit: Result<CoxModelFit, epistat_survival::Error>) -> Vec<u64> {
     match fit {
         Ok(fit) => vec![
-            opt_bits(fit.coefficients()[0]),
+            opt_bits(fit.estimates()[0]),
             opt_bits(fit.se(epistat_core::VarianceKind::ModelBased).unwrap()[0]),
             fit.n_events().to_bits(),
             fit.n_rows() as u64,
@@ -178,15 +181,10 @@ fn fit_record(fit: Result<CoxModelFit, epistat_survival::Error>) -> Vec<u64> {
 const ROWS: RowsOptions = RowsOptions {
     timefix: TimeFix::Exact,
     censoring_strata: CensoringStrata::Pooled,
-    _extensible: epistat_core::Extensible::NEW,
 };
 
-fn options(cause: u32, ties: Ties) -> FineGrayOptions {
-    FineGrayOptions {
-        ties,
-        timefix: TimeFix::Exact,
-        ..FineGrayOptions::new(cause)
-    }
+fn options(cause: u32, ties: CoxTies) -> FineGray {
+    crate::common::fine_gray(cause).ties(ties).timefix(TimeFix::Exact)
 }
 
 /// One line per (sample, cause, output), each a vector of recorded bits.
@@ -199,7 +197,7 @@ fn record() -> Vec<(String, Vec<u64>)> {
         let x = Mat::from_fn(n, 1, |i, _| s.x[i]);
         let plain = SurvData::builder(&s.time, &s.event)
             .n_codes(3)
-            .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
+            .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
             .build()
             .unwrap();
         for cause in 1..=3 {
@@ -216,7 +214,7 @@ fn record() -> Vec<(String, Vec<u64>)> {
                 format!("{tag} risk_rows group"),
                 rows_record(&risk_rows(&plain, cause, &s.group, &ROWS).unwrap()),
             ));
-            for (ties_name, ties) in [("breslow", Ties::Breslow), ("efron", Ties::Efron)] {
+            for (ties_name, ties) in [("breslow", CoxTies::Breslow), ("efron", CoxTies::Efron)] {
                 for (cluster_name, cluster) in [
                     ("none", None),
                     ("subject", Some(own.as_slice())),
@@ -224,7 +222,7 @@ fn record() -> Vec<(String, Vec<u64>)> {
                 ] {
                     let mut builder = SurvData::builder(&s.time, &s.event)
                         .n_codes(3)
-                        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
+                        .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap());
                     if let Some(cluster) = cluster {
                         builder = builder.cluster(cluster);
                     }
@@ -248,16 +246,16 @@ fn refusals_keep_their_messages() {
     let x = Mat::from_fn(n, 1, |i, _| s.x[i]);
     let data = SurvData::builder(&s.time, &s.event)
         .n_codes(3)
-        .case_weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&s.weight).unwrap())
         .build()
         .unwrap();
-    let zero = fit(&data, x.as_ref(), &options(0, Ties::Breslow));
+    let zero = fit(&data, x.as_ref(), &options(0, CoxTies::Breslow));
     assert_eq!(
         zero.unwrap_err().to_string(),
         "cause 0 is outside 1..=3; 0 is censoring"
     );
     let short = Mat::from_fn(n - 1, 1, |i, _| s.x[i]);
-    let short = fit(&data, short.as_ref(), &options(1, Ties::Breslow));
+    let short = fit(&data, short.as_ref(), &options(1, CoxTies::Breslow));
     assert_eq!(
         short.unwrap_err().to_string(),
         "x has length 59, expected 60"

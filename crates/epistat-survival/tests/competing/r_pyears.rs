@@ -2,8 +2,9 @@
 //! counts, events of unit weight and the number of contributing rows exactly,
 //! person-time and weighted events within a bound derived from rounding.
 
-use epistat_survival::SurvData;
-use epistat_survival::pyears::{Dimension, PyearsOptions};
+use epistat_survival::engine::SurvData;
+use epistat_survival::pyears::Dimension;
+use epistat_survival::engine::pyears::PyearsOptions;
 use epistat_survival::timefix::TimeFix;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -54,10 +55,10 @@ fn pyears_matches_survival() {
     for case in &reference.cases {
         let mut builder = SurvData::builder(&case.stop, &case.status);
         if let Some(start) = &case.start {
-            builder = builder.start(start);
+            builder = builder.entry(start);
         }
         if let Some(weight) = &case.weight {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(weight).unwrap());
         }
         let data = builder.build().unwrap();
         let dims: Vec<Dimension<'_>> = case
@@ -81,9 +82,9 @@ fn pyears_matches_survival() {
             timefix: TimeFix::Exact,
             ..Default::default()
         };
-        let got = epistat_survival::pyears::estimate(&data, &dims, &opts).unwrap();
+        let got = epistat_survival::engine::pyears::estimate(&data, &dims, &opts).unwrap();
         let name = &case.name;
-        assert_eq!(got.person_time.len(), case.pyears.len(), "{name}: cells");
+        assert_eq!(got.person_time().len(), case.pyears.len(), "{name}: cells");
 
         // Largest magnitude among the numbers that make up a boundary
         // offset. Each is formed by one or two additions and a subtraction, so
@@ -109,17 +110,17 @@ fn pyears_matches_survival() {
             .map_or(1.0, |w| w.iter().fold(0.0_f64, |m, &v| m.max(v)));
         for cell in 0..case.pyears.len() {
             assert!(
-                (got.n[cell] as f64 - case.n[cell]).abs() < 0.5,
+                (got.n()[cell] as f64 - case.n[cell]).abs() < 0.5,
                 "{name}: n in cell {cell} is {}, R gives {}",
-                got.n[cell],
+                got.n()[cell],
                 case.n[cell]
             );
             let bound = 16.0 * f64::EPSILON * magnitude * wmax * case.n[cell] / case.scale;
-            let deviation = (got.person_time[cell] - case.pyears[cell]).abs();
+            let deviation = (got.person_time()[cell] - case.pyears[cell]).abs();
             assert!(
                 deviation <= bound,
                 "{name}: person-time in cell {cell} is {}, R gives {}, bound {bound:e}",
-                got.person_time[cell],
+                got.person_time()[cell],
                 case.pyears[cell]
             );
             if bound > 0.0 {
@@ -129,19 +130,19 @@ fn pyears_matches_survival() {
             // for unit weights and sums of at most n weights otherwise.
             let event_bound = 4.0 * f64::EPSILON * wmax * (case.n[cell] + 1.0);
             assert!(
-                (got.events[cell] - case.event[cell]).abs() <= event_bound,
+                (got.events()[cell] - case.event[cell]).abs() <= event_bound,
                 "{name}: events in cell {cell} are {}, R gives {}",
-                got.events[cell],
+                got.events()[cell],
                 case.event[cell]
             );
         }
         let n_total: f64 = case.n.iter().sum();
         let bound = 16.0 * f64::EPSILON * magnitude * wmax * (n_total + 1.0) / case.scale;
-        let deviation = (got.offtable - case.offtable).abs();
+        let deviation = (got.offtable() - case.offtable).abs();
         assert!(
             deviation <= bound,
             "{name}: off table is {}, R gives {}",
-            got.offtable,
+            got.offtable(),
             case.offtable
         );
         worst_off = worst_off.max(deviation / bound);

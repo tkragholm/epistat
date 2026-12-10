@@ -28,11 +28,9 @@
 //!
 //! The bounds are not changed after a run.
 
-use epistat_survival::SurvData;
-use epistat_survival::metrics::recalibration::{
-    Bandwidth, RecalibrationOptions, RecalibrationScale, SmoothOptions, slope_intercept,
-    smoothed_curve,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::metrics::recalibration::{Bandwidth, RecalibrationScale};
+use epistat_survival::engine::metrics::recalibration::{RecalibrationOptions, SmoothOptions, slope_intercept, smoothed_curve};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -113,38 +111,38 @@ fn recalibration_against_r() {
         opts.rounding = (case.round > 0).then_some(case.round);
         let got = smoothed_curve(data, &risk, d.times[case.j], &opts).unwrap();
         assert!(
-            (got.bandwidth - case.r_bandwidth).abs() <= 4.0 * eps * case.r_bandwidth,
+            (got.bandwidth() - case.r_bandwidth).abs() <= 4.0 * eps * case.r_bandwidth,
             "{}: bandwidth {} against {}",
             case.label,
-            got.bandwidth,
+            got.bandwidth(),
             case.r_bandwidth
         );
-        assert_eq!(got.points.len(), case.pred.len(), "{}: points", case.label);
-        for (k, point) in got.points.iter().enumerate() {
+        assert_eq!(got.points().len(), case.pred.len(), "{}: points", case.label);
+        for (k, point) in got.points().iter().enumerate() {
             // The rounded predictions are equal exactly; the mean of all of
             // them, for a bandwidth of 1, is a sum of n terms in [0, 1].
             if case.bandwidth >= 1.0 {
                 assert!(
-                    (point.predicted - case.pred[k]).abs() <= (nf + 2.0) * eps,
+                    (point.predicted() - case.pred[k]).abs() <= (nf + 2.0) * eps,
                     "{}: mean predicted {} against {}",
                     case.label,
-                    point.predicted,
+                    point.predicted(),
                     case.pred[k]
                 );
             } else {
                 assert_eq!(
-                    point.predicted.to_bits(),
+                    point.predicted().to_bits(),
                     case.pred[k].to_bits(),
                     "{}: predicted {k}",
                     case.label
                 );
             }
-            let dev = (point.observed - case.obs[k]).abs() / delta_y;
+            let dev = (point.observed() - case.obs[k]).abs() / delta_y;
             assert!(
                 dev <= 1.0,
                 "{}: observed {k} is {}, R {}, bound {delta_y}",
                 case.label,
-                point.observed,
+                point.observed(),
                 case.obs[k]
             );
             worst_obs = worst_obs.max(dev);
@@ -172,10 +170,10 @@ fn recalibration_against_r() {
         opts.tolerance = 1e-13;
         opts.max_iterations = 200;
         let got = slope_intercept(data, &risk, d.times[case.j], &opts).unwrap();
-        assert!(got.converged);
-        let kappa = got.information_condition;
-        let norm_a = (got.information[0].abs() + got.information[2].abs())
-            .max(got.information[1].abs() + got.information[3].abs());
+        assert!(got.converged());
+        let kappa = got.information_condition();
+        let norm_a = (got.information()[0].abs() + got.information()[2].abs())
+            .max(got.information()[1].abs() + got.information()[3].abs());
         let x_max = risk
             .iter()
             .map(|&p| match scale {
@@ -188,7 +186,7 @@ fn recalibration_against_r() {
         let t_c = kappa / norm_a * nf * d_max * x_max * delta_y
             + 2e-12 * big
             + 16.0 * kappa * (nf + 2.0) * eps * big;
-        let coef = [got.intercept, got.slope];
+        let coef = [got.intercept(), got.slope()];
         for (j, &value) in coef.iter().enumerate() {
             let dev = (value - case.coef[j]).abs() / t_c;
             assert!(
@@ -206,14 +204,14 @@ fn recalibration_against_r() {
             for j in 0..2 {
                 let tv = (32.0 * kappa * (nf + 2.0) * eps + 8.0 * t_c)
                     * (case.vcov[3 * i] * case.vcov[3 * j]).sqrt();
-                let dev = (got.covariance.get(i, j).unwrap() - case.vcov[i * 2 + j]).abs() / tv;
+                let dev = (got.covariance().get(i, j).unwrap() - case.vcov[i * 2 + j]).abs() / tv;
                 assert!(
                     dev <= 1.0,
                     "{} {} {}: covariance ({i}, {j}) {} against {}, bound {tv}",
                     case.kind,
                     case.link,
                     case.j,
-                    got.covariance.get(i, j).unwrap(),
+                    got.covariance().get(i, j).unwrap(),
                     case.vcov[i * 2 + j]
                 );
                 worst_v = worst_v.max(dev);

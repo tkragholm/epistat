@@ -3,12 +3,10 @@
 //! identical bits on 1, 2, 3, 4 and 8 threads, the conditional curve against
 //! the expected part of Ederer II with delayed entry, and the refusals.
 
-use epistat_survival::SurvData;
+use epistat_survival::engine::SurvData;
 use epistat_survival::ratetable::{RateDim, RateTable};
-use epistat_survival::relsurv::{
-    ExpectedHazard, ExpectedMethod, Grid, NetMethod, NetOptions, crude_mortality,
-    expected_survival, net_survival, net_survival_test,
-};
+use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod};
+use epistat_survival::engine::relsurv::{ExpectedMethod, NetOptions, crude_mortality, expected_survival, net_survival, net_survival_test};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 use crate::relsurv_sim;
@@ -31,7 +29,7 @@ fn the_new_estimators_on_threads() {
         let curves = expected_survival(&data, &expected, &times, ExpectedMethod::EdererI).unwrap();
         curves
             .iter()
-            .flat_map(|c| c.survival.iter().map(|v| v.unwrap_or(f64::NAN)))
+            .flat_map(|c| c.survival().iter().map(|v| v.unwrap_or(f64::NAN)))
             .collect::<Vec<f64>>()
     });
     for (method, potential) in [
@@ -52,7 +50,7 @@ fn the_new_estimators_on_threads() {
                 net_survival(&data, &expected, &opts)
                     .unwrap()
                     .iter()
-                    .flat_map(|c| c.cumulative_excess_hazard.clone())
+                    .flat_map(|c| c.cumulative_excess_hazard().to_vec())
                     .collect::<Vec<f64>>()
             });
         }
@@ -68,15 +66,15 @@ fn the_new_estimators_on_threads() {
         )
         .unwrap()
         .iter()
-        .flat_map(|c| [c.disease.clone(), c.disease_variance.clone()].concat())
+        .flat_map(|c| [c.disease(), c.disease_variance()].concat())
         .collect::<Vec<f64>>()
     });
     let plain = late.data(false);
     let plain_expected = late.expected(&t, &plain);
     assert_same_on_pools(&POOLS, || {
         let r = net_survival_test(&plain, &late.group, &plain_expected, Some(1.0)).unwrap();
-        let covariance: Vec<f64> = r.covariance.as_slice().iter().map(|v| v.unwrap()).collect();
-        [vec![r.statistic], r.z, covariance].concat()
+        let covariance: Vec<f64> = r.covariance().as_slice().iter().map(|v| v.unwrap()).collect();
+        [vec![r.test().statistic().unwrap()], r.z().to_vec(), covariance].concat()
     });
 }
 
@@ -97,16 +95,16 @@ fn the_conditional_curve_is_the_expected_part_of_ederer_two() {
     .unwrap();
     for curve in &e2 {
         let conditional =
-            expected_survival(&data, &expected, &curve.times, ExpectedMethod::Conditional).unwrap();
+            expected_survival(&data, &expected, &curve.times(), ExpectedMethod::Conditional).unwrap();
         let mine = conditional
             .iter()
-            .find(|e| e.stratum == curve.stratum)
+            .find(|e| e.stratum() == curve.stratum())
             .unwrap();
         let mut observed = 0.0;
-        for k in 0..curve.times.len() {
-            observed += curve.events[k] / curve.n_at_risk[k];
-            let lambda_expected = observed - curve.cumulative_excess_hazard[k];
-            let got = -mine.survival[k].unwrap().ln();
+        for k in 0..curve.times().len() {
+            observed += curve.events()[k] / curve.n_at_risk()[k];
+            let lambda_expected = observed - curve.cumulative_excess_hazard()[k];
+            let got = -mine.survival()[k].unwrap().ln();
             // Both are sums of the same increments over at most a few
             // thousand steps, grouped differently, so they agree to a few
             // thousand eps of the observed hazard.
@@ -114,7 +112,7 @@ fn the_conditional_curve_is_the_expected_part_of_ederer_two() {
                 (got - lambda_expected).abs() <= 1e-12 * observed.max(1.0),
                 "{got} {lambda_expected}"
             );
-            assert_eq!(mine.n[k] as f64, curve.n_at_risk[k]);
+            assert_eq!(mine.n()[k] as f64, curve.n_at_risk()[k]);
         }
     }
 }
@@ -166,5 +164,5 @@ fn refusals() {
     let open = ExpectedHazard::from_table(&short.extend_ends(), &d, &[&[0.0, 0.0]], &[]).unwrap();
     assert!((open.cumulative(0, 12.0).unwrap() - 1.2).abs() < 1e-15);
     let curve = expected_survival(&d, &open, &[12.0], ExpectedMethod::EdererI).unwrap();
-    assert!((curve[0].survival[0].unwrap() - (-1.2_f64).exp()).abs() < 1e-15);
+    assert!((curve[0].survival()[0].unwrap() - (-1.2_f64).exp()).abs() < 1e-15);
 }

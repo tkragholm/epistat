@@ -8,22 +8,24 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
+use epistat_survival::absrisk::EventFree;
+use epistat_core::StandardErrors;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::absrisk::{CauseSpecificCox, CscOptions};
-use epistat_survival::cox::{self, CoxOptions};
-use epistat_survival::standardise::{
-    Counterfactual, ExposureLevel, InfluenceForm, StandardiseOptions, Standardised,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::absrisk::CauseSpecificCox;
+use epistat_survival::engine::absrisk::CscOptions;
+use epistat_survival::standardise::{Counterfactual, ExposureLevel, InfluenceForm, Standardised};
+use epistat_survival::engine::standardise::StandardiseOptions;
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 fn flat(out: &Standardised) -> Vec<f64> {
-    let mut all: Vec<f64> = out.risk.iter().map(|v| v.unwrap_or(-1.0)).collect();
-    for table in [&out.se, &out.lower, &out.upper].into_iter().flatten() {
+    let mut all: Vec<f64> = out.risk().iter().map(|v| v.unwrap_or(-1.0)).collect();
+    for table in [&out.se(), &out.lower(), &out.upper()].into_iter().flatten() {
         all.extend(table.iter().map(|v| v.unwrap_or(-1.0)));
     }
-    for matrix in out.covariance.iter().flatten() {
+    for matrix in out.covariance().into_iter().flatten() {
         all.extend(matrix.as_slice().iter().map(|v| v.unwrap_or(-1.0)));
     }
     all
@@ -32,7 +34,7 @@ fn flat(out: &Standardised) -> Vec<f64> {
 #[test]
 fn standardised_risks_are_the_same_on_every_pool() {
     let n = 1103;
-    let mut rng = Stream::seeded(77);
+    let mut rng = Stream::seeded(Seed(77));
     let mut stop = Vec::new();
     let mut status = Vec::new();
     let mut stratum = Vec::new();
@@ -61,20 +63,17 @@ fn standardised_risks_are_the_same_on_every_pool() {
     let times = [0.5, 2.0, 4.0, 5.5];
     let data = SurvData::builder(&stop, &status)
         .n_codes(2)
-        .stratum(&stratum)
+        .strata(&stratum)
         .build()
         .unwrap();
     assert_same_on_pools(&POOLS, || {
-        let options = CoxOptions {
-            cause: Some(1),
-            ..CoxOptions::default()
-        };
-        let fit = cox::fit(&data, x.as_ref(), &options).unwrap();
+        let options = crate::common::cox().cause(1);
+        let fit = crate::common::fit(&data, x.as_ref(), &options).unwrap();
         let levels = [
             ExposureLevel::single(Counterfactual::Columns(&one)),
             ExposureLevel::single(Counterfactual::Columns(&two)),
         ];
-        let out = epistat_survival::standardise::cox(
+        let out = epistat_survival::engine::standardise::cox(
             &data,
             x.as_ref(),
             &fit,
@@ -82,7 +81,7 @@ fn standardised_risks_are_the_same_on_every_pool() {
             &levels,
             &times,
             &StandardiseOptions {
-                se: true,
+                se: StandardErrors::Compute,
                 ..StandardiseOptions::default()
             },
         )
@@ -106,7 +105,7 @@ fn standardised_risks_are_the_same_on_every_pool() {
                     designs: vec![Counterfactual::Columns(&two), Counterfactual::Columns(&two)],
                 },
             ];
-            let out = epistat_survival::standardise::cause_specific(
+            let out = epistat_survival::engine::standardise::cause_specific(
                 &data,
                 &designs,
                 model.fits(),
@@ -115,8 +114,8 @@ fn standardised_risks_are_the_same_on_every_pool() {
                 &levels,
                 &times,
                 &StandardiseOptions {
-                    se: true,
-                    product_limit,
+                    se: StandardErrors::Compute,
+                    product_limit: if product_limit { EventFree::ProductLimit } else { EventFree::Exponential },
                     influence,
                     ..StandardiseOptions::default()
                 },

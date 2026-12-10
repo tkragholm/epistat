@@ -47,15 +47,15 @@
     reason = "times tie when they are equal, which is the definition of a tie"
 )]
 
+use epistat_survival::metrics::score::CensoringUncertainty;
 use std::collections::BTreeMap;
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::metrics::calibration::{self, CalibrationOptions, Groups};
-use epistat_survival::metrics::score::{
-    ControlSet, HorizonRule, ScoreCensoring, ScoreOptions, SuppliedCensoring, auc, brier, ipa,
-    null_brier,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::metrics::calibration::CalibrationOptions;
+use epistat_survival::metrics::calibration::Groups;
+use epistat_survival::metrics::score::{ControlSet, HorizonRule};
+use epistat_survival::engine::metrics::score::{ScoreCensoring, ScoreOptions, SuppliedCensoring, auc, brier, ipa, null_brier};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -261,8 +261,8 @@ fn score_against_riskregression() {
                 w = 1.0 / smallest;
             }
             let opts = ScoreOptions {
-                keep_influence: true,
-                conservative: run.conservative,
+                influence: epistat_survival::concordance::RowInfluence::Keep,
+                conservative: if run.conservative { CensoringUncertainty::Ignored } else { CensoringUncertainty::Included },
                 cause: Some(1),
                 ..ScoreOptions::default()
             };
@@ -276,7 +276,7 @@ fn score_against_riskregression() {
             let tag = format!("{} / {}", case.name, run.label);
             let b = brier(
                 &data,
-                epistat_survival::metrics::score::Predictions::risk(m.as_ref()),
+                epistat_survival::engine::metrics::score::Predictions::risk(m.as_ref()),
                 &case.times,
                 &censoring,
                 &opts,
@@ -298,21 +298,21 @@ fn score_against_riskregression() {
                 worst.put(what, dev);
             };
             for j in 0..t {
-                let (bj, zj) = (b.brier[j], z.brier[j]);
+                let (bj, zj) = (b.brier()[j], z.brier()[j]);
                 let b_b0 = b_b + 8.0 * (nf + 2.0) * eps * w;
                 check("brier", j, bj, run.brier[j], b_b);
                 check("null brier", j, zj, run.null_brier[j], b_b0);
                 check(
                     "ipa",
                     j,
-                    p.ipa[j].unwrap(),
+                    p.ipa()[j].unwrap(),
                     run.ipa[j],
                     (b_b + (bj / zj) * b_b0) / zj,
                 );
-                check("brier se", j, b.se[j].unwrap(), run.brier_se[j], base * u_b);
+                check("brier se", j, b.se()[j].unwrap(), run.brier_se[j], base * u_b);
                 let mut inf: f64 = 0.0;
                 for i in 0..n {
-                    inf = inf.max(b.influence.as_ref().unwrap().column(j)[i].abs());
+                    inf = inf.max(b.influence().as_ref().unwrap().column(j)[i].abs());
                 }
                 assert!(
                     inf <= u_b * (1.0 + 1e-9),
@@ -321,21 +321,21 @@ fn score_against_riskregression() {
                 check(
                     "ipa se",
                     j,
-                    p.se[j].unwrap(),
+                    p.se()[j].unwrap(),
                     run.ipa_se[j],
                     base * u_b * 2.0 * (1.0 / zj + bj / (zj * zj)),
                 );
                 // The area.
                 let (cases, controls) = (
-                    a.n_cases[j] as f64,
-                    (a.n_survivors[j] + a.n_competing[j]) as f64,
+                    a.n_cases()[j] as f64,
+                    (a.n_survivors()[j] + a.n_competing()[j]) as f64,
                 );
                 let h = 2.0 * w * nf / cases.min(controls);
-                check("auc", j, a.auc[j].unwrap(), run.auc[j], base);
+                check("auc", j, a.auc()[j].unwrap(), run.auc[j], base);
                 check(
                     "auc se",
                     j,
-                    a.se[j].unwrap(),
+                    a.se()[j].unwrap(),
                     run.auc_se[j],
                     base * h * (2.0 + nf * kappa),
                 );
@@ -403,12 +403,12 @@ fn auc_against_timeroc() {
                 &tr.se2
             };
             for j in 0..t {
-                let dev = (a.auc[j].unwrap() - want[j]).abs() / bound;
+                let dev = (a.auc()[j].unwrap() - want[j]).abs() / bound;
                 assert!(
                     dev <= 1.0,
                     "{key} {controls:?} t={}: {} against {}",
                     tr.times[j],
-                    a.auc[j].unwrap(),
+                    a.auc()[j].unwrap(),
                     want[j]
                 );
                 worst.put("auc against timeROC", dev);
@@ -416,9 +416,9 @@ fn auc_against_timeroc() {
                     eprintln!(
                         "{key} {controls:?} t={}: se {:.6e}, timeROC {:.6e}, relative difference {:.2e}",
                         tr.times[j],
-                        a.se[j].unwrap(),
+                        a.se()[j].unwrap(),
                         se_want[j],
-                        (a.se[j].unwrap() - se_want[j]).abs() / se_want[j]
+                        (a.se()[j].unwrap() - se_want[j]).abs() / se_want[j]
                     );
                 }
             }
@@ -449,7 +449,7 @@ fn auc_against_timeroc() {
         .unwrap();
         let hits = tr.times.iter().filter(|t| d.time.contains(t)).count();
         let differs = (0..t)
-            .filter(|&j| inclusive.auc[j] != exclusive.auc[j])
+            .filter(|&j| inclusive.auc()[j] != exclusive.auc()[j])
             .count();
         eprintln!("{key}: {hits} times are observed times, the two rules differ at {differs}");
         if hits == 0 {
@@ -487,7 +487,7 @@ fn calibration_against_plotcalibration() {
         for f in frames {
             let j = times.iter().position(|&t| t == f.time).unwrap();
             let column: Vec<f64> = (0..n).map(|i| risk[i][j]).collect();
-            let got = calibration::estimate(
+            let got = epistat_survival::engine::metrics::calibration::estimate(
                 &data,
                 &column,
                 f.time,
@@ -498,21 +498,21 @@ fn calibration_against_plotcalibration() {
             )
             .unwrap();
             let tag = format!("{key} t={} q={}", f.time, f.q);
-            assert_eq!(got.groups.len(), f.pred.len(), "{tag}: groups");
-            assert_eq!(got.breaks.len(), f.groups.len(), "{tag}: breaks");
-            for (a, b) in got.breaks.iter().zip(&f.groups) {
+            assert_eq!(got.groups().len(), f.pred.len(), "{tag}: groups");
+            assert_eq!(got.breaks().len(), f.groups.len(), "{tag}: breaks");
+            for (a, b) in got.breaks().iter().zip(&f.groups) {
                 assert!((a - b).abs() <= 8.0 * eps, "{tag}: break {a} against {b}");
             }
             let bound = 2.0 * (nf + 2.0) * eps;
-            for (g, (&pred, obs)) in got.groups.iter().zip(f.pred.iter().zip(&f.obs)) {
-                let dev = (g.predicted - pred).abs() / bound;
+            for (g, (&pred, obs)) in got.groups().iter().zip(f.pred.iter().zip(&f.obs)) {
+                let dev = (g.predicted() - pred).abs() / bound;
                 assert!(
                     dev <= 1.0,
                     "{tag}: predicted {} against {pred}",
-                    g.predicted
+                    g.predicted()
                 );
                 worst.put("predicted", dev);
-                match (g.observed, obs) {
+                match (g.observed(), obs) {
                     (Some(a), Some(b)) => {
                         let dev = (a - b).abs() / bound;
                         assert!(dev <= 1.0, "{tag}: observed {a} against {b}");
@@ -530,7 +530,7 @@ fn calibration_against_plotcalibration() {
     let few = &r.calibration_few;
     let d = &r.datasets["sim"];
     let data = SurvData::builder(&d.time, &d.status).build().unwrap();
-    let got = calibration::estimate(
+    let got = epistat_survival::engine::metrics::calibration::estimate(
         &data,
         &few.risk,
         few.time,
@@ -540,15 +540,15 @@ fn calibration_against_plotcalibration() {
         },
     )
     .unwrap();
-    assert_eq!(got.breaks.len(), 0);
+    assert_eq!(got.breaks().len(), 0);
     let n = d.time.len() as f64;
     for (g, (&value, &obs)) in got
-        .groups
+        .groups()
         .iter()
         .zip(few.values.iter().zip(&few.obs_aligned))
     {
-        assert!((g.predicted - value).abs() <= 2.0 * (n + 2.0) * eps);
-        assert!((g.observed.unwrap() - obs).abs() <= 2.0 * (n + 2.0) * eps);
+        assert!((g.predicted() - value).abs() <= 2.0 * (n + 2.0) * eps);
+        assert!((g.observed().unwrap() - obs).abs() <= 2.0 * (n + 2.0) * eps);
     }
     let r_off = few
         .r_pred

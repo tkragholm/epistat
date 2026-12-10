@@ -9,10 +9,11 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
+use epistat_survival::engine::SurvBuf;
 use epistat_core::{Bootstrap, Seed};
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::markov::{MarkovOptions, test};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::markov::{MarkovOptions, test};
 
 struct Process {
     start: Vec<f64>,
@@ -24,7 +25,7 @@ struct Process {
 }
 
 fn process(people: usize, seed: u64) -> Process {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut p = Process {
         start: vec![],
         stop: vec![],
@@ -74,11 +75,11 @@ fn test_reports_its_rows_and_leaves_a_state_without_variance_untested() {
             .collect();
     let istate: Vec<u32> = p.from.iter().map(|&f| f + 1).collect();
     let data = SurvData::builder(&p.stop, &status)
-        .start(&p.start)
+        .entry(&p.start)
         .n_codes(3)
         .id(&p.person)
         .istate(&istate)
-        .case_weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&p.weight).unwrap())
         .build()
         .unwrap();
     let grid = [0.3, 0.9, 1.6, 2.4, 3.5, 4.8, 6.1];
@@ -99,27 +100,23 @@ fn test_reports_its_rows_and_leaves_a_state_without_variance_untested() {
     ] {
         let new = test(&data, &qualifying, target, &grid, seeds, &opts).unwrap();
         let width = qualifying.len();
-        assert_eq!(new.trace.len(), grid.len() * width);
-        assert_eq!(new.variance.len(), grid.len() * width);
-        assert_eq!(new.n_occupied.len(), grid.len() * width);
-        assert_eq!(new.n_events_after.len(), grid.len());
+        assert_eq!(new.trace().len(), grid.len() * width);
+        assert_eq!(new.variance().len(), grid.len() * width);
+        assert_eq!(new.n_occupied().len(), grid.len() * width);
+        assert_eq!(new.n_events_after().len(), grid.len());
         for j in 0..width {
-            let defined = (0..grid.len()).any(|l| new.variance[l * width + j] > 0.0);
-            assert_eq!(new.statistic[j].is_some(), defined);
-            assert_eq!(new.p_value[j].is_some(), defined);
+            let defined = (0..grid.len()).any(|l| new.variance()[l * width + j] > 0.0);
+            assert_eq!(new.statistic()[j].is_some(), defined);
+            assert_eq!(new.p_value()[j].is_some(), defined);
             undefined += usize::from(!defined);
         }
-        assert_eq!(new.qualifying, qualifying);
-        assert_eq!(new.n_rows, p.start.len());
-        assert_eq!(new.n_used, p.weight.iter().filter(|&&w| w > 0.0).count());
+        assert_eq!(new.qualifying(), qualifying);
+        assert_eq!(new.n_rows(), p.start.len());
+        assert_eq!(new.n_used(), p.weight.iter().filter(|&&w| w > 0.0).count());
     }
     assert!(undefined > 0, "the fixture has a state without a test");
 }
 
-#[expect(
-    deprecated,
-    reason = "inputs with weights of zero in every row, which CaseWeights refuses where it is made"
-)]
 fn build<'a>(
     cols: (&'a [f64], &'a [f64], &'a [i32], &'a [u32]),
     weight: Option<&'a [f64]>,
@@ -127,16 +124,30 @@ fn build<'a>(
 ) -> SurvData<'a> {
     let (stop, start, status, id) = cols;
     let mut b = SurvData::builder(stop, status)
-        .start(start)
+        .entry(start)
         .n_codes(2)
         .id(id);
     if let Some(w) = weight {
-        b = b.weight(w);
+        b = b.weights(epistat_survival::CaseWeights::new(w).unwrap());
     }
     if let Some(i) = istate {
         b = b.istate(i);
     }
     b.build().unwrap()
+}
+
+/// The data of `build` with weights of zero in every row, which owned data
+/// keep and `CaseWeights` refuses where it is made.
+fn zero_weights(cols: (&[f64], &[f64], &[i32], &[u32]), istate: &[u32]) -> SurvBuf {
+    let (stop, start, status, id) = cols;
+    SurvBuf::builder(stop.to_vec(), status.to_vec())
+        .entry(start.to_vec())
+        .n_codes(2)
+        .id(id.to_vec())
+        .weights(vec![0.0; stop.len()])
+        .istate(istate.to_vec())
+        .build()
+        .unwrap()
 }
 
 #[test]
@@ -179,7 +190,7 @@ fn the_arguments_and_data_are_checked() {
     );
     assert!(
         run(
-            &build(cols, Some(&[0.0; 3]), Some(&istate)),
+            &zero_weights(cols, &istate).as_data(),
             &[1, 2],
             2,
             &[1.0]

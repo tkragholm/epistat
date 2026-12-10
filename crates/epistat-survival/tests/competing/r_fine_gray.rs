@@ -35,12 +35,13 @@
 use std::collections::BTreeMap;
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::{CoxModelFit, Ties};
-use epistat_survival::fine_gray::{
-    CensoringStrata, FineGrayOptions, FineGrayRows, RowsOptions, fit, risk_rows, rows,
-};
-use epistat_survival::lowlevel::float_codes;
+use epistat_survival::engine::SurvData;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::CoxTies;
+use epistat_survival::fine_gray::FineGrayRows;
+use crate::common::fine_gray_fit as fit;
+use epistat_survival::engine::fine_gray::{RowsOptions, risk_rows, rows};
+use epistat_survival::engine::lowlevel::float_codes;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -152,7 +153,7 @@ fn surv<'a>(data: &'a Dataset, weight: &'a [f64], cluster: Option<&'a [u32]>) ->
     let n_codes = u32::try_from(data.event.iter().copied().max().unwrap()).unwrap();
     let mut builder = SurvData::builder(&data.time, &data.event)
         .n_codes(n_codes)
-        .case_weights(epistat_survival::CaseWeights::new(weight).unwrap());
+        .weights(epistat_survival::CaseWeights::new(weight).unwrap());
     if let Some(cluster) = cluster {
         builder = builder.cluster(cluster);
     }
@@ -177,11 +178,11 @@ fn design(data: &Dataset, names: &[&str]) -> Mat<f64> {
 
 const MULTI: [&str; 4] = ["bin", "x", "fac1", "fac2"];
 
-fn ties_of(name: &str) -> Ties {
+fn ties_of(name: &str) -> CoxTies {
     if name == "efron" {
-        Ties::Efron
+        CoxTies::Efron
     } else {
-        Ties::Breslow
+        CoxTies::Breslow
     }
 }
 
@@ -267,7 +268,7 @@ fn compare_rows(
     label: &str,
 ) -> RowReport {
     let mut report = RowReport::default();
-    let mine = by_individual(&ours.row.iter().map(|&r| r as usize).collect::<Vec<_>>());
+    let mine = by_individual(&ours.row().iter().map(|&r| r as usize).collect::<Vec<_>>());
     let r_of = by_individual(&theirs.orig.iter().map(|&o| o - 1).collect::<Vec<_>>());
     for (&individual, r_positions) in &r_of {
         let own = mine.get(&individual).unwrap_or_else(|| {
@@ -277,23 +278,23 @@ fn compare_rows(
         for &p in r_positions {
             report.r_rows += 1;
             // Rows of ours that R leaves out before this one hold no event time.
-            while ours.start[own[next]] < theirs.start[p] {
+            while ours.start()[own[next]] < theirs.start[p] {
                 report.uncovered += 1;
                 assert!(
                     !events
                         .iter()
-                        .any(|&t| ours.start[own[next]] < t && t <= ours.stop[own[next]]),
+                        .any(|&t| ours.start()[own[next]] < t && t <= ours.stop()[own[next]]),
                     "{label}: a row of ours with an event time that R does not write"
                 );
                 next += 1;
             }
             let first = own[next];
-            assert_eq!(ours.start[first], theirs.start[p], "{label} start");
+            assert_eq!(ours.start()[first], theirs.start[p], "{label} start");
             assert_eq!(
-                ours.status[first], theirs.status[p],
+                ours.status()[first], theirs.status[p],
                 "{label} status of individual {individual}"
             );
-            let ours_weight = ours.weight[first] * scale[individual];
+            let ours_weight = ours.weight()[first] * scale[individual];
             let deviation = relative(ours_weight, theirs.weight[p]) / bound;
             report.worst = report.worst.max(deviation);
             assert!(
@@ -302,20 +303,20 @@ fn compare_rows(
                 theirs.weight[p]
             );
             let mut last = first;
-            while ours.stop[last] < theirs.stop[p] {
+            while ours.stop()[last] < theirs.stop[p] {
                 next += 1;
                 let following = own[next];
-                assert_eq!(ours.stop[last], ours.start[following], "{label} gap");
+                assert_eq!(ours.stop()[last], ours.start()[following], "{label} gap");
                 assert!(
                     !events
                         .iter()
-                        .any(|&t| ours.start[following] < t && t <= ours.stop[following]),
+                        .any(|&t| ours.start()[following] < t && t <= ours.stop()[following]),
                     "{label}: an event time inside a merged row of individual {individual}"
                 );
                 last = following;
                 report.merged += 1;
             }
-            assert_eq!(ours.stop[last], theirs.stop[p], "{label} stop");
+            assert_eq!(ours.stop()[last], theirs.stop[p], "{label} stop");
             next += 1;
         }
         for &position in &own[next..] {
@@ -323,7 +324,7 @@ fn compare_rows(
             assert!(
                 !events
                     .iter()
-                    .any(|&t| ours.start[position] < t && t <= ours.stop[position]),
+                    .any(|&t| ours.start()[position] < t && t <= ours.stop()[position]),
                 "{label}: a row of ours with an event time that R does not write"
             );
         }
@@ -335,7 +336,7 @@ fn compare_rows(
                 assert!(
                     !events
                         .iter()
-                        .any(|&t| ours.start[position] < t && t <= ours.stop[position]),
+                        .any(|&t| ours.start()[position] < t && t <= ours.stop()[position]),
                     "{label}: rows of individual {individual} missing from R"
                 );
             }
@@ -434,11 +435,11 @@ fn collapsed_rows_carry_the_risk_sets_of_finegray() {
                     &RowsOptions::default(),
                 )
                 .unwrap();
-                let our_levels: Vec<u32> = ours.row.iter().map(|&r| levels[r as usize]).collect();
+                let our_levels: Vec<u32> = ours.row().iter().map(|&r| levels[r as usize]).collect();
                 let theirs = &result.rows;
                 let their_levels: Vec<u32> = theirs.orig.iter().map(|&o| levels[o - 1]).collect();
                 let ours_sums = risk_sums(
-                    (&ours.start, &ours.stop, &ours.status, &ours.weight),
+                    (&ours.start(), &ours.stop(), &ours.status(), &ours.weight()),
                     &our_levels,
                     &events,
                 );
@@ -466,7 +467,7 @@ fn collapsed_rows_carry_the_risk_sets_of_finegray() {
                     "{:12} cause {} {name:3} collapsed {:4} rows of {:4}  worst risk-set sum {worst:.2e} of its bound",
                     data.name,
                     result.cause,
-                    ours.row.len(),
+                    ours.row().len(),
                     theirs.orig.len()
                 );
             }
@@ -513,10 +514,7 @@ fn fits_match_coxph_on_finegray_rows() {
                 let fit = fit(
                     &surv(data, &data.weight, cluster),
                     column.as_ref(),
-                    &FineGrayOptions {
-                        ties: ties_of(&r.ties),
-                        ..FineGrayOptions::new(cause_code(result))
-                    },
+                    &crate::common::fine_gray(cause_code(result)).ties(ties_of(&r.ties)),
                 )
                 .unwrap();
                 let label = format!(
@@ -529,7 +527,7 @@ fn fits_match_coxph_on_finegray_rows() {
                 let range = x.iter().copied().fold(f64::NEG_INFINITY, f64::max)
                     - x.iter().copied().fold(f64::INFINITY, f64::min);
                 let coefficient = coefficient_deviation(
-                    fit.coefficients()[0].unwrap(),
+                    fit.estimates()[0].unwrap(),
                     r.coefficient,
                     r.n_events,
                     range,
@@ -602,14 +600,10 @@ fn coefficients_match_crr_when_no_failure_ties_with_a_censoring() {
                 let fit = fit(
                     &surv(data, &data.weight, None),
                     column.as_ref(),
-                    &FineGrayOptions {
-                        ties: Ties::Breslow,
-                        tolerance: 1e-13,
-                        ..FineGrayOptions::new(cause_code(result))
-                    },
+                    &crate::common::fine_gray(cause_code(result)).ties(CoxTies::Breslow).tolerance(1e-13),
                 )
                 .unwrap();
-                let beta = fit.coefficients()[0].unwrap();
+                let beta = fit.estimates()[0].unwrap();
                 let tolerance = 2.0 * CRR_GTOL * r.loglik.abs().max(1.0) / r.information;
                 let difference = (beta - r.coefficient).abs();
                 eprintln!(
@@ -748,10 +742,7 @@ fn fits_on_several_covariates_match_coxph_on_finegray_rows() {
                 let model = fit(
                     &surv(data, &data.weight, cluster_of(data, &r.cluster)),
                     x.as_ref(),
-                    &FineGrayOptions {
-                        ties: ties_of(&r.ties),
-                        ..FineGrayOptions::new(cause_code(result))
-                    },
+                    &crate::common::fine_gray(cause_code(result)).ties(ties_of(&r.ties)),
                 )
                 .unwrap();
                 assert!(model.converged() && model.rank() == 4, "{label}");
@@ -797,7 +788,7 @@ fn check_multi(
     let mut se = 0.0f64;
     let mut covariance = 0.0f64;
     for a in 0..4 {
-        let beta = model.coefficients()[a].unwrap();
+        let beta = model.estimates()[a].unwrap();
         let tolerance = b.db[a] + b.solve * r.coefficients[a].abs().max(1.0);
         coefficient = coefficient.max(units(beta, r.coefficients[a], tolerance));
         let sd = r.vcov[a][a].sqrt();
@@ -876,12 +867,12 @@ fn check_multi(
         units(null, r.loglik_null, tolerance_null),
         label,
     );
-    let lr = model.tests().likelihood_ratio.unwrap();
-    assert_eq!(lr.df, 4, "{label}");
+    let lr = model.tests().likelihood_ratio().unwrap();
+    assert_eq!(lr.df(), Some(4.0), "{label}");
     record(
         "likelihood ratio",
         units(
-            lr.statistic,
+            lr.statistic().unwrap(),
             2.0 * (r.loglik - r.loglik_null),
             2.0 * (tolerance_loglik + tolerance_null),
         ),
@@ -904,12 +895,12 @@ fn check_multi(
             .flat_map(|k| (0..4).map(move |l| (k, l)))
             .map(|(k, l)| r.coefficients[k].abs() * b.di[k][l] * r.coefficients[l].abs())
             .sum::<f64>();
-    let wald = model.tests().wald.unwrap();
-    assert_eq!(wald.df, 4, "{label}");
+    let wald = model.tests().wald().unwrap();
+    assert_eq!(wald.df(), Some(4.0), "{label}");
     record(
         "wald",
         units(
-            wald.statistic,
+            wald.statistic().unwrap(),
             r.wald_model,
             from_weights + 2.0 * p * b.solve * r.wald_model.max(1.0),
         ),
@@ -917,7 +908,7 @@ fn check_multi(
     );
     if r.cluster == "none" {
         // Clustered by individual, which the reference does not report.
-        assert!(model.tests().robust_wald.is_some(), "{label}");
+        assert!(model.tests().robust_wald().is_some(), "{label}");
     } else {
         // `d' V^-1 d` with the robust `V`: a relative change of `V`
         // moves it by at most kappa(V) times that change.
@@ -930,21 +921,21 @@ fn check_multi(
             * (4.0 * p * b.solve + 2.0 * n * eps + 2.0 * r.kappa * relative_v + 4.0 * b.f)
             + 8.0 * kappa * eps
             + 2.0 * relative_v;
-        let robust_wald = model.tests().robust_wald.unwrap();
+        let robust_wald = model.tests().robust_wald().unwrap();
         record(
             "robust wald",
-            units(robust_wald.statistic, r.wald, relative * r.wald.max(1.0)),
+            units(robust_wald.statistic().unwrap(), r.wald, relative * r.wald.max(1.0)),
             label,
         );
     }
     // The score test is at zero, where only the weights act:
     // `u' I^-1 u` changes by `6 f` relative, and the solve and
     // the sums add `8 kappa_0 epsilon + n epsilon`.
-    let score = model.tests().score.unwrap();
+    let score = model.tests().score().unwrap();
     record(
         "score",
         units(
-            score.statistic,
+            score.statistic().unwrap(),
             r.score,
             (6.0 * b.f + 8.0 * r.kappa_init * eps + n * eps) * r.score.max(1.0),
         ),
@@ -981,11 +972,7 @@ fn several_coefficients_match_crr_when_no_failure_ties_with_a_censoring() {
             let model = fit(
                 &surv(data, &data.weight, None),
                 x.as_ref(),
-                &FineGrayOptions {
-                    ties: Ties::Breslow,
-                    tolerance: 1e-13,
-                    ..FineGrayOptions::new(cause_code(result))
-                },
+                &crate::common::fine_gray(cause_code(result)).ties(CoxTies::Breslow).tolerance(1e-13),
             )
             .unwrap();
             // The inverse of the 4 by 4 information, by Gauss-Jordan.
@@ -996,7 +983,7 @@ fn several_coefficients_match_crr_when_no_failure_ties_with_a_censoring() {
                 .fold(0.0, f64::max);
             let tolerance = 2.0 * CRR_GTOL * crr.loglik.abs().max(1.0) * norm;
             for (j, &want) in crr.coefficients.iter().enumerate() {
-                let got = model.coefficients()[j].unwrap();
+                let got = model.estimates()[j].unwrap();
                 eprintln!(
                     "{} cause {} column {j}: rust {got:.10} crr {want:.10} |diff| {:.2e} of tolerance",
                     data.name,
@@ -1015,7 +1002,7 @@ fn invert(a: &[Vec<f64>]) -> Vec<Vec<f64>> {
     let n = a.len();
     let mut m: Vec<Vec<f64>> = (0..n)
         .map(|i| {
-            let mut row = a[i].clone();
+            let mut row = a[i].to_vec();
             row.extend((0..n).map(|j| f64::from(u8::from(i == j))));
             row
         })
@@ -1075,8 +1062,8 @@ impl StrataDataset {
     fn surv(&self, clustered: bool) -> SurvData<'_> {
         let mut builder = SurvData::builder(&self.time, &self.event)
             .n_codes(2)
-            .case_weights(epistat_survival::CaseWeights::new(&self.weight).unwrap())
-            .stratum(&self.stratum);
+            .weights(epistat_survival::CaseWeights::new(&self.weight).unwrap())
+            .strata(&self.stratum);
         if clustered {
             builder = builder.cluster(&self.id);
         }
@@ -1147,11 +1134,7 @@ fn censoring_strata_match_coxph_on_rows_of_each_stratum() {
                 let model = fit(
                     &data.surv(r.cluster == "id"),
                     x.as_ref(),
-                    &FineGrayOptions {
-                        ties: ties_of(&r.ties),
-                        censoring_strata: CensoringStrata::ByStratum,
-                        ..FineGrayOptions::new(cause_code_of(result.cause))
-                    },
+                    &crate::common::fine_gray(cause_code_of(result.cause)).ties(ties_of(&r.ties)),
                 )
                 .unwrap();
                 assert!(model.converged() && model.rank() == 4, "{label}");
@@ -1195,12 +1178,7 @@ fn censoring_strata_match_crr_with_censoring_groups() {
             let model = fit(
                 &data.surv(false),
                 x.as_ref(),
-                &FineGrayOptions {
-                    ties: Ties::Breslow,
-                    tolerance: 1e-13,
-                    censoring_strata: CensoringStrata::ByStratum,
-                    ..FineGrayOptions::new(cause_code_of(result.cause))
-                },
+                &crate::common::fine_gray(cause_code_of(result.cause)).ties(CoxTies::Breslow).tolerance(1e-13),
             )
             .unwrap();
             let inverse = invert(&crr.information);
@@ -1210,7 +1188,7 @@ fn censoring_strata_match_crr_with_censoring_groups() {
                 .fold(0.0, f64::max);
             let tolerance = 2.0 * CRR_GTOL * crr.loglik.abs().max(1.0) * norm;
             for (j, &want) in crr.coefficients.iter().enumerate() {
-                let got = model.coefficients()[j].unwrap();
+                let got = model.estimates()[j].unwrap();
                 eprintln!(
                     "strata {} cause {} column {j}: rust {got:.10} crr {want:.10} |diff| {:.2e} of tolerance",
                     data.name,

@@ -16,14 +16,13 @@
 //! computes the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to
 //! that file.
 
+use epistat_core::Fitted;
 use crate::relsurv_sim;
 
 use epistat_survival::Level;
-use epistat_survival::SurvData;
-use epistat_survival::relsurv::{
-    ExcessOptions, ExpectedHazard, Grid, NetMethod, NetOptions, NetTransform, excess_hazard,
-    net_survival,
-};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::relsurv::{ExcessOptions, NetOptions, excess_hazard, net_survival};
+use epistat_survival::relsurv::{ExpectedHazard, Grid, NetMethod, NetTransform};
 use epistat_testkit::Fingerprint;
 use relsurv_sim::{cohort, table};
 
@@ -45,9 +44,9 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
     // Every seventh row has weight 0 and so no pieces.
     let weight: Vec<f64> = (0..n).map(|i| if i % 7 == 3 { 0.0 } else { 1.0 }).collect();
     let data = SurvData::builder(&c.time, &c.status)
-        .start(&c.start)
-        .stratum(&c.group)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .entry(&c.start)
+        .strata(&c.group)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let expected = ExpectedHazard::from_table(&t, &data, &[&c.age0, &c.date0], &[&c.sex]).unwrap();
@@ -98,27 +97,27 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
             };
             let mut v = Vec::new();
             for s in net_survival(&data, &expected, &opts).unwrap() {
-                v.push(f64::from(s.stratum));
-                v.extend(&s.times);
-                v.extend(&s.cumulative_excess_hazard);
-                v.extend(&s.variance);
-                v.extend(&s.survival);
+                v.push(f64::from(s.stratum()));
+                v.extend(s.times());
+                v.extend(s.cumulative_excess_hazard());
+                v.extend(s.variance());
+                v.extend(s.survival());
                 v.extend(
-                    s.lower
+                    s.lower()
                         .iter()
-                        .chain(&s.upper)
+                        .chain(s.upper())
                         .map(|x| x.unwrap_or(f64::NAN)),
                 );
-                v.extend(&s.n_at_risk);
-                v.extend(&s.events);
+                v.extend(s.n_at_risk());
+                v.extend(s.events());
             }
             out.push((format!("{name} {label}"), v));
         }
     }
 
     let plain = SurvData::builder(&c.time, &c.status)
-        .start(&c.start)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .entry(&c.start)
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let cuts = [0.0, 180.0, 365.0, 1095.0, 2000.0];
@@ -134,33 +133,33 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         };
         let f = excess_hazard(
             &plain,
-            epistat_survival::Mat::from_fn(x[0].len(), x.len(), |i, j| x[j][i]).as_ref(),
+            epistat_survival::engine::Mat::from_fn(x[0].len(), x.len(), |i, j| x[j][i]).as_ref(),
             &expected,
             &opts,
         )
         .unwrap();
         let mut v: Vec<f64> = f
-            .coefficients
+            .estimates()
             .iter()
             .map(|x| x.unwrap_or(f64::NAN))
             .collect();
         v.extend(
-            f.covariance
+            f.covariance()
                 .iter()
-                .flat_map(epistat_survival::Covariance::as_slice)
+                .flat_map(|c| c.as_slice())
                 .map(|x| x.unwrap_or(f64::NAN)),
         );
         v.extend([
-            f.log_likelihood,
-            f.deviance,
-            f.iterations as f64,
-            f.n_cells as f64,
+            f.log_likelihood(),
+            f.deviance(),
+            f.diagnostics().convergence().unwrap().iterations as f64,
+            f.n_cells() as f64,
         ]);
         v.extend(
-            f.events
+            f.events()
                 .iter()
-                .chain(&f.expected_events)
-                .chain(&f.person_time),
+                .chain(f.expected_events())
+                .chain(f.person_time()),
         );
         out.push((format!("excess {label}"), v));
     }

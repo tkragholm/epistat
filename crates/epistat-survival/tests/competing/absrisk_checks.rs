@@ -8,13 +8,15 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
+use epistat_survival::absrisk::EventFree;
+use epistat_core::StandardErrors;
+use epistat_survival::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::absrisk::{
-    CauseSpecificCox, CscOptions, NewRows, RiskLimits, RiskOptions, SurvType,
-};
-use epistat_survival::cox::Ties;
+use epistat_survival::engine::SurvData;
+use epistat_survival::absrisk::{CauseSpecificCox, NewRows, RiskLimits, SurvType};
+use epistat_survival::engine::absrisk::{CscOptions, RiskOptions};
+use epistat_survival::CoxTies;
 
 struct Sim {
     stop: Vec<f64>,
@@ -25,7 +27,7 @@ struct Sim {
 }
 
 fn sim(n: usize, seed: u64) -> Sim {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut stop = Vec::new();
     let mut status = Vec::new();
     let mut a = Vec::new();
@@ -61,7 +63,7 @@ fn sim(n: usize, seed: u64) -> Sim {
 
 fn risk_opts(std_err: bool) -> RiskOptions {
     RiskOptions {
-        se: std_err,
+        se: if std_err { StandardErrors::Compute } else { StandardErrors::None },
         ..RiskOptions::default()
     }
 }
@@ -151,7 +153,7 @@ fn strata_are_required_and_known() {
     let s = sim(150, 2);
     let data = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .stratum(&s.stratum)
+        .strata(&s.stratum)
         .build()
         .unwrap();
     let designs = [s.x1.as_ref(), s.x2.as_ref()];
@@ -184,7 +186,7 @@ fn strata_are_required_and_known() {
         offset: None,
     };
     let out = model.predict(&right, &[3.0], 1, &risk_opts(true)).unwrap();
-    assert!(out.risk.iter().all(Option::is_some));
+    assert!(out.risk().iter().all(Option::is_some));
     // The same rows in the other order give the other stratum's values.
     let swapped = [8u32, 7];
     let swap_designs = [
@@ -204,11 +206,11 @@ fn strata_are_required_and_known() {
             &risk_opts(true),
         )
         .unwrap();
-    assert_eq!(out.risk[0], reversed.risk[1]);
-    assert_eq!(out.risk[1], reversed.risk[0]);
+    assert_eq!(out.risk()[0], reversed.risk()[1]);
+    assert_eq!(out.risk()[1], reversed.risk()[0]);
     assert_eq!(
-        out.se.as_ref().unwrap()[0],
-        reversed.se.as_ref().unwrap()[1]
+        out.se().as_ref().unwrap()[0],
+        reversed.se().as_ref().unwrap()[1]
     );
 }
 
@@ -228,12 +230,12 @@ fn the_standard_error_with_weights_and_entry_times() {
     };
     let weighted = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let model = CauseSpecificCox::fit(&weighted, &designs, &CscOptions::default()).unwrap();
     let out = model.predict(&new, &[3.0], 1, &risk_opts(true)).unwrap();
-    assert!(out.se.unwrap()[0].is_some_and(|v| v > 0.0));
+    assert!(out.se().unwrap()[0].is_some_and(|v| v > 0.0));
     // Entry times of zero change nothing.
     let plain = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
@@ -241,7 +243,7 @@ fn the_standard_error_with_weights_and_entry_times() {
         .unwrap();
     let entry = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     let a = CauseSpecificCox::fit(&plain, &designs, &CscOptions::default())
@@ -252,7 +254,7 @@ fn the_standard_error_with_weights_and_entry_times() {
         .unwrap()
         .predict(&new, &[3.0], 1, &risk_opts(true))
         .unwrap();
-    let (x, y) = (a.se.unwrap()[0].unwrap(), b.se.unwrap()[0].unwrap());
+    let (x, y) = (a.se().unwrap()[0].unwrap(), b.se().unwrap()[0].unwrap());
     assert!((x - y).abs() <= 1e-13 * x, "{x} against {y}");
 }
 
@@ -283,8 +285,8 @@ fn undefined_where_the_data_end_or_the_survival_is_not_a_probability() {
     };
     let times = [0.0, first_event * 0.5, first_event, last, last + 1.0];
     let out = model.predict(&new, &times, 1, &risk_opts(true)).unwrap();
-    let at = |r: usize, t: usize| out.risk[r * times.len() + t];
-    let se = |r: usize, t: usize| out.se.as_ref().unwrap()[r * times.len() + t];
+    let at = |r: usize, t: usize| out.risk()[r * times.len() + t];
+    let se = |r: usize, t: usize| out.se().as_ref().unwrap()[r * times.len() + t];
     // Before the first event, and at time 0, the risk is 0 with no uncertainty.
     for t in 0..2 {
         assert_eq!(at(0, t), Some(0.0));
@@ -293,7 +295,7 @@ fn undefined_where_the_data_end_or_the_survival_is_not_a_probability() {
     // After the last follow-up time nothing is defined.
     assert_eq!(at(0, 4), None);
     assert_eq!(se(0, 4), None);
-    assert!(out.lower.as_ref().unwrap()[4].is_none());
+    assert!(out.lower().as_ref().unwrap()[4].is_none());
     // At the last time the risk is a probability.
     let v = at(0, 3).unwrap();
     assert!((0.0..=1.0).contains(&v));
@@ -309,12 +311,12 @@ fn undefined_where_the_data_end_or_the_survival_is_not_a_probability() {
             &times,
             1,
             &RiskOptions {
-                product_limit: false,
+                product_limit: EventFree::Exponential,
                 ..risk_opts(false)
             },
         )
         .unwrap();
-    assert!(exp.risk[times.len() + 3].is_some());
+    assert!(exp.risk()[times.len() + 3].is_some());
 }
 
 #[test]
@@ -344,20 +346,20 @@ fn the_order_of_the_times_does_not_matter() {
                 .iter()
                 .position(|u| u.to_bits() == t.to_bits())
                 .unwrap();
-            assert_eq!(a.risk[r * 5 + j], b.risk[r * 5 + i]);
+            assert_eq!(a.risk()[r * 5 + j], b.risk()[r * 5 + i]);
             assert_eq!(
-                a.se.as_ref().unwrap()[r * 5 + j],
-                b.se.as_ref().unwrap()[r * 5 + i]
+                a.se().as_ref().unwrap()[r * 5 + j],
+                b.se().as_ref().unwrap()[r * 5 + i]
             );
             assert_eq!(
-                a.lower.as_ref().unwrap()[r * 5 + j],
-                b.lower.as_ref().unwrap()[r * 5 + i]
+                a.lower().as_ref().unwrap()[r * 5 + j],
+                b.lower().as_ref().unwrap()[r * 5 + i]
             );
         }
     }
     // No limits without a standard error, and none when asked for none.
     let plain = model.predict(&new, &sorted, 2, &risk_opts(false)).unwrap();
-    assert!(plain.lower.is_none() && plain.upper.is_none() && plain.se.is_none());
+    assert!(plain.lower().is_none() && plain.upper().is_none() && plain.se().is_none());
     let none = model
         .predict(
             &new,
@@ -369,8 +371,8 @@ fn the_order_of_the_times_does_not_matter() {
             },
         )
         .unwrap();
-    assert!(none.lower.is_none() && none.se.is_some());
-    assert_eq!(none.risk, plain.risk);
+    assert!(none.lower().is_none() && none.se().is_some());
+    assert_eq!(none.risk(), plain.risk());
 }
 
 /// A case weight of 2 is two rows with Breslow ties, so the baselines, and the
@@ -395,12 +397,12 @@ fn case_weights_are_row_repeats() {
     let x1 = Mat::from_fn(rows.len(), 1, |i, _| s.x1[(rows[i], 0)]);
     let x2 = Mat::from_fn(rows.len(), 2, |i, j| s.x2[(rows[i], j)]);
     let opts = CscOptions {
-        ties: Ties::Breslow,
+        ties: CoxTies::Breslow,
         ..CscOptions::default()
     };
     let weighted = SurvData::builder(&s.stop, &s.status)
         .n_codes(2)
-        .case_weights(epistat_survival::CaseWeights::new(&weight).unwrap())
+        .weights(epistat_survival::CaseWeights::new(&weight).unwrap())
         .build()
         .unwrap();
     let repeated = SurvData::builder(&stop, &status)
@@ -419,7 +421,7 @@ fn case_weights_are_row_repeats() {
         .map(|(fit, other)| {
             fit.clone()
                 .with_estimate(
-                    other.coefficients().to_vec(),
+                    other.estimates().to_vec(),
                     other
                         .vcov(epistat_core::VarianceKind::ModelBased)
                         .unwrap()
@@ -443,13 +445,13 @@ fn case_weights_are_row_repeats() {
     let wb = b.predict(&new, &times, 1, &risk_opts(true)).unwrap();
     // The standard error of the repeated data is the one the model with unit
     // weights has.
-    assert!(wb.se.is_some());
+    assert!(wb.se().is_some());
     // The two sum the same positive terms in a different order, and the risk
     // sets differ by the order of the repeated rows: a relative error of at
     // most 4 eps (n + J + 10) in each of the two, with n the rows and J at
     // most n, and the total hazard of these rows is below 1.
     let bound = 8.0 * f64::EPSILON * (2.0 * stop.len() as f64 + 10.0);
-    for (g, e) in wa.risk.iter().zip(&wb.risk) {
+    for (g, e) in wa.risk().iter().zip(wb.risk()) {
         let (g, e) = (g.unwrap(), e.unwrap());
         assert!((g - e).abs() <= bound * e, "{g} against {e}");
     }

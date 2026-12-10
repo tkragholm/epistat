@@ -3,8 +3,9 @@
 
 #![allow(dead_code, reason = "each test file uses part of the cohort")]
 
+use epistat_survival::Seed;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
+use epistat_survival::engine::SurvData;
 use epistat_survival::ratetable::{RateDim, RateTable};
 use epistat_survival::relsurv::ExpectedHazard;
 
@@ -56,7 +57,7 @@ pub struct Cohort {
 /// hazard of about 0.2 a year, deaths on whole days, censoring from 150 to
 /// 2650 days, and, with `entry`, a third of them entering late.
 pub fn cohort(n: usize, seed: u64, entry: bool) -> Cohort {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(Seed(seed));
     let mut c = Cohort {
         age0: Vec::new(),
         date0: Vec::new(),
@@ -96,9 +97,9 @@ pub fn cohort(n: usize, seed: u64, entry: bool) -> Cohort {
 
 impl Cohort {
     pub fn data(&self, strata: bool) -> SurvData<'_> {
-        let mut b = SurvData::builder(&self.time, &self.status).start(&self.start);
+        let mut b = SurvData::builder(&self.time, &self.status).entry(&self.start);
         if strata {
-            b = b.stratum(&self.group);
+            b = b.strata(&self.group);
         }
         b.build().unwrap()
     }

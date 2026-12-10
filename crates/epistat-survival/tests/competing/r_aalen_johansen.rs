@@ -3,8 +3,9 @@
 //! `prodlim::prodlim` where they cover the case. The bootstraps have no R counterpart and are not checked
 //! here.
 
-use epistat_survival::SurvData;
-use epistat_survival::aalen_johansen::{AalenJohansenOptions, estimate};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::aalen_johansen::AalenJohansenOptions;
+use epistat_survival::engine::aalen_johansen::estimate;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -208,25 +209,25 @@ fn curves_match_r() {
         };
         let mut builder = SurvData::builder(&reference.time, &reference.status).n_codes(3);
         if case.weights != "none" {
-            builder = builder.case_weights(epistat_survival::CaseWeights::new(&weight).unwrap());
+            builder = builder.weights(epistat_survival::CaseWeights::new(&weight).unwrap());
         }
         if case.use_entry {
-            builder = builder.start(&reference.entry);
+            builder = builder.entry(&reference.entry);
         }
         let data = builder.build().unwrap();
         let groups = case.use_group.then_some(group.as_slice());
         let got = estimate(&data, groups, &AalenJohansenOptions::default()).unwrap();
-        assert_eq!(got.n_rows, n, "{}", case.name);
-        assert_eq!(got.n_used, n, "{}", case.name);
-        assert_eq!(got.causes, vec![1, 2, 3], "{}", case.name);
+        assert_eq!(got.n_rows(), n, "{}", case.name);
+        assert_eq!(got.n_used(), n, "{}", case.name);
+        assert_eq!(got.causes(), vec![1, 2, 3], "{}", case.name);
 
         for r in &case.groups {
             let name = format!("{} group {}", case.name, r.group);
-            let rows: Vec<usize> = (0..got.group.len())
-                .filter(|&i| got.group[i] == r.group)
+            let rows: Vec<usize> = (0..got.group().len())
+                .filter(|&i| got.group()[i] == r.group)
                 .collect();
             let pick = |column: &[f64]| -> Vec<f64> { rows.iter().map(|&i| column[i]).collect() };
-            let times = pick(&got.time);
+            let times = pick(&got.time());
             assert_eq!(times, r.time, "{name}: exit times");
             let (rows_in_group, total): (f64, f64) = (0..n)
                 .filter(|&i| group[i] == r.group)
@@ -237,8 +238,8 @@ fn curves_match_r() {
                 0.0
             };
 
-            let risk = pick(&got.n_risk);
-            let events = pick(&got.n_event);
+            let risk = pick(&got.n_risk());
+            let events = pick(&got.n_event());
             for (ours, theirs, index) in [(&risk, &r.n_risk, 1), (&events, &r.n_event, 3)] {
                 let mut dev = 0.0f64;
                 for (a, b) in ours.iter().zip(theirs) {
@@ -249,19 +250,19 @@ fn curves_match_r() {
             // Each cause's events are a sum over the same rows as the total,
             // so they carry the same bound.
             assert_eq!(
-                got.n_event_cause.len(),
+                got.n_event_cause().len(),
                 r.n_event_cause.len(),
                 "{name}: causes"
             );
-            for (i, &total) in got.n_event.iter().enumerate() {
-                let summed = got.n_event_cause.iter().fold(0.0, |s, c| s + c[i]);
+            for (i, &total) in got.n_event().iter().enumerate() {
+                let summed = got.n_event_cause().iter().fold(0.0, |s, c| s + c[i]);
                 assert_eq!(
                     summed.to_bits(),
                     total.to_bits(),
                     "{name}: causes sum to n_event"
                 );
             }
-            for (ours, theirs) in got.n_event_cause.iter().zip(&r.n_event_cause) {
+            for (ours, theirs) in got.n_event_cause().iter().zip(&r.n_event_cause) {
                 let ours = pick(ours);
                 let mut dev = 0.0f64;
                 for (a, b) in ours.iter().zip(theirs) {
@@ -269,13 +270,13 @@ fn curves_match_r() {
                 }
                 worst[10].1.see(&name, dev, weight_bound);
             }
-            let people = pick(&got.n_at_risk);
+            let people = pick(&got.n_at_risk());
             assert_eq!(people, r.n_at_risk, "{name}: individuals at risk");
             worst[2].1.see(&name, 0.0, 0.0);
 
             let (s_tol, f_tol) = tolerances(r, weight_bound);
-            let event_free = pick(&got.event_free);
-            let cif: Vec<Vec<f64>> = got.cif.iter().map(|c| pick(c)).collect();
+            let event_free = pick(&got.event_free());
+            let cif: Vec<Vec<f64>> = got.cif().iter().map(|c| pick(c)).collect();
             for (i, (a, b)) in event_free.iter().zip(&r.event_free).enumerate() {
                 worst[4].1.see(&name, (a - b).abs(), s_tol[i]);
             }

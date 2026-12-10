@@ -14,9 +14,12 @@
 )]
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::predict::{BaselineOptions, Centring, FittedModel, basehaz};
-use epistat_survival::cox::{CoxModelFit, CoxOptions, Ties, score_residuals};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::cox::{BaselineOptions, FittedModel, basehaz};
+use epistat_survival::cox::predict::Centring;
+use epistat_survival::cox::CoxModelFit;
+use epistat_survival::engine::cox::score_residuals;
+use epistat_survival::{Cox, CoxTies};
 
 /// One cause-specific model as the influence function needs it.
 pub struct NModel {
@@ -52,7 +55,7 @@ pub fn model_pieces(
     data: &SurvData<'_>,
     x: &Mat<f64>,
     fit: &CoxModelFit,
-    options: &CoxOptions,
+    options: &Cox,
     grid: &[f64],
     n_strata: usize,
 ) -> (Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<f64>) {
@@ -68,17 +71,14 @@ pub fn model_pieces(
     )
     .unwrap();
     let mut lam = vec![vec![0.0; grid.len()]; n_strata];
-    for (s, b) in base.strata.iter().enumerate() {
-        for (t, h) in b.time.iter().zip(&b.hazard) {
+    for (s, b) in base.strata().iter().enumerate() {
+        for (t, h) in b.time().iter().zip(b.hazard()) {
             let j = grid.iter().position(|g| g == t).unwrap();
             lam[s][j] = *h;
         }
     }
-    let coefficients: Vec<Option<f64>> = fit.coefficients().to_vec();
-    let breslow = CoxOptions {
-        ties: Ties::Breslow,
-        ..options.clone()
-    };
+    let coefficients: Vec<Option<f64>> = fit.estimates().to_vec();
+    let breslow = options.clone().ties(CoxTies::Breslow);
     let scores = score_residuals(data, x.as_ref(), &coefficients, &breslow).unwrap();
     let v: Vec<f64> = fit
         .vcov(epistat_core::VarianceKind::ModelBased)
