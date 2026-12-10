@@ -34,6 +34,7 @@ mod golden_weighting_response;
 mod golden_weighting_treatment;
 mod influence_extensions;
 mod iptw;
+mod iptw_km_spec;
 mod lexis_edges;
 mod lexis_separation;
 mod ncc_checks;
