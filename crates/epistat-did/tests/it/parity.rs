@@ -3,11 +3,12 @@
     reason = "the fixtures carry fields that only some tests read"
 )]
 
-use epistat_did::att_gt;
-use epistat_did::did_cc::{self, Assumption, DidCcOptions};
-use epistat_did::triple_did::{self, TripleDidData, TripleDidOptions};
-use epistat_did::two_period::{self, TwoPeriodOptions};
-use epistat_did::{StaggeredPanel, TwoPeriodData};
+use epistat_core::CellFailure;
+use epistat_did::att_gt::{AttGt, Comparison};
+use epistat_did::did_cc::Assumption;
+use epistat_did::engine::{StaggeredPanel, TripleDidData, TwoPeriodData};
+use epistat_did::two_period::TwoPeriodEstimator;
+use epistat_did::{DidCc, TripleDid, TwoPeriod};
 use epistat_linalg::{Mat, MatRef};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -51,17 +52,13 @@ fn parity_drdid_panel_lalonde() {
         .covariates(MatRef::from_column_major_slice(&x, n, k))
         .build()
         .expect("data");
-    let fit = two_period::estimate(
-        &data,
-        &TwoPeriodOptions {
-            estimator: two_period::Estimator::DoublyRobust,
-            ..TwoPeriodOptions::default()
-        },
-    )
-    .expect("estimate");
-    let (att, se) = (fit.estimate.estimate, fit.estimate.se.expect("se"));
+    let fit = TwoPeriod::new()
+        .estimator(TwoPeriodEstimator::DoublyRobust)
+        .fit_data(&data)
+        .expect("estimate");
+    let (att, se) = (fit.effect().estimate, fit.effect().se.expect("se"));
     let worst_influence = fit
-        .influence
+        .influence()
         .column(0)
         .iter()
         .zip(&reference.influence)
@@ -121,7 +118,10 @@ fn parity_did_attgt_mpdta() {
     let panel = StaggeredPanel::builder(&unit, &period, &cohort, &outcome)
         .build()
         .expect("panel");
-    let fit = att_gt::estimate(&panel, &att_gt::AttGtOptions::default()).expect("estimate");
+    // did skips a cell it cannot estimate; the estimator refuses one by
+    // default.
+    let spec = AttGt::new(Comparison::NeverTreated).cells(CellFailure::Skip);
+    let fit = spec.fit_data(&panel).expect("estimate");
     let results: Vec<(i64, i64, f64, f64)> = fit
         .cells()
         .iter()
@@ -187,8 +187,8 @@ fn parity_triple_did_panel() {
         .covariates(MatRef::from_column_major_slice(&x, change.len(), 2))
         .build()
         .expect("data");
-    let result = triple_did::estimate(&data, &TripleDidOptions::default()).expect("ddd");
-    let att = result.estimate.estimate;
+    let result = TripleDid::new().fit_data(&data).expect("ddd");
+    let att = result.effect().estimate;
     println!(
         "R Triple-DiD ATT: {}, Rust Triple-DiD ATT: {att}",
         reference.att
@@ -246,9 +246,9 @@ fn parity_wald_test() {
 
     let k = reference.estimates.len();
     let vcov = Mat::from_fn(k, k, |i, j| reference.vcov[i][j]);
-    let test = epistat_inference::wald::wald(&reference.estimates, vcov.as_ref()).expect("wald");
-    assert!((test.statistic.unwrap() - reference.statistic).abs() < 1e-10);
-    assert!((test.p_value.unwrap() - reference.p_value).abs() < 1e-10);
+    let test = epistat_inference::wald::test(&reference.estimates, vcov.as_ref()).expect("wald");
+    assert!((test.statistic().unwrap() - reference.statistic).abs() < 1e-10);
+    assert!((test.p_value().unwrap() - reference.p_value).abs() < 1e-10);
 }
 
 #[test]
@@ -291,27 +291,25 @@ fn parity_did_cc_authored_reference_fixture() {
             .build()
             .expect("data");
         let estimate = |assumption| {
-            did_cc::estimate(
-                &data,
-                &DidCcOptions {
-                    assumption,
-                    ..DidCcOptions::default()
-                },
-            )
-            .expect("did_cc")
-            .estimate
+            *DidCc::new()
+                .assumption(assumption)
+                .fit_data(&data)
+                .expect("did_cc")
+                .effect()
         };
         let robust = estimate(Assumption::Robust);
         let stationary = estimate(Assumption::Stationary);
-        let hausman = did_cc::test(&data, &DidCcOptions::default()).expect("hausman did_cc");
+        let hausman = DidCc::new().test_data(&data).expect("hausman did_cc");
 
         assert!((robust.estimate - design.robust.att).abs() < 1e-6);
         assert!((robust.se.expect("se") - design.robust.se).abs() < 1e-6);
         assert!((stationary.estimate - design.stationary.att).abs() < 1e-6);
         assert!((stationary.se.expect("se") - design.stationary.se).abs() < 1e-6);
-        assert!((hausman.difference - design.hausman.difference).abs() < 1e-6);
-        assert!((hausman.se - design.hausman.difference_se).abs() < 1e-6);
-        assert!((hausman.statistic - design.hausman.statistic).abs() < 1e-6);
-        assert!((hausman.p_value - design.hausman.p_value).abs() < 1e-6);
+        assert!((hausman.difference() - design.hausman.difference).abs() < 1e-6);
+        assert!((hausman.se() - design.hausman.difference_se).abs() < 1e-6);
+        let statistic = hausman.test().statistic().expect("statistic");
+        let p_value = hausman.test().p_value().expect("p-value");
+        assert!((statistic - design.hausman.statistic).abs() < 1e-6);
+        assert!((p_value - design.hausman.p_value).abs() < 1e-6);
     }
 }
