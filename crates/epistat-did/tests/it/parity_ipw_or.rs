@@ -20,8 +20,7 @@
 use epistat_core::{Bootstrap, Seed};
 use epistat_did::engine::TwoPeriodData;
 use epistat_did::two_period::{
-    NuisanceOptions, RepeatedCrossSection, TwoPeriod, TwoPeriodEstimator as Estimator,
-    TwoPeriodFit,
+    NuisanceOptions, RepeatedCrossSection, TwoPeriod, TwoPeriodEstimator as Estimator, TwoPeriodFit,
 };
 use epistat_linalg::MatRef;
 use epistat_testkit::load_json;

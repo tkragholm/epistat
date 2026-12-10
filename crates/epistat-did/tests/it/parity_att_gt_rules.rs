@@ -489,9 +489,8 @@ fn cells_without_overlap_are_left_out_as_att_gt_does() {
         );
         assert_eq!(overlaps(&all), overlaps(&out));
         // The default policy leaves those cells out as separated.
-        let strict =
-            rows::fit_design(&observations(&reference.overlap), design(run), &unchecked)
-                .expect("fit");
+        let strict = rows::fit_design(&observations(&reference.overlap), design(run), &unchecked)
+            .expect("fit");
         let separated: Vec<(i32, i32)> = strict
             .cells()
             .iter()

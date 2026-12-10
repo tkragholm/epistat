@@ -416,10 +416,7 @@ fn aggregations(out: &mut Vec<(&'static str, u64)>, fitted: &AttGtFit, clustered
     out.push(("aggte/by_treated_count", h.finish()));
 
     let mut h = Hash::new();
-    h.aggte(&run(
-        clustered,
-        by_share(AggteType::Dynamic).balance_e(5),
-    ));
+    h.aggte(&run(clustered, by_share(AggteType::Dynamic).balance_e(5)));
     out.push(("aggte/balance_e_5", h.finish()));
 
     for (name, weights) in [

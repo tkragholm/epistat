@@ -12,6 +12,7 @@
 use std::fmt::Debug;
 
 use epistat_core::{Bootstrap, CellFailure, FitError, FitPolicy, Level, Seed};
+use epistat_did::Error;
 use epistat_did::att_gt::{
     self, Aggregation, Aggte, AggteBand, AggteType, AttGt, AttGtFit, BasePeriod,
     CellEstimator as Estimator, CellWeights, Comparison, Design, NuisanceOptions,
@@ -25,7 +26,6 @@ use epistat_did::engine::{
 };
 use epistat_did::triple_did::TripleDid;
 use epistat_did::two_period::{TwoPeriod, TwoPeriodEstimator as E, TwoPeriodFit};
-use epistat_did::Error;
 use epistat_linalg::MatRef;
 use epistat_testkit::{Fingerprint, load_json, on_threads};
 use serde::Deserialize;
@@ -673,8 +673,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
         With::Covariates,
         &att_gt_options(Comparison::NeverTreated, BasePeriod::Universal),
     );
-    let aggregate =
-        |fit: &AttGtFit, options: Aggregation| fit.aggregate(&options).expect("aggte");
+    let aggregate = |fit: &AttGtFit, options: Aggregation| fit.aggregate(&options).expect("aggte");
     for (name, aggregation, balance_e) in [
         ("aggte_simple", AggteType::Simple, None),
         ("aggte_dynamic", AggteType::Dynamic, None),
@@ -776,10 +775,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
     ] {
         out.push((
             name,
-            aggte_digest(&aggregate(
-                &fitted,
-                Aggregation::new(aggregation).max_e(1),
-            )),
+            aggte_digest(&aggregate(&fitted, Aggregation::new(aggregation).max_e(1))),
         ));
     }
     let pretest = fitted.pretest().expect("pre-test");
@@ -865,10 +861,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
     ));
     out.push((
         "drdid_panel_analytic",
-        two(
-            &panel,
-            TwoPeriod::new().estimator(E::DoublyRobust),
-        ),
+        two(&panel, TwoPeriod::new().estimator(E::DoublyRobust)),
     ));
     out.push((
         "drdid_improved_panel",

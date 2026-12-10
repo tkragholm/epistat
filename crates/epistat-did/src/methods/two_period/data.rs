@@ -275,7 +275,6 @@ impl<'a> TwoPeriodDataBuilder<'a> {
     }
 }
 
-
 /// The canonical 2x2 difference in means of a repeated cross-section without
 /// covariates: the change of the treated arm's weighted mean minus the
 /// comparison arm's, with the standard error

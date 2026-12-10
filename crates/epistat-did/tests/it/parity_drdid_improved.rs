@@ -95,7 +95,8 @@ fn improved_rc_matches_drdid_imp_rc() {
             .covariates(MatRef::from_column_major_slice(&x, d.y.len(), k))
             .build()
             .expect("data");
-        let fit = options().fit_data(&data)
+        let fit = options()
+            .fit_data(&data)
             .unwrap_or_else(|e| panic!("{}: {e}", case.name));
         let fit_att = fit.effect().estimate;
         let fit_se = fit.effect().se.expect("se");
@@ -121,7 +122,8 @@ fn improved_panel_matches_drdid_imp_panel() {
             .covariates(MatRef::from_column_major_slice(&x, change.len(), k))
             .build()
             .expect("data");
-        let fit = options().fit_data(&data)
+        let fit = options()
+            .fit_data(&data)
             .unwrap_or_else(|e| panic!("{}: {e}", case.name));
         let fit_att = fit.effect().estimate;
         let fit_se = fit.effect().se.expect("se");
