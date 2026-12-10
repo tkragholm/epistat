@@ -114,7 +114,7 @@ pub fn pooled_stats(estimates: &[f64], variances: &[f64]) -> PooledStats {
     let fmi = infl * b / t;
     let d_b = infl * u / (t * t);
     let d_u = -infl * b / (t * t);
-    let se_fmi = ((d_b * se_b).powi(2) + (d_u * se_u).powi(2)).sqrt();
+    let se_fmi = ((d_b * se_b) * (d_b * se_b) + (d_u * se_u) * (d_u * se_u)).sqrt();
     PooledStats {
         q: (q, se_q),
         u: (u, se_u),

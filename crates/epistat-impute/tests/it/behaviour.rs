@@ -20,7 +20,7 @@ use epistat_testkit::{
 
 fn normal(rng: &mut SplitMix64) -> f64 {
     let (u, v) = (1.0 - rng.unit(), rng.unit());
-    (-2.0 * math::ln(u)).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+    (-2.0 * math::ln(u)).sqrt() * math::sin_cos_turns(v).1
 }
 
 const OPTIONS: ImputeOptions = ImputeOptions {
@@ -538,7 +538,7 @@ fn chains_started_at_the_observed_distribution_stay_there() {
                 .map(|s| imputed.chain_variance()[j][s * maxit + t].unwrap())
                 .collect();
             let mean = v.iter().sum::<f64>() / m as f64;
-            let var = v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (m as f64 - 1.0);
+            let var = v.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (m as f64 - 1.0);
             (mean, (var / m as f64).sqrt())
         };
         let first = at(0);
@@ -560,7 +560,7 @@ fn pooling_the_completed_sets_is_rubins_rule() {
     let analysis = |c: &[Vec<f64>]| -> Result<Analysis, std::convert::Infallible> {
         let n = c[0].len() as f64;
         let mean = c[0].iter().sum::<f64>() / n;
-        let var = c[0].iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0);
+        let var = c[0].iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (n - 1.0);
         Ok(Analysis::with_variance(mean, var / n))
     };
     let pooled = imputed

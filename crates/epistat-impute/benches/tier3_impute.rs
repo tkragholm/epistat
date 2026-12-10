@@ -44,7 +44,7 @@ fn generate(n: usize) {
         let flag = f64::from(u8::from(rng.bernoulli(math::expit(0.4 * x1 - 0.3 * x3))));
         let cat = match rng.uniform() {
             u if u < 0.4 => 0.0,
-            u if u < 0.4 + 0.3 + 0.1 * x1.tanh() => 1.0,
+            u if u < 0.4 + 0.3 + 0.1 * math::tanh(x1) => 1.0,
             _ => 2.0,
         };
         let mut missing = |p: f64| rng.uniform() < p / (1.0 + math::exp(-(x1 + 0.5 * x3))) * 1.4;

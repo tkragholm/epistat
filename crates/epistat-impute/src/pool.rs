@@ -187,7 +187,7 @@ impl Imputed {
     ///     let x = x.values();
     ///     let n = x.len() as f64;
     ///     let mean = x.iter().sum::<f64>() / n;
-    ///     let ss = x.iter().map(|v| (v - mean).powi(2)).sum::<f64>();
+    ///     let ss = x.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>();
     ///     Ok::<_, InputError>(Analysis::with_variance(mean, ss / (n - 1.0) / n))
     /// })?;
     /// assert_eq!(pooled.m(), 5);

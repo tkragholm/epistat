@@ -27,12 +27,13 @@ impl Impute {
     /// ```
     /// use epistat_core::{Seed, Table};
     /// use epistat_impute::Impute;
+    /// use epistat_kernels::math;
     ///
     /// let x: Vec<f64> = (0..40).map(f64::from).collect();
     /// let y: Vec<Option<f64>> = x
     ///     .iter()
     ///     .enumerate()
-    ///     .map(|(i, v)| (i % 5 != 0).then(|| 2.0 * v + (v * 0.7).sin()))
+    ///     .map(|(i, v)| (i % 5 != 0).then(|| 2.0 * v + math::sin(v * 0.7)))
     ///     .collect();
     /// let data = Table::builder().col("x", &x).col("y", &y).build()?;
     /// let imputed = Impute::new(Seed(2026)).apply(&data)?;
