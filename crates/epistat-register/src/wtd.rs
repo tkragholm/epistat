@@ -419,7 +419,7 @@ impl WtdFit {
         let (a, b) = self.parameters;
         Some(match self.spec.family {
             WtdFamily::LogNormal => math::exp(a + b * normal::quantile(k)),
-            WtdFamily::Weibull => (-math::ln(1.0 - k)).powf(1.0 / a) / b,
+            WtdFamily::Weibull => math::pow(-math::ln(1.0 - k), 1.0 / a) / b,
         })
     }
 
@@ -539,7 +539,7 @@ fn density(family: WtdFamily, a: f64, b: f64, t: f64) -> (f64, f64, f64) {
         WtdFamily::Weibull => {
             let (alpha, beta) = (a, b);
             let bt = beta * t;
-            let power = bt.powf(alpha);
+            let power = math::pow(bt, alpha);
             let g = beta * math::exp(-gamma::ln_gamma(1.0 + 1.0 / alpha) - power);
             let d_alpha =
                 g * (gamma::digamma(1.0 + 1.0 / alpha) / alpha - alpha * power * math::ln(bt));
