@@ -126,7 +126,13 @@ pub enum Error {
     /// comparison, a replicate of a bootstrap, or a compact refit whose
     /// logit part is separated.
     #[error(transparent)]
-    Refused(#[from] Refusal),
+    Refused(Box<Refusal>),
+}
+
+impl From<Refusal> for Error {
+    fn from(error: Refusal) -> Self {
+        Self::Refused(Box::new(error))
+    }
 }
 
 impl Error {
@@ -198,6 +204,17 @@ pub(crate) fn domain(what: &'static str, value: f64, domain: &'static str) -> Er
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Results that carry the error stay small enough to pass by value:
+    /// the large payloads are boxed.
+    #[test]
+    fn the_error_is_small() {
+        assert!(
+            std::mem::size_of::<Error>() <= 88,
+            "{}",
+            std::mem::size_of::<Error>()
+        );
+    }
 
     #[test]
     fn each_variant_has_its_concept_and_origin() {

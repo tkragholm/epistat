@@ -311,8 +311,8 @@ fn a_rare_outcome_class_gives_the_intercept_only_logit_of_the_dense_fit() {
     assert_eq!(compact.concern(), epistat_core::Concern::Separation);
     assert_eq!(dense.concern(), compact.concern());
     assert_eq!(
-        epistat_core::Classify::origin(&dense),
-        epistat_core::Classify::origin(&compact)
+        epistat_core::Classify::origin(&*dense),
+        epistat_core::Classify::origin(&*compact)
     );
     // The dense refusal also reports the convergence of the parts it fitted;
     // the compact refit refuses before it fits.
