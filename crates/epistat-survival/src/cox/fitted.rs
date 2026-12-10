@@ -441,8 +441,8 @@ impl CoxModelFit {
     /// Whether the fit reached a finite maximum: the log partial likelihood
     /// stopped changing within the iteration limit and no column diverges.
     /// A fit whose likelihood is monotone in a column is not converged here,
-    /// while its [`Diagnostics`](epistat_core::Diagnostics) record that the
-    /// iteration converged and name the column as separated.
+    /// while its [`Diagnostics`] record that the iteration converged and name
+    /// the column as separated.
     #[must_use]
     pub fn converged(&self) -> bool {
         self.converged
