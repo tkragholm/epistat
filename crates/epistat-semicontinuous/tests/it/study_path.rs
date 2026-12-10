@@ -12,14 +12,14 @@
 //! - Tweedie robustness: the same fit at power 1.5;
 //! - log-normal robustness: `lognormal::fit` with robust standard errors on
 //!   the data without their weights, which the log-normal model does not use;
-//! - two-part: `two_part::fit` with `TwoPartOptions::stable_defaults` and the
+//! - two-part: `two_part::fit` with `TwoPart::stable_defaults` and the
 //!   model-based covariance on the weighted, clustered data, replicates without covariance on `with_weights`
 //!   views without clusters, warm-started from the full-sample fit, and the
 //!   replicate coefficients through `two_part::percentile_intervals` and
 //!   `two_part::summary` at alpha 0.05;
 //! - the compact designs of the comparator-only contrast, refitted under
 //!   replicate weights with the same options;
-//! - model comparison with `CompareOptions::new(42)`;
+//! - model comparison with `Compare::new(42)`;
 //! - the exploratory MTP model, four chains with the default sampler and
 //!   family random effects off, on the design with the subject and the
 //!   follow-up year as covariates.
@@ -34,20 +34,24 @@
 //! appends them to that file. Print them with
 //! `STUDY_PATH_PRINT=1 cargo test --test it study_path:: -- --nocapture`.
 
+use crate::fits;
 use epistat_core::{CaseWeights, Covariance, Interval, Level, Matrix, Seed};
 use epistat_linalg::Mat;
 use epistat_rng::{dirichlet_weights, replicate_seed};
-use epistat_semicontinuous::compare::{CompareOptions, ModelComparison, ModelFitMetrics};
-use epistat_semicontinuous::lognormal::LogNormalOptions;
-use epistat_semicontinuous::mtp::{FamilyRandomEffects, MtpOptions};
-use epistat_semicontinuous::prepared::{
+use epistat_semicontinuous::CostVariance;
+use epistat_semicontinuous::LogNormal;
+use epistat_semicontinuous::Tweedie;
+use epistat_semicontinuous::TwoPart;
+use epistat_semicontinuous::compare::Compare;
+use epistat_semicontinuous::compare::{ModelComparison, ModelFitMetrics};
+use epistat_semicontinuous::engine::{CostData, LongitudinalData};
+use epistat_semicontinuous::engine::{
     PreparedGammaDesign, PreparedPredictionDesign, PreparedScratch, PreparedTwoPartDesign,
 };
-use epistat_semicontinuous::tweedie::TweedieOptions;
-use epistat_semicontinuous::two_part::{TwoPartModel, TwoPartOptions, TwoPartWarmStart};
-use epistat_semicontinuous::{
-    CostData, FitStrategy, LongitudinalData, Variance, compare, lognormal, mtp, tweedie, two_part,
-};
+use epistat_semicontinuous::mtp::FamilyRandomEffects;
+use epistat_semicontinuous::mtp::Mtp;
+use epistat_semicontinuous::two_part::{TwoPartFit, TwoPartWarmStart};
+use epistat_semicontinuous::{Retry, tweedie, two_part};
 use epistat_testkit::{Fingerprint, SplitMix64};
 
 const N_ROWS: usize = 3_000;
@@ -127,7 +131,7 @@ impl Hash {
         self.f(metrics.deviance);
     }
 
-    fn two_part(&mut self, model: &TwoPartModel) {
+    fn two_part(&mut self, model: &TwoPartFit) {
         let (logit, gamma) = (&model.logit, &model.gamma);
         self.vec(&logit.coefficients);
         self.vec(&gamma.coefficients);
@@ -193,7 +197,7 @@ impl Slice {
     fn data(&self) -> CostData<'_> {
         CostData::builder(self.x.as_ref(), &self.y)
             .weights(CaseWeights::new(&self.weights).expect("weights"))
-            .clusters(&self.clusters)
+            .cluster(&self.clusters)
             .build()
             .expect("data")
     }
@@ -261,7 +265,7 @@ fn replicate_weights(slice: &Slice, replicate: u64) -> (Vec<f64>, Vec<f64>) {
     let mut family_weights = Vec::new();
     dirichlet_weights(
         slice.families,
-        replicate_seed(SEED, replicate),
+        replicate_seed(epistat_core::Seed(SEED), replicate),
         &mut family_weights,
     );
     let row: Vec<f64> = slice
@@ -273,9 +277,9 @@ fn replicate_weights(slice: &Slice, replicate: u64) -> (Vec<f64>, Vec<f64>) {
     (row, combined)
 }
 
-fn relaxed() -> FitStrategy {
-    FitStrategy::Relaxed {
-        fallback_lambda: 1e-3,
+fn relaxed() -> Retry {
+    Retry::Ridge {
+        lambda: 1e-3,
         max_retries: 3,
     }
 }
@@ -293,12 +297,10 @@ fn tweedie(out: &mut Vec<(&'static str, u64)>, slice: &Slice, gamma: bool) {
         ("tweedie_robustness", 1.5)
     };
     {
-        let options = TweedieOptions {
-            variance: Variance::Sandwich,
-            strategy: relaxed(),
-            ..TweedieOptions::default()
-        };
-        let model = tweedie::fit(&data, power, &options, None).expect("fit");
+        let options = Tweedie::new(1.5)
+            .variance(CostVariance::Sandwich)
+            .retry(relaxed());
+        let model = fits::tweedie(&data, power, &options, None).expect("fit");
         let report = &model.report;
         let mut h = Hash::new();
         h.vec(&model.coefficients);
@@ -307,24 +309,21 @@ fn tweedie(out: &mut Vec<(&'static str, u64)>, slice: &Slice, gamma: bool) {
         h.n(report.meta.iterations);
         h.word(u64::from(report.cluster_count.is_some()));
         h.o(report.cluster_count.map(|count| count as f64));
-        let predict = |m: &tweedie::TweedieModel, x: &Mat<f64>| {
-            m.predict_mean(x.as_ref(), None).expect("mean")
-        };
+        let predict =
+            |m: &tweedie::TweedieFit, x: &Mat<f64>| m.predict_mean(x.as_ref(), None).expect("mean");
         h.f(predict(&model, &treated));
         h.f(predict(&model, &control));
         if gamma {
-            let replicate_options = TweedieOptions {
-                variance: Variance::None,
-                ..TweedieOptions::default()
-            };
+            let replicate_options = Tweedie::new(1.5).variance(CostVariance::None);
             let unclustered = data.without_clusters();
             for replicate in 0..REPLICATES {
                 let (_, weights) = replicate_weights(slice, replicate);
                 let input = unclustered
                     .with_weights(CaseWeights::new(&weights).expect("weights"))
                     .expect("weights");
-                let boot = tweedie::fit(&input, 2.0, &replicate_options, Some(&model.coefficients))
-                    .expect("replicate");
+                let boot =
+                    fits::tweedie(&input, 2.0, &replicate_options, Some(&model.coefficients))
+                        .expect("replicate");
                 h.vec(&boot.coefficients);
                 h.f(predict(&boot, &treated) - predict(&boot, &control));
             }
@@ -334,11 +333,8 @@ fn tweedie(out: &mut Vec<(&'static str, u64)>, slice: &Slice, gamma: bool) {
 }
 
 fn lognormal(out: &mut Vec<(&'static str, u64)>, slice: &Slice) {
-    let options = LogNormalOptions {
-        variance: Variance::Sandwich,
-        ..LogNormalOptions::default()
-    };
-    let model = lognormal::fit(&slice.data().without_weights(), &options).expect("fit");
+    let options = LogNormal::new().variance(CostVariance::Sandwich);
+    let model = fits::lognormal(&slice.data().without_weights(), &options).expect("fit");
     let report = &model.report;
     let mut h = Hash::new();
     h.vec(&model.coefficients);
@@ -355,13 +351,10 @@ fn lognormal(out: &mut Vec<(&'static str, u64)>, slice: &Slice) {
 fn two_part(out: &mut Vec<(&'static str, u64)>, slice: &Slice) {
     let treated = counterfactual(&slice.x, 1.0);
     let control = counterfactual(&slice.x, 0.0);
-    let predict = |m: &TwoPartModel, x: &Mat<f64>| m.predict_mean(x.as_ref(), None).expect("mean");
+    let predict = |m: &TwoPartFit, x: &Mat<f64>| m.predict_mean(x.as_ref(), None).expect("mean");
     let data = slice.data();
-    let fit_options = TwoPartOptions {
-        variance: Variance::ModelBased,
-        ..TwoPartOptions::stable_defaults()
-    };
-    let model = two_part::fit(&data, &fit_options, None).expect("fit");
+    let fit_options = TwoPart::stable().variance(CostVariance::ModelBased);
+    let model = fits::two_part(&data, &fit_options, None).expect("fit");
     let mut h = Hash::new();
     h.two_part(&model);
     h.f(predict(&model, &treated));
@@ -369,10 +362,7 @@ fn two_part(out: &mut Vec<(&'static str, u64)>, slice: &Slice) {
     out.push(("two_part", h.finish()));
 
     let warm = TwoPartWarmStart::from(&model);
-    let replicate_options = TwoPartOptions {
-        variance: Variance::None,
-        ..fit_options
-    };
+    let replicate_options = fit_options.clone().variance(CostVariance::None);
     let unclustered = data.without_clusters();
     let mut h = Hash::new();
     let (mut betas_logit, mut betas_gamma) = (Vec::new(), Vec::new());
@@ -382,7 +372,7 @@ fn two_part(out: &mut Vec<(&'static str, u64)>, slice: &Slice) {
         let input = unclustered
             .with_weights(CaseWeights::new(&weights).expect("weights"))
             .expect("weights");
-        let boot = two_part::fit(&input, &replicate_options, Some(&warm)).expect("replicate");
+        let boot = fits::two_part(&input, &replicate_options, Some(&warm)).expect("replicate");
         h.f(predict(&boot, &treated) - predict(&boot, &control));
         betas_logit.extend_from_slice(&boot.logit.coefficients);
         betas_gamma.extend_from_slice(&boot.gamma.coefficients);
@@ -421,37 +411,28 @@ fn compact(out: &mut Vec<(&'static str, u64)>, slice: &Slice) {
     let prediction = PreparedPredictionDesign::new(exposed_design.as_ref()).expect("prediction");
     let mut scratch = PreparedScratch::default();
 
-    let gamma_options = TweedieOptions {
-        variance: Variance::None,
-        ..TweedieOptions::default()
-    };
+    let gamma_options = Tweedie::new(1.5).variance(CostVariance::None);
     let positive: Vec<f64> = fit_outcome.iter().map(|&y| y.max(1.0)).collect();
     let full = CostData::builder(fit_design.as_ref(), &positive)
         .build()
         .expect("data");
-    let gamma = tweedie::fit(&full, 2.0, &gamma_options, None).expect("gamma");
+    let gamma = fits::tweedie(&full, 2.0, &gamma_options, None).expect("gamma");
     let gamma_design =
         PreparedGammaDesign::new(fit_design.as_ref(), &positive).expect("gamma design");
     let two_part_design =
         PreparedTwoPartDesign::new(fit_design.as_ref(), &fit_outcome).expect("two-part design");
     let comparator_clusters: Vec<u32> = comparators.iter().map(|&i| slice.clusters[i]).collect();
-    let two_part = two_part::fit(
+    let two_part = fits::two_part(
         &CostData::builder(fit_design.as_ref(), &fit_outcome)
-            .clusters(&comparator_clusters)
+            .cluster(&comparator_clusters)
             .build()
             .expect("data"),
-        &TwoPartOptions {
-            variance: Variance::ModelBased,
-            ..TwoPartOptions::stable_defaults()
-        },
+        &TwoPart::stable().variance(CostVariance::ModelBased),
         None,
     )
     .expect("two-part");
     let warm = TwoPartWarmStart::from(&two_part);
-    let two_part_options = TwoPartOptions {
-        variance: Variance::None,
-        ..TwoPartOptions::stable_defaults()
-    };
+    let two_part_options = TwoPart::stable().variance(CostVariance::None);
 
     let mut h = Hash::new();
     for replicate in 0..REPLICATES {
@@ -481,8 +462,7 @@ fn compact(out: &mut Vec<(&'static str, u64)>, slice: &Slice) {
 }
 
 fn comparison(out: &mut Vec<(&'static str, u64)>, slice: &Slice) {
-    let comparison =
-        compare::compare(&slice.data(), &CompareOptions::new(Seed(42))).expect("compare");
+    let comparison = fits::compare(&slice.data(), &Compare::new(Seed(42))).expect("compare");
     let mut h = Hash::new();
     h.comparison(&comparison);
     out.push(("model_comparison", h.finish()));
@@ -526,15 +506,13 @@ fn mtp(out: &mut Vec<(&'static str, u64)>) {
         &subject_ids,
         &time,
     )
-    .families(&families)
+    .family_id(&families)
     .build()
     .expect("data");
-    let options = MtpOptions {
-        family_random_effects: FamilyRandomEffects::Disabled,
-        chains: 4,
-        ..MtpOptions::new(Seed(SEED))
-    };
-    let model = mtp::fit(&input, &options).expect("mtp");
+    let options = Mtp::new(Seed(SEED))
+        .family_random_effects(FamilyRandomEffects::None)
+        .chains(4);
+    let model = fits::mtp(&input, &options).expect("mtp");
     let mut h = Hash::new();
     let convergence = model.convergence.as_ref().expect("convergence");
     h.n(convergence.chain_count);
@@ -590,8 +568,8 @@ const GOLDEN: &[(&str, u64)] = &[
     ("two_part", 0xcb2a_3795_e6c5_4adf),
     ("two_part/replicates", 0x13c7_3d35_3215_9dca),
     ("compact", 0x79da_477a_d5f8_5acf),
-    ("model_comparison", 0x5664_0d51_beed_c38c),
-    ("mtp_exploratory", 0x1d5d_3a4e_9468_7a57),
+    ("model_comparison", 0x877f_674a_7239_2a87),
+    ("mtp_exploratory", 0xb24d_853d_7424_e204),
 ];
 
 #[test]

@@ -10,6 +10,7 @@ mod convergence;
 mod determinism;
 mod estimator_fingerprints;
 mod fit_golden;
+mod fits;
 mod mtp_robustness;
 mod mtp_workflow;
 mod prepared_designs;

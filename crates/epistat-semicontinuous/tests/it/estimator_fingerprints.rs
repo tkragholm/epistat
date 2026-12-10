@@ -8,27 +8,29 @@
 //! gives, and the test asserts them only on that target. Elsewhere it computes them
 //! and, when `EPISTAT_HASH_OUT` is set, appends them to that file. Print them with
 //! `GOLDEN_PRINT=1 cargo test --test it estimator_fingerprints:: -- --nocapture`.
+use crate::fits;
 use epistat_core::{
     Bootstrap, CaseWeights, Covariance, Interval, Level, Matrix, Seed, Tidy, VarianceKind,
 };
 use epistat_linalg::Mat;
 use epistat_rng::Stream as Draws;
-use epistat_semicontinuous::compare::{CompareOptions, ModelComparison, ModelFitMetrics};
-use epistat_semicontinuous::lognormal::LogNormalOptions;
-use epistat_semicontinuous::mtp::{
-    FamilyRandomEffects, MtpOptions, MtpPosteriorSummary, ParameterSummary, autocorrelation,
-    effective_sample_size, posterior_predictive_summary,
-};
-use epistat_semicontinuous::prepared::{
+use epistat_semicontinuous::CostVariance;
+use epistat_semicontinuous::LogNormal;
+use epistat_semicontinuous::Tweedie;
+use epistat_semicontinuous::TwoPart;
+use epistat_semicontinuous::compare::Compare;
+use epistat_semicontinuous::compare::{ModelComparison, ModelFitMetrics};
+use epistat_semicontinuous::engine::{CostData, LongitudinalData};
+use epistat_semicontinuous::engine::{
     PreparedGammaDesign, PreparedPredictionDesign, PreparedScratch, PreparedTwoPartDesign,
 };
-use epistat_semicontinuous::tweedie::TweedieOptions;
-use epistat_semicontinuous::two_part::{
-    Regularization, TwoPartModel, TwoPartOptions, TwoPartWarmStart,
+use epistat_semicontinuous::mtp::Mtp;
+use epistat_semicontinuous::mtp::{
+    FamilyRandomEffects, MtpPosteriorSummary, ParameterSummary, autocorrelation,
+    effective_sample_size, posterior_predictive_summary,
 };
-use epistat_semicontinuous::{
-    CostData, LongitudinalData, Variance, compare, lognormal, mtp, tweedie, two_part,
-};
+use epistat_semicontinuous::two_part::{Regularisation, TwoPartFit, TwoPartWarmStart};
+use epistat_semicontinuous::{compare, two_part};
 use epistat_testkit::Fingerprint;
 
 const N_ROWS: usize = 2_000;
@@ -66,7 +68,7 @@ impl Fixture {
             data = data.weights(CaseWeights::new(weights).expect("weights"));
         }
         if let Some(clusters) = &self.clusters {
-            data = data.clusters(clusters);
+            data = data.cluster(clusters);
         }
         data.build().expect("data")
     }
@@ -158,7 +160,7 @@ impl Panel {
 /// part with subject intercepts.
 fn panel(subjects: usize, periods: usize, seed: u64) -> Panel {
     let rows = subjects * periods;
-    let mut draws = Draws::seeded(seed);
+    let mut draws = Draws::seeded(epistat_core::Seed(seed));
     let mut outcome = Vec::with_capacity(rows);
     let mut design = Vec::with_capacity(rows * 2);
     let mut ids = Vec::with_capacity(rows);
@@ -276,7 +278,7 @@ impl Hasher {
         self.f(metrics.deviance);
     }
 
-    fn two_part(&mut self, model: &TwoPartModel) {
+    fn two_part(&mut self, model: &TwoPartFit) {
         let (logit, gamma) = (&model.logit, &model.gamma);
         self.vec(&logit.coefficients);
         self.vec(&gamma.coefficients);
@@ -363,7 +365,7 @@ type Golden = Vec<(&'static str, u64)>;
 fn bootstrap(out: &mut Golden, input: &Fixture) {
     let result = two_part::bootstrap(
         &input.data(),
-        &TwoPartOptions::default(),
+        &TwoPart::new(),
         Bootstrap::new(25, Seed(7)),
         Some(50),
     )
@@ -391,11 +393,8 @@ fn bootstrap(out: &mut Golden, input: &Fixture) {
 
 fn two_part_variants(out: &mut Golden, input: &Fixture) -> TwoPartWarmStart {
     let data = input.data();
-    let robust = TwoPartOptions {
-        variance: Variance::Sandwich,
-        ..TwoPartOptions::default()
-    };
-    let model = two_part::fit(&data, &robust, None).expect("clustered");
+    let robust = TwoPart::new().variance(CostVariance::Sandwich);
+    let model = fits::two_part(&data, &robust, None).expect("clustered");
     let mut h = Hasher::new();
     h.two_part(&model);
     let table = model
@@ -410,28 +409,23 @@ fn two_part_variants(out: &mut Golden, input: &Fixture) -> TwoPartWarmStart {
     h.intervals(&intervals);
     out.push(("two_part/clustered/robust", h.finish()));
 
-    let elastic = TwoPartOptions {
-        regularization: Regularization::ElasticNet {
+    let elastic = TwoPart::new()
+        .regularisation(Regularisation::ElasticNet {
             lambda: 0.02,
             alpha: 0.5,
-        },
-        variance: Variance::ModelBased,
-        ..TwoPartOptions::default()
-    };
-    let model = two_part::fit(&unweighted(input).data(), &elastic, None).expect("elastic net");
+        })
+        .variance(CostVariance::ModelBased);
+    let model = fits::two_part(&unweighted(input).data(), &elastic, None).expect("elastic net");
     let mut h = Hasher::new();
     h.two_part(&model);
     out.push(("two_part/elastic_net", h.finish()));
 
-    let stable = TwoPartOptions::stable_defaults();
-    let model = two_part::fit(&data, &stable, None).expect("stable");
+    let stable = TwoPart::stable();
+    let model = fits::two_part(&data, &stable, None).expect("stable");
     let iterations_logit = model.logit.meta.iterations;
     let warm = TwoPartWarmStart::from(&model);
-    let replicate = TwoPartOptions {
-        variance: Variance::None,
-        ..stable
-    };
-    let model = two_part::fit(&data, &replicate, Some(&warm)).expect("prevalidated");
+    let replicate = stable.clone().variance(CostVariance::None);
+    let model = fits::two_part(&data, &replicate, Some(&warm)).expect("prevalidated");
     let mut h = Hasher::new();
     h.n(iterations_logit);
     h.two_part(&model);
@@ -449,12 +443,9 @@ fn compact(out: &mut Golden, input: &Fixture, warm: &TwoPartWarmStart) {
     let mut scratch = PreparedScratch::default();
 
     let positive = positive_rows(input);
-    let gamma_options = TweedieOptions {
-        variance: Variance::None,
-        ..TweedieOptions::default()
-    };
+    let gamma_options = Tweedie::new(1.5).variance(CostVariance::None);
     let positive_data = positive.data();
-    let gamma = tweedie::fit(&positive_data, 2.0, &gamma_options, None).expect("gamma");
+    let gamma = fits::tweedie(&positive_data, 2.0, &gamma_options, None).expect("gamma");
     let design = PreparedGammaDesign::new(positive.x.as_ref(), &positive.y).expect("gamma design");
     let positive_weights = &weights[..positive.y.len()];
     let case_weights = CaseWeights::new(positive_weights).expect("weights");
@@ -470,17 +461,14 @@ fn compact(out: &mut Golden, input: &Fixture, warm: &TwoPartWarmStart) {
     h.vec(&fit.coefficients);
     h.n(fit.iterations);
     let weighted = positive_data.with_weights(case_weights).expect("weights");
-    let dense = tweedie::fit(&weighted, 2.0, &gamma_options, Some(&gamma.coefficients))
+    let dense = fits::tweedie(&weighted, 2.0, &gamma_options, Some(&gamma.coefficients))
         .expect("dense gamma");
     h.vec(&dense.coefficients);
     let prediction = PreparedPredictionDesign::new(positive.x.as_ref()).expect("prediction design");
     h.f(prediction.mean_gamma(&fit.coefficients, positive_weights));
     out.push(("compact/gamma", h.finish()));
 
-    let options = TwoPartOptions {
-        variance: Variance::None,
-        ..TwoPartOptions::default()
-    };
+    let options = TwoPart::new().variance(CostVariance::None);
     let design = PreparedTwoPartDesign::new(x.as_ref(), y).expect("two-part design");
     let fit = design
         .fit(
@@ -501,22 +489,18 @@ fn compact(out: &mut Golden, input: &Fixture, warm: &TwoPartWarmStart) {
 fn selection(out: &mut Golden, input: &Fixture) {
     let plain = unweighted(input);
     let plain = plain.data();
-    let comparison = compare::compare(&plain, &CompareOptions::new(Seed(42))).expect("comparison");
+    let comparison = fits::compare(&plain, &Compare::new(Seed(42))).expect("comparison");
     let mut h = Hasher::new();
     h.comparison(&comparison);
     out.push(("comparison/default", h.finish()));
 
-    let options = CompareOptions {
-        two_part_elastic_net: Some(TwoPartOptions {
-            regularization: Regularization::ElasticNet {
-                lambda: 0.01,
-                alpha: 0.8,
-            },
-            ..TwoPartOptions::default()
-        }),
-        ..CompareOptions::new(Seed(42))
-    };
-    let comparison = compare::compare(&plain, &options).expect("comparison");
+    let options = Compare::new(Seed(42)).two_part_elastic_net(TwoPart::new().regularisation(
+        Regularisation::ElasticNet {
+            lambda: 0.01,
+            alpha: 0.8,
+        },
+    ));
+    let comparison = fits::compare(&plain, &options).expect("comparison");
     let mut h = Hasher::new();
     h.comparison(&comparison);
     out.push(("comparison/elastic_net", h.finish()));
@@ -541,11 +525,8 @@ fn selection(out: &mut Golden, input: &Fixture) {
     }
     out.push(("selection", h.finish()));
 
-    let options = LogNormalOptions {
-        variance: Variance::None,
-        ..LogNormalOptions::default()
-    };
-    let model = lognormal::fit(&input.data().without_weights(), &options).expect("ln");
+    let options = LogNormal::new().variance(CostVariance::None);
+    let model = fits::lognormal(&input.data().without_weights(), &options).expect("ln");
     let mut h = Hasher::new();
     h.vec(&model.coefficients);
     h.f(model.smearing_factor);
@@ -556,16 +537,14 @@ fn selection(out: &mut Golden, input: &Fixture) {
 fn mtp(out: &mut Golden) {
     let panel = panel(80, 4, 42);
     let input = panel.data();
-    let options = MtpOptions {
-        iterations: 800,
-        burn_in: 200,
-        thin: 2,
-        family_random_effects: FamilyRandomEffects::Disabled,
-        chains: 3,
-        keep_draws: true,
-        ..MtpOptions::new(Seed(11))
-    };
-    let model = mtp::fit(&input, &options).expect("mtp");
+    let options = Mtp::new(Seed(11))
+        .iterations(800)
+        .burn_in(200)
+        .thin(2)
+        .family_random_effects(FamilyRandomEffects::None)
+        .chains(3)
+        .keep_draws(true);
+    let model = fits::mtp(&input, &options).expect("mtp");
     let chains = model.draws.as_ref().expect("draws");
     let mut h = Hasher::new();
     for chain in chains {
@@ -671,7 +650,7 @@ const GOLDEN: &[(&str, u64)] = &[
     ("selection", 0xe7a0_5357_1728_32f6),
     ("lognormal/weighted", 0x2dca_f737_c113_5f20),
     ("mtp/draws", 0xcee1_0c2f_43d3_ec2f),
-    ("mtp/convergence", 0xe840_1cf0_c8cb_cc93),
+    ("mtp/convergence", 0x0e23_e0ba_b9a9_0de6),
     ("mtp/posterior_predictive", 0x683c_9e5b_33df_63cb),
     ("mtp/autocorrelation", 0xfcfe_b731_a2a7_51a1),
 ];

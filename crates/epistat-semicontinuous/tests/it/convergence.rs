@@ -23,16 +23,19 @@
 //! near `1e-14` here, and the compact fit, whose centred information is formed
 //! by subtraction, does not reach `1e-15`.
 
-use epistat_core::CaseWeights;
+use crate::fits;
+use epistat_core::{CaseWeights, Concern, FitError};
 use epistat_glm::fit::coefficient_change;
 use epistat_linalg::Mat;
 use epistat_rng::{dirichlet_weights, replicate_seed};
-use epistat_semicontinuous::prepared::{
+use epistat_semicontinuous::CostVariance;
+use epistat_semicontinuous::Tweedie;
+use epistat_semicontinuous::TwoPart;
+use epistat_semicontinuous::engine::CostData;
+use epistat_semicontinuous::engine::{
     BATCH, PreparedGammaDesign, PreparedScratch, PreparedTwoPartDesign,
 };
-use epistat_semicontinuous::tweedie::TweedieOptions;
-use epistat_semicontinuous::two_part::{TwoPartOptions, TwoPartWarmStart};
-use epistat_semicontinuous::{CostData, Variance, tweedie, two_part};
+use epistat_semicontinuous::two_part::TwoPartWarmStart;
 use epistat_testkit::SplitMix64;
 
 const N_ROWS: usize = 3_000;
@@ -151,12 +154,10 @@ fn weighted_gamma_and_tweedie_fits_end_near_the_maximum() {
             .build()
             .expect("data");
         let fit = |tolerance: f64| {
-            let options = TweedieOptions {
-                tolerance,
-                variance: Variance::None,
-                ..TweedieOptions::default()
-            };
-            tweedie::fit(&input, power, &options, None).expect("fit")
+            let options = Tweedie::new(1.5)
+                .tolerance(tolerance)
+                .variance(CostVariance::None);
+            fits::tweedie(&input, power, &options, None).expect("fit")
         };
         let (default, tight) = (fit(1e-8), fit(TIGHT));
         within(
@@ -181,12 +182,10 @@ fn weighted_two_part_fits_end_near_the_maximum() {
         .build()
         .expect("data");
     let fit = |tolerance: f64| {
-        let options = TwoPartOptions {
-            tolerance,
-            variance: Variance::None,
-            ..TwoPartOptions::stable_defaults()
-        };
-        two_part::fit(&input, &options, None).expect("fit")
+        let options = TwoPart::stable()
+            .tolerance(tolerance)
+            .variance(CostVariance::None);
+        fits::two_part(&input, &options, None).expect("fit")
     };
     let (default, tight) = (fit(1e-8), fit(TIGHT));
     let (x, y, w) = (&data.x, &data.y, &data.weights);
@@ -220,11 +219,8 @@ fn weighted_two_part_fits_end_near_the_maximum() {
 fn compact_replicates_end_near_the_maximum() {
     let data = costs(false);
     let positive: Vec<f64> = data.y.iter().map(|&y| y.max(1.0)).collect();
-    let point_options = TwoPartOptions {
-        variance: Variance::None,
-        ..TwoPartOptions::stable_defaults()
-    };
-    let point = two_part::fit(
+    let point_options = TwoPart::stable().variance(CostVariance::None);
+    let point = fits::two_part(
         &CostData::builder(data.x.as_ref(), &data.y)
             .build()
             .expect("data"),
@@ -233,12 +229,12 @@ fn compact_replicates_end_near_the_maximum() {
     )
     .expect("two-part");
     let warm = TwoPartWarmStart::from(&point);
-    let gamma_options = |tolerance: f64| TweedieOptions {
-        tolerance,
-        variance: Variance::None,
-        ..TweedieOptions::default()
+    let gamma_options = |tolerance: f64| {
+        Tweedie::new(1.5)
+            .tolerance(tolerance)
+            .variance(CostVariance::None)
     };
-    let gamma = tweedie::fit(
+    let gamma = fits::tweedie(
         &CostData::builder(data.x.as_ref(), &positive)
             .build()
             .expect("data"),
@@ -254,7 +250,7 @@ fn compact_replicates_end_near_the_maximum() {
         let mut family_weights = Vec::new();
         dirichlet_weights(
             data.families,
-            replicate_seed(SEED, replicate),
+            replicate_seed(epistat_core::Seed(SEED), replicate),
             &mut family_weights,
         );
         let weights: Vec<f64> = (0..N_ROWS)
@@ -278,10 +274,7 @@ fn compact_replicates_end_near_the_maximum() {
             distance(&data.x, &positive, &weights, false, &default, &tight),
         );
         let mut two_part_fit = |tolerance: f64| {
-            let options = TwoPartOptions {
-                tolerance,
-                ..point_options
-            };
+            let options = point_options.clone().tolerance(tolerance);
             two_part_design
                 .fit(case_weights, &warm, &options, &mut scratch)
                 .expect("compact two-part")
@@ -345,18 +338,17 @@ fn slow() -> Slow {
 }
 
 /// The gamma fit of `slow` by glm's deviance rule alone.
-fn deviance_rule_only(slow: &Slow, max_iterations: usize) -> epistat_glm::Fit {
-    let data = epistat_glm::GlmData::builder(slow.x.as_ref(), &slow.y)
-        .case_weights(CaseWeights::new(&slow.weights).expect("weights"))
+fn deviance_rule_only(slow: &Slow, max_iterations: usize) -> epistat_glm::GlmFit {
+    let data = epistat_glm::engine::GlmData::builder(slow.x.as_ref(), &slow.y)
+        .weights(CaseWeights::new(&slow.weights).expect("weights"))
         .start(&slow.warm)
         .build()
         .expect("data");
-    epistat_glm::Glm {
-        max_iterations,
-        ..epistat_glm::Glm::new(epistat_glm::Family::Gamma, epistat_glm::Link::Log)
-    }
-    .fit(&data)
-    .expect("deviance-rule fit")
+    epistat_glm::Glm::new(epistat_glm::Family::Gamma, epistat_glm::Link::Log)
+        .max_iterations(max_iterations)
+        .policy(epistat_core::FitPolicy::strict().accept_non_convergence())
+        .fit_data(&data)
+        .expect("deviance-rule fit")
 }
 
 /// Five zero costs added to `slow` for the two-part fits, whose gamma part is
@@ -386,6 +378,19 @@ fn with_zeros(slow: &Slow) -> (Mat<f64>, Vec<f64>, Vec<f64>) {
     (x, y, weights)
 }
 
+/// The error of a specification's fit as the prepared designs return it: a
+/// fit refused for not converging, with its `iterations`, reads as
+/// `NotConverged`.
+fn refused_as_error(error: FitError<usize, epistat_semicontinuous::Error>) -> String {
+    match error {
+        FitError::Refused(refused) if refused.refusal().concern() == Concern::NonConvergence => {
+            assert_eq!(refused.diagnostics().converged(), Some(false));
+            format!("NotConverged {{ iterations: {} }}", refused.fit())
+        }
+        other => format!("{:?}", epistat_semicontinuous::Error::from(other)),
+    }
+}
+
 /// The coefficients and the iterations of the gamma part, or the error.
 type SlowFit = Result<(Vec<f64>, usize), String>;
 
@@ -403,24 +408,20 @@ fn slow_fits(slow: &Slow, max_iterations: usize, tight: bool) -> Vec<(&'static s
         .weights(weights)
         .build()
         .expect("data");
-    let options = TweedieOptions {
-        max_iterations,
-        tolerance,
-        variance: Variance::None,
-        ..TweedieOptions::default()
-    };
+    let options = Tweedie::new(1.5)
+        .max_iterations(max_iterations)
+        .tolerance(tolerance)
+        .variance(CostVariance::None);
     let (zx, zy, zw) = with_zeros(slow);
     let zero_weights = CaseWeights::new(&zw).expect("weights");
     let two_part_input = CostData::builder(zx.as_ref(), &zy)
         .weights(zero_weights)
         .build()
         .expect("data");
-    let two_part_options = TwoPartOptions {
-        max_iterations,
-        tolerance,
-        variance: Variance::None,
-        ..TwoPartOptions::default()
-    };
+    let two_part_options = TwoPart::new()
+        .max_iterations(max_iterations)
+        .tolerance(tolerance)
+        .variance(CostVariance::None);
     let warm = TwoPartWarmStart {
         logit: vec![0.0; 3],
         gamma: slow.warm.clone(),
@@ -430,15 +431,22 @@ fn slow_fits(slow: &Slow, max_iterations: usize, tight: bool) -> Vec<(&'static s
     vec![
         (
             "tweedie 2",
-            tweedie::fit(&input, 2.0, &options, Some(&slow.warm))
+            options
+                .clone()
+                .power(2.0)
+                .start(slow.warm.clone())
+                .fit_data(&input)
                 .map(|m| (m.coefficients, m.report.meta.iterations))
-                .map_err(shown),
+                .map_err(|e| refused_as_error(e.map_fit(|m| m.report.meta.iterations))),
         ),
         (
             "two-part gamma",
-            two_part::fit(&two_part_input, &two_part_options, Some(&warm))
+            two_part_options
+                .clone()
+                .start(warm.clone())
+                .fit_data(&two_part_input)
                 .map(|m| (m.gamma.coefficients, m.gamma.meta.iterations))
-                .map_err(shown),
+                .map_err(|e| refused_as_error(e.map_fit(|m| m.gamma.meta.iterations))),
         ),
         (
             "compact gamma",
@@ -467,7 +475,7 @@ fn a_slowly_contracting_fit_is_finished_by_newton_steps() {
     for max_iterations in [10, 50] {
         // The deviance rule first holds after 22 iterations.
         assert_eq!(
-            deviance_rule_only(&slow, max_iterations).converged,
+            deviance_rule_only(&slow, max_iterations).converged(),
             max_iterations == 50
         );
         let fits = slow_fits(&slow, max_iterations, false);
@@ -489,10 +497,7 @@ fn a_slowly_contracting_fit_is_finished_by_newton_steps() {
 fn a_batch_of_slowly_contracting_fits_has_the_bits_of_each() {
     let slow = slow();
     let design = PreparedGammaDesign::new(slow.x.as_ref(), &slow.y).expect("design");
-    let options = TweedieOptions {
-        variance: Variance::None,
-        ..TweedieOptions::default()
-    };
+    let options = Tweedie::new(1.5).variance(CostVariance::None);
     let columns: [Vec<f64>; BATCH] = std::array::from_fn(|k| {
         let scale = |i: usize| 1.0 + 0.01 * f64::from(u8::try_from((i * (k + 1)) % 7).unwrap());
         let weights = slow.weights.iter().enumerate();
@@ -508,7 +513,7 @@ fn a_batch_of_slowly_contracting_fits_has_the_bits_of_each() {
         let alone = design
             .fit(w, &slow.warm, &options, &mut scratch)
             .expect("settles");
-        assert!(alone.iterations > options.max_iterations);
+        assert!(alone.iterations > *options.get_max_iterations());
         assert_eq!(together.coefficients, alone.coefficients);
         assert_eq!(together.iterations, alone.iterations);
     }

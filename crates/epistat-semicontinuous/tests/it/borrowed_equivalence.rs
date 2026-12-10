@@ -5,12 +5,17 @@
 //! These tests compare two paths of the same binary, so unlike `fit_golden` they hold on
 //! every target.
 
+use crate::fits;
 use epistat_core::{CaseWeights, Covariance, InputError};
 use epistat_linalg::Mat;
-use epistat_semicontinuous::lognormal::LogNormalOptions;
-use epistat_semicontinuous::tweedie::{TweedieModel, TweedieOptions};
-use epistat_semicontinuous::two_part::{TwoPartModel, TwoPartOptions, TwoPartWarmStart};
-use epistat_semicontinuous::{CostData, Error, Model, Variance, lognormal, tweedie, two_part};
+use epistat_semicontinuous::Error;
+use epistat_semicontinuous::LogNormal;
+use epistat_semicontinuous::Tweedie;
+use epistat_semicontinuous::TwoPart;
+use epistat_semicontinuous::engine::CostData;
+use epistat_semicontinuous::tweedie::TweedieFit;
+use epistat_semicontinuous::two_part::{TwoPartFit, TwoPartWarmStart};
+use epistat_semicontinuous::{CostModel, CostVariance};
 
 const N_COLS: usize = 8;
 
@@ -88,7 +93,7 @@ fn same_cov(a: Option<&Covariance>, b: Option<&Covariance>) {
     }
 }
 
-fn same_two_part(a: &TwoPartModel, b: &TwoPartModel) {
+fn same_two_part(a: &TwoPartFit, b: &TwoPartFit) {
     for (a, b) in [(&a.logit, &b.logit), (&a.gamma, &b.gamma)] {
         same(&a.coefficients, &b.coefficients);
         same_opt(&a.se, &b.se);
@@ -103,7 +108,7 @@ fn same_two_part(a: &TwoPartModel, b: &TwoPartModel) {
     assert_eq!(a.report.cluster_count, b.report.cluster_count);
 }
 
-fn same_tweedie(a: &TweedieModel, b: &TweedieModel) {
+fn same_tweedie(a: &TweedieFit, b: &TweedieFit) {
     same(&a.coefficients, &b.coefficients);
     same_opt(&a.se, &b.se);
     same_cov(a.covariance.as_ref(), b.covariance.as_ref());
@@ -134,7 +139,7 @@ fn views<'a>(
             builder = builder.weights(case_weights(weights));
         }
         if let Some(clusters) = clusters {
-            builder = builder.clusters(clusters);
+            builder = builder.cluster(clusters);
         }
         builder.build().expect("data")
     };
@@ -153,18 +158,19 @@ fn two_part_reweighted_view_matches_built_view() {
     let n = 6_000;
     let (x, y) = sample(n, 11);
     let cluster_ids = clusters(n);
-    let options =
-        [Variance::ModelBased, Variance::Sandwich, Variance::None].map(|variance| TwoPartOptions {
-            variance,
-            ..TwoPartOptions::default()
-        });
+    let options = [
+        CostVariance::ModelBased,
+        CostVariance::Sandwich,
+        CostVariance::None,
+    ]
+    .map(|variance| TwoPart::new().variance(variance));
     let full_weights = replicate_weights(n, 0);
-    let full = two_part::fit(
+    let full = fits::two_part(
         &CostData::builder(x.as_ref(), &y)
             .weights(case_weights(&full_weights))
             .build()
             .expect("data"),
-        &TwoPartOptions::default(),
+        &TwoPart::new(),
         None,
     )
     .expect("full-sample fit");
@@ -177,9 +183,9 @@ fn two_part_reweighted_view_matches_built_view() {
                 let clusters = with_clusters.then_some(cluster_ids.as_slice());
                 let [built, derived, reweighted] = views(&x, &y, &weights, &full_weights, clusters);
                 for warm in [None, Some(&warm)] {
-                    let a = two_part::fit(&built, &options, warm).expect("built");
-                    let b = two_part::fit(&derived, &options, warm).expect("derived");
-                    let c = two_part::fit(&reweighted, &options, warm).expect("reweighted");
+                    let a = fits::two_part(&built, &options, warm).expect("built");
+                    let b = fits::two_part(&derived, &options, warm).expect("derived");
+                    let c = fits::two_part(&reweighted, &options, warm).expect("reweighted");
                     same_two_part(&a, &b);
                     same_two_part(&a, &c);
                 }
@@ -198,9 +204,9 @@ fn two_part_view_without_weights_matches_unweighted_view() {
         .weights(case_weights(&weights))
         .build()
         .expect("data");
-    let options = TwoPartOptions::default();
-    let a = two_part::fit(&plain, &options, None).expect("unweighted");
-    let b = two_part::fit(&weighted.without_weights(), &options, None).expect("without weights");
+    let options = TwoPart::new();
+    let a = fits::two_part(&plain, &options, None).expect("unweighted");
+    let b = fits::two_part(&weighted.without_weights(), &options, None).expect("without weights");
     same_two_part(&a, &b);
 }
 
@@ -210,23 +216,20 @@ fn tweedie_reweighted_view_matches_built_view() {
     let (x, y) = sample(n, 13);
     let cluster_ids = clusters(n);
     let full_weights = replicate_weights(n, 0);
-    let full = tweedie::fit(
+    let full = fits::tweedie(
         &CostData::builder(x.as_ref(), &y)
             .weights(case_weights(&full_weights))
             .build()
             .expect("data"),
         2.0,
-        &TweedieOptions::default(),
+        &Tweedie::new(1.5),
         None,
     )
     .expect("full-sample fit");
     for power in [1.5, 2.0] {
         for options in [
-            TweedieOptions::default(),
-            TweedieOptions {
-                variance: Variance::Sandwich,
-                ..TweedieOptions::default()
-            },
+            Tweedie::new(1.5),
+            Tweedie::new(1.5).variance(CostVariance::Sandwich),
         ] {
             for replicate in 1..=3_u64 {
                 let weights = replicate_weights(n, replicate);
@@ -235,10 +238,10 @@ fn tweedie_reweighted_view_matches_built_view() {
                     let [built, derived, reweighted] =
                         views(&x, &y, &weights, &full_weights, clusters);
                     for warm in [None, Some(full.coefficients.as_slice())] {
-                        let a = tweedie::fit(&built, power, &options, warm).expect("built");
-                        let b = tweedie::fit(&derived, power, &options, warm).expect("derived");
+                        let a = fits::tweedie(&built, power, &options, warm).expect("built");
+                        let b = fits::tweedie(&derived, power, &options, warm).expect("derived");
                         let c =
-                            tweedie::fit(&reweighted, power, &options, warm).expect("reweighted");
+                            fits::tweedie(&reweighted, power, &options, warm).expect("reweighted");
                         same_tweedie(&a, &b);
                         same_tweedie(&a, &c);
                     }
@@ -267,12 +270,12 @@ fn row_subset_gathered_once_matches_rebuilt_subset() {
             .weights(case_weights(&weights))
             .build()
             .expect("data");
-        let a = two_part::fit(&rebuilt, &TwoPartOptions::default(), None).expect("rebuilt");
-        let b = two_part::fit(
+        let a = fits::two_part(&rebuilt, &TwoPart::new(), None).expect("rebuilt");
+        let b = fits::two_part(
             &design
                 .with_weights(case_weights(&weights))
                 .expect("weights"),
-            &TwoPartOptions::default(),
+            &TwoPart::new(),
             None,
         )
         .expect("reweighted");
@@ -322,7 +325,7 @@ fn with_weights_checks_the_weights_and_build_the_clusters() {
     ));
     let short = vec![1_u32; n - 1];
     assert!(matches!(
-        CostData::builder(x.as_ref(), &y).clusters(&short).build(),
+        CostData::builder(x.as_ref(), &y).cluster(&short).build(),
         Err(Error::Input(InputError::Length {
             what: "clusters",
             ..
@@ -350,7 +353,7 @@ fn build_refuses_each_kind_of_bad_column() {
         CostData::builder(x.as_ref(), &y)
             .weights(case_weights(&long))
             .build(),
-        CostData::builder(x.as_ref(), &y).clusters(&short).build(),
+        CostData::builder(x.as_ref(), &y).cluster(&short).build(),
     ];
     let expected: [Result<(), InputError>; 6] = [
         Ok(()),
@@ -423,9 +426,9 @@ fn predict_mean_matches_the_mean_of_the_full_prediction() {
     let data = CostData::builder(x_fit.as_ref(), &y_fit)
         .build()
         .expect("data");
-    let two_part = two_part::fit(&data, &TwoPartOptions::default(), None).expect("fit");
-    let tweedie = tweedie::fit(&data, 1.5, &TweedieOptions::default(), None).expect("fit");
-    let lognormal = lognormal::fit(&data, &LogNormalOptions::default()).expect("fit");
+    let two_part = fits::two_part(&data, &TwoPart::new(), None).expect("fit");
+    let tweedie = fits::tweedie(&data, 1.5, &Tweedie::new(1.5), None).expect("fit");
+    let lognormal = fits::lognormal(&data, &LogNormal::new()).expect("fit");
 
     // Sizes around and across the block of 4096 rows the linear predictor is formed in.
     for n in [1, 2, 7, 100, 4_095, 4_096, 4_097, 8_192, 8_193, 25_000] {
@@ -435,18 +438,29 @@ fn predict_mean_matches_the_mean_of_the_full_prediction() {
         for weights in [None, Some(weights.as_slice())] {
             assert_eq!(
                 two_part.predict_mean(x, weights).expect("mean").to_bits(),
-                reference_mean(&two_part.predict(x).expect("prediction").mean, weights).to_bits(),
+                reference_mean(
+                    &two_part.predict_design(x).expect("prediction").mean,
+                    weights
+                )
+                .to_bits(),
                 "two-part, n = {n}"
             );
             assert_eq!(
                 tweedie.predict_mean(x, weights).expect("mean").to_bits(),
-                reference_mean(&tweedie.predict(x).expect("prediction").mean, weights).to_bits(),
+                reference_mean(
+                    &tweedie.predict_design(x).expect("prediction").mean,
+                    weights
+                )
+                .to_bits(),
                 "tweedie, n = {n}"
             );
             assert_eq!(
                 lognormal.predict_mean(x, weights).expect("mean").to_bits(),
                 reference_mean(
-                    &lognormal.predict(x).expect("prediction").mean_positive,
+                    &lognormal
+                        .predict_design(x)
+                        .expect("prediction")
+                        .mean_positive,
                     weights
                 )
                 .to_bits(),
@@ -460,7 +474,7 @@ fn predict_mean_matches_the_mean_of_the_full_prediction() {
 fn predict_mean_rejects_weights_of_the_wrong_length() {
     let (x, y) = sample(300, 22);
     let data = CostData::builder(x.as_ref(), &y).build().expect("data");
-    let model = tweedie::fit(&data, 2.0, &TweedieOptions::default(), None).expect("fit");
+    let model = fits::tweedie(&data, 2.0, &Tweedie::new(1.5), None).expect("fit");
     assert!(matches!(
         model.predict_mean(x.as_ref(), Some(&[1.0; 5])),
         Err(Error::Input(InputError::Length {

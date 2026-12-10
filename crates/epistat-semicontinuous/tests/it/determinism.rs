@@ -7,12 +7,14 @@
 //! rayon pools of 1, 2 and 8 threads, and compare every coefficient and every
 //! standard error bit for bit.
 
+use crate::fits;
 use epistat_core::CaseWeights;
 use epistat_linalg::Mat;
-use epistat_semicontinuous::lognormal::LogNormalOptions;
-use epistat_semicontinuous::tweedie::TweedieOptions;
-use epistat_semicontinuous::two_part::TwoPartOptions;
-use epistat_semicontinuous::{CostData, Variance, lognormal, tweedie, two_part};
+use epistat_semicontinuous::CostVariance;
+use epistat_semicontinuous::LogNormal;
+use epistat_semicontinuous::Tweedie;
+use epistat_semicontinuous::TwoPart;
+use epistat_semicontinuous::engine::CostData;
 use epistat_testkit::on_threads;
 
 const N_ROWS: usize = 12_000;
@@ -49,7 +51,7 @@ struct Fixture {
 
 impl Fixture {
     fn data(&self) -> CostData<'_> {
-        let mut data = CostData::builder(self.x.as_ref(), &self.y).clusters(&self.clusters);
+        let mut data = CostData::builder(self.x.as_ref(), &self.y).cluster(&self.clusters);
         if let Some(weights) = &self.weights {
             data = data.weights(CaseWeights::new(weights).expect("weights"));
         }
@@ -107,11 +109,8 @@ fn bits(coefficients: &[&[f64]], se: &[&[Option<f64>]]) -> Vec<u64> {
 }
 
 fn two_part_bits(data: &CostData<'_>) -> Vec<u64> {
-    let options = TwoPartOptions {
-        variance: Variance::Sandwich,
-        ..TwoPartOptions::default()
-    };
-    let model = two_part::fit(data, &options, None).expect("two-part fit");
+    let options = TwoPart::new().variance(CostVariance::Sandwich);
+    let model = fits::two_part(data, &options, None).expect("two-part fit");
     bits(
         &[&model.logit.coefficients, &model.gamma.coefficients],
         &[&model.logit.se, &model.gamma.se],
@@ -119,20 +118,14 @@ fn two_part_bits(data: &CostData<'_>) -> Vec<u64> {
 }
 
 fn tweedie_bits(data: &CostData<'_>, power: f64) -> Vec<u64> {
-    let options = TweedieOptions {
-        variance: Variance::Sandwich,
-        ..TweedieOptions::default()
-    };
-    let model = tweedie::fit(data, power, &options, None).expect("tweedie fit");
+    let options = Tweedie::new(1.5).variance(CostVariance::Sandwich);
+    let model = fits::tweedie(data, power, &options, None).expect("tweedie fit");
     bits(&[&model.coefficients], &[&model.se])
 }
 
 fn lognormal_bits(data: &CostData<'_>) -> Vec<u64> {
-    let options = LogNormalOptions {
-        variance: Variance::Sandwich,
-        ..LogNormalOptions::default()
-    };
-    let model = lognormal::fit(data, &options).expect("lognormal fit");
+    let options = LogNormal::new().variance(CostVariance::Sandwich);
+    let model = fits::lognormal(data, &options).expect("lognormal fit");
     bits(&[&model.coefficients], &[&model.se])
 }
 

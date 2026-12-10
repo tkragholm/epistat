@@ -1,10 +1,11 @@
+use crate::fits;
 use epistat_core::Seed;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_semicontinuous::LongitudinalData;
+use epistat_semicontinuous::engine::LongitudinalData;
+use epistat_semicontinuous::mtp::Mtp;
 use epistat_semicontinuous::mtp::{
-    self, MtpModel, MtpOptions, MtpPosteriorSamples, MtpProposalTuning,
-    posterior_predictive_summary,
+    MtpFit, MtpPosteriorSamples, MtpProposalTuning, posterior_predictive_summary,
 };
 
 /// The columns of a simulated panel.
@@ -31,15 +32,11 @@ impl Panel {
 }
 
 /// The options with one chain, keeping its draws.
-fn one_chain(options: MtpOptions) -> MtpOptions {
-    MtpOptions {
-        chains: 1,
-        keep_draws: true,
-        ..options
-    }
+fn one_chain(options: Mtp) -> Mtp {
+    options.chains(1).keep_draws(true)
 }
 
-fn draws(model: &MtpModel) -> &MtpPosteriorSamples {
+fn draws(model: &MtpFit) -> &MtpPosteriorSamples {
     &model.draws.as_ref().expect("draws")[0]
 }
 
@@ -80,7 +77,7 @@ fn simulate_mtp_panel(
 ) -> Panel {
     let nrows = n_subjects * periods;
     let omega = omega_sq.sqrt();
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(epistat_core::Seed(seed));
 
     let mut outcome = Vec::with_capacity(nrows);
     let mut x_binary = Vec::with_capacity(nrows * 2);
@@ -136,18 +133,18 @@ fn mtp_recovers_key_parameters_on_synthetic_data() {
     let true_omega_sq = 0.45;
 
     let input = simulate_mtp_panel(120, 4, true_alpha, true_beta, true_omega_sq, 42);
-    let options = one_chain(MtpOptions {
-        iterations: 3000,
-        burn_in: 1000,
-        thin: 6,
-        proposal: MtpProposalTuning {
-            adaptation_interval: 40,
-            ..MtpProposalTuning::default()
-        },
-        ..MtpOptions::new(Seed(42))
-    });
+    let options = one_chain(
+        Mtp::new(Seed(42))
+            .iterations(3000)
+            .burn_in(1000)
+            .thin(6)
+            .proposal(MtpProposalTuning {
+                adaptation_interval: 40,
+                ..MtpProposalTuning::default()
+            }),
+    );
 
-    let model = mtp::fit(&input.data(), &options).expect("fit should run");
+    let model = fits::mtp(&input.data(), &options).expect("fit should run");
     let summary = model
         .posterior_summary
         .expect("posterior summary should be present");
@@ -177,7 +174,7 @@ fn mtp_recovers_key_parameters_on_synthetic_data() {
 #[test]
 fn mtp_split_rhat_below_threshold_on_synthetic_data() {
     let input = simulate_mtp_panel(120, 4, [-0.35, 0.8], [1.2, 0.55], 0.45, 42);
-    let model = mtp::fit(&input.data(), &MtpOptions::new(Seed(42))).expect("fit should run");
+    let model = fits::mtp(&input.data(), &Mtp::new(Seed(42))).expect("fit should run");
     let convergence = model.convergence.expect("convergence");
     for (name, rhat) in [
         ("alpha[1]", convergence.alpha_split_rhat[1]),
@@ -195,13 +192,9 @@ fn mtp_stays_stable_under_extreme_zero_inflation() {
     let observed_zero_rate = zero_rate(&input);
     assert!(observed_zero_rate > 0.9);
 
-    let options = one_chain(MtpOptions {
-        iterations: 320,
-        burn_in: 80,
-        ..MtpOptions::new(Seed(42))
-    });
+    let options = one_chain(Mtp::new(Seed(42)).iterations(320).burn_in(80));
 
-    let model = mtp::fit(&input.data(), &options).expect("fit should run");
+    let model = fits::mtp(&input.data(), &options).expect("fit should run");
     let posterior = draws(&model);
     assert_ne!(posterior.draws.len(), 0);
     assert!(model.posterior_summary.is_some());
@@ -217,17 +210,14 @@ fn mtp_stays_stable_under_highly_skewed_positive_tail() {
     let input = simulate_mtp_panel(120, 4, [-0.2, 0.25], [0.9, 0.35], 2.4, 99);
     assert!(high_tail_ratio(&input, 30.0) > 0.01);
 
-    let options = one_chain(MtpOptions {
-        iterations: 320,
-        burn_in: 80,
-        proposal: MtpProposalTuning {
+    let options = one_chain(Mtp::new(Seed(42)).iterations(320).burn_in(80).proposal(
+        MtpProposalTuning {
             log_omega_draw_scale: 0.02,
             ..MtpProposalTuning::default()
         },
-        ..MtpOptions::new(Seed(42))
-    });
+    ));
 
-    let model = mtp::fit(&input.data(), &options).expect("fit should run");
+    let model = fits::mtp(&input.data(), &options).expect("fit should run");
     let summary = model
         .posterior_summary
         .as_ref()

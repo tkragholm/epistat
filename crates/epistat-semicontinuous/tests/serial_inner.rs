@@ -6,9 +6,11 @@
 
 use epistat_core::CaseWeights;
 use epistat_linalg::Mat;
-use epistat_semicontinuous::tweedie::TweedieOptions;
-use epistat_semicontinuous::two_part::{TwoPartOptions, TwoPartWarmStart};
-use epistat_semicontinuous::{CostData, Model, Variance, tweedie, two_part};
+use epistat_semicontinuous::Tweedie;
+use epistat_semicontinuous::TwoPart;
+use epistat_semicontinuous::engine::CostData;
+use epistat_semicontinuous::two_part::TwoPartWarmStart;
+use epistat_semicontinuous::{CostModel, CostVariance};
 use epistat_testkit::{Fingerprint, on_threads};
 use std::process::Command;
 
@@ -44,7 +46,7 @@ impl Fixture {
     fn data(&self) -> CostData<'_> {
         CostData::builder(self.x.as_ref(), &self.y)
             .weights(CaseWeights::new(&self.weights).expect("weights"))
-            .clusters(&self.clusters)
+            .cluster(&self.clusters)
             .build()
             .expect("data")
     }
@@ -113,12 +115,9 @@ fn collect() -> Vec<Fit> {
     let positive = fixture(false);
     let mut out = Vec::new();
 
-    let options = TwoPartOptions {
-        variance: Variance::Sandwich,
-        ..TwoPartOptions::default()
-    };
-    let model = two_part::fit(&zeros.data(), &options, None).expect("two-part");
-    let prediction = model.predict(zeros.x.as_ref()).expect("predict");
+    let options = TwoPart::new().variance(CostVariance::Sandwich);
+    let model = options.fit_data(&zeros.data()).expect("two-part");
+    let prediction = model.predict_design(zeros.x.as_ref()).expect("predict");
     out.push(Fit {
         name: "two_part/robust/clustered",
         coefficients: [
@@ -134,12 +133,9 @@ fn collect() -> Vec<Fit> {
     let warm = TwoPartWarmStart::from(&model);
 
     // The data carry clusters, so the model-based covariance is asked for.
-    let options = TwoPartOptions {
-        variance: Variance::ModelBased,
-        ..TwoPartOptions::default()
-    };
-    let model = two_part::fit(&zeros.data(), &options, None).expect("two-part");
-    let prediction = model.predict(zeros.x.as_ref()).expect("predict");
+    let options = TwoPart::new().variance(CostVariance::ModelBased);
+    let model = options.fit_data(&zeros.data()).expect("two-part");
+    let prediction = model.predict_design(zeros.x.as_ref()).expect("predict");
     out.push(Fit {
         name: "two_part/model_se",
         coefficients: [
@@ -153,12 +149,13 @@ fn collect() -> Vec<Fit> {
         predictions: prediction.mean,
     });
 
-    let options = TwoPartOptions {
-        variance: Variance::None,
-        ..TwoPartOptions::stable_defaults()
-    };
-    let model = two_part::fit(&zeros.data(), &options, Some(&warm)).expect("two-part");
-    let prediction = model.predict(zeros.x.as_ref()).expect("predict");
+    let options = TwoPart::stable().variance(CostVariance::None);
+    let model = options
+        .clone()
+        .start(warm.clone())
+        .fit_data(&zeros.data())
+        .expect("two-part");
+    let prediction = model.predict_design(zeros.x.as_ref()).expect("predict");
     out.push(Fit {
         name: "two_part/warm/no_cov",
         coefficients: [
@@ -174,15 +171,19 @@ fn collect() -> Vec<Fit> {
         ("tweedie2/robust/clustered", 2.0, &positive),
         ("tweedie1.5/robust/clustered", 1.5, &zeros),
     ] {
-        let options = TweedieOptions {
-            variance: Variance::Sandwich,
-            ..TweedieOptions::default()
-        };
-        let model = tweedie::fit(&input.data(), power, &options, None).expect(name);
+        let options = Tweedie::new(1.5).variance(CostVariance::Sandwich);
+        let model = options
+            .clone()
+            .power(power)
+            .fit_data(&input.data())
+            .expect(name);
         out.push(Fit {
             name,
             standard_errors: defined(&model.se).collect(),
-            predictions: model.predict(input.x.as_ref()).expect("predict").mean,
+            predictions: model
+                .predict_design(input.x.as_ref())
+                .expect("predict")
+                .mean,
             coefficients: model.coefficients,
         });
     }

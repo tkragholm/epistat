@@ -7,11 +7,12 @@
 //! reference standard errors are that same sandwich computed in R from the glm fit's
 //! fitted means.
 
+use crate::fits;
 use epistat_core::CaseWeights;
 use epistat_linalg::Mat;
-use epistat_semicontinuous::CostData;
-use epistat_semicontinuous::Variance;
-use epistat_semicontinuous::tweedie::{self, TweedieOptions};
+use epistat_semicontinuous::CostVariance;
+use epistat_semicontinuous::Tweedie;
+use epistat_semicontinuous::engine::CostData;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -70,13 +71,11 @@ fn tweedie_matches_statmod_glm() {
         // last bits, which depends on the platform's exp and pow. 1e-12 is
         // reached on every platform and leaves the fit within 1e-12 of its
         // maximum by the coefficient rule.
-        let options = TweedieOptions {
-            max_iterations: 200,
-            tolerance: 1e-12,
-            variance: Variance::Sandwich,
-            ..TweedieOptions::default()
-        };
-        let model = tweedie::fit(&input, case.power, &options, None).expect("tweedie fit");
+        let options = Tweedie::new(1.5)
+            .max_iterations(200)
+            .tolerance(1e-12)
+            .variance(CostVariance::Sandwich);
+        let model = fits::tweedie(&input, case.power, &options, None).expect("tweedie fit");
         for j in 0..3 {
             let beta_dev = rel(model.coefficients[j], case.beta[j]);
             let se_dev = rel(

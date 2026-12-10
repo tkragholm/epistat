@@ -1,9 +1,10 @@
+use crate::fits;
 use epistat_core::Seed;
 use epistat_linalg::Mat;
-use epistat_semicontinuous::LongitudinalData;
+use epistat_semicontinuous::engine::LongitudinalData;
+use epistat_semicontinuous::mtp::Mtp;
 use epistat_semicontinuous::mtp::{
-    self, CounterfactualScenario, MtpOptions, counterfactual_effects_summary,
-    posterior_predictive_summary,
+    CounterfactualScenario, counterfactual_effects_summary, posterior_predictive_summary,
 };
 
 fn idx_to_f64(idx: usize) -> f64 {
@@ -31,15 +32,13 @@ fn mtp_public_workflow_produces_effects_and_ppc() {
     let input = LongitudinalData::builder(&y, x.as_ref(), x.as_ref(), &SUBJECTS, &TIME)
         .build()
         .expect("data");
-    let options = MtpOptions {
-        iterations: 160,
-        burn_in: 40,
-        chains: 1,
-        keep_draws: true,
-        ..MtpOptions::new(Seed(123))
-    };
+    let options = Mtp::new(Seed(123))
+        .iterations(160)
+        .burn_in(40)
+        .chains(1)
+        .keep_draws(true);
 
-    let model = mtp::fit(&input, &options).expect("fit should succeed");
+    let model = fits::mtp(&input, &options).expect("fit should succeed");
     let report = &model.chains[0];
     let samples = &model.draws.as_ref().expect("draws")[0];
     assert!(model.convergence.is_none());
@@ -58,7 +57,13 @@ fn mtp_public_workflow_produces_effects_and_ppc() {
 
     let effects = counterfactual_effects_summary(samples, &scenario).expect("effects should run");
     assert_eq!(effects.per_period.len(), 4);
-    assert!(effects.cumulative_additive_effect.mean.unwrap().is_finite());
+    assert!(
+        effects
+            .cumulative_conditional_additive_effect
+            .mean
+            .unwrap()
+            .is_finite()
+    );
 
     let ppc = posterior_predictive_summary(samples, &input, 8).expect("ppc should run");
     assert_eq!(ppc.calibration_bins.len(), 8);

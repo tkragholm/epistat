@@ -12,8 +12,8 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_linalg::Mat;
-use epistat_semicontinuous::CostData;
-use epistat_semicontinuous::two_part::{self, TwoPartOptions};
+use epistat_semicontinuous::TwoPart;
+use epistat_semicontinuous::engine::CostData;
 
 const SEED: u64 = 20_261_209;
 
@@ -49,7 +49,7 @@ fn main() {
     });
     let input = CostData::builder(x.as_ref(), y).build().expect("data");
     let (times, model) = common::timed(common::reps(), || {
-        two_part::fit(&input, &TwoPartOptions::default(), None).expect("two-part fit")
+        TwoPart::new().fit_data(&input).expect("two-part fit")
     });
     let mut lines = Lines::default();
     for (part, fit) in [("logit", &model.logit), ("gamma", &model.gamma)] {

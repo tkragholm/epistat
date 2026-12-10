@@ -11,12 +11,15 @@
 //! set, appends them to that file. Regenerate with
 //! `GOLDEN_PRINT=1 cargo test --test it fit_golden:: -- --nocapture` after a change
 //! that is meant to alter results.
+use crate::fits;
 use epistat_core::{CaseWeights, Covariance};
 use epistat_linalg::Mat;
-use epistat_semicontinuous::lognormal::LogNormalOptions;
-use epistat_semicontinuous::tweedie::TweedieOptions;
-use epistat_semicontinuous::two_part::{TwoPartOptions, TwoPartWarmStart};
-use epistat_semicontinuous::{CostData, Model, Variance, lognormal, tweedie, two_part};
+use epistat_semicontinuous::LogNormal;
+use epistat_semicontinuous::Tweedie;
+use epistat_semicontinuous::TwoPart;
+use epistat_semicontinuous::engine::CostData;
+use epistat_semicontinuous::two_part::TwoPartWarmStart;
+use epistat_semicontinuous::{CostModel, CostVariance};
 use epistat_testkit::Fingerprint;
 
 const N_ROWS: usize = 10_000;
@@ -53,7 +56,7 @@ impl Fixture {
             data = data.weights(CaseWeights::new(weights).expect("weights"));
         }
         if let Some(clusters) = &self.clusters {
-            data = data.clusters(clusters);
+            data = data.cluster(clusters);
         }
         data.build().expect("data")
     }
@@ -171,10 +174,10 @@ fn two_part(
     out: &mut Golden,
     name: &'static str,
     input: &Fixture,
-    options: TwoPartOptions,
+    options: &TwoPart,
     warm: Option<&TwoPartWarmStart>,
 ) -> TwoPartWarmStart {
-    let model = two_part::fit(&input.data(), &options, warm).expect(name);
+    let model = fits::two_part(&input.data(), options, warm).expect(name);
     let (logit, gamma) = (&model.logit, &model.gamma);
     let mut h = Hasher::new();
     h.vec(&logit.coefficients);
@@ -186,7 +189,7 @@ fn two_part(
     h.word(logit.meta.iterations as u64);
     h.word(gamma.meta.iterations as u64);
     h.word(model.report.meta.fallback_attempts as u64);
-    let prediction = model.predict(input.x.as_ref()).expect("predict");
+    let prediction = model.predict_design(input.x.as_ref()).expect("predict");
     h.vec(&prediction.prob_positive);
     h.vec(&prediction.mean_positive);
     h.vec(&prediction.mean);
@@ -199,10 +202,10 @@ fn tweedie(
     name: &'static str,
     input: &Fixture,
     power: f64,
-    options: TweedieOptions,
+    options: &Tweedie,
     warm: Option<&[f64]>,
 ) -> Vec<f64> {
-    let model = tweedie::fit(&input.data(), power, &options, warm).expect(name);
+    let model = fits::tweedie(&input.data(), power, options, warm).expect(name);
     let report = &model.report;
     let mut h = Hasher::new();
     h.vec(&model.coefficients);
@@ -210,7 +213,12 @@ fn tweedie(
     h.cov(model.covariance.as_ref());
     h.word(report.meta.iterations as u64);
     h.word(report.meta.fallback_attempts as u64);
-    h.vec(&model.predict(input.x.as_ref()).expect("predict").mean);
+    h.vec(
+        &model
+            .predict_design(input.x.as_ref())
+            .expect("predict")
+            .mean,
+    );
     out.push((name, h.finish()));
     model.coefficients
 }
@@ -225,78 +233,63 @@ fn collect() -> Golden {
     let zeros_weighted = fixture(true, true, true);
     let zeros_plain = fixture(true, true, false);
     let zeros_unclustered = fixture(true, false, false);
-    let model_based = TwoPartOptions {
-        variance: Variance::ModelBased,
-        ..TwoPartOptions::default()
-    };
+    let model_based = TwoPart::new().variance(CostVariance::ModelBased);
     two_part(
         &mut out,
         "two_part/unweighted/robust/clustered",
         &zeros_unweighted,
-        TwoPartOptions {
-            variance: Variance::Sandwich,
-            ..TwoPartOptions::default()
-        },
+        &TwoPart::new().variance(CostVariance::Sandwich),
         None,
     );
     let warm_unweighted = two_part(
         &mut out,
         "two_part/unweighted/model_se",
         &zeros_unclustered,
-        model_based,
+        &model_based,
         None,
     );
     two_part(
         &mut out,
         "two_part/weighted/model_se",
         &zeros_plain,
-        model_based,
+        &model_based,
         None,
     );
     let warm = two_part(
         &mut out,
         "two_part/weighted/robust/clustered",
         &zeros_weighted,
-        TwoPartOptions {
-            variance: Variance::Sandwich,
-            ..TwoPartOptions::default()
-        },
+        &TwoPart::new().variance(CostVariance::Sandwich),
         None,
     );
-    let stable = TwoPartOptions {
-        variance: Variance::ModelBased,
-        ..TwoPartOptions::stable_defaults()
-    };
+    let stable = TwoPart::stable().variance(CostVariance::ModelBased);
     two_part(
         &mut out,
         "two_part/weighted/stable",
         &zeros_weighted,
-        stable,
+        &stable,
         None,
     );
-    let replicate_options = TwoPartOptions {
-        variance: Variance::None,
-        ..stable
-    };
+    let replicate_options = stable.clone().variance(CostVariance::None);
     two_part(
         &mut out,
         "two_part/weighted/warm/no_cov",
         &zeros_plain,
-        replicate_options,
+        &replicate_options,
         Some(&warm),
     );
     two_part(
         &mut out,
         "two_part/weighted/warm/model_se",
         &zeros_plain,
-        model_based,
+        &model_based,
         Some(&warm),
     );
     two_part(
         &mut out,
         "two_part/unweighted/warm/model_se",
         &zeros_unclustered,
-        model_based,
+        &model_based,
         Some(&warm_unweighted),
     );
 
@@ -304,20 +297,14 @@ fn collect() -> Golden {
     // weights, robust and not, warm and cold.
     let positive_weighted = fixture(false, true, true);
     let positive_plain = fixture(false, false, false);
-    let robust = TweedieOptions {
-        variance: Variance::Sandwich,
-        ..TweedieOptions::default()
-    };
-    let plain = TweedieOptions {
-        variance: Variance::None,
-        ..TweedieOptions::default()
-    };
+    let robust = Tweedie::new(1.5).variance(CostVariance::Sandwich);
+    let plain = Tweedie::new(1.5).variance(CostVariance::None);
     let cold = tweedie(
         &mut out,
         "tweedie2/weighted/robust/clustered",
         &positive_weighted,
         2.0,
-        robust,
+        &robust,
         None,
     );
     tweedie(
@@ -325,7 +312,7 @@ fn collect() -> Golden {
         "tweedie2/unweighted/plain",
         &positive_plain,
         2.0,
-        plain,
+        &plain,
         None,
     );
     tweedie(
@@ -333,7 +320,7 @@ fn collect() -> Golden {
         "tweedie2/weighted/warm",
         &positive_weighted,
         2.0,
-        plain,
+        &plain,
         Some(cold.as_slice()),
     );
     tweedie(
@@ -341,11 +328,9 @@ fn collect() -> Golden {
         "tweedie2/weighted/ridge/warm/robust",
         &positive_weighted,
         2.0,
-        TweedieOptions {
-            l2_penalty: 1e-4,
-            variance: Variance::Sandwich,
-            ..TweedieOptions::default()
-        },
+        &Tweedie::new(1.5)
+            .ridge(1e-4)
+            .variance(CostVariance::Sandwich),
         Some(cold.as_slice()),
     );
     tweedie(
@@ -353,7 +338,7 @@ fn collect() -> Golden {
         "tweedie1.5/weighted/robust/clustered",
         &fixture(true, true, true),
         1.5,
-        robust,
+        &robust,
         None,
     );
     tweedie(
@@ -361,18 +346,15 @@ fn collect() -> Golden {
         "tweedie1.5/unweighted/plain",
         &fixture(true, false, false),
         1.5,
-        plain,
+        &plain,
         None,
     );
 
     // Log-normal, which shares the Gram and matrix-vector helpers. It has no
     // prior weights, so it is fitted to the data without the fixture's.
-    let model = lognormal::fit(
+    let model = fits::lognormal(
         &fixture(true, true, true).data().without_weights(),
-        &LogNormalOptions {
-            variance: Variance::Sandwich,
-            ..LogNormalOptions::default()
-        },
+        &LogNormal::new().variance(CostVariance::Sandwich),
     )
     .expect("lognormal");
     let mut h = Hasher::new();
@@ -382,19 +364,13 @@ fn collect() -> Golden {
     out.push(("lognormal/weighted/robust/clustered", h.finish()));
 
     // The plain-API wrappers used elsewhere.
-    let model =
-        two_part::fit(&zeros_plain.data(), &TwoPartOptions::default(), None).expect("two-part");
+    let model = fits::two_part(&zeros_plain.data(), &TwoPart::new(), None).expect("two-part");
     let mut h = Hasher::new();
     h.vec(&model.logit.coefficients);
     h.vec(&model.gamma.coefficients);
     out.push(("two_part/input/default", h.finish()));
-    let model = tweedie::fit(
-        &positive_plain.data(),
-        2.0,
-        &TweedieOptions::default(),
-        None,
-    )
-    .expect("tweedie");
+    let model =
+        fits::tweedie(&positive_plain.data(), 2.0, &Tweedie::new(1.5), None).expect("tweedie");
     let mut h = Hasher::new();
     h.vec(&model.coefficients);
     out.push(("tweedie2/input/default", h.finish()));

@@ -10,11 +10,15 @@
 //! dispersion `phi`, as `summary.glm` does, so its standard errors divided by
 //! `sqrt(phi)` are compared with them.
 
+use crate::fits;
 use epistat_linalg::Mat;
 use epistat_rng::{Stream, replicate_seed};
-use epistat_semicontinuous::tweedie::{TweedieModel, TweedieOptions};
-use epistat_semicontinuous::two_part::{PartFit, TwoPartOptions};
-use epistat_semicontinuous::{CostData, Variance, tweedie, two_part};
+use epistat_semicontinuous::CostVariance;
+use epistat_semicontinuous::Tweedie;
+use epistat_semicontinuous::TwoPart;
+use epistat_semicontinuous::engine::CostData;
+use epistat_semicontinuous::tweedie::TweedieFit;
+use epistat_semicontinuous::two_part::PartFit;
 use epistat_testkit::{Tolerance, assert_close};
 
 const N_ROWS: usize = 20_000;
@@ -24,7 +28,7 @@ const N_ROWS: usize = 20_000;
 /// `exp(1 + 0.3 x1 + 0.2 x2)`, so both parts are correctly specified with unit
 /// dispersion.
 fn two_part_fixture() -> (Mat<f64>, Vec<f64>) {
-    let mut stream = Stream::seeded(20_261_002);
+    let mut stream = Stream::seeded(epistat_core::Seed(20_261_002));
     let mut x = Mat::<f64>::zeros(N_ROWS, 3);
     let mut y = vec![0.0; N_ROWS];
     for i in 0..N_ROWS {
@@ -66,7 +70,7 @@ fn unit_dispersion_se(part: &PartFit) -> Vec<f64> {
 }
 
 /// The model-based standard errors of a Tweedie fit at unit dispersion.
-fn tweedie_unit_dispersion_se(model: &TweedieModel) -> Vec<f64> {
+fn tweedie_unit_dispersion_se(model: &TweedieFit) -> Vec<f64> {
     let root = model.dispersion.expect("dispersion").sqrt();
     standard_errors(&model.se)
         .iter()
@@ -109,12 +113,9 @@ const R_TOLERANCE: f64 = 1e-8;
 fn two_part_standard_errors_match_r() {
     let (x, y) = two_part_fixture();
     let data = CostData::builder(x.as_ref(), &y).build().expect("data");
-    let model_based = two_part::fit(&data, &TwoPartOptions::default(), None).expect("fit");
-    let robust_options = TwoPartOptions {
-        variance: Variance::Sandwich,
-        ..TwoPartOptions::default()
-    };
-    let robust = two_part::fit(&data, &robust_options, None).expect("fit");
+    let model_based = fits::two_part(&data, &TwoPart::new(), None).expect("fit");
+    let robust_options = TwoPart::new().variance(CostVariance::Sandwich);
+    let robust = fits::two_part(&data, &robust_options, None).expect("fit");
 
     // The logit part has dispersion 1.
     assert_eq!(model_based.logit.dispersion, Some(1.0));
@@ -148,17 +149,14 @@ fn two_part_singleton_clusters_reproduce_the_unclustered_sandwich() {
     let clusters: Vec<u32> = (0..N_ROWS)
         .map(|i| u32::try_from(i).expect("small"))
         .collect();
-    let options = TwoPartOptions {
-        variance: Variance::Sandwich,
-        ..TwoPartOptions::default()
-    };
+    let options = TwoPart::new().variance(CostVariance::Sandwich);
     let data = CostData::builder(x.as_ref(), &y).build().expect("data");
-    let plain = two_part::fit(&data, &options, None).expect("unclustered fit");
+    let plain = fits::two_part(&data, &options, None).expect("unclustered fit");
     let clustered_data = CostData::builder(x.as_ref(), &y)
-        .clusters(&clusters)
+        .cluster(&clusters)
         .build()
         .expect("data");
-    let clustered = two_part::fit(&clustered_data, &options, None).expect("clustered fit");
+    let clustered = fits::two_part(&clustered_data, &options, None).expect("clustered fit");
     assert_eq!(clustered.report.cluster_count, Some(N_ROWS));
     assert_close(
         &standard_errors(&clustered.logit.se),
@@ -179,17 +177,12 @@ fn tweedie_gamma_standard_errors_match_r() {
     let data = CostData::builder(x_pos.as_ref(), &y_pos)
         .build()
         .expect("data");
-    let options = TweedieOptions {
-        variance: Variance::Sandwich,
-        tolerance: TIGHT_TOLERANCE,
-        ..TweedieOptions::default()
-    };
-    let model = tweedie::fit(&data, 2.0, &options, None).expect("fit");
-    let model_based = TweedieOptions {
-        variance: Variance::ModelBased,
-        ..options
-    };
-    let fitted = tweedie::fit(&data, 2.0, &model_based, None).expect("fit");
+    let options = Tweedie::new(1.5)
+        .variance(CostVariance::Sandwich)
+        .tolerance(TIGHT_TOLERANCE);
+    let model = fits::tweedie(&data, 2.0, &options, None).expect("fit");
+    let model_based = options.clone().variance(CostVariance::ModelBased);
+    let fitted = fits::tweedie(&data, 2.0, &model_based, None).expect("fit");
 
     let robust_se = standard_errors(&model.se);
     let model_se = tweedie_unit_dispersion_se(&fitted);
@@ -209,8 +202,8 @@ fn tweedie_gamma_standard_errors_match_r() {
 fn tweedie_standard_errors_match_r_at_power_one_and_a_half() {
     // Gamma(shape = sqrt(mu), scale = sqrt(mu)) has mean mu and variance mu^1.5,
     // the Tweedie variance function at power 1.5 with unit dispersion.
-    let mut stream = Stream::seeded(20_261_003);
-    let mut rng = Stream::seeded(replicate_seed(20_261_003, 1));
+    let mut stream = Stream::seeded(epistat_core::Seed(20_261_003));
+    let mut rng = Stream::seeded(replicate_seed(epistat_core::Seed(20_261_003), 1));
     let mut x = Mat::<f64>::zeros(N_ROWS, 3);
     let mut y = vec![0.0; N_ROWS];
     for i in 0..N_ROWS {
@@ -221,17 +214,12 @@ fn tweedie_standard_errors_match_r_at_power_one_and_a_half() {
         y[i] = rng.gamma(mu.sqrt(), mu.sqrt()).expect("gamma parameters");
     }
     let data = CostData::builder(x.as_ref(), &y).build().expect("data");
-    let options = TweedieOptions {
-        variance: Variance::Sandwich,
-        tolerance: TIGHT_TOLERANCE,
-        ..TweedieOptions::default()
-    };
-    let model = tweedie::fit(&data, 1.5, &options, None).expect("fit");
-    let model_based = TweedieOptions {
-        variance: Variance::ModelBased,
-        ..options
-    };
-    let fitted = tweedie::fit(&data, 1.5, &model_based, None).expect("fit");
+    let options = Tweedie::new(1.5)
+        .variance(CostVariance::Sandwich)
+        .tolerance(TIGHT_TOLERANCE);
+    let model = fits::tweedie(&data, 1.5, &options, None).expect("fit");
+    let model_based = options.clone().variance(CostVariance::ModelBased);
+    let fitted = fits::tweedie(&data, 1.5, &model_based, None).expect("fit");
     let robust_se = standard_errors(&model.se);
     let model_se = tweedie_unit_dispersion_se(&fitted);
     assert_close(
@@ -249,10 +237,10 @@ fn tweedie_standard_errors_match_r_at_power_one_and_a_half() {
         .map(|i| u32::try_from(i).expect("small"))
         .collect();
     let clustered_data = CostData::builder(x.as_ref(), &y)
-        .clusters(&clusters)
+        .cluster(&clusters)
         .build()
         .expect("data");
-    let clustered = tweedie::fit(&clustered_data, 1.5, &options, None).expect("clustered fit");
+    let clustered = fits::tweedie(&clustered_data, 1.5, &options, None).expect("clustered fit");
     assert_close(
         &standard_errors(&clustered.se),
         &robust_se,

@@ -4,16 +4,19 @@
 //! they are compared within a tolerance: `AGREEMENT` for the gamma fits, absolute or
 //! relative to the dense value, and `LOGIT_AGREEMENT` for the logit part.
 
+use crate::fits;
+use epistat_core::FitPolicy;
 use epistat_core::{CaseWeights, InputError};
 use epistat_linalg::Mat;
-use epistat_semicontinuous::prepared::{
+use epistat_semicontinuous::CostVariance;
+use epistat_semicontinuous::Error;
+use epistat_semicontinuous::Tweedie;
+use epistat_semicontinuous::TwoPart;
+use epistat_semicontinuous::engine::CostData;
+use epistat_semicontinuous::engine::{
     BATCH, PreparedGammaDesign, PreparedPredictionDesign, PreparedScratch, PreparedTwoPartDesign,
 };
-use epistat_semicontinuous::tweedie::TweedieOptions;
-use epistat_semicontinuous::two_part::{
-    InterceptOnly, Regularization, Separation, TwoPartOptions, TwoPartWarmStart,
-};
-use epistat_semicontinuous::{CostData, Error, Variance, tweedie, two_part};
+use epistat_semicontinuous::two_part::{InterceptOnly, Regularisation, TwoPartWarmStart};
 use epistat_testkit::{Tolerance, assert_close_to};
 use rstest::rstest;
 
@@ -115,15 +118,12 @@ fn close_predictors(label: &str, x: &Mat<f64>, compact: &[f64], dense: &[f64], t
     );
 }
 
-fn gamma_options() -> TweedieOptions {
-    TweedieOptions::default()
+fn gamma_options() -> Tweedie {
+    Tweedie::new(1.5)
 }
 
-fn two_part_options() -> TwoPartOptions {
-    TwoPartOptions {
-        variance: Variance::None,
-        ..TwoPartOptions::default()
-    }
+fn two_part_options() -> TwoPart {
+    TwoPart::new().variance(CostVariance::None)
 }
 
 fn case_weights(weights: &[f64]) -> CaseWeights<'_> {
@@ -142,13 +142,13 @@ fn weighted<'a>(x: &'a Mat<f64>, y: &'a [f64], weights: &'a [f64]) -> CostData<'
 }
 
 fn gamma_warm(x: &Mat<f64>, y: &[f64]) -> Vec<f64> {
-    tweedie::fit(&data(x, y), 2.0, &gamma_options(), None)
+    fits::tweedie(&data(x, y), 2.0, &gamma_options(), None)
         .expect("point fit")
         .coefficients
 }
 
-fn two_part_warm(x: &Mat<f64>, y: &[f64], options: &TwoPartOptions) -> TwoPartWarmStart {
-    let model = two_part::fit(&data(x, y), options, None).expect("point");
+fn two_part_warm(x: &Mat<f64>, y: &[f64], options: &TwoPart) -> TwoPartWarmStart {
+    let model = fits::two_part(&data(x, y), options, None).expect("point");
     TwoPartWarmStart::from(&model)
 }
 
@@ -161,7 +161,7 @@ fn a_gamma_fit_agrees_with_the_dense_fit() {
     let mut scratch = PreparedScratch::default();
     for seed in 0..12 {
         let weights = replicate_weights(20_000, 100 + seed);
-        let dense = tweedie::fit(
+        let dense = fits::tweedie(
             &weighted(&x, &y, &weights),
             2.0,
             &gamma_options(),
@@ -185,14 +185,11 @@ fn a_gamma_fit_agrees_with_the_dense_fit() {
 fn a_ridge_gamma_fit_agrees_with_the_dense_fit() {
     let (x, y) = design(8_000, 0.0, 2);
     let warm = gamma_warm(&x, &y);
-    let options = TweedieOptions {
-        l2_penalty: 1e-2,
-        ..gamma_options()
-    };
+    let options = gamma_options().ridge(1e-2);
     let prepared = PreparedGammaDesign::new(x.as_ref(), &y).expect("design");
     let weights = replicate_weights(8_000, 7);
     let dense =
-        tweedie::fit(&weighted(&x, &y, &weights), 2.0, &options, Some(&warm)).expect("dense");
+        fits::tweedie(&weighted(&x, &y, &weights), 2.0, &options, Some(&warm)).expect("dense");
     let compact = prepared
         .fit(
             case_weights(&weights),
@@ -215,7 +212,7 @@ fn a_two_part_fit_agrees_with_the_dense_fit() {
         let mut scratch = PreparedScratch::default();
         for seed in 0..8 {
             let weights = replicate_weights(n, 200 + seed);
-            let dense = two_part::fit(
+            let dense = fits::two_part(
                 &weighted(&x, &y, &weights),
                 &two_part_options(),
                 Some(&warm),
@@ -266,14 +263,11 @@ fn a_rare_outcome_class_gives_the_intercept_only_logit_of_the_dense_fit() {
     for i in 0..5 {
         y[i * 100] = 0.0;
     }
-    let options = TwoPartOptions {
-        separation: Separation::InterceptOnly,
-        ..two_part_options()
-    };
+    let options = two_part_options().policy(FitPolicy::strict().accept_separation());
     let warm = two_part_warm(&x, &y, &options);
     let prepared = PreparedTwoPartDesign::new(x.as_ref(), &y).expect("design");
     let weights = replicate_weights(6_000, 9);
-    let dense = two_part::fit(&weighted(&x, &y, &weights), &options, Some(&warm)).expect("dense");
+    let dense = fits::two_part(&weighted(&x, &y, &weights), &options, Some(&warm)).expect("dense");
     let compact = prepared
         .fit(
             case_weights(&weights),
@@ -306,10 +300,26 @@ fn a_rare_outcome_class_gives_the_intercept_only_logit_of_the_dense_fit() {
         )
         .map(|_| ())
         .unwrap_err();
-    assert!(matches!(refused, Error::Separation { .. }));
+    let Error::Refused(compact) = refused else {
+        panic!("refused: {refused:?}")
+    };
+    let Error::Refused(dense) =
+        fits::two_part(&weighted(&x, &y, &weights), &two_part_options(), None).unwrap_err()
+    else {
+        panic!("the dense fit is not refused")
+    };
+    assert_eq!(compact.concern(), epistat_core::Concern::Separation);
+    assert_eq!(dense.concern(), compact.concern());
     assert_eq!(
-        two_part::fit(&weighted(&x, &y, &weights), &two_part_options(), None).unwrap_err(),
-        refused
+        epistat_core::Classify::origin(&dense),
+        epistat_core::Classify::origin(&compact)
+    );
+    // The dense refusal also reports the convergence of the parts it fitted;
+    // the compact refit refuses before it fits.
+    let separated = dense.diagnostics().separated().expect("separated").to_vec();
+    assert_eq!(
+        compact.diagnostics(),
+        &epistat_core::Diagnostics::new(dense.diagnostics().accepted()).with_separation(separated)
     );
 }
 
@@ -317,13 +327,10 @@ fn a_rare_outcome_class_gives_the_intercept_only_logit_of_the_dense_fit() {
 fn a_ridge_two_part_fit_agrees_with_the_dense_fit() {
     let (x, y) = design(8_000, 0.3, 5);
     let warm = two_part_warm(&x, &y, &two_part_options());
-    let options = TwoPartOptions {
-        regularization: Regularization::Ridge { lambda: 1e-2 },
-        ..two_part_options()
-    };
+    let options = two_part_options().regularisation(Regularisation::Ridge { lambda: 1e-2 });
     let prepared = PreparedTwoPartDesign::new(x.as_ref(), &y).expect("design");
     let weights = replicate_weights(8_000, 11);
-    let dense = two_part::fit(&weighted(&x, &y, &weights), &options, Some(&warm)).expect("dense");
+    let dense = fits::two_part(&weighted(&x, &y, &weights), &options, Some(&warm)).expect("dense");
     let compact = prepared
         .fit(
             case_weights(&weights),
@@ -354,8 +361,9 @@ fn predictions_average_as_the_models_do() {
     let gamma_y: Vec<f64> = y.iter().map(|v| v.max(1.0)).collect();
     let beta = gamma_warm(&x, &gamma_y);
     let gamma_model =
-        tweedie::fit(&data(&x, &gamma_y), 2.0, &gamma_options(), Some(&beta)).expect("gamma");
-    let two_part_model = two_part::fit(&data(&x, &y), &two_part_options(), None).expect("two-part");
+        fits::tweedie(&data(&x, &gamma_y), 2.0, &gamma_options(), Some(&beta)).expect("gamma");
+    let two_part_model =
+        fits::two_part(&data(&x, &y), &two_part_options(), None).expect("two-part");
 
     let prediction = PreparedPredictionDesign::new(x.as_ref()).expect("design");
     assert_eq!(prediction.nrows(), 9_000);
@@ -392,7 +400,7 @@ fn predictions_average_as_the_models_do() {
 #[test]
 fn a_prediction_design_may_hold_a_constant_column() {
     let (mut x, y) = design(2_000, 0.0, 7);
-    let model = tweedie::fit(&data(&x, &y), 2.0, &gamma_options(), None).expect("fit");
+    let model = fits::tweedie(&data(&x, &y), 2.0, &gamma_options(), None).expect("fit");
     for i in 0..2_000 {
         x[(i, 5)] = 1.0;
     }
@@ -480,7 +488,7 @@ fn a_fit_refuses_what_it_cannot_answer_reliably() {
         .fit(case_weights(&zero), &warm, &gamma_options(), &mut scratch)
         .expect("a zero weight");
     let dense =
-        tweedie::fit(&weighted(&x, &y, &zero), 2.0, &gamma_options(), Some(&warm)).expect("dense");
+        fits::tweedie(&weighted(&x, &y, &zero), 2.0, &gamma_options(), Some(&warm)).expect("dense");
     close_columns("beta", &compact.coefficients, &dense.coefficients);
     assert_eq!(
         error(
@@ -518,10 +526,7 @@ fn a_fit_refuses_what_it_cannot_answer_reliably() {
     );
 
     // No iterations allowed: the fit cannot have converged.
-    let no_iterations = TweedieOptions {
-        max_iterations: 0,
-        ..gamma_options()
-    };
+    let no_iterations = gamma_options().max_iterations(0);
     assert_eq!(
         error(
             prepared
@@ -586,7 +591,7 @@ fn a_two_part_fit_refuses_what_it_cannot_answer_reliably() {
     let mut scratch = PreparedScratch::default();
     let prepared = PreparedTwoPartDesign::new(x.as_ref(), &y).expect("design");
     let good = vec![1.0; 6_000];
-    let code = |options: TwoPartOptions,
+    let code = |options: TwoPart,
                 weights: &[f64],
                 warm: &TwoPartWarmStart,
                 scratch: &mut PreparedScratch| {
@@ -598,13 +603,10 @@ fn a_two_part_fit_refuses_what_it_cannot_answer_reliably() {
 
     assert_eq!(
         code(
-            TwoPartOptions {
-                regularization: Regularization::ElasticNet {
-                    lambda: 1e-3,
-                    alpha: 0.5,
-                },
-                ..two_part_options()
-            },
+            two_part_options().regularisation(Regularisation::ElasticNet {
+                lambda: 1e-3,
+                alpha: 0.5,
+            }),
             &good,
             &warm,
             &mut scratch
@@ -650,10 +652,7 @@ fn a_two_part_fit_refuses_what_it_cannot_answer_reliably() {
     );
     assert_eq!(
         code(
-            TwoPartOptions {
-                max_iterations: 0,
-                ..two_part_options()
-            },
+            two_part_options().max_iterations(0),
             &good,
             &warm,
             &mut scratch
@@ -778,12 +777,9 @@ fn a_batch_refuses_the_columns_the_fit_refuses() {
     columns[2].fill(1e-14);
     columns[2][7] = 1.0;
     let weights = std::array::from_fn(|k| case_weights(&columns[k]));
-    for max_iterations in [1, 3, gamma_options().max_iterations] {
+    for max_iterations in [1, 3, *gamma_options().get_max_iterations()] {
         for start in [warm.clone(), vec![0.0; warm.len()], vec![800.0; warm.len()]] {
-            let options = TweedieOptions {
-                max_iterations,
-                ..gamma_options()
-            };
+            let options = gamma_options().max_iterations(max_iterations);
             let mut scratch = PreparedScratch::default();
             let batch = gamma.fit_batch(weights, &start, &options, &mut scratch);
             assert!(batch[2].is_err());
@@ -849,30 +845,24 @@ fn a_ridge_logit_keeps_its_covariates_under_separation() {
             *value = value.max(1.0);
         }
     }
-    let unpenalised = TwoPartOptions {
-        separation: Separation::InterceptOnly,
-        ..two_part_options()
-    };
-    let point = two_part::fit(&data(&x, &y), &unpenalised, None).expect("fits");
+    let unpenalised = two_part_options().policy(FitPolicy::strict().accept_separation());
+    let point = fits::two_part(&data(&x, &y), &unpenalised, None).expect("fits");
     assert!(matches!(
         point.report.logit_intercept_only,
         Some(InterceptOnly::Separable { .. })
     ));
 
-    let ridge = TwoPartOptions {
-        regularization: Regularization::Ridge { lambda: 1e-4 },
-        ..two_part_options()
-    };
+    let ridge = two_part_options().regularisation(Regularisation::Ridge { lambda: 1e-4 });
     let warm = two_part_warm(&x, &y, &ridge);
     let weights = replicate_weights(n, 77);
-    let dense = two_part::fit(&weighted(&x, &y, &weights), &ridge, Some(&warm)).expect("dense");
+    let dense = fits::two_part(&weighted(&x, &y, &weights), &ridge, Some(&warm)).expect("dense");
     assert_eq!(dense.report.logit_intercept_only, None);
     assert!(dense.logit.coefficients[1..].iter().all(|&b| b != 0.0));
 
     let new = PreparedTwoPartDesign::new(x.as_ref(), &y).expect("design");
     let penalised = PreparedTwoPartDesign::for_penalised_fits(x.as_ref(), &y).expect("design");
     let mut scratch = PreparedScratch::default();
-    let mut fit = |design: &PreparedTwoPartDesign, options: &TwoPartOptions| {
+    let mut fit = |design: &PreparedTwoPartDesign, options: &TwoPart| {
         design.fit(case_weights(&weights), &warm, options, &mut scratch)
     };
     let (a, b) = (
@@ -938,7 +928,7 @@ fn a_gamma_design_leaves_its_aliased_columns_out() {
             &batched.expect("batch").coefficients,
             &compact.coefficients,
         );
-        let dense = tweedie::fit(
+        let dense = fits::tweedie(
             &weighted(&x, &y, weights),
             2.0,
             &gamma_options(),
@@ -950,10 +940,7 @@ fn a_gamma_design_leaves_its_aliased_columns_out() {
         close_columns("beta", &compact.coefficients, &dense.coefficients);
     }
 
-    let ridge = TweedieOptions {
-        l2_penalty: 1e-3,
-        ..gamma_options()
-    };
+    let ridge = gamma_options().ridge(1e-3);
     assert!(matches!(
         prepared
             .fit(case_weights(&columns[0]), &warm, &ridge, &mut scratch)
@@ -980,17 +967,14 @@ fn a_logit_step_that_overshoots_is_halved() {
             }
         })
         .collect();
-    let options = TwoPartOptions {
-        regularization: Regularization::Ridge { lambda: 1e-4 },
-        ..two_part_options()
-    };
+    let options = two_part_options().regularisation(Regularisation::Ridge { lambda: 1e-4 });
     let warm = two_part_warm(&x, &y, &options);
     let mut weights = vec![1.0; n];
     weights[0] = 6.0;
     for w in &mut weights[1..38] {
         *w = 0.05;
     }
-    let dense = two_part::fit(&weighted(&x, &y, &weights), &options, Some(&warm)).expect("dense");
+    let dense = fits::two_part(&weighted(&x, &y, &weights), &options, Some(&warm)).expect("dense");
     // The level's share of positive outcomes, which the small ridge leaves in place.
     let eta = dense.logit.coefficients[0] + dense.logit.coefficients[1];
     let share = 37.0 * 0.05 / (6.0 + 37.0 * 0.05);
@@ -1034,7 +1018,7 @@ fn a_gamma_step_that_overshoots_is_halved(#[case] power: f64, #[case] compact_fi
         .collect();
     let weights = replicate_weights(n, 3);
     let options = gamma_options();
-    let dense = tweedie::fit(&weighted(&x, &y, &weights), power, &options, None).expect("dense");
+    let dense = fits::tweedie(&weighted(&x, &y, &weights), power, &options, None).expect("dense");
     // One indicator: each group's fitted mean is its weighted mean outcome.
     let mean = |rows: std::ops::Range<usize>| {
         let total: f64 = weights[rows.clone()].iter().sum();
@@ -1081,14 +1065,8 @@ fn a_sparse_class_gives_the_intercept_only_logit_when_asked() {
     for i in 0..5 {
         y[i * 100] = 0.0;
     }
-    let fitted = TwoPartOptions {
-        regularization: Regularization::Ridge { lambda: 1e-4 },
-        ..two_part_options()
-    };
-    let sparse = TwoPartOptions {
-        intercept_only_when_sparse: true,
-        ..fitted
-    };
+    let fitted = two_part_options().regularisation(Regularisation::Ridge { lambda: 1e-4 });
+    let sparse = fitted.clone().intercept_only_when_sparse(true);
     let weights = replicate_weights(n, 9);
     let warm = two_part_warm(&x, &y, &fitted);
     let prepared = PreparedTwoPartDesign::for_penalised_fits(x.as_ref(), &y).expect("design");
@@ -1099,7 +1077,7 @@ fn a_sparse_class_gives_the_intercept_only_logit_when_asked() {
     };
     for (options, expected) in [(fitted, None), (sparse, Some(reason))] {
         let dense =
-            two_part::fit(&weighted(&x, &y, &weights), &options, Some(&warm)).expect("dense");
+            fits::two_part(&weighted(&x, &y, &weights), &options, Some(&warm)).expect("dense");
         assert_eq!(dense.report.logit_intercept_only, expected);
         let compact = prepared
             .fit(case_weights(&weights), &warm, &options, &mut scratch)
