@@ -11,17 +11,21 @@
 
 use std::fmt::Debug;
 
-use epistat_core::{Bootstrap, Level, Seed};
+use epistat_core::{Bootstrap, CellFailure, FitError, FitPolicy, Level, Seed};
 use epistat_did::att_gt::{
-    self, Aggte, AggteOptions, AggteType, AggteWeights, AttGt, AttGtOptions, BasePeriod,
-    ComparisonGroup, Design, Estimator, NuisanceOptions, UnbalancedPanel,
+    self, Aggregation, Aggte, AggteBand, AggteType, AttGt, AttGtFit, BasePeriod,
+    CellEstimator as Estimator, CellWeights, Comparison, Design, NuisanceOptions,
+    RepeatedCrossSection, UnbalancedPanel,
 };
-use epistat_did::continuous::{self, AcrtOptions, BasisSpec, ContinuousData};
-use epistat_did::did_cc::{self, Assumption, DidCc, DidCcOptions};
-use epistat_did::triple_did::{self, TripleDidData, TripleDidOptions};
-use epistat_did::two_period::nuisance::{self, Pruning};
-use epistat_did::two_period::{self, Estimator as E, TwoPeriod, TwoPeriodOptions};
-use epistat_did::{Error, StaggeredPanel, TwoPeriodData};
+use epistat_did::continuous::{BasisSpec, ContDid};
+use epistat_did::did_cc::{Assumption, DidCc, DidCcFit};
+use epistat_did::engine::nuisance::{self, Pruning};
+use epistat_did::engine::{
+    ContinuousData, StaggeredPanel, TripleDidData, TwoPeriodData, two_by_two,
+};
+use epistat_did::triple_did::TripleDid;
+use epistat_did::two_period::{TwoPeriod, TwoPeriodEstimator as E, TwoPeriodFit};
+use epistat_did::Error;
 use epistat_linalg::MatRef;
 use epistat_testkit::{Fingerprint, load_json, on_threads};
 use serde::Deserialize;
@@ -119,14 +123,14 @@ fn cell_numbers(cell: &att_gt::AttGtCell, out: &mut Vec<f64>) {
     ]);
 }
 
-fn estimated(fit: &AttGt) -> impl Iterator<Item = &att_gt::AttGtCell> {
+fn estimated(fit: &AttGtFit) -> impl Iterator<Item = &att_gt::AttGtCell> {
     fit.cells().iter().filter(|cell| cell.estimate.is_some())
 }
 
 /// The digest of an ATT(g,t) route's cells, their influence vectors, the
 /// skipped and the pruned cells, without the sample, which
 /// `att_gt_dr_panel_sample` pins on its own.
-fn attgt_digest(fit: &AttGt) -> u64 {
+fn attgt_digest(fit: &AttGtFit) -> u64 {
     let mut out = Vec::new();
     for cell in estimated(fit) {
         cell_numbers(cell, &mut out);
@@ -151,13 +155,13 @@ fn attgt_digest(fit: &AttGt) -> u64 {
 
 /// The digest of efficient cells as `EfficientDidEstimate` printed them, with
 /// their baseline weights, influence vectors and diagnostics.
-fn efficient_digest(fit: &AttGt) -> u64 {
+fn efficient_digest(fit: &AttGtFit) -> u64 {
     let mut out = Vec::new();
     let influence = fit.influence().expect("influence");
     for (j, cell) in estimated(fit).enumerate() {
         cell_numbers(cell, &mut out);
         let weights = cell.efficient.as_ref().expect("efficient weights");
-        for baseline in &weights.baselines {
+        for baseline in weights.baselines() {
             out.extend([
                 int(baseline.base),
                 baseline.estimate,
@@ -167,9 +171,9 @@ fn efficient_digest(fit: &AttGt) -> u64 {
             ]);
         }
         out.extend_from_slice(influence.column(j));
-        out.extend(weights.covariance.as_slice().iter().map(|v| nan(*v)));
-        out.extend_from_slice(&weights.precision_solution);
-        out.extend(weights.ridge);
+        out.extend(weights.covariance().as_slice().iter().map(|v| nan(*v)));
+        out.extend_from_slice(weights.precision_solution());
+        out.extend(weights.ridge());
     }
     hash_numbers(&out)
 }
@@ -177,7 +181,7 @@ fn efficient_digest(fit: &AttGt) -> u64 {
 /// The numbers of an `AggteResult`: the overall effect with its influence
 /// function, each point with its own, the critical value and the band flag.
 fn aggte_digest(result: &Aggte) -> u64 {
-    let overall = result.overall.expect("an overall effect");
+    let overall = result.overall_summary().expect("an overall effect");
     let influence = result.influence();
     let mut out = vec![
         overall.estimate.estimate,
@@ -185,8 +189,8 @@ fn aggte_digest(result: &Aggte) -> u64 {
         nan(overall.estimate.lower()),
         nan(overall.estimate.upper()),
     ];
-    out.extend_from_slice(influence.column(result.points.len()));
-    for (j, point) in result.points.iter().enumerate() {
+    out.extend_from_slice(influence.column(result.points().len()));
+    for (j, point) in result.points().iter().enumerate() {
         out.extend([
             int(point.key),
             point.estimate.estimate,
@@ -196,8 +200,8 @@ fn aggte_digest(result: &Aggte) -> u64 {
         ]);
         out.extend_from_slice(influence.column(j));
     }
-    out.push(result.critical_value);
-    out.push(f64::from(u8::from(result.uniform_band)));
+    out.push(result.critical_value());
+    out.push(f64::from(u8::from(result.uniform_band())));
     hash_numbers(&out)
 }
 
@@ -224,7 +228,7 @@ fn summary_numbers(
 /// The points of a summary by key, as the per-key aggregations printed them.
 fn keyed_digest(result: &Aggte) -> u64 {
     let mut out = Vec::new();
-    for point in &result.points {
+    for point in result.points() {
         summary_numbers(
             Some(point.key),
             &point.estimate,
@@ -238,7 +242,7 @@ fn keyed_digest(result: &Aggte) -> u64 {
 
 /// The overall effect as `aggregate_att_gt_overall` printed it.
 fn overall_digest(result: &Aggte) -> u64 {
-    let overall = result.overall.expect("an overall effect");
+    let overall = result.overall_summary().expect("an overall effect");
     let mut out = Vec::new();
     summary_numbers(
         None,
@@ -255,7 +259,7 @@ fn overall_digest(result: &Aggte) -> u64 {
 /// efficient aggregation, which returned the path alone.
 fn event_time_digest(result: &Aggte, with_influence: bool) -> u64 {
     let mut out = Vec::new();
-    for point in &result.points {
+    for point in result.points() {
         summary_numbers(
             Some(point.key),
             &point.estimate,
@@ -265,7 +269,7 @@ fn event_time_digest(result: &Aggte, with_influence: bool) -> u64 {
         );
     }
     if with_influence {
-        for j in 0..result.points.len() {
+        for j in 0..result.points().len() {
             out.extend_from_slice(result.influence().column(j));
         }
     }
@@ -463,7 +467,7 @@ enum With {
     Plain,
 }
 
-fn fit(data: &Columns, with: With, options: AttGtOptions) -> AttGt {
+fn fit(data: &Columns, with: With, spec: &AttGt) -> AttGtFit {
     let lpop = MatRef::from_column_major_slice(&data.lpop, data.unit.len(), 1);
     let builder = match data.design {
         Design::RepeatedCrossSection => {
@@ -479,34 +483,31 @@ fn fit(data: &Columns, with: With, options: AttGtOptions) -> AttGt {
         With::Clusters => builder
             .weights(epistat_core::CaseWeights::new(&data.weight).expect("weights"))
             .covariates(lpop)
-            .clusters(&data.cluster),
+            .cluster(&data.cluster),
     };
     let panel = builder.build().expect("panel");
-    att_gt::estimate(&panel, &options).expect("ATT(g,t)")
+    spec.fit_data(&panel).expect("ATT(g,t)")
 }
 
 /// The ATT(g,t) settings of the hashes: `did`'s rules with the overlap check,
 /// the legacy repeated cross-section computation and a 999-replicate cell
 /// bootstrap, seeded as the estimator's former default.
-fn att_gt_options(comparison_group: ComparisonGroup, base_period: BasePeriod) -> AttGtOptions {
-    AttGtOptions {
-        comparison_group,
-        base_period,
-        nuisance: NuisanceOptions {
-            legacy_repeated_cross_section: true,
-            ..NuisanceOptions::default()
-        },
-        bootstrap: Some(Bootstrap::new(999, Seed(17_431))),
-        ..AttGtOptions::default()
-    }
+/// Failed cells are skipped.
+fn att_gt_options(comparison: Comparison, base_period: BasePeriod) -> AttGt {
+    clustered_options(comparison, base_period).bootstrap(Bootstrap::new(999, Seed(17_431)))
 }
 
 /// The same settings without the cell bootstrap, which clusters refuse.
-fn clustered_options(comparison_group: ComparisonGroup, base_period: BasePeriod) -> AttGtOptions {
-    AttGtOptions {
-        bootstrap: None,
-        ..att_gt_options(comparison_group, base_period)
-    }
+fn clustered_options(comparison: Comparison, base_period: BasePeriod) -> AttGt {
+    AttGt::new(comparison)
+        .cells(CellFailure::Skip)
+        .base_period(base_period)
+        .nuisance(legacy_nuisance())
+}
+
+/// The nuisance settings with the legacy repeated cross-section computation.
+fn legacy_nuisance() -> NuisanceOptions {
+    NuisanceOptions::new().repeated_cross_section(RepeatedCrossSection::Legacy)
 }
 
 /// The estimators' settings with a 999-replicate bootstrap interval, seeded
@@ -515,64 +516,57 @@ fn clustered_options(comparison_group: ComparisonGroup, base_period: BasePeriod)
 /// `drdid_rc` and `att_gt_dr_rc` pin. `drdid_panel_analytic` pins the default
 /// analytic interval, and `drdid_rc1` and `att_gt_dr_rc1` the default
 /// `drdid_rc1` estimator.
-fn two_period_options(estimator: two_period::Estimator) -> TwoPeriodOptions {
-    TwoPeriodOptions {
-        _extensible: epistat_core::Extensible::NEW,
-        estimator,
-        nuisance: NuisanceOptions {
-            legacy_repeated_cross_section: true,
-            ..NuisanceOptions::default()
-        },
-        level: Level::default(),
-        bootstrap: Some(Bootstrap::new(999, Seed(17_431))),
-    }
+fn two_period_options(estimator: E) -> TwoPeriod {
+    TwoPeriod::new()
+        .estimator(estimator)
+        .nuisance(legacy_nuisance())
+        .level(Level::default())
+        .bootstrap(Bootstrap::new(999, Seed(17_431)))
 }
 
 /// The compositional-change settings with bootstrap intervals, for the same
 /// reason as [`two_period_options`].
-fn did_cc_options(assumption: Assumption) -> DidCcOptions {
-    DidCcOptions {
-        assumption,
-        nuisance: two_period_options(two_period::Estimator::DoublyRobust).nuisance,
-        bootstrap: Some(Bootstrap::new(999, Seed(17_431))),
-        ..DidCcOptions::default()
-    }
+fn did_cc_options(assumption: Assumption) -> DidCc {
+    DidCc::new()
+        .assumption(assumption)
+        .nuisance(legacy_nuisance())
+        .bootstrap(Bootstrap::new(999, Seed(17_431)))
 }
 
 /// The numbers of a two-period estimate as `DrDidEstimate` printed them.
-fn two_period_digest(fit: &Result<TwoPeriod, Error>) -> u64 {
+fn two_period_digest(fit: &Result<TwoPeriodFit, Error>) -> u64 {
     let fit = fit.as_ref().expect("a two-period estimate");
-    let e = fit.estimate;
+    let e = *fit.effect();
     let mut numbers = vec![
         e.estimate,
         nan(e.se),
         nan(e.lower()),
         nan(e.upper()),
-        int(fit.n_treated as u64),
-        int(fit.n_control as u64),
-        fit.total_weight,
+        int(fit.n_treated() as u64),
+        int(fit.n_control() as u64),
+        fit.total_weight(),
     ];
-    numbers.extend_from_slice(fit.influence.column(0));
-    numbers.push(int(fit.columns_dropped as u64));
+    numbers.extend_from_slice(fit.influence().column(0));
+    numbers.push(int(fit.columns_dropped() as u64));
     hash_numbers(&numbers)
 }
 
 /// The numbers of an estimate under compositional changes as
 /// `DidCcEstimate` printed them.
-fn did_cc_numbers(fit: &DidCc, numbers: &mut Vec<f64>) {
-    let e = fit.estimate;
+fn did_cc_numbers(fit: &DidCcFit, numbers: &mut Vec<f64>) {
+    let e = *fit.effect();
     numbers.extend([
         e.estimate,
         nan(e.se),
         nan(e.lower()),
         nan(e.upper()),
-        int(fit.n_treated_post as u64),
-        int(fit.n_treated_pre as u64),
-        int(fit.n_control_post as u64),
-        int(fit.n_control_pre as u64),
-        fit.total_weight,
+        int(fit.n_treated_post() as u64),
+        int(fit.n_treated_pre() as u64),
+        int(fit.n_control_post() as u64),
+        int(fit.n_control_pre() as u64),
+        fit.total_weight(),
     ]);
-    numbers.extend_from_slice(fit.influence.column(0));
+    numbers.extend_from_slice(fit.influence().column(0));
 }
 
 /// The 2004 cohort against the never treated, 2003 to 2004: the panel of
@@ -648,10 +642,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
     let efficient_panel = fit(
         &panel_data,
         With::Plain,
-        AttGtOptions {
-            estimator: Estimator::Efficient,
-            ..AttGtOptions::default()
-        },
+        &AttGt::efficient().cells(CellFailure::Skip),
     );
     out.push(("att_gt_efficient", efficient_digest(&efficient_panel)));
 
@@ -659,12 +650,12 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
     for (name, comparison, base) in [
         (
             "att_gt_dr_panel_universal_never",
-            ComparisonGroup::NeverTreated,
+            Comparison::NeverTreated,
             BasePeriod::Universal,
         ),
         (
             "att_gt_dr_panel_varying_notyet",
-            ComparisonGroup::NotYetTreated,
+            Comparison::NotYetTreated,
             BasePeriod::Varying,
         ),
     ] {
@@ -673,16 +664,17 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
             attgt_digest(&fit(
                 &panel_data,
                 With::Covariates,
-                att_gt_options(comparison, base),
+                &att_gt_options(comparison, base),
             )),
         ));
     }
     let fitted = fit(
         &panel_data,
         With::Covariates,
-        att_gt_options(ComparisonGroup::NeverTreated, BasePeriod::Universal),
+        &att_gt_options(Comparison::NeverTreated, BasePeriod::Universal),
     );
-    let aggregate = |fit: &AttGt, options: AggteOptions| fit.aggregate(&options).expect("aggte");
+    let aggregate =
+        |fit: &AttGtFit, options: Aggregation| fit.aggregate(&options).expect("aggte");
     for (name, aggregation, balance_e) in [
         ("aggte_simple", AggteType::Simple, None),
         ("aggte_dynamic", AggteType::Dynamic, None),
@@ -694,10 +686,9 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
             name,
             aggte_digest(&aggregate(
                 &fitted,
-                AggteOptions {
-                    aggregation,
-                    balance_e,
-                    ..AggteOptions::default()
+                match balance_e {
+                    Some(e) => Aggregation::new(aggregation).balance_e(e),
+                    None => Aggregation::new(aggregation),
                 },
             )),
         ));
@@ -710,7 +701,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
                 "calendar_equal",
                 "overall_equal",
             ],
-            AggteWeights::Equal,
+            CellWeights::Equal,
         ),
         (
             [
@@ -719,7 +710,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
                 "calendar_count",
                 "overall_count",
             ],
-            AggteWeights::TreatedCount,
+            CellWeights::TreatedCount,
         ),
         (
             [
@@ -728,21 +719,17 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
                 "calendar_weight",
                 "overall_weight",
             ],
-            AggteWeights::TotalWeight,
+            CellWeights::TotalWeight,
         ),
     ] {
         // The treated-count cohort, calendar and overall summaries were those
         // of `did::aggte`, whose cohort shares are estimated.
-        let keyed_weights = if weights == AggteWeights::TreatedCount {
-            AggteWeights::Estimated
+        let keyed_weights = if weights == CellWeights::TreatedCount {
+            CellWeights::Estimated
         } else {
             weights
         };
-        let with = |aggregation, weights| AggteOptions {
-            aggregation,
-            weights,
-            ..AggteOptions::default()
-        };
+        let with = |kind, weights| Aggregation::new(kind).cell_weights(weights);
         out.push((
             names[0],
             event_time_digest(&aggregate(&fitted, with(AggteType::Dynamic, weights)), true),
@@ -767,12 +754,9 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
     let clustered = fit(
         &panel_data,
         With::Clusters,
-        clustered_options(ComparisonGroup::NeverTreated, BasePeriod::Universal),
+        &clustered_options(Comparison::NeverTreated, BasePeriod::Universal),
     );
-    let dynamic = AggteOptions {
-        aggregation: AggteType::Dynamic,
-        ..AggteOptions::default()
-    };
+    let dynamic = Aggregation::dynamic();
     out.push((
         "aggte_dynamic_clustered",
         aggte_digest(&aggregate(&clustered, dynamic)),
@@ -781,10 +765,9 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
         "aggte_dynamic_bootstrap",
         aggte_digest(&aggregate(
             &clustered,
-            AggteOptions {
-                inference: att_gt::Inference::UniformBand(Bootstrap::new(999, Seed(20_261_124))),
-                ..dynamic
-            },
+            dynamic
+                .bootstrap(Bootstrap::new(999, Seed(20_261_124)))
+                .cband(AggteBand::Uniform),
         )),
     ));
     for (name, aggregation) in [
@@ -795,17 +778,17 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
             name,
             aggte_digest(&aggregate(
                 &fitted,
-                AggteOptions {
-                    aggregation,
-                    max_e: Some(1),
-                    ..AggteOptions::default()
-                },
+                Aggregation::new(aggregation).max_e(1),
             )),
         ));
     }
     let pretest = fitted.pretest().expect("pre-test");
-    let mut numbers = vec![pretest.statistic, int(pretest.df as u64), pretest.p_value];
-    for &(group, time) in &pretest.cells {
+    let mut numbers = vec![
+        pretest.statistic(),
+        int(pretest.df() as u64),
+        pretest.p_value(),
+    ];
+    for &(group, time) in pretest.cells() {
         numbers.extend([int(group), int(time)]);
     }
     out.push(("pretrend_wald", hash_numbers(&numbers)));
@@ -836,9 +819,8 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
     out.push(("clustered_standard_errors", hash_numbers(&numbers)));
 
     // The repeated cross-section route and the other pair estimators.
-    let rc_options = |estimator| AttGtOptions {
-        estimator,
-        ..att_gt_options(ComparisonGroup::NotYetTreated, BasePeriod::Varying)
+    let rc_options = |estimator| {
+        att_gt_options(Comparison::NotYetTreated, BasePeriod::Varying).estimator(estimator)
     };
     for (name, estimator) in [
         ("att_gt_dr_rc", Estimator::TraditionalDoublyRobust),
@@ -848,7 +830,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
     ] {
         out.push((
             name,
-            attgt_digest(&fit(&rc_data, With::Covariates, rc_options(estimator))),
+            attgt_digest(&fit(&rc_data, With::Covariates, &rc_options(estimator))),
         ));
     }
     // The efficient doubly robust estimator reads each row as its own
@@ -856,10 +838,8 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
     let efficient = fit(
         &rc_data,
         With::Covariates,
-        AttGtOptions {
-            estimator: Estimator::Efficient,
-            ..att_gt_options(ComparisonGroup::NeverTreated, BasePeriod::Varying)
-        },
+        &att_gt_options(Comparison::NeverTreated, BasePeriod::Varying)
+            .estimator(Estimator::Efficient),
     );
     out.push(("att_gt_efficient_dr", efficient_digest(&efficient)));
     out.push((
@@ -867,11 +847,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
         event_time_digest(
             &aggregate(
                 &efficient,
-                AggteOptions {
-                    aggregation: AggteType::Dynamic,
-                    weights: AggteWeights::TreatedCount,
-                    ..AggteOptions::default()
-                },
+                Aggregation::dynamic().cell_weights(CellWeights::TreatedCount),
             ),
             false,
         ),
@@ -880,8 +856,8 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
     // Two-period estimators on one cell.
     let (panel_cell, rc_cell) = cell(&data.mpdta);
     let (panel, repeated) = (panel_cell.data(), rc_cell.data());
-    let two = |data: &TwoPeriodData<'_>, options: TwoPeriodOptions| {
-        two_period_digest(&two_period::estimate(data, &options))
+    let two = |data: &TwoPeriodData<'_>, spec: TwoPeriod| {
+        two_period_digest(&spec.fit_data(data).map_err(FitError::into_error))
     };
     out.push((
         "drdid_panel",
@@ -891,10 +867,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
         "drdid_panel_analytic",
         two(
             &panel,
-            TwoPeriodOptions {
-                estimator: E::DoublyRobust,
-                ..TwoPeriodOptions::default()
-            },
+            TwoPeriod::new().estimator(E::DoublyRobust),
         ),
     ));
     out.push((
@@ -918,15 +891,14 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
             .weights(epistat_core::CaseWeights::new(&rc_cell.weight).expect("weights"))
             .build()
             .expect("2x2");
-    let two_by_two =
-        two_period::two_by_two(&plain, Level::confidence(0.95).expect("level")).expect("2x2");
+    let simple = two_by_two(&plain, Level::confidence(0.95).expect("level")).expect("2x2");
     out.push((
         "two_by_two",
         hash_numbers(&[
-            two_by_two.estimate,
-            nan(two_by_two.se),
-            nan(two_by_two.lower()),
-            nan(two_by_two.upper()),
+            simple.estimate,
+            nan(simple.se),
+            nan(simple.lower()),
+            nan(simple.upper()),
         ]),
     ));
     let doubled: Vec<f64> = panel_cell
@@ -944,14 +916,15 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
         ))
         .build()
         .expect("panel");
-    let nuisance_options = two_period_options(E::DoublyRobust).nuisance;
+    let nuisance_options = legacy_nuisance();
+    let policy = FitPolicy::strict();
     out.push((
         "panel_nuisance",
-        digest(&nuisance::fit(&doubled, &nuisance_options)),
+        digest(&nuisance::fit(&doubled, &nuisance_options, policy)),
     ));
     out.push((
         "panel_propensity",
-        digest(&nuisance::propensity(&doubled, &nuisance_options)),
+        digest(&nuisance::propensity(&doubled, &nuisance_options, policy)),
     ));
     out.push((
         "independent_columns",
@@ -973,63 +946,59 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
         ))
         .build()
         .expect("triple");
-    let ddd = triple_did::estimate(
-        &triple_data,
-        &TripleDidOptions {
-            _extensible: epistat_core::Extensible::NEW,
-            nuisance: nuisance_options,
-            level: Level::default(),
-            bootstrap: Some(Bootstrap::new(999, Seed(17_431))),
-        },
-    )
-    .expect("triple differences");
+    let ddd = TripleDid::new()
+        .nuisance(nuisance_options)
+        .level(Level::default())
+        .bootstrap(Bootstrap::new(999, Seed(17_431)))
+        .fit_data(&triple_data)
+        .expect("triple differences");
     let mut numbers = vec![
-        ddd.estimate.estimate,
-        nan(ddd.estimate.se),
-        nan(ddd.estimate.lower()),
-        nan(ddd.estimate.upper()),
+        ddd.effect().estimate,
+        nan(ddd.effect().se),
+        nan(ddd.effect().lower()),
+        nan(ddd.effect().upper()),
     ];
-    numbers.extend_from_slice(ddd.influence.column(0));
+    numbers.extend_from_slice(ddd.influence().column(0));
     out.push(("dr_ddd", hash_numbers(&numbers)));
     let doses = ContinuousData::builder(&data.dose, &data.dose_change)
         .build()
         .expect("doses");
-    let acrt = continuous::estimate(
-        &doses,
-        &AcrtOptions {
-            basis: BasisSpec::Polynomial {
-                degree: 3,
-                constant: true,
-            },
-            ..AcrtOptions::default()
-        },
-    )
-    .expect("ACRT");
-    let mut numbers = vec![acrt.estimate.estimate];
-    numbers.extend_from_slice(&acrt.coefficients);
-    numbers.push(nan(acrt.estimate.se));
-    numbers.extend_from_slice(acrt.influence.column(0));
+    let acrt = ContDid::new()
+        .basis(BasisSpec::Polynomial {
+            degree: 3,
+            constant: true,
+        })
+        .fit_data(&doses)
+        .expect("ACRT");
+    let mut numbers = vec![acrt.effect().estimate];
+    numbers.extend_from_slice(acrt.estimates());
+    numbers.push(nan(acrt.effect().se));
+    numbers.extend_from_slice(acrt.influence().column(0));
     out.push(("acrt_sieve", hash_numbers(&numbers)));
     let cc = data.cc.data();
     for (name, assumption) in [
         ("did_cc_robust", Assumption::Robust),
         ("did_cc_stationary", Assumption::Stationary),
     ] {
-        let fit = did_cc::estimate(&cc, &did_cc_options(assumption)).expect("did_cc");
+        let fit = did_cc_options(assumption).fit_data(&cc).expect("did_cc");
         let mut numbers = Vec::new();
         did_cc_numbers(&fit, &mut numbers);
         out.push((name, hash_numbers(&numbers)));
     }
-    let test = did_cc::test(&cc, &did_cc_options(Assumption::Robust)).expect("did_cc test");
+    let test = did_cc_options(Assumption::Robust)
+        .test_data(&cc)
+        .expect("did_cc test");
     let mut numbers = Vec::new();
-    did_cc_numbers(&test.robust, &mut numbers);
-    did_cc_numbers(&test.stationary, &mut numbers);
+    did_cc_numbers(test.robust(), &mut numbers);
+    did_cc_numbers(test.stationary(), &mut numbers);
+    let statistic = test.test().statistic().expect("statistic");
+    let p_value = test.test().p_value().expect("p-value");
     numbers.extend([
-        test.difference,
-        test.se,
-        test.statistic,
-        test.p_value,
-        f64::from(u8::from(test.p_value < 0.05)),
+        test.difference(),
+        test.se(),
+        statistic,
+        p_value,
+        f64::from(u8::from(p_value < 0.05)),
     ]);
     out.push(("did_cc_test", hash_numbers(&numbers)));
 
@@ -1040,10 +1009,8 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
         attgt_digest(&fit(
             &panel_data,
             With::Covariates,
-            AttGtOptions {
-                estimator: Estimator::InverseProbabilityWeighting,
-                ..att_gt_options(ComparisonGroup::NeverTreated, BasePeriod::Universal)
-            },
+            &att_gt_options(Comparison::NeverTreated, BasePeriod::Universal)
+                .estimator(Estimator::InverseProbabilityWeighting),
         )),
     ));
     out.push((
@@ -1051,10 +1018,8 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
         attgt_digest(&fit(
             &panel_data,
             With::Covariates,
-            AttGtOptions {
-                estimator: Estimator::OutcomeRegression,
-                ..att_gt_options(ComparisonGroup::NotYetTreated, BasePeriod::Varying)
-            },
+            &att_gt_options(Comparison::NotYetTreated, BasePeriod::Varying)
+                .estimator(Estimator::OutcomeRegression),
         )),
     ));
     out.push(("att_gt_dr_panel_sample", digest(fitted.sample())));
@@ -1080,10 +1045,8 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
             attgt_digest(&fit(
                 &unbalanced_data,
                 With::Covariates,
-                AttGtOptions {
-                    unbalanced,
-                    ..att_gt_options(ComparisonGroup::NeverTreated, BasePeriod::Universal)
-                },
+                &att_gt_options(Comparison::NeverTreated, BasePeriod::Universal)
+                    .unbalanced(unbalanced),
             )),
         ));
     }
@@ -1112,10 +1075,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
         "drdid_rc1",
         two(
             &repeated,
-            TwoPeriodOptions {
-                nuisance: NuisanceOptions::default(),
-                ..two_period_options(E::TraditionalDoublyRobust)
-            },
+            two_period_options(E::TraditionalDoublyRobust).nuisance(NuisanceOptions::new()),
         ),
     ));
     out.push((
@@ -1123,10 +1083,7 @@ fn cases(data: &Data) -> Vec<(&'static str, u64)> {
         attgt_digest(&fit(
             &rc_data,
             With::Covariates,
-            AttGtOptions {
-                nuisance: NuisanceOptions::default(),
-                ..rc_options(Estimator::TraditionalDoublyRobust)
-            },
+            &rc_options(Estimator::TraditionalDoublyRobust).nuisance(NuisanceOptions::new()),
         )),
     ));
     let mut numbers = Vec::new();
