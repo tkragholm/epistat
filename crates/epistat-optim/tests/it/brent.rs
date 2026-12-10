@@ -9,6 +9,7 @@
 //! count on the smooth cases.
 
 use epistat_core::{Classify, Concept, FitError, FitPolicy};
+use epistat_kernels::math;
 use epistat_optim::Error;
 use epistat_optim::brent::{Brent, Minimum};
 
@@ -43,7 +44,7 @@ fn tol1(x: f64, tolerance: f64) -> f64 {
 
 fn golden_section_count(width: f64, x: f64, tolerance: f64) -> usize {
     let golden = 0.5 * (5.0_f64.sqrt() - 1.0);
-    let steps = ((width / (4.0 * tol1(x, tolerance))).ln() / (1.0 / golden).ln()).ceil();
+    let steps = (math::ln(width / (4.0 * tol1(x, tolerance))) / math::ln(1.0 / golden)).ceil();
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -108,7 +109,7 @@ fn flat_and_kinked_minima() {
 #[test]
 fn a_minimum_at_an_end_is_found_within_two_tol1() {
     let tolerance = 1e-7;
-    let m = run(f64::exp, -2.0, 1.0, tolerance);
+    let m = run(math::exp, -2.0, 1.0, tolerance);
     assert!(m.x - -2.0 <= 2.0 * tol1(-2.0, tolerance) * (1.0 + 1e-12));
     let m = run(|x| -x, -2.0, 1.0, tolerance);
     assert!(1.0 - m.x <= 2.0 * tol1(1.0, tolerance) * (1.0 + 1e-12));

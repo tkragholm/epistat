@@ -3,6 +3,7 @@
 
 use epistat_core::Classify;
 use epistat_core::{Concept, FitPolicy};
+use epistat_kernels::math;
 use epistat_optim::Error;
 use epistat_optim::root::{Bisection, Root};
 
@@ -52,7 +53,7 @@ fn bisection_is_survivals_to_the_bit() {
         let g = |l: f64| {
             let mut total = 0.0;
             for (w, t) in w.iter().zip(theta) {
-                total += w * t / -(t * l).exp_m1();
+                total += w * t / -math::exp_m1(t * l);
             }
             total
         };

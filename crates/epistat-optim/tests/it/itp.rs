@@ -10,6 +10,7 @@
 //! 2.1), and the evaluation at the returned midpoint.
 
 use epistat_core::{Classify, Concept, FitPolicy};
+use epistat_kernels::math;
 use epistat_optim::Error;
 use epistat_optim::root::{Itp, Root};
 
@@ -93,7 +94,7 @@ fn closed_form_roots() {
         ),
         (
             "exp(x) - 2",
-            |x| x.exp() - 2.0,
+            |x| math::exp(x) - 2.0,
             -1.0,
             3.0,
             std::f64::consts::LN_2,
@@ -162,7 +163,12 @@ fn test_families_meet_the_bound() {
             check(f, n * n + 1e-9, (n + 1.0).powi(2) - 1e-9, tolerance);
         }
         for (a, b) in [(-40.0, -1.0), (-100.0, -2.0), (-200.0, -3.0)] {
-            check(move |x: f64| a * x * (b * x).exp(), -9.0, 31.0, tolerance);
+            check(
+                move |x: f64| a * x * math::exp(b * x),
+                -9.0,
+                31.0,
+                tolerance,
+            );
         }
         for a in [0.2, 1.0] {
             for n in [4, 6, 8, 10, 12] {
@@ -172,7 +178,7 @@ fn test_families_meet_the_bound() {
         for n in [1, 2, 3, 5, 10, 20, 40, 100] {
             let n = f64::from(n);
             check(
-                move |x: f64| 2.0 * x * (-n).exp() - 2.0 * (-n * x).exp() + 1.0,
+                move |x: f64| 2.0 * x * math::exp(-n) - 2.0 * math::exp(-n * x) + 1.0,
                 0.0,
                 1.0,
                 tolerance,
@@ -185,7 +191,7 @@ fn test_families_meet_the_bound() {
             );
             check(move |x: f64| x * x - (1.0 - x).powf(n), 0.0, 1.0, tolerance);
             check(
-                move |x: f64| (-n * x).exp() * (x - 1.0) + x.powf(n),
+                move |x: f64| math::exp(-n * x) * (x - 1.0) + x.powf(n),
                 0.0,
                 1.0,
                 tolerance,
@@ -211,7 +217,7 @@ fn test_families_meet_the_bound() {
                 if x == 0.0 {
                     0.0
                 } else {
-                    x * (-x.powi(-2)).exp()
+                    x * math::exp(-x.powi(-2))
                 }
             },
             -1.0,
@@ -247,7 +253,7 @@ fn multiple_roots_and_flat_functions() {
         if x == 0.0 {
             0.0
         } else {
-            x.signum() * (-x.powi(-2)).exp()
+            x.signum() * math::exp(-x.powi(-2))
         }
     };
     let found = solve(flat, -1.0, 2.0, tolerance);
@@ -374,7 +380,7 @@ fn smooth_simple_roots_take_far_fewer_steps_than_bisection() {
     for f in [
         (|x: f64| x * x - 2.0) as fn(f64) -> f64,
         |x: f64| x.cos() - x,
-        |x: f64| x.exp() - 2.0,
+        |x: f64| math::exp(x) - 2.0,
     ] {
         let found = solve(f, 0.0, 2.0, tolerance);
         assert!(found.iterations <= 12, "{} steps", found.iterations);

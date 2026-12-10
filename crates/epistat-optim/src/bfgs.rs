@@ -718,6 +718,7 @@ fn norm(a: &[f64]) -> f64 {
 mod tests {
     use super::*;
     use epistat_core::{Classify, Concept, Concern, InputError};
+    use epistat_kernels::math;
 
     /// The error of a search that failed, or of one refused.
     fn error(result: Result<Minimum, FitError<Minimum, Error>>) -> Error {
@@ -818,7 +819,7 @@ mod tests {
                 (f64::NAN, vec![f64::NAN])
             } else {
                 (
-                    -(p[0] + 1.0).ln() + 0.01 * p[0] * p[0],
+                    -math::ln(p[0] + 1.0) + 0.01 * p[0] * p[0],
                     vec![-1.0 / (p[0] + 1.0) + 0.02 * p[0]],
                 )
             }

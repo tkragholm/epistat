@@ -19,6 +19,7 @@
 )]
 
 use crate::brent::minimize;
+use epistat_kernels::math;
 use epistat_optim::Error;
 use epistat_optim::brent::Brent;
 
@@ -177,7 +178,7 @@ fn function(name: &str, x: f64) -> f64 {
         "sine" => x.sin(),
         "kink" => (x - 0.7).abs(),
         "quartic" => x.powf(4.0) - 3.0 * x.powf(3.0) + 2.0,
-        "flat edge" => x.exp(),
+        "flat edge" => math::exp(x),
         other => panic!("unknown case {other}"),
     }
 }
