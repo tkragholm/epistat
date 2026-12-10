@@ -17,8 +17,10 @@
 //! number is `kappa^2`, so its influence values differ by a relative
 //! `8 kappa^2 eps` of the largest of them.
 
-use epistat_did::Error;
-use epistat_did::continuous::{self, Acrt, AcrtOptions, BasisSpec, ContinuousData};
+use epistat_core::FitError;
+use epistat_did::continuous::{BasisSpec, ContDidFit};
+use epistat_did::engine::ContinuousData;
+use epistat_did::{ContDid, Error};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -85,28 +87,30 @@ fn load() -> Reference {
     r
 }
 
-fn fit(dose: &[f64], change: &[f64], weight: &[f64], basis: &BasisSpec) -> Result<Acrt, Error> {
+fn fit(
+    dose: &[f64],
+    change: &[f64],
+    weight: &[f64],
+    basis: &BasisSpec,
+) -> Result<ContDidFit, Error> {
     let data = ContinuousData::builder(dose, change)
         .weights(epistat_core::CaseWeights::new(weight)?)
         .build()?;
-    continuous::estimate(
-        &data,
-        &AcrtOptions {
-            basis: basis.clone(),
-            ..AcrtOptions::default()
-        },
-    )
+    ContDid::new()
+        .basis(basis.clone())
+        .fit_data(&data)
+        .map_err(FitError::into_error)
 }
 
-fn estimate(case: &Case, basis: &BasisSpec) -> Result<Acrt, Error> {
+fn estimate(case: &Case, basis: &BasisSpec) -> Result<ContDidFit, Error> {
     fit(&case.dose, &case.delta_y, &case.weight, basis)
 }
 
 fn check(case: &Case, basis: &BasisSpec, label: &str) {
     let result = estimate(case, basis).expect("sieve");
-    let acrt = result.estimate.estimate;
-    let se = result.estimate.se.expect("se");
-    let influence = result.influence.column(0);
+    let acrt = result.effect().estimate;
+    let se = result.effect().se.expect("se");
+    let influence = result.influence().column(0);
     let n = case.dose.len() as f64;
     let largest = case.influence.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
     let rho = 8.0 * case.kappa * EPS * case.acrt.abs().max(1.0);
@@ -178,11 +182,11 @@ fn the_estimate_is_contdid_s() {
     for (label, got) in [
         (
             "polynomial",
-            estimate(case, &CUBIC).unwrap().estimate.estimate,
+            estimate(case, &CUBIC).unwrap().effect().estimate,
         ),
         (
             "B-spline",
-            estimate(case, &spline).unwrap().estimate.estimate,
+            estimate(case, &spline).unwrap().effect().estimate,
         ),
     ] {
         assert!(
@@ -210,7 +214,7 @@ fn negative_doses_have_no_influence_and_invalid_input_is_an_error() {
     let result = estimate(case, &QUADRATIC).unwrap();
     for (i, &dose) in case.dose.iter().enumerate() {
         if dose < 0.0 {
-            assert_eq!(result.influence.column(0)[i].to_bits(), 0.0_f64.to_bits());
+            assert_eq!(result.influence().column(0)[i].to_bits(), 0.0_f64.to_bits());
         }
     }
     let mut weight = case.weight.clone();

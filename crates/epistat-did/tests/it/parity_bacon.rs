@@ -2,7 +2,9 @@
 //! 0.1.1 and the static TWFE coefficient of `fixest::feols` 0.14.2
 //! (`tests/data/generate_bacon_reference.R`).
 
-use epistat_did::{BaconKind, Error, StaggeredPanel, bacon};
+use epistat_core::FitError;
+use epistat_did::engine::StaggeredPanel;
+use epistat_did::{Bacon, BaconKind, Error};
 use epistat_linalg::Mat;
 use epistat_testkit::{assert_same_on_threads, load_json};
 use serde::Deserialize;
@@ -104,15 +106,20 @@ fn the_decomposition_matches_bacondecomp() {
                 panel = panel.covariates(x.as_ref());
             }
             let panel = panel.build().unwrap();
-            let out = bacon::decompose(&panel).unwrap();
-            assert_eq!(out.comparisons.len(), table.treated.len(), "{}", case.name);
+            let out = Bacon::new().fit_data(&panel).unwrap();
+            assert_eq!(
+                out.comparisons().len(),
+                table.treated.len(),
+                "{}",
+                case.name
+            );
             // Plain: one fit per estimate; with covariates, four chained fits
             // (the treatment on the covariates, D~ on the group means, B_D
             // and B_b). Weights without covariates are closed forms of
             // counts.
             let tol = rounding(case, if with_controls { 4.0 } else { 1.0 });
             let tol_weight = if with_controls { tol } else { 64.0 * EPS };
-            for (k, c) in out.comparisons.iter().enumerate() {
+            for (k, c) in out.comparisons().iter().enumerate() {
                 let tag = format!(
                     "{} {with_controls} {} {:?}",
                     case.name, c.treated, c.untreated
@@ -140,11 +147,11 @@ fn the_decomposition_matches_bacondecomp() {
             // Omega beta_w + (1 - Omega) times it; both hold in the
             // references to rounding.
             let between: f64 = out
-                .comparisons
+                .comparisons()
                 .iter()
                 .map(|c| c.weight * c.estimate.unwrap())
                 .sum();
-            match out.within {
+            match out.within() {
                 None => {
                     assert!(!with_controls);
                     assert!(
@@ -175,6 +182,14 @@ fn the_decomposition_matches_bacondecomp() {
     }
 }
 
+/// The error of a decomposition that fails.
+fn fail(panel: &StaggeredPanel<'_>) -> Error {
+    Bacon::new()
+        .fit_data(panel)
+        .map_err(FitError::into_error)
+        .unwrap_err()
+}
+
 #[test]
 fn an_unbalanced_panel_a_varying_cohort_or_weights_are_errors() {
     let reference = reference();
@@ -189,7 +204,7 @@ fn an_unbalanced_panel_a_varying_cohort_or_weights_are_errors() {
     )
     .build()
     .unwrap();
-    assert_eq!(bacon::decompose(&short).unwrap_err(), Error::Unbalanced);
+    assert_eq!(fail(&short), Error::Unbalanced);
     let mut varying = g.clone();
     let row = varying.iter().position(Option::is_some).unwrap();
     varying[row] = varying[row].map(|g| g + 1);
@@ -204,7 +219,7 @@ fn an_unbalanced_panel_a_varying_cohort_or_weights_are_errors() {
         .build()
         .unwrap();
     assert_eq!(
-        bacon::decompose(&weighted).unwrap_err(),
+        fail(&weighted),
         Error::Unsupported {
             what: "prior weights in the Goodman-Bacon decomposition"
         }
@@ -222,8 +237,8 @@ fn the_decomposition_does_not_depend_on_the_number_of_threads() {
             .covariates(x.as_ref())
             .build()
             .unwrap();
-        let out = bacon::decompose(&panel).unwrap();
-        out.comparisons
+        let out = Bacon::new().fit_data(&panel).unwrap();
+        out.comparisons()
             .iter()
             .flat_map(|c| [c.estimate.unwrap(), c.weight])
             .collect()

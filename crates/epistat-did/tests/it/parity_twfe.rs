@@ -1,9 +1,11 @@
 //! Two-way fixed-effects DiD, static and event study, checked against
 //! `fixest::feols` 0.14.2 (`tests/data/generate_twfe_reference.R`).
 
-use epistat_core::InputError;
-use epistat_did::{StaggeredPanel, TwfeOptions, TwfeSpec, twfe};
-use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov};
+use epistat_core::{FitError, InputError};
+use epistat_did::engine::StaggeredPanel;
+use epistat_did::{Twfe, TwfeForm};
+use epistat_glm::engine::FeolsData;
+use epistat_glm::{Absorb, Feols, FeolsVcov, FixedEffects, Singletons, Ssc};
 use epistat_inference::{ClusterRule, Clusters};
 use epistat_linalg::Mat;
 use epistat_testkit::{assert_same_on_threads, load_json};
@@ -73,21 +75,16 @@ fn covariate(case: &Case) -> Option<Mat<f64>> {
         .map(|x| Mat::from_fn(x.len(), 1, |i, _| x[i]))
 }
 
-fn config(case: &Case) -> TwfeOptions {
+fn config(case: &Case) -> Twfe {
     let spec = if case.spec.kind == "static" {
-        TwfeSpec::Static
+        TwfeForm::Static
     } else {
-        TwfeSpec::EventStudy {
+        TwfeForm::EventStudy {
             reference: case.spec.reference.unwrap(),
             bins: case.spec.lo.zip(case.spec.hi),
         }
     };
-    TwfeOptions {
-        spec,
-        absorb: TIGHT,
-        ssc: Ssc::new(),
-        ..TwfeOptions::default()
-    }
+    Twfe::new().form(spec).absorb(TIGHT).ssc(Ssc::new())
 }
 
 fn panel<'a>(case: &'a Case, x: Option<&'a Mat<f64>>) -> StaggeredPanel<'a> {
@@ -100,7 +97,7 @@ fn panel<'a>(case: &'a Case, x: Option<&'a Mat<f64>>) -> StaggeredPanel<'a> {
         panel = panel.covariates(x.as_ref());
     }
     if let Some(c) = &case.clusters {
-        panel = panel.clusters(c);
+        panel = panel.cluster(c);
     }
     panel.build().expect("a valid panel")
 }
@@ -124,13 +121,13 @@ fn name(case: &Case, period: Option<i64>) -> String {
 fn twfe_matches_fixest() {
     for case in &reference().cases {
         let x = covariate(case);
-        let result = twfe::fit(&panel(case, x.as_ref()), &config(case)).unwrap();
-        assert_eq!(result.n_rows, case.nobs, "{}", case.name);
-        assert_eq!(result.df_k, case.df_k, "{}", case.name);
+        let result = config(case).fit_data(&panel(case, x.as_ref())).unwrap();
+        assert_eq!(result.n_rows(), case.nobs, "{}", case.name);
+        assert_eq!(result.df_k(), case.df_k, "{}", case.name);
         // The terms and covariates in the order of the result, with fixest's
         // position of each kept one.
         let mut labels: Vec<String> = result
-            .terms
+            .terms()
             .iter()
             .map(|t| name(case, t.relative_period))
             .collect();
@@ -139,12 +136,12 @@ fn twfe_matches_fixest() {
         }
         let p = labels.len();
         let estimates: Vec<Option<f64>> = result
-            .terms
+            .terms()
             .iter()
             .map(|t| t.estimate.map(|e| e.estimate))
             .chain(
                 result
-                    .covariate_coefficients
+                    .covariate_coefficients()
                     .iter()
                     .map(|c| c.map(|e| e.estimate)),
             )
@@ -194,7 +191,7 @@ fn twfe_matches_fixest() {
         let pk = case.names.len();
         for (a, &i) in kept.iter().enumerate() {
             for (b, &j) in kept.iter().enumerate() {
-                let got = result.covariance.get(i, j).unwrap();
+                let got = result.covariance().get(i, j).unwrap();
                 let want = case.vcov[position[i].unwrap() * pk + position[j].unwrap()];
                 assert!(
                     (got - want).abs() <= bound[a * kept.len() + b],
@@ -205,7 +202,7 @@ fn twfe_matches_fixest() {
                 );
             }
             let se = result
-                .terms
+                .terms()
                 .get(i)
                 .and_then(|t| t.estimate.and_then(|e| e.se));
             if let Some(se) = se {
@@ -222,7 +219,7 @@ fn twfe_matches_fixest() {
         // fixest's covariance without its small-sample factors. With unit
         // clusters directly; with coarser clusters through the clusters of
         // the units.
-        let influence = result.influence.as_ref().unwrap();
+        let influence = result.influence().unwrap();
         let unit_cluster: Vec<u32> = influence
             .units()
             .expect("keyed by units")
@@ -291,7 +288,7 @@ fn twfe_matches_fixest() {
 /// largest entry.
 fn covariance_bound(case: &Case, x: Option<&Mat<f64>>) -> (Vec<f64>, f64, f64) {
     // The same regression through epistat-glm, for its design and scores.
-    let result = twfe::fit(&panel(case, x), &config(case)).unwrap();
+    let result = config(case).fit_data(&panel(case, x)).unwrap();
     let t_min = *case.time.iter().min().unwrap();
     let time: Vec<u32> = case
         .time
@@ -304,7 +301,7 @@ fn covariance_bound(case: &Case, x: Option<&Mat<f64>>) -> (Vec<f64>, f64, f64) {
         Singletons::Remove,
     )
     .unwrap();
-    let terms: Vec<Option<i64>> = result.terms.iter().map(|t| t.relative_period).collect();
+    let terms: Vec<Option<i64>> = result.terms().iter().map(|t| t.relative_period).collect();
     let p = terms.len() + usize::from(x.is_some());
     let n = case.unit.len();
     let design = Mat::from_fn(n, p, |i, j| {
@@ -326,19 +323,17 @@ fn covariance_bound(case: &Case, x: Option<&Mat<f64>>) -> (Vec<f64>, f64, f64) {
             }
         }
     });
-    let fit = Feols {
-        absorb: TIGHT,
-        ..Feols::default()
-    }
-    .fit(design.as_ref(), &case.outcome, &fe)
-    .unwrap();
+    let data = FeolsData::builder(design.as_ref(), &case.outcome, &fe)
+        .build()
+        .unwrap();
+    let fit = Feols::new().absorb(TIGHT).fit_data(&data).unwrap();
     // The wrapper is the plain fit.
-    for (j, c) in fit.coefficients.iter().enumerate() {
+    for (j, c) in fit.estimates().iter().enumerate() {
         let mine = result
-            .terms
+            .terms()
             .get(j)
             .map_or_else(
-                || result.covariate_coefficients[j - terms.len()],
+                || result.covariate_coefficients()[j - terms.len()],
                 |t| t.estimate,
             )
             .map(|e| e.estimate);
@@ -392,7 +387,7 @@ fn covariance_bound(case: &Case, x: Option<&Mat<f64>>) -> (Vec<f64>, f64, f64) {
             + kept
                 .iter()
                 .zip(&rms_x)
-                .map(|(&j, r)| fit.coefficients[j].unwrap().abs() * r)
+                .map(|(&j, r)| fit.estimates()[j].unwrap().abs() * r)
                 .sum::<f64>());
     let d = fit.design();
     let clusters: Vec<u32> = rows
@@ -406,9 +401,9 @@ fn covariance_bound(case: &Case, x: Option<&Mat<f64>>) -> (Vec<f64>, f64, f64) {
     for r in 0..m {
         let c = of.of()[r] as usize;
         for a in 0..k {
-            s[c * k + a] += w[r] * fit.residuals[r] * d[(r, a)];
+            s[c * k + a] += w[r] * fit.residuals()[r] * d[(r, a)];
             u[c * k + a] +=
-                w[r] * (fit.residuals[r].abs() * e * rms_x[a] + d[(r, a)].abs() * delta_e);
+                w[r] * (fit.residuals()[r].abs() * e * rms_x[a] + d[(r, a)].abs() * delta_e);
         }
     }
     let mut dm = vec![0.0; k * k];
@@ -421,7 +416,9 @@ fn covariance_bound(case: &Case, x: Option<&Mat<f64>>) -> (Vec<f64>, f64, f64) {
         }
     }
     let ways = [clusters_input(case)];
-    let cov = fit.vcov(&fe, Vcov::Cluster(&ways), Ssc::new()).unwrap();
+    let cov = fit
+        .vcov(&fe, FeolsVcov::Cluster(&ways), Ssc::new())
+        .unwrap();
     let largest = cov
         .matrix
         .as_slice()
@@ -465,14 +462,13 @@ fn clusters_input(case: &Case) -> &[u32] {
 fn bins_must_contain_the_reference() {
     let reference = reference();
     let case = &reference.cases[0];
-    let mut config = config(case);
-    config.spec = TwfeSpec::EventStudy {
+    let config = config(case).form(TwfeForm::EventStudy {
         reference: -1,
         bins: Some((0, 3)),
-    };
+    });
     assert!(matches!(
-        twfe::fit(&panel(case, None), &config),
-        Err(epistat_did::Error::Bins)
+        config.fit_data(&panel(case, None)),
+        Err(FitError::Failed(epistat_did::Error::Bins))
     ));
 }
 
@@ -498,19 +494,18 @@ fn twfe_bits() -> Vec<f64> {
     let mut out = Vec::new();
     for case in &reference.cases {
         let x = covariate(case);
-        let mut c = config(case);
-        c.absorb = Absorb::new();
-        let result = twfe::fit(&panel(case, x.as_ref()), &c).unwrap();
+        let c = config(case).absorb(Absorb::new());
+        let result = c.fit_data(&panel(case, x.as_ref())).unwrap();
         out.extend(
             result
-                .terms
+                .terms()
                 .iter()
                 .filter_map(|t| t.estimate.map(|e| e.estimate)),
         );
-        out.extend(result.covariance.as_slice().iter().flatten());
+        out.extend(result.covariance().as_slice().iter().flatten());
         out.extend(
             result
-                .influence
+                .influence()
                 .iter()
                 .flat_map(|f| (0..f.n_columns()).flat_map(move |j| f.column(j)))
                 .take(40),
@@ -539,8 +534,8 @@ fn twfe_has_its_recorded_bits() {
 fn the_event_study_holds_the_estimated_terms() {
     for case in &reference().cases {
         let x = covariate(case);
-        let fit = twfe::fit(&panel(case, x.as_ref()), &config(case)).unwrap();
-        let Some(reference) = fit.reference else {
+        let fit = config(case).fit_data(&panel(case, x.as_ref())).unwrap();
+        let Some(reference) = fit.reference() else {
             assert!(matches!(
                 fit.event_study(),
                 Err(epistat_did::Error::Unsupported { .. })
@@ -548,20 +543,20 @@ fn the_event_study_holds_the_estimated_terms() {
             continue;
         };
         let study = fit.event_study().unwrap();
-        let kept: Vec<usize> = (0..fit.terms.len())
-            .filter(|&j| fit.terms[j].estimate.is_some())
+        let kept: Vec<usize> = (0..fit.terms().len())
+            .filter(|&j| fit.terms()[j].estimate.is_some())
             .collect();
         assert_eq!(study.reference(), reference, "{}", case.name);
         assert_eq!(study.coefficients().len(), kept.len(), "{}", case.name);
         for (a, &i) in kept.iter().enumerate() {
-            let term = &fit.terms[i];
+            let term = &fit.terms()[i];
             assert_eq!(Some(study.relative_periods()[a]), term.relative_period);
             assert_eq!(
                 study.coefficients()[a].to_bits(),
                 term.estimate.unwrap().estimate.to_bits()
             );
             for (b, &j) in kept.iter().enumerate() {
-                assert_eq!(study.covariance().get(a, b), fit.covariance.get(i, j));
+                assert_eq!(study.covariance().get(a, b), fit.covariance().get(i, j));
             }
         }
     }

@@ -15,7 +15,8 @@
 //! small-sample factors, with `|dM|` bounded from the score sums and the
 //! errors of the scores, and rounding of 100 eps of the largest entry.
 
-use epistat_glm::{Absorb, Feols, FixedEffects, Singletons, Ssc, Vcov};
+use epistat_glm::engine::FeolsData;
+use epistat_glm::{Absorb, Feols, FeolsVcov, FixedEffects, Singletons, Ssc};
 use epistat_inference::Clusters;
 use epistat_linalg::Mat;
 
@@ -63,12 +64,10 @@ pub fn feols_bound(
     factor: f64,
 ) -> FitBound {
     let fe = FixedEffects::new(factors, weights, Singletons::Remove).unwrap();
-    let fit = Feols {
-        absorb,
-        ..Feols::default()
-    }
-    .fit(design.as_ref(), outcome, &fe)
-    .unwrap();
+    let data = FeolsData::builder(design.as_ref(), outcome, &fe)
+        .build()
+        .unwrap();
+    let fit = Feols::new().absorb(absorb).fit_data(&data).unwrap();
     let rows = fe.rows();
     let m = rows.len();
     let w: Vec<f64> = (0..m).map(|k| fe.weights().map_or(1.0, |w| w[k])).collect();
@@ -114,14 +113,14 @@ pub fn feols_bound(
             + kept
                 .iter()
                 .zip(&rms_x)
-                .map(|(&j, r)| fit.coefficients[j].unwrap().abs() * r)
+                .map(|(&j, r)| fit.estimates()[j].unwrap().abs() * r)
                 .sum::<f64>());
     let d = fit.design();
     let bread = fit.bread();
     let clusters = match covariance_kind {
         Meat::Cluster(c) => c,
         Meat::Iid => {
-            let cov = fit.vcov(&fe, Vcov::Iid, Ssc::new()).unwrap();
+            let cov = fit.vcov(&fe, FeolsVcov::Iid, Ssc::new()).unwrap();
             let largest = cov
                 .matrix
                 .as_slice()
@@ -129,7 +128,7 @@ pub fn feols_bound(
                 .flatten()
                 .fold(0.0_f64, |a, &b| a.max(b.abs()));
             let drss: f64 = (0..m)
-                .map(|r| 2.0 * w[r] * fit.residuals[r].abs() * delta_e)
+                .map(|r| 2.0 * w[r] * fit.residuals()[r].abs() * delta_e)
                 .sum();
             let covariance = (0..k * k)
                 .map(|ab| {
@@ -147,9 +146,9 @@ pub fn feols_bound(
     for r in 0..m {
         let c = of.of()[r] as usize;
         for a in 0..k {
-            s[c * k + a] += w[r] * fit.residuals[r] * d[(r, a)];
+            s[c * k + a] += w[r] * fit.residuals()[r] * d[(r, a)];
             u[c * k + a] +=
-                w[r] * (fit.residuals[r].abs() * e * rms_x[a] + d[(r, a)].abs() * delta_e);
+                w[r] * (fit.residuals()[r].abs() * e * rms_x[a] + d[(r, a)].abs() * delta_e);
         }
     }
     let mut dm = vec![0.0; k * k];
@@ -162,7 +161,9 @@ pub fn feols_bound(
         }
     }
     let ways = [clusters];
-    let cov = fit.vcov(&fe, Vcov::Cluster(&ways), Ssc::new()).unwrap();
+    let cov = fit
+        .vcov(&fe, FeolsVcov::Cluster(&ways), Ssc::new())
+        .unwrap();
     let largest = cov
         .matrix
         .as_slice()
@@ -210,12 +211,12 @@ fn finish(
     let kappa = values.iter().copied().fold(f64::MIN, f64::max)
         / values.iter().copied().fold(f64::MAX, f64::min);
     let largest_beta = fit
-        .coefficients
+        .estimates()
         .iter()
         .flatten()
         .fold(0.0_f64, |a, &b| a.max(b.abs()));
     FitBound {
-        coefficients: fit.coefficients.clone(),
+        coefficients: fit.estimates().to_vec(),
         kept,
         beta: (100.0 * EPS + e * e) * kappa * largest_beta,
         covariance,
