@@ -422,6 +422,10 @@ epistat_core::spec! {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
+    #[expect(
+        clippy::struct_field_names,
+        reason = "`frailty` is R's name for the term, and the setter takes it"
+    )]
     pub struct Frailty {
         required {
             /// The outcome: the exit time, the entry time for delayed entry,
