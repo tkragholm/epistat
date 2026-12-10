@@ -6,10 +6,10 @@
 //! of the rows does not matter, is not tried.
 
 use crate::iptw::{self, IptwOptions};
-use epistat_core::{Classify, Concept};
 use epistat_core::Level;
 use epistat_core::Panel;
 use epistat_core::{Bootstrap, Seed};
+use epistat_core::{Classify, Concept};
 use epistat_linalg::Mat;
 use epistat_survival::Error;
 use epistat_survival::absrisk::{CauseSpecificCox, NewRows};
