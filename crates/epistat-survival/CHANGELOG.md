@@ -6,6 +6,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 
 - `Surv::right("time", "status")` names the outcome; `Cox`, `Survfit`, `FineGray`, `AalenJohansen`, `Multistate` and the other methods are specifications on it.
 - New specifications: `CoxphResponse`, `CloneCensorWeight` and `Initiators`. Curves and tests read as core's `Curve` and `Test`.
+- `Initiators::interaction` adds the follow-up time by the assigned treatment to the outcome model, R's `assigned_treatment:followup_time`, and `first_period` and `last_period` set the periods in which trials start, as `initiators` does.
 - `Rsadd` takes a `level`; the excess hazard and event-dependent SCCS fits report theirs, and wrapped fits report the level of their Cox fit.
 - `SplitTimes` and `Condense` refuse nulls and have no `missing` setter.
 - `Multistate`'s curves end at the last follow-up time, as `survfit`'s and `Survfit`'s do, and `Multistate::rmean(horizon)` gives the restricted time in each state with its infinitesimal jackknife standard error, read with `MultistateFit::rmean()`.

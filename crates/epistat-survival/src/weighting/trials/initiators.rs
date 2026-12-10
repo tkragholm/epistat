@@ -85,6 +85,15 @@ impl TimeTrend {
             .take(self.columns())
             .collect()
     }
+
+    /// Writes the columns of time `t` times `by` at the start of `out`, the
+    /// terms of the time interacted with an indicator that is `by`.
+    pub(crate) fn write_times(self, t: f64, by: f64, out: &mut [f64]) {
+        self.write(t, out);
+        for v in &mut out[..self.columns()] {
+            *v *= by;
+        }
+    }
 }
 
 epistat_core::spec! {
@@ -92,16 +101,20 @@ epistat_core::spec! {
     /// table, R's `TrialEmulation::initiators(data, id, period, treatment,
     /// outcome, eligible, estimand_type, outcome_cov, switch_n_cov,
     /// switch_d_cov, cense, cense_n_cov, cense_d_cov, pool_cense,
-    /// include_followup_time, include_trial_period)`.
+    /// include_followup_time, include_trial_period, first_period,
+    /// last_period)`.
     ///
     /// The table has one row per person and period, the rows of a person
     /// next to each other in increasing period. A trial starts at every row
-    /// in which the person is eligible, assigned the treatment of that row,
-    /// and follows the person from there; the rows before a person's first
+    /// in which the person is eligible, between the first and the last
+    /// period when they are set, assigned the treatment of that row, and
+    /// follows the person from there; the rows before a person's first
     /// eligible row and after the first outcome are not used. The outcome
     /// model is a logistic model of the outcome on the assigned treatment,
-    /// the trial period, the follow-up time and the outcome covariates at
-    /// the start of the trial, weighted per protocol, with the covariance
+    /// the trial period, the follow-up time, the follow-up time by the
+    /// assigned treatment when [`interaction`](Self::interaction) sets it,
+    /// and the outcome covariates at the start of the trial, in that order,
+    /// weighted per protocol, with the covariance
     /// clustered by person (`sandwich::vcovCL` as `TrialEmulation` calls
     /// it). The models of the weights have an intercept and the terms
     /// given; an unset model is the intercept alone, R's `~1`.
@@ -136,6 +149,11 @@ epistat_core::spec! {
             /// How the period of the start of the trial enters the outcome
             /// model.
             include_trial_period / get_include_trial_period: TimeTrend = TimeTrend::Quadratic, r "include_trial_period";
+            /// The terms of the follow-up time interacted with the assigned
+            /// treatment, R's `assigned_treatment:followup_time` in
+            /// `include_followup_time`, so that the effect may change over
+            /// follow-up; none by default.
+            interaction / get_interaction: TimeTrend = TimeTrend::None, r "include_followup_time";
             /// Whether the censoring models are fitted by the previous
             /// treatment or on all rows; both models alike.
             pool_cense / get_pool_cense: TrialWeightFit = TrialWeightFit::ByPreviousTreatment, r "pool_cense";
@@ -162,18 +180,25 @@ epistat_core::spec! {
             cense_n_cov / get_cense_n_cov: Terms as into, r "cense_n_cov";
             /// The terms of the denominator model of the censoring weights.
             cense_d_cov / get_cense_d_cov: Terms as into, r "cense_d_cov";
+            /// The first period in which a trial starts; the first period of
+            /// the data when not set.
+            first_period / get_first_period: i64, r "first_period";
+            /// The last period in which a trial starts; the last period of
+            /// the data when not set.
+            last_period / get_last_period: i64, r "last_period";
         }
     }
 }
 
 /// The trials of every person as spans of the rows: each eligible row of the
-/// rows used starts one, which runs to the outcome or the last row of the
-/// person, or per protocol to the row before the first switch of treatment
-/// after its start.
+/// rows used whose period lies in `periods` starts one, which runs to the
+/// outcome or the last row of the person, or per protocol to the row before
+/// the first switch of treatment after its start.
 fn trial_spans(
     panel: &LongPanel,
     eligible: &[bool],
     per_protocol: bool,
+    periods: &core::ops::RangeInclusive<i64>,
 ) -> (Vec<usize>, Vec<usize>) {
     let (mut start, mut end) = (Vec::new(), Vec::new());
     for person in panel.person_starts().windows(2) {
@@ -191,7 +216,7 @@ fn trial_spans(
                 after = i;
             }
         }
-        for s in (first..stop).filter(|&s| eligible[s]) {
+        for s in (first..stop).filter(|&s| eligible[s] && periods.contains(&panel.period[s])) {
             start.push(s);
             end.push(if per_protocol { next[s - first] } else { stop });
         }
@@ -199,29 +224,49 @@ fn trial_spans(
     (start, end)
 }
 
+/// How the times enter the outcome model: the trial period, the follow-up
+/// time, and the follow-up time by the assigned treatment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TimeTerms {
+    trial: TimeTrend,
+    follow: TimeTrend,
+    interaction: TimeTrend,
+}
+
+impl TimeTerms {
+    /// The number of columns the times take in the design.
+    const fn columns(self) -> usize {
+        self.trial.columns() + self.follow.columns() + self.interaction.columns()
+    }
+}
+
 /// Writes the design of the outcome model into `out`: the intercept, the
-/// assigned treatment, the trial period, the follow-up time and the
-/// baseline covariates.
+/// assigned treatment, the trial period, the follow-up time, the follow-up
+/// time by the assigned treatment and the baseline covariates.
 #[expect(
     clippy::cast_precision_loss,
     reason = "periods and follow-up times are small whole numbers"
 )]
 fn write_row(
-    terms: (TimeTrend, TimeTrend),
+    terms: TimeTerms,
     assigned: bool,
     trial_period: i64,
     followup: i64,
     baseline: impl Iterator<Item = f64>,
     out: &mut [f64],
 ) {
-    let (trial, follow) = terms;
+    let a = f64::from(u8::from(assigned));
     out[0] = 1.0;
-    out[1] = f64::from(u8::from(assigned));
+    out[1] = a;
     let mut at = 2;
-    trial.write(trial_period as f64, &mut out[at..]);
-    at += trial.columns();
-    follow.write(followup as f64, &mut out[at..]);
-    at += follow.columns();
+    terms.trial.write(trial_period as f64, &mut out[at..]);
+    at += terms.trial.columns();
+    terms.follow.write(followup as f64, &mut out[at..]);
+    at += terms.follow.columns();
+    terms
+        .interaction
+        .write_times(followup as f64, a, &mut out[at..]);
+    at += terms.interaction.columns();
     for (slot, v) in out[at..].iter_mut().zip(baseline) {
         *slot = v;
     }
@@ -366,9 +411,19 @@ impl Initiators {
         } else {
             (None, None, vec![1.0; n])
         };
-        let (start, end) = trial_spans(&long, &eligible, per_protocol);
+        let periods = self.get_first_period().copied().unwrap_or(i64::MIN)
+            ..=self.get_last_period().copied().unwrap_or(i64::MAX);
+        if periods.is_empty() {
+            return Err(
+                Error::options("first_period, last_period: the first is after the last").into(),
+            );
+        }
+        let (start, end) = trial_spans(&long, &eligible, per_protocol, &periods);
         if start.is_empty() {
-            return Err(Error::no_information("eligible: no row starts a trial").into());
+            return Err(Error::no_information(
+                "eligible: no row starts a trial between the first and the last period",
+            )
+            .into());
         }
         let baseline = if self.get_outcome_cov().is_empty() {
             None
@@ -379,11 +434,12 @@ impl Initiators {
             )
         };
         let q = baseline.as_ref().map_or(0, Design::ncols);
-        let terms = (
-            *self.get_include_trial_period(),
-            *self.get_include_followup_time(),
-        );
-        let columns = 2 + terms.0.columns() + terms.1.columns() + q;
+        let terms = TimeTerms {
+            trial: *self.get_include_trial_period(),
+            follow: *self.get_include_followup_time(),
+            interaction: *self.get_interaction(),
+        };
+        let columns = 2 + terms.columns() + q;
         let period = &long.period;
         let treatment = &long.treatment;
         let fill = |first: usize, row: usize, out: &mut [f64]| {
@@ -416,8 +472,15 @@ impl Initiators {
             *self.get_policy(),
         );
         let mut names = vec!["(Intercept)".to_owned(), "assigned_treatment".to_owned()];
-        names.extend(terms.0.names("trial_period"));
-        names.extend(terms.1.names("followup_time"));
+        names.extend(terms.trial.names("trial_period"));
+        names.extend(terms.follow.names("followup_time"));
+        names.extend(
+            terms
+                .interaction
+                .names("followup_time")
+                .into_iter()
+                .map(|name| format!("assigned_treatment:{name}")),
+        );
         if let Some(b) = &baseline {
             names.extend(b.names().iter().cloned());
         }
@@ -461,7 +524,7 @@ pub struct InitiatorsFit {
     msm: Msm,
     names: Vec<String>,
     estimand: TrialEstimand,
-    terms: (TimeTrend, TimeTrend),
+    terms: TimeTerms,
     switch: Option<RowWeights>,
     censoring: Option<RowWeights>,
     population: TrialStarts,
