@@ -822,6 +822,9 @@ pub(crate) mod engine {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
+    use super::engine::{fit_waiting_times, waiting_times};
     use super::*;
 
     /// Central differences of the objective, step $h = 10^{-5}$, agree with
@@ -861,16 +864,15 @@ mod tests {
         let sigma2 = (1.0_f64 + 30.0 * 30.0 / (90.0 * 90.0)).ln();
         let mu = 90.0_f64.ln() - 0.5 * sigma2;
         let fit = WtdFit {
-            family: WtdFamily::LogNormal,
+            spec: Wtd::new(WtdFamily::LogNormal, uday(0), uday(365)),
             prevalent: 0.5,
             parameters: (mu, sigma2.sqrt()),
             mean_interarrival: 90.0,
             log_likelihood: 0.0,
             n: 0,
-            window_days: 365.0,
-            converged: true,
             estimation_scale: [0.0; 3],
             gradient: [0.0; 3],
+            diagnostics: Diagnostics::default(),
         };
         // The paper rounds mu and sigma^2 to 4.447 and 0.105 before the
         // percentile; unrounded it is 112.23, which the paper's one decimal
@@ -881,7 +883,7 @@ mod tests {
         // A Weibull of shape 1 is the exponential, whose percentile is
         // -log(1 - k) / beta.
         let exp = WtdFit {
-            family: WtdFamily::Weibull,
+            spec: fit.spec.clone().family(WtdFamily::Weibull),
             parameters: (1.0, 1.0 / 90.0),
             ..fit
         };
@@ -890,20 +892,26 @@ mod tests {
 
     #[test]
     fn waiting_times_take_the_middle_of_the_day() {
-        let day = [10, 3, 40, 100, 5];
-        let forward = waiting_times(&[0, 3, 4, 5], &day, 0, 50, WaitingTime::Forward).unwrap();
+        let day = ucol([10, 3, 40, 100, 5]);
+        let (start, end) = (uday(0), uday(50));
+        let forward = waiting_times(&[0, 3, 4, 5], &day, start, end, WaitingTime::Forward).unwrap();
         assert_eq!(forward, [3.5, 5.5]);
-        let reverse = waiting_times(&[0, 3, 4, 5], &day, 0, 50, WaitingTime::Reverse).unwrap();
+        let reverse = waiting_times(&[0, 3, 4, 5], &day, start, end, WaitingTime::Reverse).unwrap();
         assert_eq!(reverse, [9.5, 44.5]);
-        assert!(waiting_times(&[0, 2], &day, 0, 50, WaitingTime::Forward).is_err());
-        assert!(waiting_times(&[0, 5], &day, 5, 5, WaitingTime::Forward).is_err());
+        assert!(waiting_times(&[0, 2], &day, start, end, WaitingTime::Forward).is_err());
+        assert!(waiting_times(&[0, 5], &day, uday(5), uday(5), WaitingTime::Forward).is_err());
     }
 
     #[test]
     fn refusals() {
-        assert!(fit_wtd(&[1.0, 2.0], 10.0, WtdFamily::LogNormal).is_err());
-        assert!(fit_wtd(&[1.0, 2.0, 11.0], 10.0, WtdFamily::LogNormal).is_err());
-        assert!(fit_wtd(&[0.0, 2.0, 3.0], 10.0, WtdFamily::Weibull).is_err());
-        assert!(fit_wtd(&[1.0, 2.0, 3.0], f64::NAN, WtdFamily::Weibull).is_err());
+        let ten_days = |family| Wtd::new(family, uday(0), uday(10));
+        let log_normal = ten_days(WtdFamily::LogNormal);
+        assert!(fit_waiting_times(&log_normal, &[1.0, 2.0]).is_err());
+        assert!(fit_waiting_times(&log_normal, &[1.0, 2.0, 11.0]).is_err());
+        let weibull = ten_days(WtdFamily::Weibull);
+        assert!(fit_waiting_times(&weibull, &[0.0, 2.0, 3.0]).is_err());
+        assert!(fit_waiting_times(&weibull, &[1.0, 2.0, f64::NAN]).is_err());
+        let empty = Wtd::new(WtdFamily::Weibull, uday(10), uday(10));
+        assert!(fit_waiting_times(&empty, &[1.0, 2.0, 3.0]).is_err());
     }
 }
