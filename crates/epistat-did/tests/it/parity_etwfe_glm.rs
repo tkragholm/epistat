@@ -51,6 +51,7 @@ use epistat_did::{Etwfe, EtwfeComparison, EtwfeEffects, EtwfeFamily, EtwfeTerm, 
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Error as GlmError, Family, Glm, Link, Ssc};
 use epistat_inference::{ClusterRule, Influence};
+use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_testkit::{assert_same_on_threads, load_json};
 use serde::Deserialize;
@@ -390,7 +391,7 @@ fn etwfe_glm_matches_the_package() {
         let e2 = |d: f64| (4.0 * tol * (d.abs() + 0.1)).sqrt();
         let dist = e1(case.deviance) + e1(deviance);
         let m = (e2(case.deviance) + e2(deviance)) * case.h.sqrt();
-        let grow = m.exp();
+        let grow = math::exp(m);
         let nobs = case.nobs as f64;
         let k_df = case.df_k as f64;
         let units = result.n_units() as f64;
@@ -405,7 +406,7 @@ fn etwfe_glm_matches_the_package() {
             if case.spec.vcov == "iid" {
                 (grow - 1.0) * value
             } else {
-                ssc * m * (3.0 * m).exp() * sens
+                ssc * m * math::exp(3.0 * m) * sens
             }
         };
         let max_beta = case.coef.iter().fold(0.0_f64, |a, b| a.max(b.abs()));
@@ -449,7 +450,7 @@ fn etwfe_glm_matches_the_package() {
         for j in 0..q {
             let v = unit_variance.get(j, j).unwrap();
             let want = case.vcov_unadjusted[j * q + j];
-            let bound = m * (3.0 * m).exp() * case.sens_unit[j] + round * want;
+            let bound = m * math::exp(3.0 * m) * case.sens_unit[j] + round * want;
             assert!(
                 (v - want).abs() <= bound,
                 "{} influence {}: {v:e} {want:e}",
@@ -523,7 +524,7 @@ fn etwfe_glm_matches_the_package() {
                     .map(|j| {
                         let beta = case.coef[j].abs();
                         let h = (beta * EPS.sqrt()).max(1e-10);
-                        0.5 * h * (h * xmax[j]).exp() * curv[j]
+                        0.5 * h * math::exp(h * xmax[j]) * curv[j]
                             + 2.0 * EPS * table.round[r] / h
                             + j_r[j].abs() * EPS * (beta + h) / h
                     })
@@ -541,7 +542,7 @@ fn etwfe_glm_matches_the_package() {
                 let v = effect_variance.get(a, a).unwrap();
                 let vu = |ij: usize| case.vcov_unadjusted[ij];
                 let want = quad(&j_r, &j_r, &vu);
-                let tol = m * (3.0 * m).exp() * table.sens_unit[r]
+                let tol = m * math::exp(3.0 * m) * table.sens_unit[r]
                     + 2.0 * quad(&dj, &abs_j, &|ij| vu(ij).abs())
                     + quad(&dj, &dj, &|ij| vu(ij).abs())
                     + (round + 16.0 * EPS) * want;

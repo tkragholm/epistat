@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use super::common::softmax_scores;
 use super::types::{Config, MultinomialParams, MultinomialPropensityEstimator};
 use crate::error::InternalDidError;
+use epistat_kernels::math;
 
 pub struct MultinomialSoftmaxPS {
     pub cfg: Config,
@@ -50,7 +51,7 @@ impl MultinomialProblem {
                 let class_weight =
                     self.class_weight_sums[row_index * self.class_count + class_index];
                 if class_weight > 0.0 {
-                    loss -= class_weight * probability.max(1e-12).ln();
+                    loss -= class_weight * math::ln(probability.max(1e-12));
                 }
             }
 

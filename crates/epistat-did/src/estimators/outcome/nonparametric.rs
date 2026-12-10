@@ -18,6 +18,7 @@ use epistat_linalg::{Mat, MatRef};
 use std::collections::HashMap;
 
 use crate::estimators::common::linalg::{SpdCholeskyScratch, solve_spd_system};
+use epistat_kernels::math;
 use epistat_stats::sum::{compensated, lanes};
 
 /// Local-linear nonparametric outcome regression with Gaussian kernel weights.
@@ -463,7 +464,7 @@ fn gaussian_kernel_weight(
         .zip(bandwidths.iter())
         .map(|((train_value, query_value), bandwidth)| {
             let distance = (train_value - query_value) / bandwidth.max(f64::EPSILON);
-            (-0.5 * distance * distance).exp()
+            math::exp(-0.5 * distance * distance)
         })
         .product()
 }

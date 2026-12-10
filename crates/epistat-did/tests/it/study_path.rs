@@ -46,6 +46,7 @@ use epistat_did::engine::nuisance::{self, Pruning};
 use epistat_did::engine::{StaggeredPanel, TwoPeriodData, did_cluster_sums};
 use epistat_did::two_period::{TwoPeriod, TwoPeriodEstimator as Estimator};
 use epistat_inference::Clusters;
+use epistat_kernels::math;
 use epistat_linalg::MatRef;
 use epistat_testkit::{Fingerprint, SplitMix64};
 
@@ -150,7 +151,7 @@ impl Hash {
 fn normal(stream: &mut SplitMix64) -> f64 {
     let u1 = stream.unit().max(f64::MIN_POSITIVE);
     let u2 = stream.unit();
-    (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+    (-2.0 * math::ln(u1)).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
 }
 
 /// One person-year of the analysis table, in the study's columns.
