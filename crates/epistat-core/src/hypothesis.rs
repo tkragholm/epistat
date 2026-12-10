@@ -13,7 +13,7 @@
 //! let wald = Test::chi_square(Some(3.21), 2.0, Some(0.2009));
 //! assert_eq!(wald.to_string(), "chi-square = 3.21 on 2 df, p = 0.20");
 //! let z = Test::normal(Some(-1.96), Some(0.05));
-//! assert_eq!(z.distribution, NullDistribution::Normal);
+//! assert_eq!(z.distribution(), NullDistribution::Normal);
 //! assert_eq!(z.to_string(), "z = -1.96, p = 0.050");
 //! ```
 //!

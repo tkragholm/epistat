@@ -48,7 +48,7 @@
 //!     }
 //!
 //!     fn glance(&self) -> Glance {
-//!         Glance::new(self.n, self.n, true)
+//!         Glance::new(self.n, self.n)
 //!     }
 //!
 //!     fn to_table(&self) -> Table<'static> {
@@ -184,7 +184,7 @@ pub trait Fitted: fmt::Display {
 ///     }
 ///
 ///     fn glance(&self) -> Glance {
-///         Glance::new(10, 10, true)
+///         Glance::new(10, 10)
 ///     }
 ///
 ///     fn to_table(&self) -> Table<'static> {

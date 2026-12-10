@@ -83,3 +83,18 @@ fn input_errors_name_their_concepts() {
     assert_concepts_documented(include_str!("../src/check.rs"), &errors);
     assert_origin("epistat-core", &errors);
 }
+
+/// Crate errors wrap these, and clippy's `result_large_err` flags a
+/// `Result` whose error passes 128 bytes, so each stays well under it.
+#[test]
+fn errors_stay_small() {
+    use epistat_core::{CoefficientError, CurveError, Refusal};
+    assert!(size_of::<InputError>() <= 80, "{}", size_of::<InputError>());
+    assert!(size_of::<Refusal>() <= 32, "{}", size_of::<Refusal>());
+    assert!(
+        size_of::<CoefficientError>() <= 80,
+        "{}",
+        size_of::<CoefficientError>()
+    );
+    assert!(size_of::<CurveError>() <= 80, "{}", size_of::<CurveError>());
+}
