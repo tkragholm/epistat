@@ -282,7 +282,7 @@ pub(crate) fn weight_error(what: &'static str, row: usize, value: f64) -> Error 
             what,
             value,
             domain: "[0, inf)",
-            row: None,
+            row: Some(row),
         }
         .into()
     } else {
@@ -444,7 +444,7 @@ mod tests {
                 what: "weights",
                 value: -2.0,
                 domain: "[0, inf)",
-                row: None
+                row: Some(1)
             }))
         );
         assert_eq!(
