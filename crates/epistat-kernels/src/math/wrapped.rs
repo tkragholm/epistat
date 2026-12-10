@@ -1,16 +1,5 @@
 //! The functions of one value that wrap the `libm` crate, and `powi`.
 
-/// $x^y$, with the special values of the C library's `pow`: 1 for
-/// $y = \pm 0$ and for $x = 1$, even with a NaN, and NaN for a negative
-/// finite $x$ and a $y$ that is not an integer. Within 1 ulp, except for
-/// $\lvert y \rvert \gt 2^{31}$ with $x$ close to 1, where errors of
-/// several hundred ulp occur.
-#[must_use]
-#[inline]
-pub fn pow(x: f64, y: f64) -> f64 {
-    libm::pow(x, y)
-}
-
 /// The sine of $x$ in radians.
 #[must_use]
 #[inline]
@@ -121,7 +110,7 @@ pub fn atanh(x: f64) -> f64 {
 /// not specified. $x^0 = 1$ for every $x$, NaN included.
 ///
 /// The error grows with the number of multiplications, about $2 \log_2 n$
-/// roundings; for a large $n$, [`pow`] is more accurate. For $n \lt 0$, an
+/// roundings; for a large $n$, [`pow`](super::pow) is more accurate. For $n \lt 0$, an
 /// $x^{\lvert n \rvert}$ that overflows gives 0 where the exact result may be
 /// subnormal.
 #[must_use]

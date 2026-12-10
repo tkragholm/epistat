@@ -1,6 +1,6 @@
-//! `exp`, `ln`, `ln_1p`, `exp_m1`, `log1p_exp`, `expit` and the sine and
-//! cosine of an angle in turns with the same bits on every CPU, over a slice
-//! eight values at a time or one value at a time; the other elementary
+//! `exp`, `ln`, `ln_1p`, `exp_m1`, `log1p_exp`, `expit`, `pow` and the sine
+//! and cosine of an angle in turns with the same bits on every CPU, over a
+//! slice eight values at a time or one value at a time; the other elementary
 //! functions, one value at a time, from a pinned `libm`.
 //!
 //! The C library's `exp` and `log` differ between platforms in the last bit,
@@ -85,6 +85,30 @@
 //! and 18 at $x$ with the first-order terms of $y$, and the quarter turn
 //! $n \bmod 4$ by swapping and negating the two.
 //!
+//! `pow(x, y)` is $e^{y \log \lvert x \rvert}$, with the logarithm and the
+//! product carried as double-doubles, unevaluated sums $h + l$ of two `f64`
+//! that hold about 106 bits; sums and products keep their rounding errors by
+//! Knuth's two-sum and Dekker's product, whose factors are split into halves
+//! of 26 bits by Veltkamp's constant rather than by a fused multiply-add. The
+//! logarithm is Tang's table-driven one: with $x = 2^k m$ as in `ln`,
+//! $i = \operatorname{round}(128 (m - 1))$ and $c_i$ about $1/m$ with 10 bits
+//! after the point,
+//!
+//! $$
+//! \log x = k \log 2 - \log c_i + \log(1 + r), \qquad r = m c_i - 1,
+//! \qquad \lvert r \rvert \le 2^{-7.4},
+//! $$
+//!
+//! with $-\log c_i$ from a table of 91 double-doubles, $r$ and $r^2/2$ exact
+//! as double-doubles, and the Taylor series of $\log(1 + r)$ to $r^{12}$,
+//! to within about $2^{-70}$ of $\log x$. Then $y (h + l) = z_h + z_l$ by
+//! Dekker's product, and $e^{z_h + z_l}$ is `exp` at $z_h$ with $z_l$ added
+//! to its reduced argument by two-sum. An error $\delta$ in $z$ moves the
+//! result by the factor $e^{\delta}$; with $\lvert z \rvert \le 746$ in the
+//! range of `f64`, the logarithm's $2^{-70}$ costs at most about $2^{-60}$,
+//! for any $y$. Where $y$ is an integer is read from $y$ plus and minus
+//! $2^{52}$, and its parity from the last bit of that sum.
+//!
 //! # Accuracy and special values
 //!
 //! Against a double-double reference, over about seven million arguments of
@@ -96,9 +120,14 @@
 //! from these in the last bit for between 0.1 and 9 percent of arguments,
 //! depending on the function and the range. Over six million turns in
 //! $[0, 1)$, $[-10^6, 10^6]$ and down to $10^{-301}$, the largest errors of
-//! `sin_cos_turns` were 0.85 ulp for the sine and 0.83 for the cosine. The
-//! tests hold `exp`, `exp_m1`, `ln`, `ln_1p` and the sine and cosine to 1 ulp,
-//! `log1p_exp` to 2 and `expit` to 2.5.
+//! `sin_cos_turns` were 0.85 ulp for the sine and 0.83 for the cosine. Over
+//! five million pairs, among them any $x$ with a $y$ that keeps the result
+//! in range, a negative $x$ with an integer $y$, and $x$ within $2^{-20}$ of
+//! 1 with $\lvert y \rvert$ from $2^{31}$ to $2^{64}$, the largest error of
+//! `pow` was 0.77 ulp; it is exact where $x^y$ is an `f64`, such as
+//! $x^1$, $2^k$ and $10^k$. The tests hold `exp`, `exp_m1`, `ln`, `ln_1p`,
+//! `pow` and the sine and cosine to 1 ulp, `log1p_exp` to 2 and `expit` to
+//! 2.5.
 //!
 //! The special values are those of the C library: `exp` is `inf` above
 //! about 709.78 and 0 below about -745.13, `ln` of 0 is `-inf` and of a
@@ -107,12 +136,15 @@
 //! (`exp_m1(-0.0)` and `ln_1p(-0.0)` are `-0.0`), and NaN gives NaN.
 //! `sin_cos_turns` is NaN for an infinite or NaN angle and from $2^{49}$
 //! turns on, keeps the sign of a zero in the sine, and gives exact 0 and
-//! $\pm 1$ at the quarter turns.
+//! $\pm 1$ at the quarter turns. `pow` is 1 for $y = \pm 0$ and for $x = 1$,
+//! even with a NaN, NaN for a negative finite $x$ and a $y$ that is not an
+//! integer, keeps the sign of $x$ for an odd integer $y$, and takes the C
+//! library's limits at zeros and infinities.
 //!
 //! # The functions from `libm`
 //!
-//! `pow`, `sin`, `cos`, `tan`, `atan`, `atan2`, `asin`, `acos`, `hypot`,
-//! `log2`, `log10`, `sinh`, `cosh`, `tanh` and `atanh` take one value and
+//! `sin`, `cos`, `tan`, `atan`, `atan2`, `asin`, `acos`, `hypot`, `log2`,
+//! `log10`, `sinh`, `cosh`, `tanh` and `atanh` take one value and
 //! call the `libm` crate, Rust's port of musl's maths library, whose
 //! algorithms are mostly fdlibm's. Its only platform-specific code is for
 //! operations that IEEE 754 rounds exactly and for x87 without SSE, and it is
@@ -122,16 +154,16 @@
 //! pinned exactly, because its bits are part of epistat's results: an update
 //! is a numerical change.
 //!
-//! Against the double-double reference, over two to four million arguments
+//! Against the double-double reference, over two to three million arguments
 //! of each spread over its range, the largest errors were between 0.70 and
 //! 0.90 ulp for `sin`, `cos`, `tan`, `atan`, `asin`, `acos`, `log2` and
-//! `log10`, 0.83 for `pow`, 1.02 for `hypot`, 1.48 for `atan2`, 1.25 for
-//! `cosh`, 1.57 for `atanh`, 1.75 for `sinh` and 2.16 for `tanh`. `pow` loses
-//! precision where $\lvert y \rvert \gt 2^{31}$ and $x$ is within $2^{-20}$
-//! of 1, where fdlibm's algorithm takes a short series for $\log x$: errors
-//! up to 680 ulp were measured there. `log2` and `log10` are exact at the powers of
-//! their base, and the reduction of `sin`, `cos` and `tan` is exact at any
-//! size. The special values are those of the C library.
+//! `log10`, 1.02 for `hypot`, 1.48 for `atan2`, 1.25 for `cosh`, 1.57 for
+//! `atanh`, 1.75 for `sinh` and 2.16 for `tanh`. `log2` and `log10` are exact
+//! at the powers of their base, and the reduction of `sin`, `cos` and `tan`
+//! is exact at any size. The special values are those of the C library.
+//! `libm`'s own `pow` is not used: it is about three times slower than
+//! glibc's, and for $\lvert y \rvert \gt 2^{31}$ with $x$ within $2^{-20}$
+//! of 1 it takes a short series for $\log x$ that is off by up to 680 ulp.
 //!
 //! `powi(x, n)` is this crate's own: repeated squaring in the order of
 //! LLVM's `__powidf2`, the squares $x^{2^j}$ multiplied into the result from
@@ -148,6 +180,17 @@
 //! bits but a loop of them is not vectorised and runs slower than the C
 //! library, so a row loop that needs one of these functions forms its
 //! arguments for a block of rows and calls a slice form on the block.
+//! `pow_into(x, y, out)` writes `pow(x[i], y[i])` to `out[i]`.
+//!
+//! # References
+//!
+//! - T. J. Dekker, A floating-point technique for extending the available
+//!   precision, *Numerische Mathematik* 18 (1971), 224–242.
+//! - D. E. Knuth, *The Art of Computer Programming*, vol. 2, 3rd ed.,
+//!   Addison-Wesley, 1997, section 4.2.2.
+//! - P. T. P. Tang, Table-driven implementation of the logarithm function in
+//!   IEEE floating-point arithmetic, *ACM Transactions on Mathematical
+//!   Software* 16 (1990), 378–400.
 
 #[cfg(test)]
 mod reference;
@@ -191,9 +234,12 @@ trait Arith: Copy {
     fn ge(self, a: Self::F, b: Self::F) -> Self::M;
     fn eq(self, a: Self::F, b: Self::F) -> Self::M;
     fn and(self, a: Self::M, b: Self::M) -> Self::M;
+    fn or(self, a: Self::M, b: Self::M) -> Self::M;
     fn not(self, a: Self::M) -> Self::M;
     /// `a` where `m` holds, else `b`.
     fn select(self, m: Self::M, a: Self::F, b: Self::F) -> Self::F;
+    /// `table[i]`, with `i` a non-negative integer held as a float.
+    fn lookup(self, i: Self::F, table: &[f64]) -> Self::F;
 }
 
 /// One `f64`.
@@ -262,6 +308,10 @@ impl Arith for Scalar {
         a & b
     }
     #[inline(always)]
+    fn or(self, a: bool, b: bool) -> bool {
+        a | b
+    }
+    #[inline(always)]
     fn not(self, a: bool) -> bool {
         !a
     }
@@ -269,6 +319,21 @@ impl Arith for Scalar {
     fn select(self, m: bool, a: f64, b: f64) -> f64 {
         if m { a } else { b }
     }
+    #[inline(always)]
+    fn lookup(self, i: f64, table: &[f64]) -> f64 {
+        table[index(i)]
+    }
+}
+
+/// A small non-negative integer held as a float, as an index.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the callers pass small non-negative integers"
+)]
+#[inline(always)]
+fn index(i: f64) -> usize {
+    i as usize
 }
 
 /// Eight lanes of `f64`.
@@ -337,12 +402,21 @@ impl<S: Simd> Arith for Lanes<S> {
         a & b
     }
     #[inline(always)]
+    fn or(self, a: mask64x8<S>, b: mask64x8<S>) -> mask64x8<S> {
+        a | b
+    }
+    #[inline(always)]
     fn not(self, a: mask64x8<S>) -> mask64x8<S> {
         !a
     }
     #[inline(always)]
     fn select(self, m: mask64x8<S>, a: f64x8<S>, b: f64x8<S>) -> f64x8<S> {
         m.select(a, b)
+    }
+    #[inline(always)]
+    fn lookup(self, i: f64x8<S>, table: &[f64]) -> f64x8<S> {
+        let i = i.as_slice();
+        f64x8::from_fn(self.0, |j| table[index(i[j])])
     }
 }
 
@@ -436,13 +510,26 @@ fn scale<A: Arith>(a: A, v: A::F, k: A::F) -> A::F {
 /// [`EXP_COEFFICIENTS`].
 #[inline(always)]
 fn exp_parts<A: Arith>(a: A, x: A::F) -> (A::F, A::F, A::F) {
-    let x = a.select(a.lt(x, a.f(EXP_LO)), a.f(EXP_LO), x);
-    let x = a.select(a.gt(x, a.f(EXP_HI)), a.f(EXP_HI), x);
+    let (k, r, c) = exp_reduce(a, x, EXP_LO, EXP_HI);
+    (k, r, exp_q(a, r, c))
+}
+
+/// $k$, $r$ and $c$ of [`exp_parts`], with $x$ clamped to `[lo, hi]`.
+#[inline(always)]
+fn exp_reduce<A: Arith>(a: A, x: A::F, lo: f64, hi: f64) -> (A::F, A::F, A::F) {
+    let x = a.select(a.lt(x, a.f(lo)), a.f(lo), x);
+    let x = a.select(a.gt(x, a.f(hi)), a.f(hi), x);
     let k = (x * a.f(LOG2_E) + a.f(ROUND)) - a.f(ROUND);
     let hi = x - k * a.f(LN2_HI);
     let lo = k * a.f(LN2_LO);
     let r = hi - lo;
     let c = (hi - r) - lo;
+    (k, r, c)
+}
+
+/// $q = r^2 P(r) + c (1 + r)$ of [`exp_parts`].
+#[inline(always)]
+fn exp_q<A: Arith>(a: A, r: A::F, c: A::F) -> A::F {
     // P(r) by Estrin's scheme: pairs, then pairs of pairs, with r^2, r^4 and
     // r^8, which shortens the chain of dependent operations against Horner's.
     let cf = |i: usize| a.f(EXP_COEFFICIENTS[i]);
@@ -454,7 +541,7 @@ fn exp_parts<A: Arith>(a: A, x: A::F) -> (A::F, A::F, A::F) {
     let middle = pair(4) + pair(6) * r2;
     let high = pair(8) + pair(10) * r2;
     let p = (low + middle * r4) + high * r8;
-    (k, r, r2 * p + c * (a.f(1.0) + r))
+    r2 * p + c * (a.f(1.0) + r)
 }
 
 /// $h + r + q$ with one rounding of the larger part: $h + r$ is split into
@@ -678,6 +765,74 @@ macro_rules! function {
         #[inline]
         pub fn $in_place_at(level: Level, values: &mut [f64]) {
             fearless_simd::dispatch!(level, simd => map_in_place_body(simd, values, #[inline(always)] |a, v| $core(a, v)));
+        }
+    };
+}
+
+/// `out[i] = f(x[i], y[i])` over two slices, eight values at a time.
+#[inline(always)]
+fn map2_into_body<S: Simd>(
+    simd: S,
+    x: &[f64],
+    y: &[f64],
+    out: &mut [f64],
+    f: impl Fn(Lanes<S>, f64x8<S>, f64x8<S>) -> f64x8<S>,
+) {
+    let (xs, x_rest) = x.as_chunks::<W>();
+    let (ys, y_rest) = y.as_chunks::<W>();
+    let (outs, out_rest) = out.as_chunks_mut::<W>();
+    for ((u, v), o) in xs.iter().zip(ys).zip(outs) {
+        f(
+            Lanes(simd),
+            f64x8::from_slice(simd, u),
+            f64x8::from_slice(simd, v),
+        )
+        .store_slice(o);
+    }
+    if !x_rest.is_empty() {
+        let v = f(Lanes(simd), padded(simd, x_rest), padded(simd, y_rest));
+        for (o, &r) in out_rest.iter_mut().zip(v.as_slice()) {
+            *o = r;
+        }
+    }
+}
+
+/// A function of two arguments: its scalar form and its form over two
+/// slices.
+macro_rules! function2 {
+    (
+        $core:ident,
+        $(#[$doc:meta])*
+        $scalar:ident, $into:ident, $into_at:ident
+    ) => {
+        $(#[$doc])*
+        ///
+        /// The scalar form, with the bits of the slice form, for single values;
+        /// many values go faster through the slice form.
+        #[must_use]
+        #[inline(always)]
+        pub fn $scalar(x: f64, y: f64) -> f64 {
+            $core(Scalar, x, y)
+        }
+
+        #[doc = concat!("`out[i] = ", stringify!($scalar), "(x[i], y[i])` for every `i`, eight values at a time.")]
+        ///
+        /// # Panics
+        ///
+        /// When the slices differ in length.
+        #[inline]
+        pub fn $into(x: &[f64], y: &[f64], out: &mut [f64]) {
+            $into_at(crate::level(), x, y, out);
+        }
+
+        #[doc(hidden)]
+        #[inline]
+        pub fn $into_at(level: Level, x: &[f64], y: &[f64], out: &mut [f64]) {
+            assert!(
+                x.len() == out.len() && y.len() == out.len(),
+                "slices of different lengths"
+            );
+            fearless_simd::dispatch!(level, simd => map2_into_body(simd, x, y, out, #[inline(always)] |a, u, v| $core(a, u, v)));
         }
     };
 }
@@ -914,3 +1069,8 @@ fn sin_cos_body<S: Simd>(simd: S, t: &[f64], sin: &mut [f64], cos: &mut [f64]) {
         }
     }
 }
+
+mod dd;
+mod pow;
+
+pub use pow::*;

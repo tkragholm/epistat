@@ -314,7 +314,7 @@ const PIO2: Dd = Dd {
 const FRACTION_BITS: i64 = 400;
 type Wide = [u64; 7];
 
-/// `acc += t 2^s`, keeping the bits from $2^0$ to $2^{447}$.
+/// Adds $t \cdot 2^s$ to `acc`, keeping the bits from $2^0$ to $2^{447}$.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
