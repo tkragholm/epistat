@@ -45,12 +45,11 @@
 //! of `uniroot` at `1e-13`.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::iv::{IvInput, WaldInput, WaldOptions, wald_iv};
-use epistat_causal::weak_iv::{
-    AndersonRubinOptions, ClrOptions, ConfidenceSet, anderson_rubin, conditional_lr,
-};
-use epistat_core::{Level, VarianceKind};
-use epistat_inference::sandwich::SandwichAdjustment;
+use epistat_causal::SandwichType;
+use epistat_causal::engine::{IvInput, WaldInput};
+use epistat_causal::iv::WaldIv;
+use epistat_causal::weak_iv::{AndersonRubin, Clr, ConfidenceSet};
+use epistat_core::{Level, Vcov};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -272,15 +271,12 @@ fn anderson_rubin_matches_ivmodel() {
         let d = scenario_data(&iv, s);
         let d0 = 16.0 * (s.p + s.l) as f64 * s.kappa_w * EPS;
         for t in &s.tests {
-            let fit = anderson_rubin(
-                &d.input(),
-                &AndersonRubinOptions {
-                    null: t.beta0,
-                    ..AndersonRubinOptions::default()
-                },
-            )
-            .expect("anderson_rubin");
-            let f = fit.test.statistic.expect("F");
+            let fit = AndersonRubin::new()
+                .null(t.beta0)
+                .vcov(Vcov::ModelBased)
+                .fit_data(&d.input())
+                .expect("anderson_rubin");
+            let f = fit.test().statistic().expect("F");
             let (l, df) = (t.ar_df[0], t.ar_df[1]);
             let ratio = l * t.ar_f / df;
             let den = t.s0 / (1.0 + ratio);
@@ -293,10 +289,10 @@ fn anderson_rubin_matches_ivmodel() {
                 s.name,
                 t.ar_f
             );
-            assert_eq!(fit.test.df, Some(l));
+            assert_eq!(fit.test().df(), Some(l));
             let sf = |x: f64| epistat_stats::dist::f::sf(x, l, df);
             let spread = (sf(t.ar_f * (1.0 - rel)) - sf(t.ar_f * (1.0 + rel))).abs();
-            let p = fit.test.p_value.expect("p");
+            let p = fit.test().p_value().expect("p");
             assert!(
                 (p - t.ar_p).abs() <= spread + 1e-14 * t.ar_p + 2.0 * EPS,
                 "{}: p {p} against {}",
@@ -304,7 +300,10 @@ fn anderson_rubin_matches_ivmodel() {
                 t.ar_p
             );
         }
-        let fit = anderson_rubin(&d.input(), &AndersonRubinOptions::default()).expect("ar");
+        let fit = AndersonRubin::new()
+            .vcov(Vcov::ModelBased)
+            .fit_data(&d.input())
+            .expect("ar");
         let df = (d.y.len() - s.p - s.l) as f64;
         let c = epistat_stats::dist::f::isf(0.05, s.l as f64, df) * s.l as f64 / df;
         let q = [
@@ -323,7 +322,7 @@ fn anderson_rubin_matches_ivmodel() {
         };
         assert_set(
             &format!("{}: AR set", s.name),
-            &fit.set.expect("a set"),
+            fit.set().expect("a set"),
             &s.ar_set,
             root,
         );
@@ -337,37 +336,37 @@ fn robust_anderson_rubin_matches_sandwich() {
         let d = scenario_data(&iv, s);
         let d0 = 16.0 * (s.p + s.l) as f64 * s.kappa_w * EPS;
         for robust in &s.robust {
-            let adjustment = match (robust.kind.as_str(), s.clustered) {
-                ("HC0", false) => SandwichAdjustment::None,
+            let sandwich = match (robust.kind.as_str(), s.clustered) {
+                ("HC0", false) => SandwichType::Unadjusted,
                 // vcovCL(type = "HC0", cadjust = TRUE) has G / (G - 1).
-                ("HC0", true) => SandwichAdjustment::ClusterCount,
-                _ => SandwichAdjustment::Hc1,
+                ("HC0", true) => SandwichType::ClusterCount,
+                _ => SandwichType::Hc1,
             };
             let what = format!("{} {}", s.name, robust.kind);
             for (j, t) in s.tests.iter().enumerate() {
-                let fit = anderson_rubin(
-                    &d.input(),
-                    &AndersonRubinOptions {
-                        null: t.beta0,
-                        variance: VarianceKind::Robust,
-                        adjustment,
-                        ..AndersonRubinOptions::default()
-                    },
-                )
-                .expect("anderson_rubin");
-                let (got, want) = (fit.test.statistic.expect("statistic"), robust.statistic[j]);
+                let fit = AndersonRubin::new()
+                    .null(t.beta0)
+                    .vcov(if s.clustered {
+                        Vcov::Cluster
+                    } else {
+                        Vcov::Robust
+                    })
+                    .sandwich(sandwich)
+                    .fit_data(&d.input())
+                    .expect("anderson_rubin");
+                let (got, want) = (fit.test().statistic().expect("statistic"), robust.statistic[j]);
                 let rel = 4.0 * d0 * robust.amplification[j];
                 assert!(
                     (got - want).abs() <= rel * want,
                     "{what}: statistic {got} against {want}, tolerance {rel}"
                 );
-                assert_eq!(fit.test.df, Some(s.l as f64));
+                assert_eq!(fit.test().df(), Some(s.l as f64));
                 if j > 0 {
                     continue;
                 }
                 match (&robust.set, &robust.quadratic) {
                     (Some(want), Some(q)) => {
-                        let got = fit.set.expect("a set with one instrument");
+                        let got = fit.set().expect("a set with one instrument");
                         let c = epistat_stats::dist::chi_square::isf(0.05, 1.0);
                         let [py, pa, vyy, vya, vaa] = [q[0], q[1], q[2], q[3], q[4]];
                         let (q2, q1) = (pa * pa - c * vaa, -2.0 * (py * pa - c * vya));
@@ -380,9 +379,9 @@ fn robust_anderson_rubin_matches_sandwich() {
                             (dq[0] * x * x + dq[1] * x.abs() + dq[2]) / (2.0 * q2 * x + q1).abs()
                                 + 2e-13 * x.abs().max(1.0)
                         };
-                        assert_set(&format!("{what}: robust set"), &got, want, root);
+                        assert_set(&format!("{what}: robust set"), got, want, root);
                     }
-                    _ => assert!(fit.set.is_none(), "{what}: no set with several instruments"),
+                    _ => assert!(fit.set().is_none(), "{what}: no set with several instruments"),
                 }
             }
         }
@@ -405,22 +404,18 @@ fn conditional_lr_matches_ivmodel() {
         let rel = 4.0 * d0 * kappa_r * scale / rmin;
         let lr_tolerance = rel * s.lambda_max;
         for t in &s.tests {
-            let fit = conditional_lr(
-                &d.input(),
-                &ClrOptions {
-                    null: t.beta0,
-                    ..ClrOptions::default()
-                },
-            )
-            .expect("conditional_lr");
+            let fit = Clr::new()
+                .null(t.beta0)
+                .fit_data(&d.input())
+                .expect("conditional_lr");
             let what = format!("{} at {}", s.name, t.beta0);
-            let qt = fit.qt.expect("QT");
+            let qt = fit.qt().expect("QT");
             assert!(
                 (qt - t.clr_qt).abs() <= rel * t.clr_qt,
                 "{what}: QT {qt} against {}",
                 t.clr_qt
             );
-            let lr = fit.test.statistic.expect("LR");
+            let lr = fit.test().statistic().expect("LR");
             assert!(
                 (lr - t.clr).abs() <= lr_tolerance,
                 "{what}: LR {lr} against {}",
@@ -428,7 +423,7 @@ fn conditional_lr_matches_ivmodel() {
             );
             // The p-value moves by its slope in LR times the error of LR,
             // twice for the curvature, plus the quadratures' errors.
-            let p = fit.test.p_value.expect("p");
+            let p = fit.test().p_value().expect("p");
             let spread = 2.0 * t.clr_p_slope.abs() * lr_tolerance;
             assert!(
                 (p - t.clr_p_tight).abs() <= spread + 1e-12 * t.clr_p_tight + 2.0 * EPS,
@@ -444,10 +439,10 @@ fn conditional_lr_matches_ivmodel() {
         // R's sets at the cut-off -/+ uniroot's tolerance: the distance of
         // their ends from those of the tight set bounds ivmodel's error, and
         // 1e-9 of it the error of the cut-offs of both tight sets.
-        let got = conditional_lr(&d.input(), &ClrOptions::default())
-            .expect("conditional_lr")
-            .set
-            .expect("a set");
+        let fit = Clr::new()
+            .fit_data(&d.input())
+            .expect("conditional_lr");
+        let got = fit.set().expect("a set");
         let ends: Vec<f64> = [&s.clr_set_low, &s.clr_set_high]
             .iter()
             .flat_map(|set| [set.lower, set.upper])
@@ -461,13 +456,13 @@ fn conditional_lr_matches_ivmodel() {
         };
         assert_set(
             &format!("{}: CLR set", s.name),
-            &got,
+            got,
             &s.clr_set_tight,
             |w| 1e-9 * spread(w) + rel * w.abs().max(1.0),
         );
         assert_set(
             &format!("{}: ivmodel's CLR set", s.name),
-            &got,
+            got,
             &s.clr_set,
             |w| spread(w) + rel * w.abs().max(1.0),
         );
@@ -495,10 +490,11 @@ fn fieller_matches_r() {
         .map(|c| (c, &iv.wald.y, &iv.wald.a, &z))
         .chain(r.fieller.weak.cases.iter().map(|c| (c, &weak.y, &aw, &zw)));
     for (case, y, a, z) in cases {
-        let fit = wald_iv(
-            &WaldInput {
+        let fit = WaldIv::new()
+            .level(Level::confidence(case.level).expect("level"))
+            .fit_data(&WaldInput {
                 outcome: y,
-                exposure: a,
+                endogenous: a,
                 instrument: z,
                 weight: case.weighted.then(|| {
                     CaseWeights::new(over.weights.as_deref().expect("weights")).expect("weights")
@@ -506,20 +502,15 @@ fn fieller_matches_r() {
                 cluster: case
                     .clustered
                     .then(|| over.cluster.as_deref().expect("cluster")),
-            },
-            &WaldOptions {
-                level: Level::confidence(case.level).expect("level"),
-                ..WaldOptions::default()
-            },
-        )
-        .expect("wald_iv");
-        assert!((fit.outcome_difference.estimate - case.dy).abs() <= tolerance * case.dy.abs());
-        assert!((fit.exposure_difference.estimate - case.da).abs() <= tolerance * case.da.abs());
+            })
+            .expect("wald_iv");
+        assert!((fit.outcome_difference().estimate - case.dy).abs() <= tolerance * case.dy.abs());
+        assert!((fit.exposure_difference().estimate - case.da).abs() <= tolerance * case.da.abs());
         let what = format!(
             "Fieller {} {} {}",
             case.weighted, case.clustered, case.level
         );
-        assert_set(&what, &fit.fieller.expect("a set"), &case.set, |w| {
+        assert_set(&what, fit.fieller().expect("a set"), &case.set, |w| {
             4.0 * tolerance * w.abs().max(1.0) + 2e-13
         });
     }

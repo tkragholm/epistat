@@ -39,13 +39,11 @@
 //! within four Monte Carlo errors of a standard deviation, `4 se / sqrt(2 (B -
 //! 1))`.
 
-use epistat_causal::iv::{
-    IvInput, IvOptions, TsriOptions, TwoSls, WaldInput, WaldOptions, tsri, two_sls, wald_iv,
-};
-use epistat_causal::{CaseWeights, Covariance};
-use epistat_core::{Reference, Test, Tidy, VarianceKind};
+use epistat_causal::engine::{IvInput, WaldInput};
+use epistat_causal::iv::{Tsri, TwoSls, TwoSlsFit, WaldIv};
+use epistat_causal::{CaseWeights, Covariance, SandwichType};
+use epistat_core::{NullDistribution, Test, Tidy, VarianceKind};
 use epistat_glm::Family;
-use epistat_inference::sandwich::SandwichAdjustment;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -171,19 +169,19 @@ fn covariance_deviation(got: &Covariance, want: &[Vec<f64>]) -> f64 {
 /// `sf` over that interval plus `1e-14` relative.
 fn assert_test(what: &str, got: &Test, want: &Diagnostic, relative: f64, sf: impl Fn(f64) -> f64) {
     let (s, w) = (
-        got.statistic.expect("a statistic"),
+        got.statistic().expect("a statistic"),
         want.statistic.expect("R's statistic"),
     );
     assert!(
         (s - w).abs() <= relative * w.abs(),
         "{what}: statistic {s} against {w}, tolerance {relative} relative"
     );
-    assert_eq!(got.df, Some(want.df1), "{what}: df1");
-    if let Reference::F { df2 } = got.distribution {
+    assert_eq!(got.df(), Some(want.df1), "{what}: df1");
+    if let NullDistribution::F { df2 } = got.distribution() {
         assert_eq!(Some(df2), want.df2, "{what}: df2");
     }
     let (p, pw) = (
-        got.p_value.expect("a p-value"),
+        got.p_value().expect("a p-value"),
         want.p.expect("R's p-value"),
     );
     let spread = (sf(w * (1.0 - relative)) - sf(w * (1.0 + relative))).abs();
@@ -193,7 +191,7 @@ fn assert_test(what: &str, got: &Test, want: &Diagnostic, relative: f64, sf: imp
     );
 }
 
-fn fit(s: &Tsls, adjustment: SandwichAdjustment) -> TwoSls {
+fn fit(s: &Tsls, sandwich: SandwichType) -> TwoSlsFit {
     let n = s.y.len();
     let (x1, x0, z1) = (
         matrix(&s.endogenous, n),
@@ -211,14 +209,10 @@ fn fit(s: &Tsls, adjustment: SandwichAdjustment) -> TwoSls {
             .map(|w| CaseWeights::new(w).expect("weights")),
         cluster: s.cluster.as_deref(),
     };
-    two_sls(
-        &input,
-        &IvOptions {
-            adjustment,
-            ..IvOptions::default()
-        },
-    )
-    .expect("two_sls")
+    TwoSls::new()
+        .sandwich(sandwich)
+        .fit_data(&input)
+        .expect("two_sls")
 }
 
 #[test]
@@ -235,36 +229,36 @@ fn two_stage_least_squares_matches_aer() {
         );
         let k1 = s.endogenous[0].len();
         let bound = 16.0 * (k as f64 * s.kappa_a + l as f64 * s.kappa_g) * EPS;
-        let fit0 = fit(s, SandwichAdjustment::None);
+        let fit0 = fit(s, SandwichType::Unadjusted);
         let scale = s.coefficients.iter().fold(1.0_f64, |a, b| a.max(b.abs()));
-        for (j, (&g, &w)) in fit0.coefficients.iter().zip(&s.coefficients).enumerate() {
+        for (j, (&g, &w)) in fit0.estimates().iter().zip(&s.coefficients).enumerate() {
             assert!(
                 (g - w).abs() <= bound * scale,
                 "{name}: coefficient {j} {g} against {w}, tolerance {}",
                 bound * scale
             );
         }
-        assert_eq!(fit0.df_residual, s.df_residual, "{name}");
-        let sigma = fit0.sigma.expect("sigma");
+        assert_eq!(fit0.df_residual(), s.df_residual, "{name}");
+        let sigma = fit0.sigma().expect("sigma");
         assert!(
             (sigma - s.sigma).abs() <= 2.0 * bound * s.sigma,
             "{name}: sigma"
         );
         let cov = 2.0 * bound;
-        let d = covariance_deviation(&fit0.model_covariance, &s.vcov);
+        let d = covariance_deviation(fit0.model_covariance(), &s.vcov);
         assert!(d <= cov, "{name}: vcov {d} against {cov}");
         // vcovCL(type = "HC0", cadjust = TRUE) has the factor G / (G - 1).
         let hc0 = if s.cluster.is_some() {
-            fit(s, SandwichAdjustment::ClusterCount)
+            fit(s, SandwichType::ClusterCount)
         } else {
-            fit(s, SandwichAdjustment::None)
+            fit(s, SandwichType::Unadjusted)
         };
-        let d = covariance_deviation(&hc0.robust_covariance, &s.hc0);
+        let d = covariance_deviation(hc0.robust_covariance(), &s.hc0);
         assert!(d <= cov, "{name}: HC0 {d} against {cov}");
-        let fit1 = fit(s, SandwichAdjustment::Hc1);
-        let d = covariance_deviation(&fit1.robust_covariance, &s.hc1);
+        let fit1 = fit(s, SandwichType::Hc1);
+        let d = covariance_deviation(fit1.robust_covariance(), &s.hc1);
         assert!(d <= cov, "{name}: HC1 {d} against {cov}");
-        assert_eq!(fit1.coefficients, fit0.coefficients);
+        assert_eq!(fit1.estimates(), fit0.estimates());
 
         // The table: model-based without clusters, the sandwich with them.
         let table = fit1.tidy().expect("table");
@@ -279,30 +273,30 @@ fn two_stage_least_squares_matches_aer() {
         // Diagnostics: the weak-instrument F of each endogenous regressor,
         // Wu-Hausman, Sargan.
         let rss_bound = 16.0 * l as f64 * s.kappa_g * EPS;
-        for (j, first) in fit0.first_stage.iter().enumerate() {
-            let partial = first.partial_r2.expect("partial R^2");
+        for (j, first) in fit0.first_stage().iter().enumerate() {
+            let partial = first.partial_r2().expect("partial R^2");
             let df2 = s.diagnostics[j].df2.expect("df2");
             assert_test(
                 &format!("{name}: weak instruments {j}"),
-                &first.f,
+                first.f(),
                 &s.diagnostics[j],
                 2.0 * rss_bound / partial,
                 |x| f(x, s.diagnostics[j].df1, df2),
             );
         }
         let hausman = &s.diagnostics[k1];
-        let h = fit0.wu_hausman.as_ref().expect("Wu-Hausman");
+        let h = fit0.wu_hausman().expect("Wu-Hausman");
         let (d1, d2) = (hausman.df1, hausman.df2.expect("df2"));
         let amplification = 1.0 + d2 / (d1 * hausman.statistic.expect("statistic"));
         assert_test(
             &format!("{name}: Wu-Hausman"),
-            h,
+            &h,
             hausman,
             2.0 * 16.0 * (k + k1) as f64 * s.kappa_h * EPS * amplification,
             |x| f(x, d1, d2),
         );
         let sargan = &s.diagnostics[k1 + 1];
-        match &fit0.sargan {
+        match &fit0.sargan() {
             None => assert!(sargan.statistic.is_none(), "{name}: Sargan"),
             Some(got) => {
                 let n = s.y.len() as f64;
@@ -343,13 +337,13 @@ fn two_stage_least_squares_matches_aer() {
 fn the_weak_instrument_is_reported_not_refused() {
     let r = reference();
     let weak = r.tsls.iter().find(|s| s.name == "weak").expect("weak");
-    let fit = fit(weak, SandwichAdjustment::Hc1);
-    let f = fit.first_stage[0].f.statistic.expect("F");
+    let fit = fit(weak, SandwichType::Hc1);
+    let f = fit.first_stage()[0].f().statistic().expect("F");
     assert!(f < 10.0, "F {f}");
     // The reciprocal condition reflects the weak instrument: the estimate of
     // the 1-norm condition is within a factor of 3 of the exact one and the
     // 1-norm and 2-norm conditions of a 4 x 4 matrix within a factor of 4.
-    let kappa = 1.0 / fit.rcond;
+    let kappa = 1.0 / fit.rcond();
     assert!(
         kappa >= weak.kappa_a / 12.0 && kappa <= weak.kappa_a * 12.0,
         "kappa {kappa} against {}",
@@ -365,21 +359,19 @@ fn wald_estimator_matches_ivreg() {
     let z: Vec<bool> = w.z.iter().map(|&v| v == 1).collect();
     let tolerance = 16.0 * n as f64 * EPS;
     for case in &w.cases {
-        let got = wald_iv(
-            &WaldInput {
+        let got = WaldIv::new()
+            .fit_data(&WaldInput {
                 outcome: &w.y,
-                exposure: &w.a,
+                endogenous: &w.a,
                 instrument: &z,
                 weight: case
                     .weights
                     .as_deref()
                     .map(|v| CaseWeights::new(v).expect("weights")),
                 cluster: case.cluster.as_deref(),
-            },
-            &WaldOptions::default(),
-        )
-        .expect("wald_iv");
-        let effect = got.effect.expect("an effect");
+            })
+            .expect("wald_iv");
+        let effect = got.effect().expect("an effect");
         let close = |a: f64, b: f64| (a - b).abs() <= tolerance * b.abs();
         assert!(
             close(effect.estimate, case.effect),
@@ -387,8 +379,8 @@ fn wald_estimator_matches_ivreg() {
             effect.estimate,
             case.effect
         );
-        assert!(close(got.outcome_difference.estimate, case.dy));
-        assert!(close(got.exposure_difference.estimate, case.da));
+        assert!(close(got.outcome_difference().estimate, case.dy));
+        assert!(close(got.exposure_difference().estimate, case.da));
         let se = effect.se.expect("se");
         assert!(
             (se - case.se).abs() <= 2.0 * tolerance * case.se,
@@ -427,14 +419,16 @@ fn residual_inclusion_matches_the_stacked_sandwich_and_the_bootstrap() {
     let d = &r.tsri;
     let m = tsri_designs(d);
     for case in &d.cases {
-        let got = tsri(&tsri_input(d, case, &m), &TsriOptions::default()).expect("tsri");
+        let got = Tsri::new(Family::Binomial)
+            .fit_data(&tsri_input(d, case, &m))
+            .expect("tsri");
         let (p, l) = (4.0, 4.0);
         let bound = 16.0 * (p * case.kappa_i + l * case.kappa_g) * EPS;
         let scale = case
             .coefficients
             .iter()
             .fold(1.0_f64, |a, b| a.max(b.abs()));
-        for (j, (&g, &w)) in got.coefficients.iter().zip(&case.coefficients).enumerate() {
+        for (j, (&g, &w)) in got.estimates().iter().zip(&case.coefficients).enumerate() {
             assert!(
                 (g - w).abs() <= bound * scale,
                 "coefficient {j}: {g} against {w}, tolerance {}",
@@ -454,16 +448,16 @@ fn residual_inclusion_matches_the_stacked_sandwich_and_the_bootstrap() {
                 .collect::<Vec<Vec<f64>>>(),
         ) / max_abs(&case.covariance);
         let tolerance = 4.0 * fd + 100.0 * bound;
-        let dev = covariance_deviation(&got.covariance, &case.covariance);
+        let dev = covariance_deviation(got.covariance(), &case.covariance);
         assert!(
             dev <= tolerance,
             "stacked covariance {dev} against {tolerance}"
         );
-        let naive = covariance_deviation(&got.second_stage_covariance, &case.naive);
+        let naive = covariance_deviation(got.second_stage_covariance(), &case.naive);
         assert!(naive <= 2.0 * bound, "second-stage covariance {naive}");
         if let (Some(b), Some(boot)) = (case.boot_b, &case.boot_se) {
             for (j, &want) in boot.iter().enumerate() {
-                let se = got.covariance.get(j, j).expect("variance").sqrt();
+                let se = got.covariance().get(j, j).expect("variance").sqrt();
                 let mc = want / (2.0 * (b - 1.0)).sqrt();
                 assert!(
                     (se - want).abs() <= 4.0 * mc,
@@ -472,9 +466,9 @@ fn residual_inclusion_matches_the_stacked_sandwich_and_the_bootstrap() {
             }
         }
         // The endogeneity test is the Wald test of the residual's coefficient.
-        let v = got.covariance.get(3, 3).expect("variance");
-        let wald = got.coefficients[3] * got.coefficients[3] / v;
-        let s = got.endogeneity.statistic.expect("statistic");
+        let v = got.covariance().get(3, 3).expect("variance");
+        let wald = got.estimates()[3] * got.estimates()[3] / v;
+        let s = got.endogeneity().statistic().expect("statistic");
         assert!((s - wald).abs() <= 1e-12 * wald, "{s} against {wald}");
     }
 }
@@ -499,34 +493,25 @@ fn gaussian_residual_inclusion_is_two_stage_least_squares() {
         weight: None,
         cluster: None,
     };
-    let control = tsri(
-        &input,
-        &TsriOptions {
-            family: Family::Gaussian,
-            ..TsriOptions::default()
-        },
-    )
-    .expect("tsri");
-    let tsls = two_sls(
-        &input,
-        &IvOptions {
-            adjustment: SandwichAdjustment::None,
-            ..IvOptions::default()
-        },
-    )
-    .expect("two_sls");
+    let control = Tsri::new(Family::Gaussian)
+        .fit_data(&input)
+        .expect("tsri");
+    let tsls = TwoSls::new()
+        .sandwich(SandwichType::Unadjusted)
+        .fit_data(&input)
+        .expect("two_sls");
     let (k, l) = (4.0, 4.0);
     let bound = 16.0 * (k * s.kappa_h + l * s.kappa_g) * EPS;
     let scale = (0..16).fold(0.0_f64, |a, e| {
-        a.max(tsls.robust_covariance.get(e / 4, e % 4).unwrap().abs())
+        a.max(tsls.robust_covariance().get(e / 4, e % 4).unwrap().abs())
     });
     for j in 0..4 {
-        let (a, b) = (control.coefficients[j], tsls.coefficients[j]);
+        let (a, b) = (control.estimates()[j], tsls.estimates()[j]);
         assert!((a - b).abs() <= bound * 2.0, "{j}: {a} against {b}");
         for i in 0..4 {
             let (a, b) = (
-                control.covariance.get(i, j).unwrap(),
-                tsls.robust_covariance.get(i, j).unwrap(),
+                control.covariance().get(i, j).unwrap(),
+                tsls.robust_covariance().get(i, j).unwrap(),
             );
             assert!(
                 (a - b).abs() <= 4.0 * bound * scale,
