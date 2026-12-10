@@ -216,11 +216,11 @@ impl AsOf {
     /// use epistat_register::asof::AsOf;
     ///
     /// let records = Table::builder()
-    ///     .unix_days("valid_from", [10_i64, 20, 30, 5])
+    ///     .unix_days("valid_from", vec![10_i64, 20, 30, 5])
     ///     .col("person", [0_u32, 0, 0, 1])
     ///     .build()?;
     /// let queries = Table::builder()
-    ///     .unix_days("valid_from", [25_i64, 5, 6])
+    ///     .unix_days("valid_from", vec![25_i64, 5, 6])
     ///     .col("person", [0_u32, 0, 1])
     ///     .build()?;
     /// let rows = AsOf::new("person", "valid_from").apply(&records, &queries)?;
@@ -363,8 +363,8 @@ impl MergeSpans {
     ///
     /// let table = Table::builder()
     ///     .col("person", [1_u32, 1, 1, 2])
-    ///     .unix_days("from", [1_i64, 4, 20, 1])
-    ///     .unix_days("to", [5_i64, 9, 22, 3])
+    ///     .unix_days("from", vec![1_i64, 4, 20, 1])
+    ///     .unix_days("to", vec![5_i64, 9, 22, 3])
     ///     .build()?;
     /// let spans = MergeSpans::new("from", "to").id("person").apply(&table)?;
     /// assert_eq!(spans.len(), 3);
@@ -532,8 +532,8 @@ impl Age {
     /// use epistat_register::age::{Age, AgeRule, LeapBirthday};
     ///
     /// let table = Table::builder()
-    ///     .sas_days("born", [14_669_i64, 14_669])
-    ///     .unix_days("on", [17_955_i64, 17_956])
+    ///     .sas_days("born", vec![14_669_i64, 14_669])
+    ///     .unix_days("on", vec![17_955_i64, 17_956])
     ///     .build()?;
     /// let rule = AgeRule::CivilYears(LeapBirthday::March1);
     /// let ages = Age::new("born", "on", rule).apply(&table)?;
@@ -664,8 +664,8 @@ impl Lexis {
     /// use epistat_register::lexis::{Cut, Lexis};
     ///
     /// let table = Table::builder()
-    ///     .unix_days("entry", [18_000_i64])
-    ///     .unix_days("exit", [18_800_i64])
+    ///     .unix_days("entry", vec![18_000_i64])
+    ///     .unix_days("exit", vec![18_800_i64])
     ///     .build()?;
     /// let pieces = Lexis::new("entry", "exit").cuts([Cut::CalendarYears]).apply(&table)?;
     /// assert_eq!(pieces.split().source_row.len(), 3);
@@ -1831,8 +1831,8 @@ impl YearOverlaps {
     /// use epistat_register::person_time::YearOverlaps;
     ///
     /// let table = Table::builder()
-    ///     .unix_days("from", [18_000_i64])
-    ///     .unix_days("to", [18_800_i64])
+    ///     .unix_days("from", vec![18_000_i64])
+    ///     .unix_days("to", vec![18_800_i64])
     ///     .build()?;
     /// let years = YearOverlaps::new("from", "to").apply(&table)?;
     /// assert_eq!(years.len(), 3);

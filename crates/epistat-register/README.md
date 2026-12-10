@@ -9,8 +9,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Person 1 has three stays, person 2 one.
     let stays = Table::builder()
         .col("person", [1_u32, 1, 1, 2])
-        .unix_days("from", [1_i64, 4, 20, 1])
-        .unix_days("to", [5_i64, 9, 22, 3])
+        .unix_days("from", vec![1_i64, 4, 20, 1])
+        .unix_days("to", vec![5_i64, 9, 22, 3])
         .build()?;
     let spans = MergeSpans::new("from", "to").id("person").apply(&stays)?;
     println!("{spans}");

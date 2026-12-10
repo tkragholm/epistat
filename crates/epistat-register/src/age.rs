@@ -92,7 +92,8 @@ pub fn age_at(birth: Day, at: Day, rule: AgeRule) -> Option<u32> {
 ///
 /// ```
 /// use epistat_core::DateCol;
-/// use epistat_register::{AgeRule, LeapBirthday, ages_at};
+/// use epistat_register::age::ages_at;
+/// use epistat_register::{AgeRule, LeapBirthday};
 ///
 /// // A birth on 29 February 2000 in SAS days, and two dates in Unix days.
 /// let birth = DateCol::sas(&[14_669_i64, 14_669])?;

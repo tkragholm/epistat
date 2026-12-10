@@ -203,7 +203,7 @@ epistat_core::spec! {
     /// };
     /// let purchases = Table::builder()
     ///     .col("id", [1_u32, 1, 1, 1, 1])
-    ///     .unix_days("day", [0_i64, 10, 15, 30, 40])
+    ///     .unix_days("day", vec![0_i64, 10, 15, 30, 40])
     ///     .col("ddd", [10.0, 10.0, 10.0, 10.0, 10.0])
     ///     .build()?;
     /// let periods = Pre2dup::new([statins]).apply(&purchases)?;
