@@ -287,6 +287,10 @@ pub use methods::etwfe::{
     Etwfe, EtwfeCoefficient, EtwfeComparison, EtwfeEffect, EtwfeEffects, EtwfeFamily, EtwfeFit,
     EtwfeTerm, EtwfeType,
 };
+pub use methods::event_curve;
+pub use methods::event_curve::EventCurve;
+pub use methods::fixed_baseline;
+pub use methods::fixed_baseline::FixedBaseline;
 pub use methods::imputation;
 pub use methods::imputation::{
     Imputation, ImputationEffect, ImputationFit, ImputationPretrends, ImputationTerm,

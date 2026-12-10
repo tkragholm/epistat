@@ -17,7 +17,9 @@ mod dcdh_properties;
 mod doors;
 mod drdid_rc_sign;
 mod efficient_influence;
+mod event_curve;
 mod fingerprint;
+mod fixed_baseline;
 mod imputation_properties;
 mod missing_properties;
 #[cfg(feature = "parity-tests")]

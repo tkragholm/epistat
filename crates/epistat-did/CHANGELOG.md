@@ -14,6 +14,8 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - `cohort_from_r` is at the crate root, beside the specifications whose first treated column it builds.
 - `Folds` is `CrossFitting` and the imputation estimator's `Pretrends` is `PretrendPeriods`, so neither shares a name with another crate's type.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
+- `FixedBaseline` estimates an event study as two-period contrasts of each event time against one baseline event time, on the units observed at both, on a `BaselinePanel` of one row per unit and event time. `FixedBaselineFit::curve` returns the contrasts as an `EventCurve`.
+- `EventCurve` holds event-time estimates with their joint `Influence`, and gives treated-count weighted window averages with multiplier-bootstrap simultaneous bands, cumulative sums to a horizon, and the covariance of the curve.
 
 ## [0.1.0] - unreleased
 
