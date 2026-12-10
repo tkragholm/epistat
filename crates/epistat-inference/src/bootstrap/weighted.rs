@@ -760,6 +760,7 @@ fn arm_means(
 )]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
     use epistat_rng::{Stream, dirichlet_scale, replicate_seed};
     use epistat_testkit::assert_same_on_threads;
 
@@ -1023,7 +1024,7 @@ mod tests {
         let cluster: Vec<u32> = (0..n).map(|i| (i % 701) as u32).collect();
         let exposed: Vec<bool> = (0..n).map(|i| i % 3 == 1).collect();
         let weight: Vec<f64> = (0..n).map(|i| 0.1 + (i % 9) as f64).collect();
-        let value: Vec<f64> = (0..n).map(|i| (i as f64).sin()).collect();
+        let value: Vec<f64> = (0..n).map(|i| math::sin(i as f64)).collect();
         let window: Vec<u32> = (0..n as u32).collect();
         let half: Vec<u32> = (0..n as u32 / 2).collect();
         let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
@@ -1069,7 +1070,7 @@ mod tests {
                 if i % 97 == 0 {
                     0.0
                 } else {
-                    0.25 + (i as f64 * 0.37).cos().abs()
+                    0.25 + math::cos(i as f64 * 0.37).abs()
                 }
             })
             .collect();
@@ -1078,7 +1079,7 @@ mod tests {
                 if i % 11 == 0 {
                     f64::NAN
                 } else {
-                    (i as f64 * 1.3).sin()
+                    math::sin(i as f64 * 1.3)
                 }
             })
             .collect();
@@ -1176,7 +1177,7 @@ mod tests {
                 if i % 13 == 0 {
                     f64::NAN
                 } else {
-                    (i as f64 * 0.7).sin()
+                    math::sin(i as f64 * 0.7)
                 }
             })
             .collect();

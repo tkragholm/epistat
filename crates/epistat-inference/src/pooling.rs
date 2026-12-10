@@ -1050,7 +1050,7 @@ pub fn d2(wald_statistics: &[f64], k: usize) -> Result<MultiTest, Error> {
     let df2 = if r == 0.0 {
         f64::INFINITY
     } else {
-        kf.powf(-3.0 / mf) * (mf - 1.0) * (1.0 + 1.0 / r) * (1.0 + 1.0 / r)
+        math::pow(kf, -3.0 / mf) * (mf - 1.0) * (1.0 + 1.0 / r) * (1.0 + 1.0 / r)
     };
     let truncated = raw < 0.0;
     let statistic = if truncated { 0.0 } else { raw };
@@ -1167,7 +1167,7 @@ impl Transform {
             Self::Logit => {
                 (q > 0.0 && q < 1.0).then(|| (math::ln(q / (1.0 - q)), 1.0 / (q * (1.0 - q))))
             }
-            Self::FisherZ => (q > -1.0 && q < 1.0).then(|| (q.atanh(), 1.0 / (1.0 - q * q))),
+            Self::FisherZ => (q > -1.0 && q < 1.0).then(|| (math::atanh(q), 1.0 / (1.0 - q * q))),
             Self::Cloglog => (q > 0.0 && q < 1.0).then(|| {
                 let l = -math::ln_1p(-q);
                 (math::ln(l), 1.0 / ((1.0 - q) * l))
@@ -1180,7 +1180,7 @@ impl Transform {
         match self {
             Self::Log => math::exp(x),
             Self::Logit => epistat_stats::logistic::expit(x),
-            Self::FisherZ => x.tanh(),
+            Self::FisherZ => math::tanh(x),
             Self::Cloglog => -math::exp_m1(-math::exp(x)),
             Self::Sqrt => x * x,
         }

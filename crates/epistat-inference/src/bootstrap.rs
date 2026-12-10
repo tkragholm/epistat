@@ -388,6 +388,7 @@ pub fn unit_counts_of(n: usize, bootstrap: Bootstrap, replicate: usize) -> Vec<u
 mod tests {
     use super::*;
     use epistat_core::Seed;
+    use epistat_kernels::math;
     use epistat_testkit::assert_same_on_threads;
 
     #[test]
@@ -445,7 +446,7 @@ mod tests {
                     if i % 11 == 3 {
                         -0.0
                     } else {
-                        (i as f64).cos() * 1e-2
+                        math::cos(i as f64) * 1e-2
                     }
                 })
                 .collect();

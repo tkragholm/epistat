@@ -325,6 +325,7 @@ fn hommel(p: &[f64], n: usize) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_kernels::math;
 
     const P: [f64; 5] = [0.01, 0.04, 0.03, 0.005, 0.2];
 
@@ -421,7 +422,7 @@ mod tests {
                             // Many ties, including both zeros and one.
                             1 => [0.0, -0.0, 1.0, 0.5, 0.25][(next() % 5) as usize],
                             2 => (u * 20.0).floor() / 20.0,
-                            _ => u.powi(8) * f64::MIN_POSITIVE.max(1e-300) * 1e300,
+                            _ => math::powi(u, 8) * f64::MIN_POSITIVE.max(1e-300) * 1e300,
                         }
                     })
                     .collect();
@@ -453,7 +454,7 @@ mod tests {
                         let u = (next() >> 11) as f64 / (1u64 << 53) as f64;
                         match kind {
                             0 => u,
-                            1 => u.powi(5),
+                            1 => math::powi(u, 5),
                             _ => (u * 25.0).floor() / 25.0,
                         }
                     })

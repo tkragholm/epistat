@@ -123,11 +123,12 @@ pub fn delta_method(
 /// ```
 /// use epistat_core::{Covariance, Level};
 /// use epistat_inference::delta::with_gradient;
+/// use epistat_kernels::math;
 ///
 /// // exp(b) for b = 0.5 with variance 0.01: the gradient is exp(0.5).
 /// let v = Covariance::from_values(1, &[0.01])?;
-/// let ratio = with_gradient(0.5_f64.exp(), &[0.5_f64.exp()], &v, Level::P95)?;
-/// assert!((ratio.se.unwrap() - 0.1 * 0.5_f64.exp()).abs() < 1e-15);
+/// let ratio = with_gradient(math::exp(0.5), &[math::exp(0.5)], &v, Level::P95)?;
+/// assert!((ratio.se.unwrap() - 0.1 * math::exp(0.5)).abs() < 1e-15);
 /// # Ok::<(), epistat_inference::Error>(())
 /// ```
 ///

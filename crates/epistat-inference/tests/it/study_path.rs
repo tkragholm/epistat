@@ -19,6 +19,7 @@
 use epistat_core::{Bootstrap, Interval, Level, Seed};
 use epistat_inference::interval::{self, Percentile};
 use epistat_inference::simultaneous::multiplier_bands;
+use epistat_kernels::math;
 use epistat_linalg::MatRef;
 use epistat_testkit::{Fingerprint, SplitMix64};
 
@@ -61,7 +62,8 @@ fn replicates(n: usize, seed: u64) -> Vec<f64> {
     let mut stream = SplitMix64::new(seed);
     (0..n)
         .map(|i| {
-            let bulk = 1_500.0 + 400.0 * (stream.unit() - 0.5) + 300.0 * stream.unit().powi(3);
+            let bulk =
+                1_500.0 + 400.0 * (stream.unit() - 0.5) + 300.0 * math::powi(stream.unit(), 3);
             if i % 211 == 0 { bulk * 6.0 } else { bulk }
         })
         .collect()

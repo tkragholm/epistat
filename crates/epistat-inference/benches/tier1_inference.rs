@@ -9,6 +9,8 @@
 //! vector rule, and the D1 and D2 tests. The fits come from R (`gen_pool`, run
 //! by R), so the pooling is timed from the coefficients and covariances.
 
+use epistat_kernels::math;
+
 #[path = "../../../bench/tier1/common.rs"]
 mod common;
 
@@ -24,7 +26,7 @@ fn generate(n: usize) {
     let mut out = Writer::create(&common::data_path("pv", n), "p");
     for _ in 0..n {
         let p = if rng.bernoulli(0.1) {
-            rng.uniform().powi(6)
+            math::powi(rng.uniform(), 6)
         } else {
             rng.uniform()
         };
