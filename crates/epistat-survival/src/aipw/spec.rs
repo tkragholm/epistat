@@ -54,6 +54,15 @@ epistat_core::spec! {
     /// censored, with status 0 for censoring and 1 for the event. See the
     /// [module documentation](super) for the estimators and their standard
     /// errors.
+    ///
+    /// The standard errors account for the estimation of the propensity and
+    /// censoring models by default, as `ate` with `known.nuisance = FALSE`:
+    /// for the weighting estimator through their influence
+    /// ([`Nuisance::Estimated`]), and for the augmented estimator through its
+    /// efficient influence function, whose terms of those models vanish when
+    /// the models are right. A model of the event, the treatment or the
+    /// censoring that does not converge fails the fit: there is no estimate
+    /// to accept.
     #[derive(Clone, Debug, PartialEq)]
     pub struct AipwSurvival {
         required {
@@ -88,10 +97,6 @@ epistat_core::spec! {
             /// What is done to the propensities. The default leaves them as
             /// they are.
             propensity_rule / get_propensity_rule: PropensityRule = PropensityRule::None, r _;
-            /// Whether the standard errors take the propensity and censoring
-            /// models as known or add their estimation, for
-            /// [`AipwEstimator::Iptw`].
-            nuisance / get_nuisance: Nuisance = Nuisance::Known, r "known.nuisance";
             /// What a null in a column a role reads does.
             missing / get_missing: Missing = Missing::Error, r _;
         }
@@ -102,6 +107,13 @@ epistat_core::spec! {
             /// The covariates of a Cox censoring model; the terms when not
             /// set.
             censoring_terms / get_censoring_terms: Terms as into, r "censor";
+            /// Whether the standard errors take the propensity and censoring
+            /// models as known or add their estimation. Unset, they add it:
+            /// [`Nuisance::Estimated`] for [`AipwEstimator::Iptw`], and for
+            /// [`AipwEstimator::Aiptw`] the efficient influence function,
+            /// which is [`Nuisance::Known`]; [`Nuisance::Estimated`] is
+            /// refused there.
+            nuisance / get_nuisance: Nuisance, r "known.nuisance";
             /// The number of cells the censoring times are pooled into for
             /// the integral of the augmentation; the exact sum over every
             /// censoring time when not set.
@@ -185,7 +197,10 @@ impl AipwSurvival {
             product_limit: *self.get_product_limit(),
             grid: self.get_grid().copied(),
             propensity_rule: *self.get_propensity_rule(),
-            nuisance: *self.get_nuisance(),
+            nuisance: self.get_nuisance().copied().unwrap_or(match self.get_estimator() {
+                AipwEstimator::Iptw => Nuisance::Estimated,
+                _ => Nuisance::Known,
+            }),
         };
         let estimate = super::engine::aipw_cox(&surv, &spec, &times, &options)?;
         let curve = risk_curve(&estimate, bound.unit(), *self.get_level())?;
