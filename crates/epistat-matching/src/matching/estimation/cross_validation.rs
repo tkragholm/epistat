@@ -286,7 +286,7 @@ fn glmnet_path(
     let mut start: Option<Vec<f64>> = None;
     let mut explained_before = 0.0_f64;
     for k in 0..config.nlambda {
-        let value = lambda_max * ratio.powf(k as f64 / steps as f64);
+        let value = lambda_max * math::pow(ratio, k as f64 / steps as f64);
         let fitted_at = if k == 0 { NULL_PENALTY } else { value };
         let fit = problem.fit(settings, fitted_at, penalty, start.as_deref())?;
         path.unconverged += usize::from(!fit.converged());

@@ -98,7 +98,7 @@ impl Rng {
 
     fn normal(&mut self) -> f64 {
         let (u, v) = (self.uniform(), self.uniform());
-        (-2.0 * math::ln(u)).sqrt() * (std::f64::consts::TAU * v).cos()
+        (-2.0 * math::ln(u)).sqrt() * math::sin_cos_turns(v).1
     }
 }
 

@@ -132,6 +132,7 @@ use super::records::MatchingRecord;
 use crate::Error;
 use crate::constraints::ConstraintGroup;
 use crate::types::PassOutcome;
+use epistat_kernels::math;
 use epistat_optim::Error as OptimError;
 use epistat_optim::min_cost_flow::{Basis, FlowSolution, MinCostFlow};
 use rayon::prelude::*;
@@ -371,11 +372,11 @@ fn costs(max_distance: f64, n: usize, levels: usize, nodes: usize) -> Option<Cos
     let nodes = u128::try_from(nodes).ok()?;
     for bits in (10..=40_i32).rev() {
         let scale = if max_distance > 0.0 && max_distance.is_finite() {
-            let exponent = f64::from(bits) - max_distance.log2();
+            let exponent = f64::from(bits) - math::log2(max_distance);
             // The exponent is a small whole number once floored.
             #[expect(clippy::cast_possible_truncation, reason = "range is clamped")]
             let power = exponent.floor().clamp(-1000.0, 1000.0) as i32;
-            2.0_f64.powi(power)
+            math::powi(2.0_f64, power)
         } else {
             1.0
         };

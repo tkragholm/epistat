@@ -1,4 +1,5 @@
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
+use epistat_kernels::math;
 use epistat_matching::{benchmark_ecdf_distance_stats, benchmark_eqq_distance_stats};
 
 fn ecdf_distance_stats_reference(case_values: &[f64], control_values: &[f64]) -> (f64, f64) {
@@ -51,7 +52,7 @@ fn synth_values(len: usize, phase: f64) -> Vec<f64> {
     (0..len)
         .map(|idx| {
             let x = idx as f64;
-            (phase.mul_add(x, 0.07 * (idx % 11) as f64)).sin() + 0.15 * ((idx % 5) as f64)
+            math::sin(phase.mul_add(x, 0.07 * (idx % 11) as f64)) + 0.15 * ((idx % 5) as f64)
         })
         .collect()
 }

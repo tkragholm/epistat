@@ -48,6 +48,7 @@
 use crate::r_reference;
 
 use epistat_core::{Classify, Concept, Estimand, Solver};
+use epistat_kernels::math;
 use epistat_matching::Error;
 use epistat_matching::engine::{
     CardinalityLimits, CardinalityRequest, match_cardinality, pair_units,
@@ -193,7 +194,7 @@ fn wvar(values: &[f64], weights: &[f64], binary: bool) -> f64 {
     let ss: f64 = w
         .iter()
         .zip(values)
-        .map(|(w, x)| w * (x - mean).powi(2))
+        .map(|(w, x)| w * math::powi(x - mean, 2))
         .sum();
     ss / (1.0 - w.iter().map(|w| w * w).sum::<f64>())
 }
@@ -576,7 +577,7 @@ fn pairing_matches_pairmatch_on_matchits_selection() {
             for &j in units.iter().filter(|&&i| !treated[i]) {
                 total += z
                     .iter()
-                    .map(|col| (col[tr[0]] - col[j]).powi(2))
+                    .map(|col| math::powi(col[tr[0]] - col[j], 2))
                     .sum::<f64>()
                     .sqrt();
             }
@@ -593,7 +594,7 @@ fn pairing_matches_pairmatch_on_matchits_selection() {
         // `1e-9 theirs` for the summation of the R total in decimal digits.
         let n_subjects = selected.iter().filter(|s| **s).count();
         let d_max = pair_max_distance(z, &treated, &selected);
-        let ours_rounding = 2.0 * d_max * 2.0_f64.powi(-30) * n_subjects as f64;
+        let ours_rounding = 2.0 * d_max * math::powi(2.0_f64, -30) * n_subjects as f64;
         let slack = ours_rounding + 1e-3 * n_subjects as f64 + 1e-9 * theirs;
         assert!(
             (total - theirs).abs() <= slack,
@@ -614,7 +615,7 @@ fn pair_max_distance(z: &[Vec<f64>], treated: &[bool], selected: &[bool]) -> f64
         for &b in units.iter().filter(|&&i| !treated[i]) {
             let d = z
                 .iter()
-                .map(|col| (col[a] - col[b]).powi(2))
+                .map(|col| math::powi(col[a] - col[b], 2))
                 .sum::<f64>()
                 .sqrt();
             largest = largest.max(d);

@@ -32,6 +32,7 @@ use crate::r_reference;
 use codes::code;
 
 use epistat_core::Day;
+use epistat_kernels::math;
 use epistat_matching::Error;
 use epistat_matching::engine::BaseRecord;
 use epistat_matching::engine::PassOutcome;
@@ -235,7 +236,7 @@ fn balance_tables_totals_and_pairs_match_rcbalance() {
             .fold(0.0_f64, f64::max);
         // Costs are about 2^30 or finer here, so each pair is off by at most
         // 3 d_max / 2^30 in the crate's solve.
-        let ours_bound = 3.0 * pairs.len() as f64 * d_max / 2_f64.powi(30) + 1e-12;
+        let ours_bound = 3.0 * pairs.len() as f64 * d_max / math::powi(2_f64, 30) + 1e-12;
         // rcbalance rounds each distance to a multiple of tol.
         let r_bound = 0.5 * pairs.len() as f64 * tol;
         assert!(

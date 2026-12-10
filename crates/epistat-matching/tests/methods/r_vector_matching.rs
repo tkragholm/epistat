@@ -116,7 +116,7 @@ impl Lcg {
     fn normal(&mut self) -> f64 {
         let u = self.next().max(1e-12);
         let v = self.next();
-        (-2.0 * math::ln(u)).sqrt() * (2.0 * std::f64::consts::PI * v).cos()
+        (-2.0 * math::ln(u)).sqrt() * math::sin_cos_turns(v).1
     }
 }
 
@@ -206,7 +206,8 @@ fn the_final_cohort_has_a_match_in_every_comparison() {
             );
             let values = &scores[&comparison.cluster()[a]];
             let mean = values.iter().sum::<f64>() / values.len() as f64;
-            let sd = (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / values.len() as f64)
+            let sd = (values.iter().map(|v| math::powi(v - mean, 2)).sum::<f64>()
+                / values.len() as f64)
                 .sqrt();
             let gap = (out.gps().logit(a, 0).unwrap() - out.gps().logit(c, 0).unwrap()).abs();
             assert!(gap <= 0.25 * sd * (1.0 + 1e-12), "caliper {gap} vs {sd}");

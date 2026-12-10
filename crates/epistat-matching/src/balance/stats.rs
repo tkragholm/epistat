@@ -140,6 +140,7 @@ mod tests {
         Some((diff_sum / to_f64(quantile_points), diff_max))
     }
 
+    use epistat_kernels::math;
     use proptest::prelude::*;
     use rstest::rstest;
 
@@ -221,13 +222,13 @@ mod tests {
         let case_values = (0..n_case)
             .map(|idx| {
                 let x = to_f64(idx);
-                0.1f64.mul_add(to_f64(idx % 5), (0.31 * x).sin())
+                0.1f64.mul_add(to_f64(idx % 5), math::sin(0.31 * x))
             })
             .collect_vec();
         let control_values = (0..n_control)
             .map(|idx| {
                 let x = to_f64(idx);
-                0.07f64.mul_add(to_f64(idx % 7), (0.23 * x).cos())
+                0.07f64.mul_add(to_f64(idx % 7), math::cos(0.23 * x))
             })
             .collect_vec();
 
@@ -245,13 +246,13 @@ mod tests {
         let case_values = (0..n_case)
             .map(|idx| {
                 let x = to_f64(idx);
-                0.11f64.mul_add(to_f64(idx % 5), (0.19 * x).sin())
+                0.11f64.mul_add(to_f64(idx % 5), math::sin(0.19 * x))
             })
             .collect_vec();
         let control_values = (0..n_control)
             .map(|idx| {
                 let x = to_f64(idx);
-                0.09f64.mul_add(to_f64(idx % 7), (0.13 * x).cos())
+                0.09f64.mul_add(to_f64(idx % 7), math::cos(0.13 * x))
             })
             .collect_vec();
         let expected = eqq_distance_stats_reference(&case_values, &control_values).unwrap();

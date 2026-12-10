@@ -37,6 +37,7 @@ use epistat_matching::engine::{
 };
 use rapidhash::RapidHashMap;
 
+use epistat_kernels::math;
 use r_reference::{Versions, reference as load_reference};
 use serde::Deserialize;
 use serde_json::Value;
@@ -253,7 +254,7 @@ fn subclasses_totals_and_weights_match_matchit() {
             }
         }
         let d_max = max_distance(&run.scenario, scenario);
-        let our_bound = 3.0 * pairs as f64 * d_max / 2_f64.powi(40) + 1e-12;
+        let our_bound = 3.0 * pairs as f64 * d_max / math::powi(2_f64, 40) + 1e-12;
         let r_total = run.total.expect("total");
         let r_bound = 1.5 * pairs as f64 * run.r_epsilon.expect("epsilon");
         assert!(
@@ -402,7 +403,7 @@ fn optmatch_negative_omit_fraction_is_not_the_transposed_problem() {
                 .filter(|&&id| id as usize >= defect.n_treated)
             {
                 let (pa, pb) = (&vectors[a], &vectors[b]);
-                total += ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2)).sqrt();
+                total += (math::powi(pa[0] - pb[0], 2) + math::powi(pa[1] - pb[1], 2)).sqrt();
             }
         }
     }

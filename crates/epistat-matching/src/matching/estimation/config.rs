@@ -2,6 +2,7 @@
 
 use crate::types::{DistanceCaliper, Estimand};
 use epistat_core::Seed;
+use epistat_kernels::math;
 use rapidhash::RapidHashMap;
 
 /// Missing-value handling for in-crate covariate preprocessing.
@@ -261,7 +262,7 @@ impl Default for CbpsConfig {
             estimand: Estimand::Att,
             method: CbpsMethod::default(),
             max_iterations: 1000,
-            gradient_tolerance: f64::EPSILON.powf(2.0 / 3.0),
+            gradient_tolerance: math::pow(f64::EPSILON, 2.0 / 3.0),
         }
     }
 }

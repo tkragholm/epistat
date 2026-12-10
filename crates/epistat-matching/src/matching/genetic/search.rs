@@ -6,6 +6,7 @@ use epistat_rng::{Stream, replicate_seed};
 use rayon::prelude::*;
 
 use super::{GeneticFit, GeneticLoss, GeneticMatches, GeneticProblem};
+use epistat_kernels::math;
 
 /// The settings of the search. [`GeneticSearch::new`] gives `GenMatch`'s
 /// defaults with the seed of the caller's choice; there is no default seed.
@@ -165,7 +166,7 @@ impl Operators<'_> {
             (self.generation as f64 / self.limit as f64).min(1.0)
         };
         let r = self.stream.uniform();
-        range * (1.0 - r.powf((1.0 - progress).powi(NON_UNIFORM_SHAPE)))
+        range * (1.0 - math::pow(r, math::powi(1.0 - progress, NON_UNIFORM_SHAPE)))
     }
 
     fn non_uniform_step(&mut self, value: f64) -> f64 {
