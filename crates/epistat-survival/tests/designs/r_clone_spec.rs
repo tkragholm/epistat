@@ -76,7 +76,13 @@ fn the_specification_agrees_with_the_reference() {
     );
     let k = &r.clones;
     let c = fit.clones();
-    assert_eq!(c.row(), k.row.iter().map(|&v| v as u32).collect::<Vec<_>>());
+    assert_eq!(
+        c.row(),
+        k.row
+            .iter()
+            .map(|&v| u32::try_from(v).unwrap())
+            .collect::<Vec<_>>()
+    );
     assert_eq!(c.arm(), k.arm);
     assert!(worst(fit.deviation_weights().probability(), &k.pd) < 1e-10);
     assert!(worst(fit.deviation_weights().weight(), &k.weight) < 1e-9);

@@ -106,14 +106,14 @@ fn periods(p: &Persons) -> Periods {
     for i in 0..p.id.len() {
         let mut start = 0.0;
         while start < p.time[i] {
-            let stop = (start + 1.0_f64).min(p.time[i]);
+            let last = start + 1.0 >= p.time[i];
+            let stop = if last { p.time[i] } else { start + 1.0 };
             s.id.push(p.id[i]);
             s.person.push(u32::try_from(i).unwrap());
             s.arm.push(p.arm[i]);
             s.start.push(start);
             s.stop.push(stop);
-            s.status
-                .push(if stop == p.time[i] { p.status[i] } else { 0 });
+            s.status.push(if last { p.status[i] } else { 0 });
             start += 1.0;
         }
     }
