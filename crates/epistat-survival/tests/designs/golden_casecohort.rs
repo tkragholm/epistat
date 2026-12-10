@@ -15,8 +15,9 @@
 
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::casecohort::{CaseCohortMethod, CaseCohortOptions, fit};
+use epistat_survival::casecohort::CaseCohortMethod;
+use epistat_survival::engine::SurvData;
+use epistat_survival::{CaseCohort, Surv};
 use epistat_testkit::{Fingerprint, absent};
 
 /// `(name, length, digest)` of each recorded field.
@@ -63,7 +64,7 @@ fn check(name: &str, values: &[f64]) {
 #[test]
 fn case_cohort_outputs_are_recorded() {
     let cohort = 1800_usize;
-    let mut rng = Stream::seeded(78);
+    let mut rng = Stream::seeded(epistat_core::Seed(78));
     let (mut stop, mut start, mut status, mut sub, mut stratum) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut a, mut b) = (Vec::new(), Vec::new());
@@ -90,7 +91,7 @@ fn case_cohort_outputs_are_recorded() {
     let rows = stop.len();
     let x = Mat::from_fn(rows, 2, |i, j| if j == 0 { a[i] } else { b[i] });
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     for (name, method) in [
@@ -107,25 +108,20 @@ fn case_cohort_outputs_are_recorded() {
         );
         let cohort_size: &[f64] = if stratified { &sizes } else { &total };
         let strata = stratified.then_some(stratum.as_slice());
-        let model = fit(
-            &data,
-            x.as_ref(),
-            &sub,
-            strata,
-            &CaseCohortOptions::new(method, cohort_size),
-        )
-        .unwrap();
+        let model = CaseCohort::new(Surv::engine(), method, cohort_size)
+            .fit_data(&data, x.as_ref(), &sub, strata)
+            .unwrap();
         let flat = |v: &[Option<f64>]| v.iter().copied().map(absent).collect::<Vec<f64>>();
-        check(&format!("{name}/coefficients"), &flat(&model.coefficients));
+        check(&format!("{name}/coefficients"), &flat(model.estimates()));
         check(
             &format!("{name}/covariance"),
-            &flat(model.covariance.as_slice()),
+            &flat(model.covariance().as_slice()),
         );
         check(
             &format!("{name}/phase2"),
-            &flat(model.phase_two_covariance.as_slice()),
+            &flat(model.phase_two_covariance().as_slice()),
         );
-        if let Some(opt) = &model.optimal_allocation {
+        if let Some(opt) = &model.optimal_allocation() {
             check(&format!("{name}/allocation"), &flat(opt));
         }
     }

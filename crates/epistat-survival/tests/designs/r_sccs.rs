@@ -27,10 +27,10 @@
 //! error is about `1e-9`, at `1e-6`. The log likelihoods are compared
 //! relative.
 
+use epistat_core::FitPolicy;
 use epistat_linalg::Mat;
-use epistat_survival::sccs::{
-    ExposureSeries, PieceSpec, Pieces, SccsData, SccsOptions, WindowSpec, fit,
-};
+use epistat_survival::engine::sccs::{ExposureSeries, PieceSpec, WindowSpec};
+use epistat_survival::sccs::{Pieces, SccsData};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -126,7 +126,7 @@ fn build(spec: &Spec) -> Pieces {
             to: w.to,
         })
         .collect();
-    epistat_survival::sccs::build(&PieceSpec {
+    epistat_survival::engine::sccs::build(&PieceSpec {
         start: &spec.start,
         end: &spec.end,
         event_offsets: &spec.event_offsets,
@@ -150,7 +150,7 @@ fn design(case: &Case, pieces: &Pieces) -> Mat<f64> {
             if j < base.ncols() {
                 base[(i, j)]
             } else {
-                extra[pieces.person()[i] as usize]
+                extra[pieces.id()[i] as usize]
             }
         }),
     }
@@ -158,12 +158,8 @@ fn design(case: &Case, pieces: &Pieces) -> Mat<f64> {
 
 const EPS: f64 = 1e-12;
 
-fn options(robust: bool) -> SccsOptions {
-    SccsOptions {
-        tolerance: EPS,
-        robust,
-        ..SccsOptions::default()
-    }
+fn options() -> epistat_survival::Sccs {
+    epistat_survival::Sccs::new().tolerance(EPS)
 }
 
 /// The largest deviation of the coefficients in standard errors and of the
@@ -194,7 +190,7 @@ fn pieces_equal_the_explicit_loop() {
     for case in &reference.cases {
         let got = build(&case.spec);
         let want = &case.pieces;
-        assert_eq!(got.person(), want.person, "{}", case.label);
+        assert_eq!(got.id(), want.person, "{}", case.label);
         assert_eq!(got.start(), want.start, "{}", case.label);
         assert_eq!(got.end(), want.end, "{}", case.label);
         assert_eq!(got.events(), want.events, "{}", case.label);
@@ -221,26 +217,26 @@ fn fits_match_glm_with_person_dummies_and_scca() {
         let length = pieces.length();
         let x = design(case, &pieces);
         let data: SccsData<'_> = pieces.data(&length);
-        let f = fit(&data, x.as_ref(), &options(true)).unwrap();
-        assert!(f.converged, "{}", case.label);
-        assert_eq!(f.n_persons_used, g.n_used, "{}", case.label);
-        assert!((f.n_events - g.n_events).abs() < 0.5, "{}", case.label);
+        let f = options().fit_data(&data, x.as_ref()).unwrap();
+        assert!(f.converged(), "{}", case.label);
+        assert_eq!(f.n_persons_used(), g.n_used, "{}", case.label);
+        assert!((f.n_events() - g.n_events).abs() < 0.5, "{}", case.label);
         let p = g.beta.len();
         let aliased = case.aliased_extra == Some(true);
         if aliased {
-            assert_eq!(f.coefficients.len(), p + 1);
-            assert!(f.coefficients[p].is_none());
-            assert_eq!(f.rank, p);
+            assert_eq!(f.estimates().len(), p + 1);
+            assert!(f.estimates()[p].is_none());
+            assert_eq!(f.rank(), p);
         }
         // Compare on the columns of the reference, drop the aliased one.
-        let coef: Vec<Option<f64>> = f.coefficients[..p].to_vec();
+        let coef: Vec<Option<f64>> = f.estimates()[..p].to_vec();
         let cov: Vec<Option<f64>> = (0..p)
             .flat_map(|j| (0..p).map(move |k| (j, k)))
-            .map(|(j, k)| f.covariance.get(j, k))
+            .map(|(j, k)| f.covariance().get(j, k))
             .collect();
         let rob: Vec<Option<f64>> = (0..p)
             .flat_map(|j| (0..p).map(move |k| (j, k)))
-            .map(|(j, k)| f.robust_covariance.as_ref().unwrap().get(j, k))
+            .map(|(j, k)| f.robust_covariance().as_ref().unwrap().get(j, k))
             .collect();
         let (db, dc) = deviations(&coef, &cov, &g.beta, &g.cov);
         assert!(db <= 4e-8, "{}: coefficients {db} s", case.label);
@@ -249,10 +245,11 @@ fn fits_match_glm_with_person_dummies_and_scca() {
         // numDeriv's Richardson scheme with r = 6 is about 1e-9 relative.
         let (_, dr) = deviations(&coef, &rob, &g.beta, &g.robust);
         assert!(dr <= 1e-6, "{}: robust covariance {dr}", case.label);
-        let ll = f.log_likelihood.unwrap();
+        let ll = f.log_likelihood().unwrap();
         let ll_err = (ll - g.loglik).abs() / g.loglik.abs();
         assert!(ll_err <= 1e-10, "{}: log likelihood", case.label);
-        let null_err = (f.null_log_likelihood.unwrap() - g.null_loglik).abs() / g.null_loglik.abs();
+        let null_err =
+            (f.null_log_likelihood().unwrap() - g.null_loglik).abs() / g.null_loglik.abs();
         assert!(null_err <= 1e-12, "{}: null log likelihood", case.label);
         worst[0] = worst[0].max(db);
         worst[1] = worst[1].max(dc);
@@ -292,13 +289,12 @@ fn separation_is_reported_not_repaired() {
     let pieces = build(&case.spec);
     let length = pieces.length();
     let x = design(case, &pieces);
-    let opts = SccsOptions {
-        max_iterations: 100,
-        ..options(false)
-    };
-    let f = fit(&pieces.data(&length), x.as_ref(), &opts).unwrap();
-    assert!(!f.converged);
-    assert_eq!(f.monotone_columns, vec![0]);
-    assert!(f.coefficients[0].is_none() && f.log_likelihood.is_none());
-    assert!(f.null_log_likelihood.is_some());
+    let opts = options()
+        .max_iterations(100)
+        .policy(FitPolicy::strict().accept_separation());
+    let f = opts.fit_data(&pieces.data(&length), x.as_ref()).unwrap();
+    assert!(!f.converged());
+    assert_eq!(f.monotone_columns(), vec![0]);
+    assert!(f.estimates()[0].is_none() && f.log_likelihood().is_none());
+    assert!(f.null_log_likelihood().is_some());
 }

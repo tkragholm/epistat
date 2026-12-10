@@ -12,9 +12,9 @@
 
 use epistat_rng::Stream;
 use epistat_survival::Day;
-use epistat_survival::crossover::{
-    ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
-    exposure_in_windows,
+use epistat_survival::crossover::{Measure, Referent, StratumUnit};
+use epistat_survival::engine::crossover::{
+    ExposureIntervals, Observation, build_windows, exposure_in_windows,
 };
 use epistat_testkit::Fingerprint;
 
@@ -72,7 +72,7 @@ fn days(values: &[i64]) -> Vec<Day> {
 
 #[test]
 fn crossover_outputs_are_recorded() {
-    let mut rng = Stream::seeded(64);
+    let mut rng = Stream::seeded(epistat_core::Seed(64));
     let n = 600_usize;
     let day = |rng: &mut Stream, a: i64, b: i64| a + rng.below((b - a) as usize) as i64;
     let event: Vec<i64> = (0..n).map(|_| day(&mut rng, 17_532, 18_993)).collect();
@@ -86,7 +86,7 @@ fn crossover_outputs_are_recorded() {
     let (event, start, end) = (days(&event), days(&start), days(&end));
     let (ex_start, ex_end) = (days(&ex_start), days(&ex_end));
     let exposure = ExposureIntervals {
-        person: &ex_person,
+        id: &ex_person,
         start: &ex_start,
         end: &ex_end,
     };
@@ -117,17 +117,17 @@ fn crossover_outputs_are_recorded() {
         let w = build_windows(&event, &person, h, lag, referent, Some(observation)).unwrap();
         check(
             &format!("{name}/set"),
-            &w.set.iter().map(|&s| f64::from(s)).collect::<Vec<_>>(),
+            &w.set().iter().map(|&s| f64::from(s)).collect::<Vec<_>>(),
         );
-        check(&format!("{name}/start"), &as_f64(&w.start));
-        check(&format!("{name}/end"), &as_f64(&w.end));
+        check(&format!("{name}/start"), &as_f64(w.start()));
+        check(&format!("{name}/end"), &as_f64(w.end()));
         check(
             &format!("{name}/counts"),
             &[
-                w.n_referents_outside_observation as f64,
-                w.n_referents_on_event_day as f64,
-                w.sets_without_referent.len() as f64,
-                w.sets_case_outside_observation.len() as f64,
+                w.n_referents_outside_observation() as f64,
+                w.n_referents_on_event_day() as f64,
+                w.sets_without_referent().len() as f64,
+                w.sets_case_outside_observation().len() as f64,
             ],
         );
         check(

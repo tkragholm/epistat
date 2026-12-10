@@ -14,7 +14,7 @@
 //! a smooth function of the estimate and of the fitted values, so it moves by
 //! the same relative order; the bound is `1e-4` relative to `sqrt(V_jj V_kk)`.
 
-use epistat_survival::sccs::{
+use epistat_survival::engine::sccs::{
     EventDependentOptions, EventDependentSpec, WindowSpec, fit_event_dependent,
 };
 use epistat_testkit::load_json;
@@ -80,31 +80,31 @@ fn event_dependent_fits_match_eventdepenexp() {
             &EventDependentOptions::default(),
         )
         .unwrap();
-        assert!(f.converged);
+        assert_eq!(f.diagnostics().converged(), Some(true));
         let p = want.coef.len();
-        assert_eq!(f.coefficients.len(), p, "{:?}", want.names);
+        assert_eq!(f.estimates().len(), p, "{:?}", want.names);
         assert_eq!(
-            f.n_exposure_columns,
+            f.n_exposure_columns(),
             want.names.iter().filter(|n| n.starts_with("rv")).count()
         );
         let (mut db, mut dc) = (0.0f64, 0.0f64);
         for j in 0..p {
             let s = want.vcov[j][j].sqrt();
-            db = db.max((f.coefficients[j].unwrap() - want.coef[j]).abs() / s);
+            db = db.max((f.estimates()[j].unwrap() - want.coef[j]).abs() / s);
             for k in 0..p {
                 let scale = (want.vcov[j][j] * want.vcov[k][k]).sqrt();
-                dc = dc.max((f.covariance.get(j, k).unwrap() - want.vcov[j][k]).abs() / scale);
+                dc = dc.max((f.covariance().get(j, k).unwrap() - want.vcov[j][k]).abs() / scale);
             }
         }
         eprintln!(
             "windows {}, same {}: coef {db:e} s, cov {dc:e}, iterations {}",
             want.windows.len(),
             want.same,
-            f.iterations
+            f.diagnostics().convergence().unwrap().iterations
         );
         assert!(db <= 1e-5, "coefficients {db} s");
         assert!(dc <= 1e-4, "covariance {dc}");
-        assert_eq!(f.n_cases, 566);
-        assert_eq!(f.n_doses_after_event, 0);
+        assert_eq!(f.n_cases(), 566);
+        assert_eq!(f.n_doses_after_event(), 0);
     }
 }

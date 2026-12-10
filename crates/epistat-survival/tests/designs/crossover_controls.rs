@@ -12,9 +12,10 @@
 )]
 
 use epistat_survival::Day;
-use epistat_survival::crossover::{
-    Candidates, CaseEvents, ControlRule, EventStrata, Observation, Referent, StratumUnit,
-    build_windows, build_windows_in_strata, case_time_control_windows, sample_controls,
+use epistat_survival::crossover::{ControlRule, Referent, StratumUnit};
+use epistat_survival::engine::crossover::{
+    Candidates, CaseEvents, EventStrata, Observation, build_windows, build_windows_in_strata,
+    case_time_control_windows, sample_controls,
 };
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
@@ -75,7 +76,7 @@ fn pool() -> Pool {
 impl Pool {
     fn candidates(&self, keyed: bool) -> Candidates<'_> {
         Candidates {
-            person: &self.person,
+            id: &self.person,
             start: &self.start,
             end: &self.end,
             first_event: (&self.first).into(),
@@ -89,7 +90,7 @@ fn eligible(rule: ControlRule, case_person: u32, key: Option<u64>) -> Vec<u32> {
     let keys = key.map(|k| vec![k]);
     let cases = CaseEvents {
         day: &[T],
-        person: &[case_person],
+        id: &[case_person],
         key: keys.as_deref(),
     };
     let c = sample_controls(
@@ -100,9 +101,9 @@ fn eligible(rule: ControlRule, case_person: u32, key: Option<u64>) -> Vec<u32> {
         epistat_core::Seed(1),
     )
     .unwrap();
-    let mut got = c.person.clone();
+    let mut got = c.id().to_vec();
     got.sort_unstable();
-    assert_eq!(c.cases_short, vec![0]);
+    assert_eq!(c.cases_short(), vec![0]);
     got
 }
 
@@ -146,7 +147,7 @@ fn controls_are_distinct_within_a_case_and_carry_its_day() {
     let days = [T, T, t(-50)];
     let cases = CaseEvents {
         day: &days,
-        person: &[1, 2, 3],
+        id: &[1, 2, 3],
         key: None,
     };
     let c = sample_controls(
@@ -160,15 +161,15 @@ fn controls_are_distinct_within_a_case_and_carry_its_day() {
     assert_eq!(c.len(), 9);
     for k in 0..3 {
         let mut mine: Vec<u32> = (0..c.len())
-            .filter(|&i| c.case[i] == k)
-            .map(|i| c.person[i])
+            .filter(|&i| c.case()[i] == k)
+            .map(|i| c.id()[i])
             .collect();
         assert_eq!(mine.len(), 3);
         mine.dedup();
         assert_eq!(mine.len(), 3);
     }
-    assert!((0..c.len()).all(|i| c.day[i] == days[c.case[i] as usize]));
-    assert_eq!(c.cases_short, Vec::<u32>::new());
+    assert!((0..c.len()).all(|i| c.day()[i] == days[c.case()[i] as usize]));
+    assert_eq!(c.cases_short(), Vec::<u32>::new());
     // The same seed gives the same controls.
     let again = sample_controls(
         &cases,
@@ -188,7 +189,7 @@ fn frequencies(n: usize, candidates: &Candidates<'_>, eligible: &[u32]) -> Vec<f
         let c = sample_controls(
             &CaseEvents {
                 day: &[T],
-                person: &[u32::MAX],
+                id: &[u32::MAX],
                 key: None,
             },
             candidates,
@@ -197,7 +198,7 @@ fn frequencies(n: usize, candidates: &Candidates<'_>, eligible: &[u32]) -> Vec<f
             epistat_core::Seed(seed),
         )
         .unwrap();
-        let k = eligible.iter().position(|&e| e == c.person[0]).unwrap();
+        let k = eligible.iter().position(|&e| e == c.id()[0]).unwrap();
         count[k] += 1;
     }
     count.iter().map(|&c| c as f64 / n as f64).collect()
@@ -226,7 +227,7 @@ fn the_draw_is_uniform_by_rejection_and_by_listing() {
     let end = vec![t(10); m as usize];
     let first = vec![None; m as usize];
     let wide = Candidates {
-        person: &person,
+        id: &person,
         start: &start,
         end: &end,
         first_event: (&first).into(),
@@ -257,11 +258,11 @@ fn sampling_does_not_depend_on_the_number_of_threads() {
         let c = sample_controls(
             &CaseEvents {
                 day: &day,
-                person: &case_person,
+                id: &case_person,
                 key: Some(&case_key),
             },
             &Candidates {
-                person: &person,
+                id: &person,
                 start: &start,
                 end: &end,
                 first_event: (&first).into(),
@@ -272,9 +273,9 @@ fn sampling_does_not_depend_on_the_number_of_threads() {
             epistat_core::Seed(2026),
         )
         .unwrap();
-        let mut out: Vec<f64> = c.person.iter().map(|&p| f64::from(p)).collect();
-        out.extend(c.case.iter().map(|&p| f64::from(p)));
-        out.extend(c.cases_short.iter().map(|&p| f64::from(p)));
+        let mut out: Vec<f64> = c.id().iter().map(|&p| f64::from(p)).collect();
+        out.extend(c.case().iter().map(|&p| f64::from(p)));
+        out.extend(c.cases_short().iter().map(|&p| f64::from(p)));
         out
     });
 }
@@ -284,7 +285,7 @@ fn unusable_sampling_input_is_refused() {
     let p = pool();
     let cases = CaseEvents {
         day: &[T],
-        person: &[1],
+        id: &[1],
         key: None,
     };
     let run = |cases: &CaseEvents<'_>, cand: &Candidates<'_>, rule, k| {
@@ -301,7 +302,7 @@ fn unusable_sampling_input_is_refused() {
     assert!(run(&cases, &p.candidates(true), ControlRule::EventFree, 1));
     let short = CaseEvents {
         day: &[T, T],
-        person: &[1],
+        id: &[1],
         key: None,
     };
     assert!(run(&short, &p.candidates(false), ControlRule::EventFree, 1));
@@ -321,7 +322,7 @@ fn case_and_control_windows_are_built_alike_and_grouped() {
     let c = sample_controls(
         &CaseEvents {
             day: &days,
-            person: &persons,
+            id: &persons,
             key: None,
         },
         &p.candidates(false),
@@ -347,35 +348,37 @@ fn case_and_control_windows_are_built_alike_and_grouped() {
     )
     .unwrap();
     // The second case is observed from T - 50, so only one referent is left.
-    let w = &ctc.windows;
-    let sets: Vec<u32> = w.set.iter().copied().filter(|&s| s < 2).collect();
+    let w = &ctc.windows();
+    let sets: Vec<u32> = w.set().iter().copied().filter(|&s| s < 2).collect();
     assert_eq!(sets, vec![0, 0, 0, 1, 1]);
     // Each control's set is the same construction at its case's day.
     for k in 0..c.len() {
-        let rows: Vec<usize> = (0..w.len()).filter(|&i| w.set[i] == 2 + k as u32).collect();
+        let rows: Vec<usize> = (0..w.len())
+            .filter(|&i| w.set()[i] == 2 + k as u32)
+            .collect();
         let alone = build_windows(
-            &[c.day[k]],
-            &[c.person[k]],
+            &[c.day()[k]],
+            &[c.id()[k]],
             7,
             0,
             referent,
             Some(Observation {
-                start: &[c.start[k]],
-                end: &[c.end[k]],
+                start: &[c.start()[k]],
+                end: &[c.end()[k]],
             }),
         )
         .unwrap();
-        let starts: Vec<Day> = rows.iter().map(|&i| w.start[i]).collect();
-        assert_eq!(starts, alone.start);
+        let starts: Vec<Day> = rows.iter().map(|&i| w.start()[i]).collect();
+        assert_eq!(starts, alone.start());
         assert!(
             rows.iter()
-                .all(|&i| !ctc.case_group[i] && w.person[i] == c.person[k])
+                .all(|&i| !ctc.case_group()[i] && w.id()[i] == c.id()[k])
         );
     }
-    assert!((0..w.len()).all(|i| ctc.case_group[i] == (w.set[i] < 2)));
+    assert!((0..w.len()).all(|i| ctc.case_group()[i] == (w.set()[i] < 2)));
     // Without observation for the cases, nothing of theirs is dropped.
     let open = case_time_control_windows(&days, &persons, None, &c, 7, 0, referent).unwrap();
-    assert_eq!(open.windows.set.iter().filter(|&&s| s < 2).count(), 6);
+    assert_eq!(open.windows().set().iter().filter(|&&s| s < 2).count(), 6);
 }
 
 #[test]

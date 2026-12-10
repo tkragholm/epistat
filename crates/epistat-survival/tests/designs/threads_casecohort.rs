@@ -6,16 +6,18 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
+use epistat_core::Fitted;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::casecohort::{CaseCohortMethod, CaseCohortOptions, fit};
+use epistat_survival::casecohort::CaseCohortMethod;
+use epistat_survival::engine::SurvData;
+use epistat_survival::{CaseCohort, Surv};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]
 fn case_cohort_methods() {
     let cohort = 2400_usize;
-    let mut rng = Stream::seeded(77);
+    let mut rng = Stream::seeded(epistat_core::Seed(77));
     let (mut stop, mut start, mut status, mut sub, mut stratum) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut a, mut b) = (Vec::new(), Vec::new());
@@ -42,7 +44,7 @@ fn case_cohort_methods() {
     let rows = stop.len();
     let x = Mat::from_fn(rows, 2, |i, j| if j == 0 { a[i] } else { b[i] });
     let data = SurvData::builder(&stop, &status)
-        .start(&start)
+        .entry(&start)
         .build()
         .unwrap();
     for method in [
@@ -62,23 +64,26 @@ fn case_cohort_methods() {
             &total
         };
         let strata = (cohort_size.len() > 1).then_some(stratum.as_slice());
-        let options = CaseCohortOptions::new(method, cohort_size);
+        let options = CaseCohort::new(Surv::engine(), method, cohort_size);
         assert_same_on_pools(&POOLS, || {
-            let model = fit(&data, x.as_ref(), &sub, strata, &options)
+            let model = options
+                .fit_data(&data, x.as_ref(), &sub, strata)
                 .unwrap_or_else(|e| panic!("{method:?}: {e}"));
             let mut out: Vec<f64> = Vec::new();
             for m in [
-                model.coefficients.as_slice(),
-                model.covariance.as_slice(),
-                model.naive_covariance.as_slice(),
-                model.phase_two_covariance.as_slice(),
+                model.estimates(),
+                model.covariance().as_slice(),
+                model.naive_covariance().as_slice(),
+                model.phase_two_covariance().as_slice(),
             ] {
                 out.extend(m.iter().copied().map(absent));
             }
-            if let Some(opt) = &model.optimal_allocation {
+            if let Some(opt) = &model.optimal_allocation() {
                 out.extend(opt.iter().copied().map(absent));
             }
-            out.push(f64::from(u32::try_from(model.iterations).unwrap()));
+            out.push(f64::from(
+                u32::try_from(model.diagnostics().convergence().unwrap().iterations).unwrap(),
+            ));
             out
         });
     }

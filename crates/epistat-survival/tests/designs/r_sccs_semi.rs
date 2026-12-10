@@ -16,9 +16,9 @@
 //! its covariance is formed at its last iterate, bounded at `1e-4` relative to
 //! `sqrt(V_jj V_kk)`.
 
-use epistat_survival::sccs::{
-    ExposureSeries, PieceSpec, SampleSizeSpec, SccsOptions, WindowSpec, fit, sample_size,
-    semiparametric_pieces,
+use epistat_survival::Sccs;
+use epistat_survival::engine::sccs::{
+    ExposureSeries, PieceSpec, SampleSizeSpec, WindowSpec, sample_size, semiparametric_pieces,
 };
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -179,25 +179,22 @@ fn the_semiparametric_fit_matches_semisccs() {
     assert_eq!(pieces.event_times().len(), s.n_event_times);
     let x = pieces.design();
     assert_eq!(x.ncols(), s.coef.len());
-    let opts = SccsOptions {
-        tolerance: 1e-12,
-        ..SccsOptions::default()
-    };
-    let f = fit(&pieces.data(), x.as_ref(), &opts).unwrap();
-    assert!(f.converged);
+    let opts = Sccs::new().tolerance(1e-12);
+    let f = opts.fit_data(&pieces.data(), x.as_ref()).unwrap();
+    assert!(f.converged());
     let p = s.coef.len();
     let (mut db, mut dc) = (0.0f64, 0.0f64);
     for j in 0..p {
-        db = db.max((f.coefficients[j].unwrap() - s.coef[j]).abs() / s.vcov[j][j].sqrt());
+        db = db.max((f.estimates()[j].unwrap() - s.coef[j]).abs() / s.vcov[j][j].sqrt());
         for k in 0..p {
             let scale = (s.vcov[j][j] * s.vcov[k][k]).sqrt();
-            dc = dc.max((f.covariance.get(j, k).unwrap() - s.vcov[j][k]).abs() / scale);
+            dc = dc.max((f.covariance().get(j, k).unwrap() - s.vcov[j][k]).abs() / scale);
         }
     }
     eprintln!("semisccs: coef {db:e} s, cov {dc:e}");
     assert!(db <= 5e-5, "coefficients {db} s");
     assert!(dc <= 1e-4, "covariance {dc}");
-    let ll = f.log_likelihood.unwrap();
+    let ll = f.log_likelihood().unwrap();
     assert!((ll - s.loglik[1]).abs() <= 1e-7 * s.loglik[1].abs());
     // Age cuts and a calendar are refused.
     assert!(

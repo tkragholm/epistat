@@ -5,9 +5,11 @@
 //! against `survival::basehaz`.
 
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::ncc::{NccDesign, absolute_risk, baseline, inclusion_probabilities, weights};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::ncc::{
+    NccDesign, absolute_risk, baseline, inclusion_probabilities, weights,
+};
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -90,7 +92,7 @@ fn weights_fit_and_absolute_risk_match_r() {
         };
         let inc = inclusion_probabilities(&design).unwrap();
         // The sizes are counts.
-        assert_eq!(inc.risk_set_size, s.n_risk, "{}", s.name);
+        assert_eq!(inc.risk_set_size(), s.n_risk, "{}", s.name);
         // The probability is a sum of up to K logarithms, a difference of
         // prefix sums held to double-double, so each is rounded about
         // `K eps` in R's plain product and `eps` in the prefix sums. The
@@ -98,7 +100,7 @@ fn weights_fit_and_absolute_risk_match_r() {
         // R's product carries.
         let k = s.n_risk.len() as f64;
         let mut worst_p = 0.0f64;
-        for (g, e) in inc.probability.iter().zip(&s.p) {
+        for (g, e) in inc.probability().iter().zip(&s.p) {
             worst_p = worst_p.max((g - e).abs() / (k * eps * e.abs().max(1e-300)));
         }
         eprintln!(
@@ -119,15 +121,15 @@ fn weights_fit_and_absolute_risk_match_r() {
             if j == 0 { s.x1[rows[i]] } else { s.x2[rows[i]] }
         });
         let data = SurvData::builder(&stop, &status)
-            .start(&start)
+            .entry(&start)
             .build()
             .unwrap();
-        let opts = CoxOptions::default();
-        let model = epistat_survival::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
+        let opts = Cox::new(Surv::engine());
+        let model = epistat_survival::engine::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
         assert_eq!(model.iterations(), s.iter, "{}", s.name);
         let bound = 8.0 * s.kappa * eps + 4.0 * (rows.len() as f64).sqrt() * eps;
         let mut coefficient = 0.0f64;
-        for (g, e) in model.coefficients().iter().zip(&s.coefficients) {
+        for (g, e) in model.estimates().iter().zip(&s.coefficients) {
             coefficient = coefficient.max((g.unwrap() - e).abs() / (bound * e.abs().max(1.0)));
         }
         let cov_bound = 3.0 * 2.0 * bound;
@@ -160,22 +162,23 @@ fn weights_fit_and_absolute_risk_match_r() {
         // one of the last event time. Each event time of the fit is one of
         // its times.
         let mut hazard = 0.0f64;
-        for (t, g) in base.times.iter().zip(&base.cumulative_hazard) {
+        for (t, g) in base.times().iter().zip(base.cumulative_hazard()) {
             let k = s
                 .base_time
                 .iter()
                 .position(|r| r.to_bits() == t.to_bits())
                 .unwrap_or_else(|| panic!("{}: event time {t} is not in basehaz", s.name));
             let e = s.base_hazard[k];
-            hazard = hazard.max((g - e).abs() / (bound * 4.0 * base.times.len() as f64 * e.abs()));
+            hazard =
+                hazard.max((g - e).abs() / (bound * 4.0 * base.times().len() as f64 * e.abs()));
         }
         let profiles = Mat::from_fn(s.profiles.len(), 2, |i, j| s.profiles[i][j]);
-        let risk = absolute_risk(&base, model.coefficients(), profiles.as_ref(), &s.times).unwrap();
+        let risk = absolute_risk(&base, model.estimates(), profiles.as_ref(), &s.times).unwrap();
         let mut absolute = 0.0f64;
         for (g_row, e_row) in risk.iter().zip(&s.risk) {
             for (g, e) in g_row.iter().zip(e_row) {
-                absolute =
-                    absolute.max((g.unwrap() - e).abs() / (bound * 4.0 * base.times.len() as f64));
+                absolute = absolute
+                    .max((g.unwrap() - e).abs() / (bound * 4.0 * base.times().len() as f64));
             }
         }
         eprintln!(

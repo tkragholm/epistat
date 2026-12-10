@@ -12,7 +12,8 @@
 //! that file.
 
 use epistat_rng::Stream;
-use epistat_survival::sccs::{ExposureSeries, PieceSpec, SccsOptions, WindowSpec, fit};
+use epistat_survival::Sccs;
+use epistat_survival::engine::sccs::{ExposureSeries, PieceSpec, WindowSpec};
 use epistat_testkit::{Fingerprint, absent_all};
 
 /// `(name, length, digest)` of each recorded field.
@@ -58,7 +59,7 @@ fn check(name: &str, values: &[f64]) {
 
 #[test]
 fn sccs_bits_are_recorded() {
-    let mut rng = Stream::seeded(62);
+    let mut rng = Stream::seeded(epistat_core::Seed(62));
     let n = 400_usize;
     let (mut start, mut end) = (vec![], vec![]);
     let (mut event_offsets, mut events) = (vec![0_usize], vec![]);
@@ -105,24 +106,24 @@ fn sccs_bits_are_recorded() {
         age_cuts: &[150.0, 300.0, 450.0],
         calendar: None,
     };
-    let pieces = epistat_survival::sccs::build(&spec).unwrap();
+    let pieces = epistat_survival::engine::sccs::build(&spec).unwrap();
     check("pieces/start", pieces.start());
     check("pieces/end", pieces.end());
     check("pieces/events", pieces.events());
     let length = pieces.length();
     let x = pieces.design();
-    let opts = SccsOptions {
-        robust: true,
-        ..SccsOptions::default()
-    };
-    let f = fit(&pieces.data(&length), x.as_ref(), &opts).unwrap();
-    check("fit/coefficients", &absent_all(&f.coefficients));
-    check("fit/covariance", &absent_all(f.covariance.as_slice()));
+    let opts = Sccs::new();
+    let f = opts.fit_data(&pieces.data(&length), x.as_ref()).unwrap();
+    check("fit/coefficients", &absent_all(f.estimates()));
+    check("fit/covariance", &absent_all(f.covariance().as_slice()));
     check(
         "fit/robust",
-        &absent_all(f.robust_covariance.as_ref().unwrap().as_slice()),
+        &absent_all(f.robust_covariance().as_ref().unwrap().as_slice()),
     );
-    check("fit/log_likelihood", &[f.log_likelihood.unwrap()]);
-    check("fit/null_log_likelihood", &[f.null_log_likelihood.unwrap()]);
-    check("fit/iterations", &[f.iterations as f64]);
+    check("fit/log_likelihood", &[f.log_likelihood().unwrap()]);
+    check(
+        "fit/null_log_likelihood",
+        &[f.null_log_likelihood().unwrap()],
+    );
+    check("fit/iterations", &[f.iterations() as f64]);
 }

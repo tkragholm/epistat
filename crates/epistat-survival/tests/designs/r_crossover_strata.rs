@@ -33,11 +33,12 @@
 )]
 
 use epistat_linalg::Mat;
+use epistat_survival::Clogit;
 use epistat_survival::Day;
-use epistat_survival::clogit::{ClogitOptions, MatchedSets};
-use epistat_survival::crossover::{
-    EventStrata, Observation, Referent, StratumUnit, Windows, build_windows,
-    build_windows_in_strata,
+use epistat_survival::crossover::{Referent, StratumUnit, Windows};
+use epistat_survival::engine::clogit::MatchedSets;
+use epistat_survival::engine::crossover::{
+    EventStrata, Observation, build_windows, build_windows_in_strata,
 };
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -135,8 +136,8 @@ fn month_referents_match_rsparcs() {
         let w = build_windows(&s.event_day, &person, 1, 0, referent, None).unwrap();
         for (i, want) in s.shifts.iter().enumerate() {
             let got: Vec<i64> = (0..w.len())
-                .filter(|&k| w.set[k] == i as u32 && !w.is_case[k])
-                .map(|k| w.start[k] - s.event_day[i] + 1)
+                .filter(|&k| w.set()[k] == i as u32 && !w.is_case()[k])
+                .map(|k| w.start()[k] - s.event_day[i] + 1)
                 .collect();
             assert_eq!(&got, want, "spacing {}, event {i}", s.spacing);
         }
@@ -173,16 +174,15 @@ fn fit_series(c: &Casecross, referent: Referent) -> (f64, f64, usize) {
         }),
     )
     .unwrap();
-    let x = Mat::from_fn(w.len(), 1, |i, _| c.x[(w.start[i] - c.first + 1) as usize]);
-    let f = epistat_survival::clogit::fit(
-        &MatchedSets::new(&w.is_case, &w.set),
-        x.as_ref(),
-        &ClogitOptions::default(),
-    )
-    .unwrap();
+    let x = Mat::from_fn(w.len(), 1, |i, _| {
+        c.x[(w.start()[i] - c.first + 1) as usize]
+    });
+    let f = Clogit::new()
+        .fit_data(&MatchedSets::new(w.is_case(), w.set()), x.as_ref())
+        .unwrap();
     let se = f.se(epistat_core::VarianceKind::ModelBased).unwrap()[0].unwrap();
-    let sets = w.is_case.iter().filter(|&&b| b).count();
-    (f.coefficients()[0].unwrap(), se * se, sets)
+    let sets = w.is_case().iter().filter(|&&b| b).count();
+    (f.estimates()[0].unwrap(), se * se, sets)
 }
 
 #[test]
@@ -279,22 +279,25 @@ fn stratified_windows_equal_the_explicit_loops() {
         }
         .unwrap();
         let want = &l.windows;
-        assert_eq!(w.set, want.set, "{}", l.label);
-        assert_eq!(w.start, want.start, "{}", l.label);
-        assert_eq!(w.end, want.end, "{}", l.label);
-        assert_eq!(w.is_case, want.is_case, "{}", l.label);
+        assert_eq!(w.set(), want.set, "{}", l.label);
+        assert_eq!(w.start(), want.start, "{}", l.label);
+        assert_eq!(w.end(), want.end, "{}", l.label);
+        assert_eq!(w.is_case(), want.is_case, "{}", l.label);
         assert_eq!(
-            w.sets_without_referent, want.sets_without_referent,
+            w.sets_without_referent(),
+            want.sets_without_referent,
             "{}",
             l.label
         );
         assert_eq!(
-            w.sets_case_outside_observation, want.sets_case_outside_observation,
+            w.sets_case_outside_observation(),
+            want.sets_case_outside_observation,
             "{}",
             l.label
         );
         assert_eq!(
-            w.n_referents_outside_observation, want.n_referents_outside_observation,
+            w.n_referents_outside_observation(),
+            want.n_referents_outside_observation,
             "{}",
             l.label
         );

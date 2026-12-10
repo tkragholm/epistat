@@ -10,10 +10,13 @@
 
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::clogit::{ClogitOptions, MatchedSets};
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::ncc::{NccDesign, absolute_risk, baseline, inclusion_probabilities, weights};
+use epistat_survival::Clogit;
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::clogit::MatchedSets;
+use epistat_survival::engine::ncc::{
+    NccDesign, absolute_risk, baseline, inclusion_probabilities, weights,
+};
+use epistat_survival::{Cox, Surv};
 
 fn design<'a>(
     exit: &'a [f64],
@@ -38,12 +41,12 @@ fn a_small_cohort_by_hand() {
     let exit = [1.0, 2.0, 3.0, 4.0, 5.0];
     let case = [false, true, false, true, false];
     let inc = inclusion_probabilities(&design(&exit, &case, 1, None)).unwrap();
-    assert_eq!(inc.case_rows, [1, 3]);
-    assert_eq!(inc.risk_set_size, [4, 2]);
-    assert!((inc.sampling_probability[0] - 1.0 / 3.0).abs() < 1e-16);
-    assert!((inc.sampling_probability[1] - 1.0).abs() < 1e-16);
+    assert_eq!(inc.case_rows(), [1, 3]);
+    assert_eq!(inc.risk_set_size(), [4, 2]);
+    assert!((inc.sampling_probability()[0] - 1.0 / 3.0).abs() < 1e-16);
+    assert!((inc.sampling_probability()[1] - 1.0).abs() < 1e-16);
     let expected = [0.0, 1.0, 1.0 / 3.0, 1.0, 1.0];
-    for (g, e) in inc.probability.iter().zip(expected) {
+    for (g, e) in inc.probability().iter().zip(expected) {
         assert!((g - e).abs() < 1e-15, "{g} {e}");
     }
     // Person 0 is at risk at no case time, so a sampled person 0 is refused.
@@ -84,7 +87,7 @@ fn refuses_what_has_no_meaning() {
 
 /// Cohort of `n` with exits, entries and cases from a seed.
 fn cohort(n: usize, seed: u64) -> (Vec<f64>, Vec<f64>, Vec<bool>, Vec<u32>) {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(epistat_core::Seed(seed));
     let mut exit = Vec::new();
     let mut entry = Vec::new();
     let mut case = Vec::new();
@@ -131,7 +134,7 @@ fn prefix_sums_match_a_direct_loop() {
     let mut worst = 0.0f64;
     for i in 0..n {
         if case[i] {
-            assert!((inc.probability[i] - 1.0).abs() < f64::EPSILON);
+            assert!((inc.probability()[i] - 1.0).abs() < f64::EPSILON);
             continue;
         }
         let mut sum = 0.0f64;
@@ -152,9 +155,9 @@ fn prefix_sums_match_a_direct_loop() {
         }
         let p = -(sum + comp).exp_m1();
         if p > 0.0 {
-            worst = worst.max((inc.probability[i] - p).abs() / p);
+            worst = worst.max((inc.probability()[i] - p).abs() / p);
         } else {
-            assert_eq!(inc.probability[i].to_bits(), 0.0f64.to_bits());
+            assert_eq!(inc.probability()[i].to_bits(), 0.0f64.to_bits());
         }
     }
     // The direct sum is compensated, so the difference is that of the prefix
@@ -200,7 +203,7 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
     let studies = 200;
     let n = 600;
     let m = 3;
-    let mut rng = Stream::seeded(2026);
+    let mut rng = Stream::seeded(epistat_core::Seed(2026));
     let mut d_beta = [Vec::new(), Vec::new()];
     let mut d_risk = Vec::new();
     let mut d_clogit = [Vec::new(), Vec::new()];
@@ -227,15 +230,16 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
         let all_x = Mat::from_fn(n, 2, |i, j| if j == 0 { x1[i] } else { x2[i] });
         let status: Vec<i32> = case.iter().map(|&c| i32::from(c)).collect();
         let full_data = SurvData::builder(&exit, &status)
-            .start(&entry)
+            .entry(&entry)
             .build()
             .unwrap();
-        let opts = CoxOptions::default();
+        let opts = Cox::new(Surv::engine());
         let ones = vec![1.0; n];
-        let full = epistat_survival::ncc::fit(&full_data, all_x.as_ref(), &ones, &opts).unwrap();
+        let full =
+            epistat_survival::engine::ncc::fit(&full_data, all_x.as_ref(), &ones, &opts).unwrap();
         let full_base = baseline(&full, &full_data, all_x.as_ref(), &ones, &opts).unwrap();
-        let full_risk = absolute_risk(&full_base, full.coefficients(), profile.as_ref(), &at)
-            .unwrap()[0][0]
+        let full_risk = absolute_risk(&full_base, full.estimates(), profile.as_ref(), &at).unwrap()
+            [0][0]
             .unwrap();
 
         let (sampled, sets) = sample(&entry, &exit, &case, m, &mut rng);
@@ -247,13 +251,13 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
         let st: Vec<i32> = rows.iter().map(|&i| status[i]).collect();
         let w: Vec<f64> = rows.iter().map(|&i| w_all[i]).collect();
         let x = Mat::from_fn(rows.len(), 2, |i, j| all_x[(rows[i], j)]);
-        let data = SurvData::builder(&stop, &st).start(&start).build().unwrap();
-        let model = epistat_survival::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
+        let data = SurvData::builder(&stop, &st).entry(&start).build().unwrap();
+        let model = epistat_survival::engine::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
         let base = baseline(&model, &data, x.as_ref(), &w, &opts).unwrap();
-        let risk = absolute_risk(&base, model.coefficients(), profile.as_ref(), &at).unwrap()[0][0]
-            .unwrap();
+        let risk =
+            absolute_risk(&base, model.estimates(), profile.as_ref(), &at).unwrap()[0][0].unwrap();
         for (j, d) in d_beta.iter_mut().enumerate() {
-            d.push(model.coefficients()[j].unwrap() - full.coefficients()[j].unwrap());
+            d.push(model.estimates()[j].unwrap() - full.estimates()[j].unwrap());
         }
         d_risk.push(risk - full_risk);
 
@@ -270,14 +274,11 @@ fn weighted_estimates_are_unbiased_over_simulated_studies() {
             }
         }
         let cx = Mat::from_fn(set_rows.len(), 2, |i, j| all_x[(set_rows[i], j)]);
-        let cl = epistat_survival::clogit::fit(
-            &MatchedSets::new(&set_case, &set_id),
-            cx.as_ref(),
-            &ClogitOptions::default(),
-        )
-        .unwrap();
+        let cl = Clogit::new()
+            .fit_data(&MatchedSets::new(&set_case, &set_id), cx.as_ref())
+            .unwrap();
         for (j, d) in d_clogit.iter_mut().enumerate() {
-            d.push(cl.coefficients()[j].unwrap() - model.coefficients()[j].unwrap());
+            d.push(cl.estimates()[j].unwrap() - model.estimates()[j].unwrap());
         }
     }
     let check = |name: &str, d: &[f64]| {

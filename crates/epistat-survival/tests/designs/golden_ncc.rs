@@ -15,9 +15,9 @@
 
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::ncc::{NccDesign, absolute_risk, baseline, inclusion_probabilities};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::ncc::{NccDesign, absolute_risk, baseline, inclusion_probabilities};
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::{Fingerprint, absent};
 
 /// `(name, length, digest)` of each recorded field.
@@ -65,7 +65,7 @@ fn check(name: &str, values: &[f64]) {
 #[test]
 fn nested_case_control_outputs_are_recorded() {
     let n = 2500;
-    let mut rng = Stream::seeded(92);
+    let mut rng = Stream::seeded(epistat_core::Seed(92));
     let (mut entry, mut exit, mut case, mut stratum) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut a, mut b) = (Vec::new(), Vec::new());
@@ -100,16 +100,16 @@ fn nested_case_control_outputs_are_recorded() {
             stratum: with_strata.then_some(stratum.as_slice()),
         };
         let inc = inclusion_probabilities(&design).unwrap();
-        check(&format!("{name}/probability"), &inc.probability);
+        check(&format!("{name}/probability"), inc.probability());
         check(
             &format!("{name}/risk_set_size"),
-            &inc.risk_set_size
+            &inc.risk_set_size()
                 .iter()
                 .map(|&s| s as f64)
                 .collect::<Vec<_>>(),
         );
         let rows: Vec<usize> = (0..n)
-            .filter(|&i| sampled[i] && (case[i] || inc.probability[i] > 0.0))
+            .filter(|&i| sampled[i] && (case[i] || inc.probability()[i] > 0.0))
             .collect();
         let w: Vec<f64> = rows
             .iter()
@@ -117,7 +117,7 @@ fn nested_case_control_outputs_are_recorded() {
                 if case[i] {
                     1.0
                 } else {
-                    1.0 / inc.probability[i]
+                    1.0 / inc.probability()[i]
                 }
             })
             .collect();
@@ -130,13 +130,13 @@ fn nested_case_control_outputs_are_recorded() {
             |i, j| if j == 0 { a[rows[i]] } else { b[rows[i]] },
         );
         let data = SurvData::builder(&stop, &status)
-            .start(&start)
+            .entry(&start)
             .build()
             .unwrap();
-        let opts = CoxOptions::default();
-        let model = epistat_survival::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
+        let opts = Cox::new(Surv::engine());
+        let model = epistat_survival::engine::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
         let flat = |v: &[Option<f64>]| v.iter().copied().map(absent).collect::<Vec<f64>>();
-        check(&format!("{name}/coefficients"), &flat(model.coefficients()));
+        check(&format!("{name}/coefficients"), &flat(model.estimates()));
         check(
             &format!("{name}/robust_covariance"),
             &flat(
@@ -148,15 +148,10 @@ fn nested_case_control_outputs_are_recorded() {
             ),
         );
         let base = baseline(&model, &data, x.as_ref(), &w, &opts).unwrap();
-        check(&format!("{name}/baseline"), &base.cumulative_hazard);
+        check(&format!("{name}/baseline"), base.cumulative_hazard());
         let profile = Mat::from_fn(2, 2, |i, j| [[0.0, 0.0], [1.0, 1.0]][i][j]);
-        let risk = absolute_risk(
-            &base,
-            model.coefficients(),
-            profile.as_ref(),
-            &[1.0, 3.0, 5.0],
-        )
-        .unwrap();
+        let risk =
+            absolute_risk(&base, model.estimates(), profile.as_ref(), &[1.0, 3.0, 5.0]).unwrap();
         let flat_risk: Vec<f64> = risk.iter().flatten().copied().map(absent).collect();
         check(&format!("{name}/risk"), &flat_risk);
     }

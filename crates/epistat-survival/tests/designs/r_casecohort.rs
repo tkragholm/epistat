@@ -4,10 +4,11 @@
 //! `cch` has no option for, so the reference runs its fitters with a `coxph`
 //! that takes `ties`).
 
+use epistat_core::Fitted;
 use epistat_linalg::Mat;
-use epistat_survival::SurvData;
-use epistat_survival::casecohort::{CaseCohortFit, CaseCohortMethod, CaseCohortOptions, fit};
-use epistat_survival::cox::Ties;
+use epistat_survival::casecohort::{CaseCohortFit, CaseCohortMethod, PhaseOneVariance};
+use epistat_survival::engine::SurvData;
+use epistat_survival::{CaseCohort, CoxTies, Surv};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -107,7 +108,7 @@ fn fits_match_cch() {
             .unwrap();
         let mut builder = SurvData::builder(&ds.stop, &status);
         if ds.counting {
-            builder = builder.start(&ds.start);
+            builder = builder.entry(&ds.start);
         }
         let data = builder.build().unwrap();
         let method = method_of(&r.method);
@@ -119,21 +120,32 @@ fn fits_match_cch() {
         } else {
             vec![reference.n_cohort]
         };
-        let mut opts = CaseCohortOptions::new(method, &sizes);
-        opts.robust = r.robust;
-        opts.ties = if r.ties == "breslow" {
-            Ties::Breslow
+        let mut opts = CaseCohort::new(Surv::engine(), method, sizes.clone());
+        opts = opts.phase_one(if r.robust {
+            PhaseOneVariance::Barlow
         } else {
-            Ties::Efron
-        };
+            PhaseOneVariance::ModelBased
+        });
+        opts = opts.ties(if r.ties == "breslow" {
+            CoxTies::Breslow
+        } else {
+            CoxTies::Efron
+        });
         let stratum = (matches!(
             method,
             CaseCohortMethod::BorganI | CaseCohortMethod::BorganII
         ))
         .then_some(ds.stratum.as_slice());
-        let got: CaseCohortFit = fit(&data, x.as_ref(), &subcohort, stratum, &opts).unwrap();
-        assert!(got.converged, "{}", r.name);
-        assert_eq!(got.iterations, r.iter, "{}", r.name);
+        let got: CaseCohortFit = opts
+            .fit_data(&data, x.as_ref(), &subcohort, stratum)
+            .unwrap();
+        assert!(got.diagnostics().converged() == Some(true), "{}", r.name);
+        assert_eq!(
+            got.diagnostics().convergence().unwrap().iterations,
+            r.iter,
+            "{}",
+            r.name
+        );
 
         // Two implementations of the same Newton iterations differ by the
         // solve, the condition number of the information times the machine
@@ -146,7 +158,7 @@ fn fits_match_cch() {
         // its size and 1.
         let bound = 8.0 * r.kappa * eps + 4.0 * (rows as f64).sqrt() * eps;
         let mut coefficient = 0.0f64;
-        for (g, e) in got.coefficients.iter().zip(&r.coefficients) {
+        for (g, e) in got.estimates().iter().zip(&r.coefficients) {
             coefficient = coefficient.max((g.unwrap() - e).abs() / (bound * e.abs().max(1.0)));
         }
         // The covariance matrices are products of the inverse information
@@ -156,18 +168,18 @@ fn fits_match_cch() {
         let cov_bound = 3.0 * (p as f64) * bound;
         let model = matrix_deviation(
             &r.name,
-            got.naive_covariance.as_slice(),
+            got.naive_covariance().as_slice(),
             &r.model_var,
             cov_bound,
         );
         let phase2 = matrix_deviation(
             &r.name,
-            got.phase_two_covariance.as_slice(),
+            got.phase_two_covariance().as_slice(),
             &r.phase2var,
             cov_bound,
         );
-        let var = matrix_deviation(&r.name, got.covariance.as_slice(), &r.var, cov_bound);
-        let opt = match (&got.optimal_allocation, &r.opt) {
+        let var = matrix_deviation(&r.name, got.covariance().as_slice(), &r.var, cov_bound);
+        let opt = match (&got.optimal_allocation(), &r.opt) {
             (Some(g), Some(e)) => {
                 let mut worst = 0.0f64;
                 for (j, row) in e.iter().enumerate() {

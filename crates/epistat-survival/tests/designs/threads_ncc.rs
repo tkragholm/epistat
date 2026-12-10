@@ -9,16 +9,16 @@
 
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
-use epistat_survival::SurvData;
-use epistat_survival::cox::CoxOptions;
-use epistat_survival::ncc::{NccDesign, absolute_risk, baseline, inclusion_probabilities};
+use epistat_survival::engine::SurvData;
+use epistat_survival::engine::ncc::{NccDesign, absolute_risk, baseline, inclusion_probabilities};
+use epistat_survival::{Cox, Surv};
 use epistat_testkit::{POOLS, absent, assert_same_on_pools};
 
 #[test]
 fn nested_case_control_pipeline() {
     let n = 3000;
     let m = 2;
-    let mut rng = Stream::seeded(91);
+    let mut rng = Stream::seeded(epistat_core::Seed(91));
     let (mut entry, mut exit, mut case, mut stratum) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut a, mut b) = (Vec::new(), Vec::new());
@@ -49,7 +49,8 @@ fn nested_case_control_pipeline() {
         controls_per_case: m,
         stratum: Some(&stratum),
     };
-    let probability = inclusion_probabilities(&design).unwrap().probability;
+    let inclusion = inclusion_probabilities(&design).unwrap();
+    let probability = inclusion.probability();
     let rows: Vec<usize> = (0..n)
         .filter(|&i| sampled[i] && (case[i] || probability[i] > 0.0))
         .collect();
@@ -70,28 +71,23 @@ fn nested_case_control_pipeline() {
                 if case[i] {
                     1.0
                 } else {
-                    1.0 / inc.probability[i]
+                    1.0 / inc.probability()[i]
                 }
             })
             .collect();
         let data = SurvData::builder(&stop, &status)
-            .start(&start)
+            .entry(&start)
             .build()
             .unwrap();
-        let opts = CoxOptions::default();
-        let model = epistat_survival::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
+        let opts = Cox::new(Surv::engine());
+        let model = epistat_survival::engine::ncc::fit(&data, x.as_ref(), &w, &opts).unwrap();
         let base = baseline(&model, &data, x.as_ref(), &w, &opts).unwrap();
-        let risk = absolute_risk(
-            &base,
-            model.coefficients(),
-            profile.as_ref(),
-            &[1.0, 3.0, 5.0],
-        )
-        .unwrap();
-        let mut out: Vec<f64> = inc.probability.clone();
-        out.extend(inc.risk_set_size.iter().map(|&s| s as f64));
+        let risk =
+            absolute_risk(&base, model.estimates(), profile.as_ref(), &[1.0, 3.0, 5.0]).unwrap();
+        let mut out: Vec<f64> = inc.probability().to_vec();
+        out.extend(inc.risk_set_size().iter().map(|&s| s as f64));
         out.extend(w.iter().copied());
-        out.extend(model.coefficients().iter().copied().map(absent));
+        out.extend(model.estimates().iter().copied().map(absent));
         out.extend(
             model
                 .vcov(epistat_core::VarianceKind::Robust)
@@ -103,7 +99,7 @@ fn nested_case_control_pipeline() {
                 .copied()
                 .map(absent),
         );
-        out.extend(base.cumulative_hazard.iter().copied());
+        out.extend(base.cumulative_hazard().iter().copied());
         out.extend(risk.iter().flatten().copied().map(absent));
         out
     });

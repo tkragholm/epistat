@@ -16,9 +16,11 @@
 //! of `glm` is bounded at `1e-6` as in `r_sccs`.
 
 use epistat_survival::Day;
-use epistat_survival::sccs::{
-    Calendar, Column, ExposureSeries, PieceSpec, Pieces, SccsOptions, SeasonStart, WindowSpec, fit,
+use epistat_survival::Sccs;
+use epistat_survival::engine::sccs::{
+    Calendar, ExposureSeries, PieceSpec, SeasonStart, WindowSpec,
 };
+use epistat_survival::sccs::{Column, Pieces};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -132,7 +134,7 @@ fn build(case: &Case) -> Pieces {
             .collect()
     };
     let (origin, cuts) = (days(&case.origin), days(&case.calendar_cuts));
-    epistat_survival::sccs::build(&PieceSpec {
+    epistat_survival::engine::sccs::build(&PieceSpec {
         start: &case.start,
         end: &case.end,
         event_offsets: &case.event_offsets,
@@ -169,15 +171,12 @@ fn several_series_seasons_and_calendar_periods_match_r() {
     let reference: Reference = load_json("tests/data/sccs_calendar.json");
     assert!(reference.versions.r.starts_with("R version 4.6"));
     assert_eq!(reference.versions.sccs, "1.8");
-    let opts = SccsOptions {
-        tolerance: EPS,
-        ..SccsOptions::default()
-    };
+    let opts = Sccs::new().tolerance(EPS);
     for case in &reference.cases {
         let pieces = build(case);
         if let Some(want) = &case.pieces {
             // The cut points are integers, so the pieces compare exactly.
-            assert_eq!(pieces.person(), want.person, "{}", case.label);
+            assert_eq!(pieces.id(), want.person, "{}", case.label);
             assert_eq!(pieces.start(), want.start, "{}", case.label);
             assert_eq!(pieces.end(), want.end, "{}", case.label);
             assert_eq!(pieces.events(), want.events, "{}", case.label);
@@ -187,10 +186,10 @@ fn several_series_seasons_and_calendar_periods_match_r() {
         let length = pieces.length();
         let x = pieces.design();
         assert_eq!(x.ncols(), case.coef.len(), "{}", case.label);
-        let f = fit(&pieces.data(&length), x.as_ref(), &opts).unwrap();
-        assert!(f.converged, "{}", case.label);
-        let (db, dc) = deviations(&f.coefficients, f.covariance.as_slice(), case);
-        let ll = f.log_likelihood.unwrap();
+        let f = opts.fit_data(&pieces.data(&length), x.as_ref()).unwrap();
+        assert!(f.converged(), "{}", case.label);
+        let (db, dc) = deviations(f.estimates(), f.covariance().as_slice(), case);
+        let ll = f.log_likelihood().unwrap();
         if let Some(loglik) = &case.loglik {
             // standardsccs, through clogit.
             assert_eq!(

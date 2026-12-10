@@ -15,11 +15,13 @@
 //! same order.
 
 use epistat_linalg::Mat;
+use epistat_survival::Clogit;
 use epistat_survival::Day;
-use epistat_survival::clogit::{ClogitMethod, ClogitOptions, MatchedSets};
-use epistat_survival::crossover::{
-    ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
-    case_time_control_design, exposure_in_windows,
+use epistat_survival::clogit::ClogitMethod;
+use epistat_survival::crossover::{Measure, Referent, StratumUnit};
+use epistat_survival::engine::clogit::MatchedSets;
+use epistat_survival::engine::crossover::{
+    ExposureIntervals, Observation, build_windows, case_time_control_design, exposure_in_windows,
 };
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -141,33 +143,37 @@ fn windows_and_exposure_equal_the_explicit_loops() {
             }),
         )
         .unwrap();
-        same(&w.set, &c.windows.set, "set", &c.label);
-        same(&w.person, &c.windows.person, "person", &c.label);
-        same(&w.start, &c.windows.start, "start", &c.label);
-        same(&w.end, &c.windows.end, "end", &c.label);
-        same(&w.is_case, &c.windows.is_case, "is_case", &c.label);
+        same(w.set(), &c.windows.set, "set", &c.label);
+        same(w.id(), &c.windows.person, "person", &c.label);
+        same(w.start(), &c.windows.start, "start", &c.label);
+        same(w.end(), &c.windows.end, "end", &c.label);
+        same(w.is_case(), &c.windows.is_case, "is_case", &c.label);
         assert_eq!(
-            w.sets_without_referent, c.sets_without_referent,
+            w.sets_without_referent(),
+            c.sets_without_referent,
             "{}",
             c.label
         );
         assert_eq!(
-            w.sets_case_outside_observation, c.sets_case_outside,
+            w.sets_case_outside_observation(),
+            c.sets_case_outside,
             "{}",
             c.label
         );
         assert_eq!(
-            w.n_referents_outside_observation, c.n_referents_outside,
+            w.n_referents_outside_observation(),
+            c.n_referents_outside,
             "{}",
             c.label
         );
         assert_eq!(
-            w.n_referents_on_event_day, c.n_referents_on_event_day,
+            w.n_referents_on_event_day(),
+            c.n_referents_on_event_day,
             "{}",
             c.label
         );
         let intervals = ExposureIntervals {
-            person: &c.exposure.person,
+            id: &c.exposure.person,
             start: &c.exposure.start,
             end: &c.exposure.end,
         };
@@ -209,7 +215,7 @@ fn the_analysis_equals_clogit_on_the_same_windows() {
         )
         .unwrap();
         let intervals = ExposureIntervals {
-            person: &c.exposure.person,
+            id: &c.exposure.person,
             start: &c.exposure.start,
             end: &c.exposure.end,
         };
@@ -224,15 +230,11 @@ fn the_analysis_equals_clogit_on_the_same_windows() {
             }
         };
         let p = x.ncols();
-        let opts = ClogitOptions {
-            tolerance: 1e-12,
-            max_iterations: 100,
-            ..ClogitOptions::default()
-        };
-        let exact =
-            epistat_survival::clogit::fit(&MatchedSets::new(&w.is_case, &w.set), x.as_ref(), &opts)
-                .unwrap();
-        let db = worst(exact.coefficients(), &c.fit.coef, &c.fit.vcov);
+        let opts = Clogit::new().tolerance(1e-12).max_iterations(100);
+        let exact = opts
+            .fit_data(&MatchedSets::new(w.is_case(), w.set()), x.as_ref())
+            .unwrap();
+        let db = worst(exact.estimates(), &c.fit.coef, &c.fit.vcov);
         assert!(db <= 1e-8, "{}: coefficients {db} s", c.label);
         let ll = exact.log_likelihood().unwrap();
         assert!(
@@ -256,18 +258,15 @@ fn the_analysis_equals_clogit_on_the_same_windows() {
                 );
             }
         }
-        let approximate = ClogitOptions {
-            method: ClogitMethod::Approximate,
-            ..opts
-        };
-        let robust = epistat_survival::clogit::fit(
-            &MatchedSets::new(&w.is_case, &w.set).cluster(&w.person),
-            x.as_ref(),
-            &approximate,
-        )
-        .unwrap();
+        let approximate = opts.method(ClogitMethod::Approximate);
+        let robust = approximate
+            .fit_data(
+                &MatchedSets::new(w.is_case(), w.set()).cluster(w.id()),
+                x.as_ref(),
+            )
+            .unwrap();
         let dr = worst(
-            robust.coefficients(),
+            robust.estimates(),
             &c.fit.approx_coef,
             &c.fit.approx_robust_vcov,
         );

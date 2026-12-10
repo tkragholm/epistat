@@ -2,9 +2,9 @@
 //! exposure intervals that overlap, touch or belong to other people.
 
 use epistat_survival::Day;
-use epistat_survival::crossover::{
-    ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
-    case_time_control_design, exposure_in_windows,
+use epistat_survival::crossover::{Measure, Referent, StratumUnit};
+use epistat_survival::engine::crossover::{
+    ExposureIntervals, Observation, build_windows, case_time_control_design, exposure_in_windows,
 };
 
 // 2020-03-15 is day 18336, a Sunday.
@@ -29,11 +29,11 @@ fn one(
 #[test]
 fn unidirectional_windows_are_the_hazard_window_moved_back() {
     let w = one(Referent::Unidirectional { n: 2, step: 7 }, 3, 1, None);
-    assert_eq!(w.start, vec![t(-4), t(-18), t(-11)]);
-    assert_eq!(w.end, vec![t(-2), t(-16), t(-9)]);
-    assert_eq!(w.is_case, vec![true, false, false]);
-    assert_eq!(w.set, vec![0, 0, 0]);
-    assert_eq!(w.person, vec![7, 7, 7]);
+    assert_eq!(w.start(), vec![t(-4), t(-18), t(-11)]);
+    assert_eq!(w.end(), vec![t(-2), t(-16), t(-9)]);
+    assert_eq!(w.is_case(), vec![true, false, false]);
+    assert_eq!(w.set(), vec![0, 0, 0]);
+    assert_eq!(w.id(), vec![7, 7, 7]);
 }
 
 #[test]
@@ -41,7 +41,7 @@ fn a_forward_window_that_holds_the_event_day_is_dropped_and_counted() {
     // h = 7, step = 7: the window after is [T, T + 6], which holds T.
     let w = one(Referent::Bidirectional { n: 1, step: 7 }, 7, 0, None);
     assert_eq!(w.len(), 2);
-    assert_eq!(w.n_referents_on_event_day, 1);
+    assert_eq!(w.n_referents_on_event_day(), 1);
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn time_stratified_referents_are_the_other_same_weekdays_of_the_month() {
         0,
         None,
     );
-    let days: Vec<i64> = w.start.iter().map(|&s| s - T + 1).collect();
+    let days: Vec<i64> = w.start().iter().map(|&s| s - T + 1).collect();
     assert_eq!(days, vec![0, -14, -7, 7, 14]);
 }
 
@@ -71,7 +71,7 @@ fn observation_drops_referents_then_sets() {
         0,
         Some((t(-10), t(30))),
     );
-    assert_eq!(w.n_referents_outside_observation, 1);
+    assert_eq!(w.n_referents_outside_observation(), 1);
     assert_eq!(w.len(), 4);
     // Nothing inside: the set is dropped.
     let w = one(
@@ -83,7 +83,7 @@ fn observation_drops_referents_then_sets() {
         Some((t(-1), t(3))),
     );
     assert!(w.is_empty());
-    assert_eq!(w.sets_without_referent, vec![0]);
+    assert_eq!(w.sets_without_referent(), vec![0]);
     // The hazard window itself outside observation.
     let w = one(
         Referent::TimeStratified {
@@ -93,8 +93,8 @@ fn observation_drops_referents_then_sets() {
         0,
         Some((t(-1), t(30))),
     );
-    assert_eq!(w.sets_case_outside_observation, vec![0]);
-    assert_eq!(w.sets_without_referent, Vec::<u32>::new());
+    assert_eq!(w.sets_case_outside_observation(), vec![0]);
+    assert_eq!(w.sets_without_referent(), Vec::<u32>::new());
 }
 
 #[test]
@@ -136,13 +136,13 @@ fn unusable_input_is_refused() {
     assert!(build_windows(&[Day::MIN], &[1], 1, 0, early, None).is_err());
     let w = one(ts, 1, 0, None);
     let bad_exposure = ExposureIntervals {
-        person: &[7],
+        id: &[7],
         start: &[t(5)],
         end: &[t(4)],
     };
     assert!(exposure_in_windows(&w, &bad_exposure, Measure::Days).is_err());
     let short = ExposureIntervals {
-        person: &[7],
+        id: &[7],
         start: &[],
         end: &[t(4)],
     };
@@ -155,7 +155,7 @@ fn exposure_counts_a_day_once_and_only_for_the_person() {
     let w = one(Referent::Unidirectional { n: 1, step: 10 }, 5, 0, None);
     // Hazard window [T-5, T-1], referent [T-15, T-11].
     let exposure = ExposureIntervals {
-        person: &[7, 7, 7, 8, 7],
+        id: &[7, 7, 7, 8, 7],
         start: &[t(-8), t(-4), t(-3), t(-20), t(-30)],
         end: &[t(-5), t(-2), t(-1), T, t(-14)],
     };
@@ -167,7 +167,7 @@ fn exposure_counts_a_day_once_and_only_for_the_person() {
     assert_eq!(any, vec![1.0, 1.0]);
     // Intervals that only touch are merged: no day is lost or counted twice.
     let touching = ExposureIntervals {
-        person: &[7, 7],
+        id: &[7, 7],
         start: &[t(-5), t(-3)],
         end: &[t(-4), t(-1)],
     };

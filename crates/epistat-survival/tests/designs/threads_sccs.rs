@@ -6,12 +6,13 @@
 //! part, age bands and one to four events per person.
 
 use epistat_rng::Stream;
-use epistat_survival::sccs::{ExposureSeries, PieceSpec, SccsOptions, WindowSpec, fit};
+use epistat_survival::Sccs;
+use epistat_survival::engine::sccs::{ExposureSeries, PieceSpec, WindowSpec};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn sccs_does_not_depend_on_the_number_of_threads() {
-    let mut rng = Stream::seeded(61);
+    let mut rng = Stream::seeded(epistat_core::Seed(61));
     let n = 3_000_usize;
     let (mut start, mut end) = (vec![], vec![]);
     let (mut event_offsets, mut events) = (vec![0_usize], vec![]);
@@ -61,31 +62,28 @@ fn sccs_does_not_depend_on_the_number_of_threads() {
         calendar: None,
     };
     assert_same_on_pools(&POOLS, || {
-        let pieces = epistat_survival::sccs::build(&spec).unwrap();
+        let pieces = epistat_survival::engine::sccs::build(&spec).unwrap();
         let length = pieces.length();
         let x = pieces.design();
-        let opts = SccsOptions {
-            robust: true,
-            ..SccsOptions::default()
-        };
-        let f = fit(&pieces.data(&length), x.as_ref(), &opts).unwrap();
+        let opts = Sccs::new();
+        let f = opts.fit_data(&pieces.data(&length), x.as_ref()).unwrap();
         let mut out = vec![];
         out.extend(pieces.start());
         out.extend(pieces.end());
         out.extend(pieces.events());
-        out.extend(f.coefficients.iter().map(|c| c.unwrap()));
-        out.extend(f.covariance.as_slice().iter().map(|c| c.unwrap()));
+        out.extend(f.estimates().iter().map(|c| c.unwrap()));
+        out.extend(f.covariance().as_slice().iter().map(|c| c.unwrap()));
         out.extend(
-            f.robust_covariance
+            f.robust_covariance()
                 .as_ref()
                 .unwrap()
                 .as_slice()
                 .iter()
                 .map(|c| c.unwrap()),
         );
-        out.extend(f.log_likelihood);
-        out.extend(f.null_log_likelihood);
-        out.push(f.iterations as f64);
+        out.extend(f.log_likelihood());
+        out.extend(f.null_log_likelihood());
+        out.push(f.iterations() as f64);
         out
     });
 }

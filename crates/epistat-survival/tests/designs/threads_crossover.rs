@@ -13,15 +13,15 @@
 
 use epistat_rng::Stream;
 use epistat_survival::Day;
-use epistat_survival::crossover::{
-    ExposureIntervals, Measure, Observation, Referent, StratumUnit, build_windows,
-    exposure_in_windows,
+use epistat_survival::crossover::{Measure, Referent, StratumUnit};
+use epistat_survival::engine::crossover::{
+    ExposureIntervals, Observation, build_windows, exposure_in_windows,
 };
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 #[test]
 fn crossover_does_not_depend_on_the_number_of_threads() {
-    let mut rng = Stream::seeded(63);
+    let mut rng = Stream::seeded(epistat_core::Seed(63));
     let n = 5_000_usize;
     let day = |rng: &mut Stream, a: i64, b: i64| a + rng.below((b - a) as usize) as i64;
     let event: Vec<i64> = (0..n).map(|_| day(&mut rng, 17_532, 18_993)).collect();
@@ -52,19 +52,19 @@ fn crossover_does_not_depend_on_the_number_of_threads() {
         )
         .unwrap();
         let exposure = ExposureIntervals {
-            person: &ex_person,
+            id: &ex_person,
             start: &ex_start,
             end: &ex_end,
         };
         let days = exposure_in_windows(&w, &exposure, Measure::Days).unwrap();
         let mut out: Vec<f64> = vec![];
-        out.extend(w.set.iter().map(|&v| f64::from(v)));
-        out.extend(w.start.iter().map(|&v| v.unix_days() as f64));
-        out.extend(w.end.iter().map(|&v| v.unix_days() as f64));
-        out.extend(w.is_case.iter().map(|&v| f64::from(u8::from(v))));
+        out.extend(w.set().iter().map(|&v| f64::from(v)));
+        out.extend(w.start().iter().map(|&v| v.unix_days() as f64));
+        out.extend(w.end().iter().map(|&v| v.unix_days() as f64));
+        out.extend(w.is_case().iter().map(|&v| f64::from(u8::from(v))));
         out.extend(days);
-        out.push(w.n_referents_outside_observation as f64);
-        out.push(w.sets_without_referent.len() as f64);
+        out.push(w.n_referents_outside_observation() as f64);
+        out.push(w.sets_without_referent().len() as f64);
         out
     });
 }
