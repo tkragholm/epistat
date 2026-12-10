@@ -12,15 +12,18 @@
 
 use std::fmt::Debug;
 
-use epistat_core::{Bootstrap, CaseWeights, Classify, Seed};
-use epistat_did::continuous::{self, AcrtOptions, BasisSpec, ContinuousData};
-use epistat_did::did_cc::{self, CrossFitting, DidCcOptions};
-use epistat_did::triple_did::{self, TripleDidData, TripleDidOptions};
+use epistat_core::{
+    Bootstrap, CaseWeights, Classify, Concept, FitError, OpenProbability, PropensityRule, Seed,
+};
+use epistat_did::continuous::BasisSpec;
+use epistat_did::engine::{
+    ContinuousData, StaggeredPanel, SwitchingPanel, TripleDidData, TwoPeriodData,
+    did_standard_error,
+};
 use epistat_did::two_period::NuisanceOptions;
 use epistat_did::{
-    Absorb, Error, EtwfeFamily, EtwfeOptions, StaggeredPanel, SunabBins, SunabOptions,
-    SwitchingPanel, SynthDidOptions, TwfeOptions, TwfeSpec, TwoPeriodData, bacon,
-    did_standard_error, etwfe, sunab, synthdid, twfe,
+    Absorb, Bacon, ContDid, CrossFitting, DidCc, Error, Etwfe, EtwfeComparison, EtwfeFamily, Sunab,
+    SunabBins, SunabComparison, SynthDid, TripleDid, Twfe, TwfeForm,
 };
 use epistat_inference::Clusters;
 use epistat_testkit::{BadInput, assert_rejects_bad_input_with_codes};
@@ -32,9 +35,9 @@ const Y: [f64; 6] = [1.0, 2.5, 0.5, 0.75, 1.5, 1.25];
 const W: [f64; 6] = [1.0, 1.0, 2.0, 2.0, 0.5, 0.5];
 
 /// The code of each kind of bad column beside a first column of fixed rows.
-fn beside(bad: BadInput) -> &'static str {
+fn beside(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
@@ -186,12 +189,17 @@ fn the_standard_error_refuses_a_bad_influence_function() {
     });
 }
 
-/// The code of the error `result` holds; it must be an error.
-fn code<T: Debug>(label: &str, result: Result<T, Error>) -> &'static str {
+/// The error `result` holds; it must be an error.
+fn error<T: Debug>(label: &str, result: Result<T, FitError<T, Error>>) -> Error {
     match result {
         Ok(value) => panic!("{label}: returned Ok({value:?}), expected an error"),
-        Err(error) => error.code(),
+        Err(error) => error.into_error(),
     }
+}
+
+/// The code of the error `result` holds; it must be an error.
+fn code<T: Debug>(label: &str, result: Result<T, FitError<T, Error>>) -> Concept {
+    error(label, result).code()
 }
 
 /// Eight units over four periods, four first treated in period 3 and four
@@ -235,55 +243,42 @@ impl Staggered {
 fn the_fixed_effects_estimators_refuse_bad_options() {
     let data = Staggered::new();
     let panel = data.panel();
-    let bins = TwfeOptions {
-        spec: TwfeSpec::EventStudy {
-            reference: -1,
-            bins: Some((0, 2)),
-        },
-        ..TwfeOptions::default()
-    };
-    assert_eq!(code("twfe bins", twfe::fit(&panel, &bins)), "did.bins");
+    let bins = Twfe::new().form(TwfeForm::EventStudy {
+        reference: -1,
+        bins: Some((0, 2)),
+    });
+    assert_eq!(error("twfe bins", bins.fit_data(&panel)), Error::Bins);
     let absorb = |tolerance| Absorb {
         tolerance,
         ..Absorb::new()
     };
     for tolerance in [0.0, -1.0, f64::NAN] {
-        let options = TwfeOptions {
-            absorb: absorb(tolerance),
-            ..TwfeOptions::default()
-        };
+        let options = Twfe::new().absorb(absorb(tolerance));
         assert_eq!(
-            code("twfe absorb", twfe::fit(&panel, &options)),
-            "input.domain"
+            code("twfe absorb", options.fit_data(&panel)),
+            Concept::Domain
         );
     }
 
+    let sunab = || Sunab::new(SunabComparison::NeverTreated);
     for bins in [SunabBins::Clamp { lo: 2, hi: -2 }, SunabBins::Width(0)] {
-        let options = SunabOptions {
-            bins,
-            ..SunabOptions::default()
-        };
-        assert_eq!(code("sunab bins", sunab::fit(&panel, &options)), "did.bins");
+        let options = sunab().bins(bins);
+        assert_eq!(error("sunab bins", options.fit_data(&panel)), Error::Bins);
     }
-    let options = SunabOptions {
-        absorb: absorb(-1.0),
-        ..SunabOptions::default()
-    };
+    let options = sunab().absorb(absorb(-1.0));
     assert_eq!(
-        code("sunab absorb", sunab::fit(&panel, &options)),
-        "input.domain"
+        code("sunab absorb", options.fit_data(&panel)),
+        Concept::Domain
     );
 
     for tolerance in [0.0, f64::NAN] {
         // The tolerance is read by the Poisson and logit fits only.
-        let options = EtwfeOptions {
-            family: EtwfeFamily::Poisson,
-            tolerance,
-            ..EtwfeOptions::default()
-        };
+        let options = Etwfe::new(EtwfeComparison::NotYetTreated)
+            .family(EtwfeFamily::Poisson)
+            .tolerance(tolerance);
         assert_eq!(
-            code("etwfe tolerance", etwfe::fit(&panel, &options)),
-            "input.domain"
+            code("etwfe tolerance", options.fit_data(&panel)),
+            Concept::Domain
         );
     }
 
@@ -292,10 +287,10 @@ fn the_fixed_effects_estimators_refuse_bad_options() {
         .weights(CaseWeights::new(&weights).expect("weights"))
         .build()
         .expect("panel");
-    assert_eq!(
-        code("bacon weights", bacon::decompose(&weighted)),
-        "did.unsupported"
-    );
+    assert!(matches!(
+        error("bacon weights", Bacon::new().fit_data(&weighted)),
+        Error::Unsupported { .. }
+    ));
 }
 
 #[test]
@@ -303,34 +298,16 @@ fn synthdid_refuses_bad_options() {
     let data = Staggered::new();
     let panel = data.panel();
     let cases = [
-        SynthDidOptions {
-            noise_level: Some(-1.0),
-            ..SynthDidOptions::default()
-        },
-        SynthDidOptions {
-            eta_lambda: f64::NAN,
-            ..SynthDidOptions::default()
-        },
-        SynthDidOptions {
-            zeta_omega: Some(f64::INFINITY),
-            ..SynthDidOptions::default()
-        },
-        SynthDidOptions {
-            max_iterations: 0,
-            ..SynthDidOptions::default()
-        },
-        SynthDidOptions {
-            max_iterations_pre_sparsify: 0,
-            ..SynthDidOptions::default()
-        },
+        SynthDid::new().noise_level(-1.0),
+        SynthDid::new().eta_lambda(f64::NAN),
+        SynthDid::new().zeta_omega(f64::INFINITY),
+        SynthDid::new().max_iterations(0),
+        SynthDid::new().max_iterations_pre_sparsify(0),
     ];
     for (k, options) in cases.iter().enumerate() {
         assert_eq!(
-            code(
-                &format!("synthdid case {k}"),
-                synthdid::estimate(&panel, options)
-            ),
-            "input.domain",
+            code(&format!("synthdid case {k}"), options.fit_data(&panel)),
+            Concept::Domain,
             "case {k}"
         );
     }
@@ -338,23 +315,14 @@ fn synthdid_refuses_bad_options() {
 
 /// Nuisance options with each field outside its domain in turn.
 fn bad_nuisance() -> Vec<NuisanceOptions> {
+    // A clip outside (0, 0.5) is a truncation whose lower bound lies above
+    // its upper one.
+    let crossed = OpenProbability::new(0.6).expect("0.6 lies in (0, 1)");
     vec![
-        NuisanceOptions {
-            propensity_clip: -0.1,
-            ..NuisanceOptions::default()
-        },
-        NuisanceOptions {
-            ridge: -1.0,
-            ..NuisanceOptions::default()
-        },
-        NuisanceOptions {
-            tolerance: 0.0,
-            ..NuisanceOptions::default()
-        },
-        NuisanceOptions {
-            max_iterations: 0,
-            ..NuisanceOptions::default()
-        },
+        NuisanceOptions::new().propensity_rule(PropensityRule::truncate_symmetric(crossed)),
+        NuisanceOptions::new().ridge(-1.0),
+        NuisanceOptions::new().tolerance(0.0),
+        NuisanceOptions::new().max_iterations(0),
     ]
 }
 
@@ -366,28 +334,16 @@ fn the_unit_level_estimators_refuse_bad_options() {
     let data = TripleDidData::builder(&group, &partition, &change)
         .build()
         .expect("data");
-    let no_draws = TripleDidOptions {
-        bootstrap: Some(Bootstrap::new(0, Seed(1))),
-        ..TripleDidOptions::default()
-    };
+    let no_draws = TripleDid::new().bootstrap(Bootstrap::new(0, Seed(1)));
     assert_eq!(
-        code(
-            "triple_did bootstrap",
-            triple_did::estimate(&data, &no_draws)
-        ),
-        "input.domain"
+        code("triple_did bootstrap", no_draws.fit_data(&data)),
+        Concept::Domain
     );
     for (k, nuisance) in bad_nuisance().into_iter().enumerate() {
-        let options = TripleDidOptions {
-            nuisance,
-            ..TripleDidOptions::default()
-        };
+        let options = TripleDid::new().nuisance(nuisance);
         assert_eq!(
-            code(
-                &format!("triple_did nuisance {k}"),
-                triple_did::estimate(&data, &options)
-            ),
-            "input.domain",
+            code(&format!("triple_did nuisance {k}"), options.fit_data(&data)),
+            Concept::Domain,
             "nuisance case {k}"
         );
     }
@@ -396,32 +352,26 @@ fn the_unit_level_estimators_refuse_bad_options() {
     let data = ContinuousData::builder(&dose, &change)
         .build()
         .expect("data");
-    let knots = AcrtOptions {
-        basis: BasisSpec::BSpline {
-            degree: 3,
-            internal_knots: vec![1.5, 0.5],
-            lower: 0.0,
-            upper: 2.0,
-        },
-        ..AcrtOptions::default()
-    };
-    assert_eq!(
-        code("continuous knots", continuous::estimate(&data, &knots)),
-        "did.unsupported"
-    );
-    let narrow = AcrtOptions {
-        basis: BasisSpec::BSpline {
-            degree: 3,
-            internal_knots: vec![],
-            lower: 0.0,
-            upper: 1.0,
-        },
-        ..AcrtOptions::default()
-    };
-    assert_eq!(
-        code("continuous boundary", continuous::estimate(&data, &narrow)),
-        "did.unsupported"
-    );
+    let knots = ContDid::new().basis(BasisSpec::BSpline {
+        degree: 3,
+        internal_knots: vec![1.5, 0.5],
+        lower: 0.0,
+        upper: 2.0,
+    });
+    assert!(matches!(
+        error("continuous knots", knots.fit_data(&data)),
+        Error::Unsupported { .. }
+    ));
+    let narrow = ContDid::new().basis(BasisSpec::BSpline {
+        degree: 3,
+        internal_knots: vec![],
+        lower: 0.0,
+        upper: 1.0,
+    });
+    assert!(matches!(
+        error("continuous boundary", narrow.fit_data(&data)),
+        Error::Unsupported { .. }
+    ));
 }
 
 #[test]
@@ -433,39 +383,21 @@ fn did_cc_refuses_bad_options() {
         .build()
         .expect("data");
     let cases = [
-        DidCcOptions {
-            bootstrap: Some(Bootstrap::new(0, Seed(1))),
-            ..DidCcOptions::default()
-        },
-        DidCcOptions {
-            cross_fitting: Some(CrossFitting {
-                folds: 1,
-                seed: Seed(1),
-            }),
-            ..DidCcOptions::default()
-        },
+        DidCc::new().bootstrap(Bootstrap::new(0, Seed(1))),
+        DidCc::new().folds(CrossFitting::new(1, Seed(1))),
     ];
     for (k, options) in cases.iter().enumerate() {
         assert_eq!(
-            code(
-                &format!("did_cc case {k}"),
-                did_cc::estimate(&data, options)
-            ),
-            "input.domain",
+            code(&format!("did_cc case {k}"), options.fit_data(&data)),
+            Concept::Domain,
             "case {k}"
         );
     }
     for (k, nuisance) in bad_nuisance().into_iter().enumerate() {
-        let options = DidCcOptions {
-            nuisance,
-            ..DidCcOptions::default()
-        };
+        let options = DidCc::new().nuisance(nuisance);
         assert_eq!(
-            code(
-                &format!("did_cc nuisance {k}"),
-                did_cc::estimate(&data, &options)
-            ),
-            "input.domain",
+            code(&format!("did_cc nuisance {k}"), options.fit_data(&data)),
+            Concept::Domain,
             "nuisance case {k}"
         );
     }
@@ -473,23 +405,17 @@ fn did_cc_refuses_bad_options() {
     let panel = TwoPeriodData::panel(&treated, &change)
         .build()
         .expect("panel");
-    assert_eq!(
-        code(
-            "did_cc panel",
-            did_cc::estimate(&panel, &DidCcOptions::default())
-        ),
-        "did.unsupported"
-    );
+    assert!(matches!(
+        error("did_cc panel", DidCc::new().fit_data(&panel)),
+        Error::Unsupported { .. }
+    ));
     let codes: Vec<u32> = (0..40).map(|i| i / 4).collect();
     let clustered = TwoPeriodData::repeated_cross_section(&treated, &post, &outcome)
-        .clusters(&codes)
+        .cluster(&codes)
         .build()
         .expect("data");
-    assert_eq!(
-        code(
-            "did_cc clusters",
-            did_cc::estimate(&clustered, &DidCcOptions::default())
-        ),
-        "did.unsupported"
-    );
+    assert!(matches!(
+        error("did_cc clusters", DidCc::new().fit_data(&clustered)),
+        Error::Unsupported { .. }
+    ));
 }
