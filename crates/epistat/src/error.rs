@@ -107,6 +107,7 @@ from! {
     Refusal;
     CurveError;
     CoefficientError;
+    #[cfg(feature = "arrow")] epistat_arrow::Error;
     #[cfg(feature = "causal")] epistat_causal::Error;
     #[cfg(feature = "did")] epistat_did::Error;
     #[cfg(feature = "epi")] epistat_epi::Error;
