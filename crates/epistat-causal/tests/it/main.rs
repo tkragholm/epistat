@@ -17,6 +17,7 @@ mod weighting_run;
 mod bad_input;
 mod balance_checks;
 mod checks;
+mod doors;
 mod empty_input;
 mod gformula_checks;
 mod golden_aipw;
