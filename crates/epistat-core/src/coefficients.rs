@@ -69,6 +69,8 @@
 
 use core::fmt;
 
+use epistat_kernels::math;
+
 use crate::check::{self, InputError};
 use crate::covariance::Covariance;
 use crate::estimate::{Estimate, Interval, Scale};
@@ -324,10 +326,10 @@ impl crate::error::Classify for CoefficientError {
 /// standard error kept on the log scale.
 fn exponentiate(e: Estimate) -> Estimate {
     Estimate::new(
-        e.estimate.exp(),
+        math::exp(e.estimate),
         e.se,
         e.interval.map(|i| {
-            Interval::new(i.lower.map(f64::exp), i.upper.map(f64::exp), i.level)
+            Interval::new(i.lower.map(math::exp), i.upper.map(math::exp), i.level)
                 .with_coverage(i.coverage)
         }),
         e.p_value,
@@ -1372,12 +1374,12 @@ mod tests {
         assert!(hr.is_exponentiated());
         assert_eq!(hr.exp(), None);
         let treated = hr.get("treated").unwrap().estimate.unwrap();
-        assert_eq!(treated.estimate.to_bits(), (-0.673_f64).exp().to_bits());
+        assert_eq!(treated.estimate.to_bits(), math::exp(-0.673_f64).to_bits());
         assert_eq!(treated.se, Some(0.0893));
         assert_eq!(treated.se_log(), Some(0.0893));
         assert_eq!(
             treated.lower().map(f64::to_bits),
-            Some((-0.673 - Z * 0.0893_f64).exp().to_bits())
+            Some(math::exp(-0.673 - Z * 0.0893_f64).to_bits())
         );
         assert_eq!(treated.scale, Scale::Log);
         assert_eq!(hr.covariance(), t.covariance());
