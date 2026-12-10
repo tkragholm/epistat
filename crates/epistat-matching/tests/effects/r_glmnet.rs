@@ -14,10 +14,7 @@ use crate::codes;
 use crate::r_reference;
 use codes::code;
 
-use epistat_matching::{
-    BalanceRecord, CovariateValue, ElasticNetLogisticConfig, PropensityEstimator,
-    PropensityScoreConfig, prepare_propensity_distance_config,
-};
+use epistat_matching::engine::{BalanceRecord, CovariateValue, ElasticNetLogisticConfig, PropensityEstimator, PropensityScoreConfig, prepare_propensity_distance_config};
 use r_reference::{covariate_unit, reference as load_reference, split_by_group};
 use serde::Deserialize;
 
@@ -84,7 +81,7 @@ fn fit_with(design: &Design, config: ElasticNetLogisticConfig) -> Fitted {
         None,
     )
     .expect("elastic net fit succeeds");
-    let names = &prepared.estimate.column_names;
+    let names = &prepared.estimate.column_names();
     // Reorder to glmnet's layout: intercept, then x1, x2, ...
     let coefficients = (0..=design.x[0].len())
         .map(|idx| {
@@ -97,13 +94,13 @@ fn fit_with(design: &Design, config: ElasticNetLogisticConfig) -> Fitted {
                 .iter()
                 .position(|n| *n == name)
                 .expect("column exists");
-            prepared.estimate.coefficients[position].expect("the elastic net fits every column")
+            prepared.estimate.estimates()[position].expect("the elastic net fits every column")
         })
         .collect();
     Fitted {
         coefficients,
-        converged: prepared.estimate.converged,
-        iterations: prepared.estimate.iterations,
+        converged: prepared.estimate.converged(),
+        iterations: prepared.estimate.iterations(),
     }
 }
 
@@ -126,7 +123,7 @@ fn default_fit_converges_and_matches_glmnet() {
         let mut max_iterations = 0;
         for fit in reference.fits.iter().filter(|f| f.design == design.name) {
             let config = ElasticNetLogisticConfig {
-                alpha: fit.alpha,
+                mixing: fit.alpha,
                 lambda: fit.lambda,
                 ..ElasticNetLogisticConfig::default()
             };
@@ -159,9 +156,9 @@ fn truncated_fit_reports_not_converged() {
     let reference = reference();
     let fit = &reference.fits[0];
     let config = ElasticNetLogisticConfig {
-        alpha: fit.alpha,
+        mixing: fit.alpha,
         lambda: fit.lambda,
-        max_iter: 1,
+        max_iterations: 1,
         ..ElasticNetLogisticConfig::default()
     };
     assert!(!fit_with(design_of(&reference, fit), config).converged);

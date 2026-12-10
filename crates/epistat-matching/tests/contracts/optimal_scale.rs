@@ -7,9 +7,9 @@
 use crate::codes;
 
 use epistat_core::Day;
-use epistat_matching::BaseRecord;
-use epistat_matching::{DistanceCaliper, DistanceConfig, MatchingCriteria};
-use epistat_matching::{FullMatchConfig, OptimalRequest, match_full, match_optimal};
+use epistat_matching::engine::BaseRecord;
+use epistat_matching::engine::{DistanceCaliper, DistanceConfig, MatchingCriteria};
+use epistat_matching::engine::{FullMatchConfig, OptimalRequest, match_full, match_optimal};
 use rapidhash::RapidHashMap;
 use std::time::Instant;
 
@@ -23,7 +23,7 @@ fn one_stratum_of_2000_anchors_and_8000_candidates() {
             .wrapping_add(1_442_695_040_888_963_407);
         (state >> 11) as f64 / (1_u64 << 53) as f64
     };
-    let birth = Day::from_civil(2000, 1, 1).expect("valid date");
+    let birth = Day::civil(2000, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     let mut scores: RapidHashMap<u32, f64> = RapidHashMap::default();
@@ -49,7 +49,7 @@ fn one_stratum_of_2000_anchors_and_8000_candidates() {
         let outcome = match_optimal(&anchors, &candidates, &request).expect("feasible");
         println!(
             "optimal ratio {ratio}: {} pairs in {:?}",
-            outcome.pairs.len(),
+            outcome.pairs().len(),
             start.elapsed()
         );
     }

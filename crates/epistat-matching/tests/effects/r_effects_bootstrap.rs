@@ -30,21 +30,15 @@
 //!   that it is our interval moved by `-(mean(t) - t0)`. The bootstrap of
 //!   Austin and Small reports the estimate plus and minus the normal quantile
 //!   times the standard error, which is what the Rust code does.
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 
-use crate::codes;
+use epistat_core::Estimand;
 use crate::r_reference;
 
 use epistat_core::{Bootstrap, Seed};
-use epistat_matching::UnitRole;
 use epistat_matching::effects::{
-    BootstrapOptions, BootstrapStatistic, EffectSpec, MatchedSample, OutcomeModel, UnitData,
+    BootstrapOptions, BootstrapStatistic, EffectSpec, MatchedSample, OutcomeModel,
     bootstrap,
 };
-use epistat_matching::output::{LongMatches, MatchData};
 use epistat_rng::{Stream, replicate_seed, resample_counts};
 use epistat_testkit::{Tolerance, assert_close_to, load_json};
 use r_reference::{Versions, assert_r_version};
@@ -76,7 +70,7 @@ fn write_bootstrap_draws() {
         pairs: PAIRS,
         resamples: (0..REPLICATES)
             .map(|r| {
-                let mut stream = Stream::seeded(replicate_seed(SEED, r as u64));
+                let mut stream = Stream::seeded(replicate_seed(Seed(SEED), r as u64));
                 (0..PAIRS).map(|_| stream.below(PAIRS)).collect()
             })
             .collect(),
@@ -134,49 +128,26 @@ struct Run {
 
 fn sample(matches: &Matches, case: &Case, binary: bool) -> MatchedSample {
     let l = &matches.lalonde;
-    let n = l.treat.len();
-    let units = UnitData::new(
-        (1..=n).map(|i| codes::numbered(b'u', i)).collect(),
-        l.treat.iter().map(|t| *t > 0.5).collect(),
-        l.re78
-            .iter()
-            .map(|y| {
-                if binary {
-                    f64::from(u8::from(*y > 0.0))
-                } else {
-                    *y
-                }
-            })
-            .collect(),
-    )
-    .unwrap()
-    .with_covariate("age", l.age.clone())
-    .unwrap()
-    .with_covariate("educ", l.educ.clone())
-    .unwrap();
-    let id: Vec<u32> = case
-        .rows
+    let treated: Vec<bool> = l.treat.iter().map(|t| *t > 0.5).collect();
+    let outcome: Vec<f64> = l
+        .re78
         .iter()
-        .map(|&r| codes::numbered(b'u', r))
+        .map(|y| {
+            if binary {
+                f64::from(u8::from(*y > 0.0))
+            } else {
+                *y
+            }
+        })
         .collect();
-    let role = vec![UnitRole::Case; id.len()];
-    if case.name.starts_with("replace") {
-        let long = LongMatches {
-            id,
-            role,
-            pair_id: case.subclass.clone(),
-            weight: case.weight.clone(),
-        };
-        MatchedSample::from_long_matches(&long, &units).unwrap()
-    } else {
-        let data = MatchData {
-            id,
-            role,
-            weight: case.weight.clone(),
-            subclass: case.subclass.clone(),
-        };
-        MatchedSample::from_match_data(&data, &units).unwrap()
-    }
+    crate::sample_of_rows(
+        &case.rows,
+        &case.weight,
+        &case.subclass,
+        &treated,
+        &outcome,
+        &[&l.age[..], &l.educ[..]],
+    )
 }
 
 fn compare(label: &str, ours: &BootstrapStatistic, r: &Stat, rel: f64) {
@@ -184,26 +155,26 @@ fn compare(label: &str, ours: &BootstrapStatistic, r: &Stat, rel: f64) {
     // `rel` relative to R's value, or to a thousandth of the statistic's scale
     // for a value near zero.
     let tolerance = Tolerance::exact().rel(rel).abs(rel * (1e-3 * scale));
-    assert_eq!(ours.replicates.len(), r.t.len(), "{label}");
+    assert_eq!(ours.replicates().len(), r.t.len(), "{label}");
     assert_close_to(
         &format!("{label} estimate"),
-        ours.summary.estimate,
+        ours.summary().estimate(),
         r.t0,
         tolerance,
     );
-    for (k, (a, b)) in ours.replicates.iter().zip(&r.t).enumerate() {
+    for (k, (a, b)) in ours.replicates().iter().zip(&r.t).enumerate() {
         assert_close_to(&format!("{label} replicate {k}"), *a, *b, tolerance);
     }
-    assert_close_to(&format!("{label} se"), ours.summary.se, r.sd, tolerance);
+    assert_close_to(&format!("{label} se"), ours.summary().se(), r.sd, tolerance);
     assert_close_to(
         &format!("{label} perc low"),
-        ours.summary.percentile.lower.unwrap(),
+        ours.summary().percentile().lower.unwrap(),
         r.quantile7.0,
         tolerance,
     );
     assert_close_to(
         &format!("{label} perc high"),
-        ours.summary.percentile.upper.unwrap(),
+        ours.summary().percentile().upper.unwrap(),
         r.quantile7.1,
         tolerance,
     );
@@ -213,12 +184,12 @@ fn compare(label: &str, ours: &BootstrapStatistic, r: &Stat, rel: f64) {
     // Ranks 5 and 6, and 195 and 196, counting from one.
     for (value, bounds) in [
         (
-            ours.summary.percentile.lower.unwrap(),
+            ours.summary().percentile().lower.unwrap(),
             (sorted[lo - 1], sorted[lo]),
         ),
         (r.boot_perc.0, (sorted[lo - 1], sorted[lo])),
         (
-            ours.summary.percentile.upper.unwrap(),
+            ours.summary().percentile().upper.unwrap(),
             (sorted[hi - 1], sorted[hi]),
         ),
         (r.boot_perc.1, (sorted[hi - 1], sorted[hi])),
@@ -233,13 +204,13 @@ fn compare(label: &str, ours: &BootstrapStatistic, r: &Stat, rel: f64) {
     let bias = mean - r.t0;
     assert_close_to(
         &format!("{label} norm low"),
-        ours.summary.normal.lower.unwrap() - bias,
+        ours.summary().normal().lower.unwrap() - bias,
         r.boot_norm.0,
         tolerance,
     );
     assert_close_to(
         &format!("{label} norm high"),
-        ours.summary.normal.upper.unwrap() - bias,
+        ours.summary().normal().upper.unwrap() - bias,
         r.boot_norm.1,
         tolerance,
     );
@@ -255,7 +226,7 @@ fn bootstrap_agrees_with_boot() {
         }
         assert_eq!(
             counts,
-            resample_counts(draws.pairs, replicate_seed(draws.seed, r as u64)),
+            resample_counts(draws.pairs, replicate_seed(Seed(draws.seed), r as u64)),
             "replicate {r}: the committed draws are not what the code draws; \
              run write_bootstrap_draws and the R script"
         );
@@ -277,7 +248,7 @@ fn bootstrap_agrees_with_boot() {
             OutcomeModel::Logistic
         } else {
             OutcomeModel::Linear
-        });
+        }, Estimand::Att);
         spec.interactions = true;
         let out = bootstrap(
             &sample,
@@ -289,16 +260,16 @@ fn bootstrap_agrees_with_boot() {
         let label = format!("{} {}", run.case, run.outcome);
         compare(
             &format!("{label} difference"),
-            &out.difference,
+            &out.difference(),
             &run.difference,
             rel,
         );
-        match (&out.ratio, &run.ratio) {
+        match (&out.risk_ratio(), &run.ratio) {
             (Some(ours), Some(r)) => compare(&format!("{label} ratio"), ours, r, rel),
             (None, None) => {}
             _ => panic!("{label}: ratio present in only one"),
         }
-        match (&out.odds_ratio, &run.odds_ratio) {
+        match (&out.odds_ratio(), &run.odds_ratio) {
             (Some(ours), Some(r)) => compare(&format!("{label} odds ratio"), ours, r, rel),
             (None, None) => {}
             _ => panic!("{label}: odds ratio present in only one"),

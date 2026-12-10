@@ -2,34 +2,26 @@
 //! output in rayon pools of 1, 2, 3, 4 and 8 threads.
 //!
 //! The vector match is on 600 simulated units in three groups. The imputation
-//! match is the `within` and `across` approaches on the five data sets of
-//! `tests/data/matchthem.json`, with the pooled effect.
+//! match is the door within each of the five data sets of
+//! `tests/data/matchthem.json` and across them on the averaged score, with
+//! the pooled effect.
 
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
+use epistat_core::Estimand;
 use crate::codes;
 use codes::code;
 
 use epistat_core::Day;
-use epistat_core::Seed;
+use epistat_matching::Matched;
 use epistat_matching::effects::{EffectSpec, OutcomeModel, UnitData};
-use epistat_matching::imputation::{
-    CompleteDataDf, ImputationApproach, ImputedSet, estimate_pooled, match_imputed,
-};
+use epistat_matching::engine::{BalanceRecord, CovariateValue, TreatmentData};
+use epistat_matching::imputation::{CompleteDataDf, pooled_from_matched};
 use epistat_matching::multigroup::{VectorMatchSpec, vector_match};
-use epistat_matching::output::MatchDataOptions;
-use epistat_matching::{
-    BalanceRecord, CovariateValue, MatchingCriteria, NearestSelection, PropensityScoreConfig,
-    estimate_propensity_and_match,
-};
+use epistat_matching::treatment::{self, Covariates, Distance, Options};
 use epistat_testkit::{POOLS, assert_same_on_pools, load_json};
 use std::collections::BTreeMap;
 
 fn units(n: usize) -> (Vec<BalanceRecord>, Vec<usize>) {
-    let birth = Day::from_civil(2010, 1, 1).unwrap();
+    let birth = Day::civil(2010, 1, 1).unwrap();
     let mut state = 12345_u64;
     let mut next = move || {
         state = state
@@ -69,9 +61,9 @@ fn vector_matching_does_not_depend_on_the_number_of_threads() {
     let (records, groups) = units(600);
     assert_same_on_pools(&POOLS, || {
         let out = vector_match(&records, &groups, 3, &VectorMatchSpec::new(0, 3)).unwrap();
-        let mut values = out.gps.probabilities.clone();
-        for comparison in &out.comparisons {
-            for pair in &comparison.outcome.pairs {
+        let mut values = out.gps().probabilities().to_vec();
+        for comparison in out.comparisons() {
+            for pair in comparison.outcome().pairs() {
                 values.push(f64::from(pair.case_id));
                 values.push(f64::from(pair.control_id));
             }
@@ -80,44 +72,75 @@ fn vector_matching_does_not_depend_on_the_number_of_threads() {
     });
 }
 
-/// The anchors and the candidates of each imputed data set.
-type AnchorsAndCandidates = Vec<(Vec<BalanceRecord>, Vec<BalanceRecord>)>;
+const COVARIATES: [&str; 6] = ["age", "educ", "married", "nodegree", "re74", "re75"];
 
-/// The imputed data sets of `matchthem.json` as anchors and candidates, and
-/// the outcome of each set.
-fn matchthem_sets() -> (AnchorsAndCandidates, Vec<UnitData>) {
-    let data: Vec<BTreeMap<String, Vec<f64>>> = {
-        #[derive(serde::Deserialize)]
-        struct File {
-            data: Vec<BTreeMap<String, Vec<f64>>>,
-        }
-        let file: File = load_json(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/data/matchthem.json"
-        ));
-        file.data
-    };
-    let birth = Day::from_civil(2010, 1, 1).unwrap();
-    let prepared: Vec<(Vec<BalanceRecord>, Vec<BalanceRecord>)> = data
-        .iter()
-        .map(|d| {
-            let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
-            for (row, treat) in d["treat"].iter().enumerate() {
-                let mut record = BalanceRecord::new(codes::number(row + 1), birth);
-                for name in ["age", "educ", "married", "nodegree", "re74", "re75"] {
-                    record
-                        .covariates
-                        .insert(name.to_string(), CovariateValue::Numeric(d[name][row]));
-                }
-                if *treat > 0.5 {
-                    anchors.push(record);
-                } else {
-                    candidates.push(record);
-                }
-            }
-            (anchors, candidates)
-        })
+/// The imputed data sets of `matchthem.json`.
+fn matchthem_data() -> Vec<BTreeMap<String, Vec<f64>>> {
+    #[derive(serde::Deserialize)]
+    struct File {
+        data: Vec<BTreeMap<String, Vec<f64>>>,
+    }
+    let file: File = load_json(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/matchthem.json"
+    ));
+    file.data
+}
+
+/// One data set as a view, labelled in row order, with a score when given.
+fn view(data: &BTreeMap<String, Vec<f64>>, score: Option<&[f64]>) -> TreatmentData {
+    let labels: Vec<String> = (0..data["treat"].len())
+        .map(|row| format!("{row:04}"))
         .collect();
+    let treated: Vec<bool> = data["treat"].iter().map(|t| *t > 0.5).collect();
+    let mut builder = TreatmentData::builder(&labels, &treated);
+    for name in COVARIATES {
+        builder = builder.numeric(name, &data[name][..]);
+    }
+    if let Some(score) = score {
+        builder = builder.numeric("score", score);
+    }
+    builder.build().expect("a valid view")
+}
+
+/// The match of every set within it, or across the sets on the mean score.
+fn match_sets(data: &[BTreeMap<String, Vec<f64>>], across: bool) -> Vec<Matched> {
+    let options = Options {
+        covariates: Covariates::Named(COVARIATES.iter().map(|name| (*name).to_string()).collect()),
+        ..Options::new(Estimand::Att)
+    };
+    let within: Vec<Matched> = data
+        .iter()
+        .map(|d| treatment::match_groups(&view(d, None), &options).unwrap())
+        .collect();
+    if !across {
+        return within;
+    }
+    let mut mean = vec![0.0; data[0]["treat"].len()];
+    for m in &within {
+        for (sum, value) in mean.iter_mut().zip(m.distance().expect("a score")) {
+            *sum += value;
+        }
+    }
+    #[expect(clippy::cast_precision_loss, reason = "five sets")]
+    let sets = within.len() as f64;
+    for value in &mut mean {
+        *value /= sets;
+    }
+    let on_score = Options {
+        distance: Distance::Score {
+            column: "score".to_string(),
+        },
+        ..options
+    };
+    data.iter()
+        .map(|d| treatment::match_groups(&view(d, Some(&mean)), &on_score).unwrap())
+        .collect()
+}
+
+#[test]
+fn imputation_matching_does_not_depend_on_the_number_of_threads() {
+    let data = matchthem_data();
     let outcomes: Vec<UnitData> = data
         .iter()
         .map(|d| {
@@ -129,118 +152,26 @@ fn matchthem_sets() -> (AnchorsAndCandidates, Vec<UnitData>) {
             .unwrap()
         })
         .collect();
-    (prepared, outcomes)
-}
-
-#[test]
-fn imputation_matching_does_not_depend_on_the_number_of_threads() {
-    let (prepared, outcomes) = matchthem_sets();
-    let sets: Vec<ImputedSet<'_, BalanceRecord>> = prepared
-        .iter()
-        .map(|(a, c)| ImputedSet {
-            cases: a,
-            controls: c,
-        })
-        .collect();
-    let criteria = MatchingCriteria {
-        match_ratio: 1,
-        ..MatchingCriteria::default()
-    };
-    for approach in [ImputationApproach::Within, ImputationApproach::Across] {
+    for across in [false, true] {
         assert_same_on_pools(&POOLS, || {
-            let matches = match_imputed(
-                &sets,
-                approach,
-                &criteria,
-                &NearestSelection::new(Seed(0)),
-                &[],
-                &(),
-                &PropensityScoreConfig::default(),
-            )
-            .unwrap();
-            let effects = estimate_pooled(
-                &sets,
+            let matches = match_sets(&data, across);
+            let effects = pooled_from_matched(
                 &matches,
                 &outcomes,
-                MatchDataOptions::default(),
-                &EffectSpec::new(OutcomeModel::Linear),
+                &EffectSpec::new(OutcomeModel::Linear, Estimand::Att),
                 CompleteDataDf::Residual,
             )
             .unwrap();
-            let p = effects.pooled.difference.unwrap();
-            let mut values = vec![p.estimate, p.within, p.between, p.total, p.df.unwrap()];
-            for set in &matches.sets {
-                for pair in &set.outcome.pairs {
-                    values.push(f64::from(pair.case_id));
-                    values.push(f64::from(pair.control_id));
+            let p = effects.pooled().difference().unwrap();
+            let mut values = vec![p.estimate(), p.within(), p.between(), p.total(), p.df().unwrap()];
+            for set in &matches {
+                let table = set.pair_table().expect("pairs");
+                for (focal, control) in table.focal().iter().zip(table.control()) {
+                    values.push(f64::from(*focal));
+                    values.push(f64::from(*control));
                 }
             }
             values
         });
-    }
-}
-
-/// The sets matched together, each in its own task, are those one call per set
-/// gives, in the order of the sets.
-#[test]
-fn within_imputation_matches_each_set_as_a_single_set() {
-    let (prepared, _) = matchthem_sets();
-    let sets: Vec<ImputedSet<'_, BalanceRecord>> = prepared
-        .iter()
-        .map(|(a, c)| ImputedSet {
-            cases: a,
-            controls: c,
-        })
-        .collect();
-    let criteria = MatchingCriteria {
-        match_ratio: 1,
-        ..MatchingCriteria::default()
-    };
-    let config = PropensityScoreConfig::default();
-    let matches = match_imputed(
-        &sets,
-        ImputationApproach::Within,
-        &criteria,
-        &NearestSelection::new(Seed(0)),
-        &[],
-        &(),
-        &config,
-    )
-    .unwrap();
-    for (set, together) in sets.iter().zip(&matches.sets) {
-        let alone = estimate_propensity_and_match(
-            set.cases,
-            set.controls,
-            &criteria,
-            NearestSelection::new(Seed(0)),
-            &[],
-            &(),
-            &config,
-        )
-        .unwrap();
-        assert_eq!(
-            format!("{:?}", alone.outcome),
-            format!("{:?}", together.outcome)
-        );
-        assert_eq!(
-            format!(
-                "{:?}",
-                alone
-                    .propensity
-                    .ids
-                    .iter()
-                    .zip(alone.propensity.distance_scores.iter())
-                    .collect::<BTreeMap<_, _>>()
-            ),
-            format!(
-                "{:?}",
-                together
-                    .propensity
-                    .ids
-                    .iter()
-                    .zip(together.propensity.distance_scores.iter())
-                    .collect::<BTreeMap<_, _>>()
-            )
-        );
     }
 }

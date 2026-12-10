@@ -10,9 +10,10 @@
 //! matched rows with its cluster-robust variance by subclass, and
 //! `mice::pool.scalar()` of the five.
 //!
-//! The crate matches the same five data sets from the covariates, as
-//! `match_imputed` does, and must give the same pairs in every data set and
-//! approach. The propensity scores agree with R's to about 1e-13 (see
+//! The crate matches the same five data sets from the covariates through the
+//! door, within each set or across them on the averaged score as
+//! `pooled_from_matched` describes, and must give the same pairs in every
+//! data set and approach. The propensity scores agree with R's to about 1e-13 (see
 //! `r_propensity.rs`) and the averaged scores to the same, so a pair would
 //! differ only where two controls lie that close to each other, which the
 //! continuous scores do not. The scores are compared at 1e-11 absolute, a
@@ -24,29 +25,18 @@
 //! The pooled estimate is also compared with the coefficient that
 //! `MatchThem`'s own `with()` and `pool()` return. Its model-based standard
 //! error is not compared: the crate pools the cluster-robust one.
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
-
+use epistat_core::Estimand;
 use crate::codes;
 use crate::r_reference;
 
-use epistat_core::Seed;
-use epistat_matching::Error;
 use epistat_matching::effects::{Clustering, EffectEstimates, EffectSpec, OutcomeModel, UnitData};
-use epistat_matching::imputation::{
-    CompleteDataDf, ImputationApproach, ImputedSet, estimate_pooled, match_imputed, pool_effects,
-};
-use epistat_matching::output::MatchDataOptions;
-use epistat_matching::{
-    BalanceRecord, CovariateValue, MatchingCriteria, NearestSelection, PropensityScoreConfig,
-};
+use epistat_matching::engine::TreatmentData;
+use epistat_matching::imputation::{CompleteDataDf, pool_effects, pooled_from_matched};
+use epistat_matching::treatment::{self, Distance, Options};
+use epistat_matching::{Error, Matched};
 
 use epistat_testkit::Tolerance;
-use r_reference::{
-    Versions, assert_r_version, covariate_unit, reference as load_reference, split_by_group,
-};
+use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -92,21 +82,75 @@ fn reference() -> Reference {
 
 const COVARIATES: [&str; 6] = ["age", "educ", "married", "nodegree", "re74", "re75"];
 
-/// The anchors and candidates of one imputed data set, ids being the 1-based
-/// rows.
-fn records(data: &BTreeMap<String, Vec<f64>>) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    split_by_group(data["treat"].iter().enumerate().map(|(row, treat)| {
-        let covariates = COVARIATES.iter().map(|name| {
-            (
-                (*name).to_string(),
-                CovariateValue::Numeric(data[*name][row]),
-            )
-        });
-        (
-            *treat > 0.5,
-            covariate_unit(codes::number(row + 1), covariates),
-        )
-    }))
+/// One imputed data set as a view of its rows, labelled so that their text
+/// order is their row order, with the covariates and, when given, a score.
+fn view(data: &BTreeMap<String, Vec<f64>>, score: Option<&[f64]>) -> TreatmentData {
+    let n = data["treat"].len();
+    let labels: Vec<String> = (0..n).map(|row| format!("{row:04}")).collect();
+    let treated: Vec<bool> = data["treat"].iter().map(|t| *t > 0.5).collect();
+    let mut builder = TreatmentData::builder(&labels, &treated);
+    for name in COVARIATES {
+        builder = builder.numeric(name, &data[name][..]);
+    }
+    if let Some(score) = score {
+        builder = builder.numeric("score", score);
+    }
+    builder.build().expect("a valid view")
+}
+
+/// The options of `matchit()` 1:1 nearest on a logistic propensity score
+/// from the covariates.
+fn on_propensity() -> Options {
+    Options {
+        covariates: treatment::Covariates::Named(
+            COVARIATES.iter().map(|name| (*name).to_string()).collect(),
+        ),
+        ..Options::new(Estimand::Att)
+    }
+}
+
+/// The match of every data set and the score each was matched on: within
+/// each set on its own propensity score, or across the sets on the mean of
+/// the sets' scores.
+fn match_sets(data: &[BTreeMap<String, Vec<f64>>], across: bool) -> Vec<(Matched, Vec<f64>)> {
+    let within: Vec<Matched> = data
+        .iter()
+        .map(|d| treatment::match_groups(&view(d, None), &on_propensity()).unwrap())
+        .collect();
+    let score = |m: &Matched| m.distance().expect("a score").to_vec();
+    if !across {
+        return within
+            .into_iter()
+            .map(|m| {
+                let s = score(&m);
+                (m, s)
+            })
+            .collect();
+    }
+    let n = data[0]["treat"].len();
+    let mut mean = vec![0.0; n];
+    for m in &within {
+        for (sum, value) in mean.iter_mut().zip(score(m)) {
+            *sum += value;
+        }
+    }
+    #[expect(clippy::cast_precision_loss, reason = "five sets")]
+    let sets = within.len() as f64;
+    for value in &mut mean {
+        *value /= sets;
+    }
+    let options = Options {
+        distance: Distance::Score {
+            column: "score".to_string(),
+        },
+        ..on_propensity()
+    };
+    data.iter()
+        .map(|d| {
+            let matched = treatment::match_groups(&view(d, Some(&mean)), &options).unwrap();
+            (matched, mean.clone())
+        })
+        .collect()
 }
 
 /// 1e-9 relative to the reference, and absolute below 1e-300.
@@ -123,14 +167,6 @@ fn reference_was_made_by_the_documented_versions() {
 #[test]
 fn matches_and_pooled_effects_agree_with_matchthem() {
     let r = reference();
-    let prepared: Vec<_> = r.data.iter().map(records).collect();
-    let sets: Vec<ImputedSet<'_, BalanceRecord>> = prepared
-        .iter()
-        .map(|(a, c)| ImputedSet {
-            cases: a,
-            controls: c,
-        })
-        .collect();
     let units: Vec<UnitData> = r
         .data
         .iter()
@@ -140,47 +176,27 @@ fn matches_and_pooled_effects_agree_with_matchthem() {
             UnitData::new(ids, treated, d["re78"].clone()).unwrap()
         })
         .collect();
-    let criteria = MatchingCriteria {
-        match_ratio: 1,
-        ..MatchingCriteria::default()
-    };
-    let config = PropensityScoreConfig::default();
-    let mut spec = EffectSpec::new(OutcomeModel::Linear);
+    let mut spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
     spec.clustering = Clustering::Pair;
 
     for reference in &r.approaches {
-        let approach = match reference.name.as_str() {
-            "within" => ImputationApproach::Within,
-            _ => ImputationApproach::Across,
-        };
-        let matches = match_imputed(
-            &sets,
-            approach,
-            &criteria,
-            &NearestSelection::new(Seed(0)),
-            &[],
-            &(),
-            &config,
-        )
-        .unwrap();
+        let sets = match_sets(&r.data, reference.name != "within");
         let mut worst_score = 0.0_f64;
-        for (i, (ours, rs)) in matches.sets.iter().zip(&reference.sets).enumerate() {
+        for (i, ((ours, score), rs)) in sets.iter().zip(&reference.sets).enumerate() {
             let label = format!("{} set {i}", reference.name);
-            let by_anchor: HashMap<usize, usize> = ours
-                .outcome
-                .pairs
+            let table = ours.pair_table().expect("pairs");
+            let by_anchor: HashMap<usize, usize> = table
+                .focal()
                 .iter()
-                .map(|p| (codes::unnumber(p.case_id), codes::unnumber(p.control_id)))
+                .zip(table.control())
+                .map(|(&t, &c)| (t as usize + 1, c as usize + 1))
                 .collect();
             assert_eq!(by_anchor.len(), rs.treated.len(), "{label}: pairs");
             for (t, c) in rs.treated.iter().zip(&rs.control) {
                 assert_eq!(by_anchor[t], *c, "{label}: control of {t}");
             }
-            for (row, want) in rs.distance.iter().enumerate() {
-                let got = ours
-                    .propensity
-                    .distance_score(codes::number(row + 1))
-                    .unwrap();
+            assert_eq!(score.len(), rs.distance.len(), "{label}: scores");
+            for (got, want) in score.iter().zip(&rs.distance) {
                 worst_score = worst_score.max((got - want).abs());
             }
         }
@@ -190,21 +206,15 @@ fn matches_and_pooled_effects_agree_with_matchthem() {
             reference.name
         );
 
-        let effects = estimate_pooled(
-            &sets,
-            &matches,
-            &units,
-            MatchDataOptions::default(),
-            &spec,
-            CompleteDataDf::Residual,
-        )
-        .unwrap();
-        for (i, (ours, rs)) in effects.per_set.iter().zip(&reference.sets).enumerate() {
-            let se = ours.difference.se.unwrap();
+        let matches: Vec<Matched> = sets.into_iter().map(|(m, _)| m).collect();
+        let effects =
+            pooled_from_matched(&matches, &units, &spec, CompleteDataDf::Residual).unwrap();
+        for (i, (ours, rs)) in effects.per_set().iter().zip(&reference.sets).enumerate() {
+            let se = ours.difference().se.unwrap();
             assert!(
-                RESULTS.accepts(ours.difference.estimate, rs.estimate),
+                RESULTS.accepts(ours.difference().estimate, rs.estimate),
                 "set {i} estimate {} vs {}",
-                ours.difference.estimate,
+                ours.difference().estimate,
                 rs.estimate
             );
             assert!(
@@ -214,37 +224,37 @@ fn matches_and_pooled_effects_agree_with_matchthem() {
                 rs.variance
             );
         }
-        let p = effects.pooled.difference.expect("a pooled difference");
+        let p = effects.pooled().difference().expect("a pooled difference");
         let want = &reference.pooled;
         eprintln!(
             "{}: worst score deviation {worst_score:e}, pooled estimate {:e}, total variance {:e}, df {:e}",
             reference.name,
-            (p.estimate - want.qbar).abs() / want.qbar.abs(),
-            (p.total - want.t).abs() / want.t,
-            (p.df.unwrap() - want.df).abs() / want.df
+            (p.estimate() - want.qbar).abs() / want.qbar.abs(),
+            (p.total() - want.t).abs() / want.t,
+            (p.df().unwrap() - want.df).abs() / want.df
         );
-        assert!(RESULTS.accepts(p.estimate, want.qbar), "estimate");
+        assert!(RESULTS.accepts(p.estimate(), want.qbar), "estimate");
         assert!(
-            RESULTS.accepts(p.estimate, reference.matchthem_estimate),
+            RESULTS.accepts(p.estimate(), reference.matchthem_estimate),
             "MatchThem"
         );
-        assert!(RESULTS.accepts(p.within, want.ubar), "within");
-        assert!(RESULTS.accepts(p.between, want.b), "between");
-        assert!(RESULTS.accepts(p.total, want.t), "total");
+        assert!(RESULTS.accepts(p.within(), want.ubar), "within");
+        assert!(RESULTS.accepts(p.between(), want.b), "between");
+        assert!(RESULTS.accepts(p.total(), want.t), "total");
         assert!(
-            RESULTS.accepts(p.df.unwrap(), want.df),
+            RESULTS.accepts(p.df().unwrap(), want.df),
             "df {:?} vs {}",
-            p.df,
+            p.df(),
             want.df
         );
-        assert!(RESULTS.accepts(p.fmi.unwrap(), want.fmi), "fmi");
-        assert!(RESULTS.accepts(p.riv.unwrap(), want.r), "riv");
-        assert!(p.between > 0.0, "the sets differ in their outcomes");
+        assert!(RESULTS.accepts(p.fmi().unwrap(), want.fmi), "fmi");
+        assert!(RESULTS.accepts(p.riv().unwrap(), want.r), "riv");
+        assert!(p.between() > 0.0, "the sets differ in their outcomes");
         let rows_rule =
-            pool_effects(&effects.per_set, CompleteDataDf::RowsLessCoefficients).unwrap();
-        assert_eq!(rows_rule, effects.pooled, "the rules agree for many rows");
+            pool_effects(effects.per_set(), CompleteDataDf::RowsLessCoefficients).unwrap();
+        assert_eq!(&rows_rule, effects.pooled(), "the rules agree for many rows");
         if reference.name == "within" {
-            check_given_degrees_of_freedom(&effects.per_set);
+            check_given_degrees_of_freedom(effects.per_set());
         }
     }
 }
@@ -277,75 +287,35 @@ fn check_given_degrees_of_freedom(per_set: &[EffectEstimates]) {
             number => number.as_f64(),
         };
         let pooled = pool_effects(per_set, CompleteDataDf::Given(dfcom)).unwrap();
-        assert_eq!(pooled.complete_data_df, dfcom);
-        let p = pooled.difference.unwrap();
-        assert!(RESULTS.accepts(p.total, case.t), "total {dfcom:?}");
-        assert!(RESULTS.accepts(p.df.unwrap(), case.df), "df {dfcom:?}");
-        assert!(RESULTS.accepts(p.fmi.unwrap(), case.fmi), "fmi {dfcom:?}");
+        assert_eq!(pooled.complete_data_df(), dfcom);
+        let p = pooled.difference().unwrap();
+        assert!(RESULTS.accepts(p.total(), case.t), "total {dfcom:?}");
+        assert!(RESULTS.accepts(p.df().unwrap(), case.df), "df {dfcom:?}");
+        assert!(RESULTS.accepts(p.fmi().unwrap(), case.fmi), "fmi {dfcom:?}");
     }
-    // Sets with no more rows than coefficients: the clamped rule pools with one
-    // degree of freedom, the unclamped rule has none to give.
-    let mut tiny = per_set.to_vec();
-    for e in &mut tiny {
-        e.rows = e.coefficients.len();
-    }
-    let pooled = pool_effects(&tiny, CompleteDataDf::Residual).unwrap();
-    assert_eq!(pooled.complete_data_df, Some(1.0));
-    assert!(matches!(
-        pool_effects(&tiny, CompleteDataDf::RowsLessCoefficients),
-        Err(Error::Inference(_))
-    ));
 }
 
 #[test]
 fn input_errors_are_reported() {
     let r = reference();
-    let prepared: Vec<_> = r.data.iter().take(2).map(records).collect();
-    let sets: Vec<ImputedSet<'_, BalanceRecord>> = prepared
+    let sets = match_sets(&r.data[..2], false);
+    let matches: Vec<Matched> = sets.into_iter().map(|(m, _)| m).collect();
+    let units: Vec<UnitData> = r.data[..2]
         .iter()
-        .map(|(a, c)| ImputedSet {
-            cases: a,
-            controls: c,
+        .map(|d| {
+            let ids = (1..=d["treat"].len()).map(codes::number).collect();
+            let treated = d["treat"].iter().map(|t| *t > 0.5).collect();
+            UnitData::new(ids, treated, d["re78"].clone()).unwrap()
         })
         .collect();
-    let criteria = MatchingCriteria {
-        match_ratio: 1,
-        ..MatchingCriteria::default()
-    };
-    let run = |sets: &[ImputedSet<'_, BalanceRecord>], approach, config: &PropensityScoreConfig| {
-        match_imputed(
-            sets,
-            approach,
-            &criteria,
-            &NearestSelection::new(Seed(0)),
-            &[],
-            &(),
-            config,
-        )
-    };
-    let config = PropensityScoreConfig::default();
+    let spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
     assert!(matches!(
-        run(&sets[..1], ImputationApproach::Within, &config),
+        pooled_from_matched(&matches[..1], &units[..1], &spec, CompleteDataDf::Residual),
         Err(Error::TooFewSets { found: 1 })
     ));
-    let reestimate = PropensityScoreConfig {
-        reestimate: true,
-        ..PropensityScoreConfig::default()
-    };
+    // The unit data of one set fewer than the matches.
     assert!(matches!(
-        run(&sets, ImputationApproach::Across, &reestimate),
-        Err(Error::ReestimateAcross)
-    ));
-    // A unit missing from the second set.
-    let short = [
-        sets[0],
-        ImputedSet {
-            cases: &prepared[1].0[1..],
-            controls: &prepared[1].1,
-        },
-    ];
-    assert!(matches!(
-        run(&short, ImputationApproach::Across, &config),
-        Err(Error::UnitsDiffer { set: 1, .. })
+        pooled_from_matched(&matches, &units[..1], &spec, CompleteDataDf::Residual),
+        Err(Error::Input(_))
     ));
 }

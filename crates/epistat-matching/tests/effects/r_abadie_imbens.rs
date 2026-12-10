@@ -162,24 +162,24 @@ fn estimate_and_standard_errors_agree_with_match() {
             (1e-12, 1e-10)
         };
         let pairs = [
-            ("est", got.estimate, case.est, est_tol, 0),
+            ("est", got.estimate(), case.est, est_tol, 0),
             (
                 "est_noadj",
-                got.estimate_unadjusted,
+                got.estimate_unadjusted(),
                 case.est_noadj,
                 1e-12,
                 0,
             ),
-            ("se", got.se, case.se, se_tol, 1),
-            ("se_sample", got.se_sample, case.se_sample, se_tol, 2),
+            ("se", got.se(), case.se, se_tol, 1),
+            ("se_sample", got.se_sample(), case.se_sample, se_tol, 2),
             (
                 "se_cond",
-                got.se_conditional,
+                got.se_conditional(),
                 case.se_cond,
                 se_tol.max(1e-7),
                 3,
             ),
-            ("se_standard", got.se_standard, case.se_standard, 1e-10, 1),
+            ("se_standard", got.se_standard(), case.se_standard, 1e-10, 1),
         ];
         for (name, ours, theirs, tol, slot) in pairs {
             let dev = (ours - theirs).abs() / (tol * theirs.abs().max(1e-300));

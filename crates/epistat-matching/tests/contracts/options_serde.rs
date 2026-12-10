@@ -3,6 +3,7 @@
 //! have is refused at every level, and the hidden `_extensible` field is
 //! neither written nor read.
 
+use std::time::Duration;
 use epistat_core::{Estimand, Seed};
 use epistat_matching::risk_set::{self, AgeLimit, ControlReuse, Pass, PassSeeds, Ratio};
 use epistat_matching::treatment::{
@@ -11,10 +12,8 @@ use epistat_matching::treatment::{
     PValues, PairDistances, PenaltyRule, Propensity, PsModel, Quick, RandomEligible, Reference,
     Scale, SolverLimits, Subclass, Tolerance, VariableRatio,
 };
-use epistat_matching::{
-    BalanceOptions, BinaryDifference, Caliper, CaliperMissing, CommonSupport, Constraint,
-    FineBalance, NumericBalanceTransform, Thresholds,
-};
+use epistat_matching::{BalanceOptions, BinaryDifference, Caliper, CaliperMissing, Constraint, Thresholds};
+use epistat_matching::engine::{CommonSupport, FineBalance, NumericBalanceTransform};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -37,20 +36,20 @@ fn refuses<T: DeserializeOwned + std::fmt::Debug>(text: &str) {
 
 fn every_method() -> Vec<Method> {
     vec![
-        Method::Nearest(Nearest {
-            ratio: 3,
-            replace: true,
-            caliper: Some(Caliper::Sd(0.2)),
-            m_order: Some(Order::Random),
-            variable_ratio: Some(VariableRatio {
-                mean: 2.0,
-                min: 1,
-                max: 4,
-            }),
-            mahvars: Some(vec!["age".into(), "educ".into()]),
-            assignment: Some(Assignment::Rounds),
-            ..Nearest::default()
-        }),
+        Method::Nearest(
+            Nearest::new()
+                .ratio(3)
+                .replace(true)
+                .caliper(Caliper::Sd(0.2))
+                .m_order(Order::Random)
+                .variable_ratio(VariableRatio {
+                    mean: 2.0,
+                    min: 1,
+                    max: 4,
+                })
+                .mahvars(["age", "educ"])
+                .assignment(Assignment::Rounds),
+        ),
         Method::Optimal(Optimal {
             ratio: 2,
             fine_balance: Some(FineBalance::default()),
@@ -111,9 +110,9 @@ fn every_method() -> Vec<Method> {
             ratio: None,
             tols: vec![Tolerance::Sd(0.1), Tolerance::Units(2.0)],
             mahvars: None,
-            solver: SolverLimits {
-                time: Some(30.0),
-                nodes: Some(10_000),
+            limits: SolverLimits {
+                time_limit: Some(Duration::from_secs(30)),
+                node_limit: Some(10_000),
             },
             ..Cardinality::default()
         }),
@@ -130,16 +129,16 @@ fn every_distance() -> Vec<Distance> {
         Distance::Propensity(Propensity::default()),
         Distance::Propensity(Propensity {
             model: PsModel::ElasticNet {
-                alpha: 0.5,
+                mixing: 0.5,
                 lambda: 0.01,
-                standardize: false,
+                standardise: false,
             },
             link: Link::Probit,
             scale: Scale::Linear,
         }),
         Distance::Propensity(Propensity {
             model: PsModel::ElasticNetCv {
-                alpha: 1.0,
+                mixing: 1.0,
                 folds: 5,
                 rule: PenaltyRule::Min,
             },
@@ -171,13 +170,13 @@ fn every_treatment_option_round_trips() {
         round_trip(&treatment::Options {
             method,
             seed: Some(Seed(42)),
-            ..treatment::Options::default()
+            ..treatment::Options::new(Estimand::Att)
         });
     }
     for distance in every_distance() {
         round_trip(&treatment::Options {
             distance,
-            ..treatment::Options::default()
+            ..treatment::Options::new(Estimand::Att)
         });
     }
     round_trip(&treatment::Options {
@@ -191,18 +190,22 @@ fn every_treatment_option_round_trips() {
             Constraint::birth_window(30),
         ],
         discard: Some(Discard::group(DiscardGroup::Both).reestimated()),
-        ..treatment::Options::default()
+        ..treatment::Options::new(Estimand::Att)
     });
-    round_trip(&treatment::Options::default());
+    round_trip(&treatment::Options::new(Estimand::Att));
 }
 
 #[test]
-fn the_defaults_are_read_from_an_empty_object() {
-    let read: treatment::Options = serde_json::from_str("{}").expect("reads");
-    assert_eq!(read, treatment::Options::default());
+fn the_defaults_are_read_from_an_object_with_only_the_estimand() {
+    // The estimand has no default; everything else does.
+    let read: treatment::Options = serde_json::from_str(r#"{"estimand": "att"}"#).expect("reads");
+    assert_eq!(read, treatment::Options::new(Estimand::Att));
     let nearest: treatment::Options =
-        serde_json::from_str(r#"{"method": {"kind": "nearest"}}"#).expect("reads");
-    assert_eq!(nearest, treatment::Options::default());
+        serde_json::from_str(r#"{"estimand": "att", "method": {"kind": "nearest"}}"#)
+            .expect("reads");
+    assert_eq!(nearest, treatment::Options::new(Estimand::Att));
+    let without = serde_json::from_str::<treatment::Options>("{}").expect_err("no estimand");
+    assert!(without.to_string().contains("estimand"), "{without}");
     let balance: BalanceOptions = serde_json::from_str("{}").expect("reads");
     assert_eq!(balance, BalanceOptions::default());
 }
@@ -221,7 +224,7 @@ fn every_risk_set_option_round_trips() {
         alive: false,
         resident: false,
         age_limit: Some(AgeLimit::civil_years(6)),
-        controls: ControlReuse::Replace,
+        control_reuse: ControlReuse::Replace,
         common_support: Some(CommonSupport::Both),
         score: Some("ps".into()),
         pass_seeds: PassSeeds::Legacy,
@@ -252,7 +255,7 @@ fn a_seed_is_read_and_written_as_the_bare_integer() {
     assert_eq!(text["seed"], serde_json::json!(20_261_128));
 
     let treatment: treatment::Options =
-        serde_json::from_str(r#"{"method": {"kind": "random_eligible"}, "seed": 42}"#)
+        serde_json::from_str(r#"{"estimand": "att", "method": {"kind": "random_eligible"}, "seed": 42}"#)
             .expect("reads");
     assert_eq!(treatment.seed, Some(Seed(42)));
     let text = serde_json::to_value(&treatment).expect("writes");

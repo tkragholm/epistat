@@ -24,11 +24,7 @@ use crate::r_reference;
 
 use epistat_core::Day;
 use epistat_matching::Error;
-use epistat_matching::{
-    BalanceRecord, CommonSupport, CovariateValue, LogisticRegressionConfig,
-    PropensityDistancePreparation, PropensityLink, PropensityScoreConfig,
-    PropensityScoreOutputScale, prepare_propensity_distance_config,
-};
+use epistat_matching::engine::{BalanceRecord, CommonSupport, CovariateValue, LogisticRegressionConfig, PropensityDistancePreparation, PropensityLink, PropensityScoreConfig, PropensityScoreOutputScale, prepare_propensity_distance_config};
 
 use r_reference::{Versions, reference as load_reference, unit_id as id};
 use serde::Deserialize;
@@ -115,7 +111,7 @@ struct Options<'a> {
 }
 
 fn fit_ours(fit: &RFit, options: &Options<'_>) -> PropensityDistancePreparation {
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (idx, label) in fit.treat.iter().enumerate() {
@@ -194,11 +190,11 @@ fn compare_coefficients(
         };
         let position = ours
             .estimate
-            .column_names
+            .column_names()
             .iter()
             .position(|n| n == ours_name)
             .expect("column exists");
-        let got = ours.estimate.coefficients[position].expect("identified");
+        let got = ours.estimate.estimates()[position].expect("identified");
         let allowed = 8.0 * condition * condition * f64::EPSILON * scaled_max / norm;
         assert!(
             (got - want).abs() <= allowed,
@@ -255,9 +251,9 @@ fn links_match_matchit() {
                     discard: None,
                 },
             );
-            assert!(linear.estimate.converged, "{name}");
-            assert_eq!(linear.estimate.iterations, r.iterations, "{name}");
-            assert!(linear.estimate.aliased_columns.is_empty(), "{name}");
+            assert!(linear.estimate.converged(), "{name}");
+            assert_eq!(linear.estimate.iterations(), r.iterations, "{name}");
+            assert!(linear.estimate.aliased_columns().is_empty(), "{name}");
             let allowed = allowance(r.condition, max_abs(&r.linear));
             let worst = compare(&name, &linear, &r.linear, &none, allowed);
             println!("{name}: linear predictor deviation {worst:e}, allowed {allowed:e}");
@@ -307,7 +303,7 @@ fn sampling_weights_match_matchit() {
                     discard: None,
                 },
             );
-            assert_eq!(linear.estimate.iterations, r.weighted_iterations, "{name}");
+            assert_eq!(linear.estimate.iterations(), r.weighted_iterations, "{name}");
             let allowed = allowance(r.weighted_condition, max_abs(&r.weighted_linear));
             let worst = compare(&name, &linear, &r.weighted_linear, &none, allowed);
             println!("{name}: linear predictor deviation {worst:e}, allowed {allowed:e}");
@@ -342,7 +338,7 @@ fn invalid_sampling_weights_are_errors() {
     for bad in [f64::NAN, -1.0, f64::INFINITY] {
         let mut weights = fit.weights.clone();
         weights[7] = bad;
-        let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+        let birth = Day::civil(2010, 1, 1).expect("valid date");
         let record = |idx: usize| {
             let mut record = BalanceRecord::new(id(idx), birth);
             for (name, column) in fit.covariate_names.iter().zip(&fit.covariates) {
@@ -424,9 +420,9 @@ fn reestimated_scores_match_matchit() {
                 );
                 let mut ours_discarded: Vec<u32> = ours
                     .estimate
-                    .discarded_cases
+                    .discarded_cases()
                     .iter()
-                    .chain(&ours.estimate.discarded_controls)
+                    .chain(ours.estimate.discarded_controls())
                     .copied()
                     .collect();
                 ours_discarded.sort_unstable();
@@ -471,11 +467,11 @@ fn output_scales_are_one_fit() {
             discard: None,
         },
     );
-    for (position, eta) in ours.estimate.linear_predictor.iter().enumerate() {
-        let p = ours.estimate.probabilities[position];
+    for (position, eta) in ours.estimate.linear_predictor().iter().enumerate() {
+        let p = ours.estimate.probabilities()[position];
         assert!((p - 1.0 / (1.0 + (-eta).exp())).abs() < 1e-12);
         assert_eq!(
-            ours.estimate.distance_scores[position].to_bits(),
+            ours.estimate.distance_scores()[position].to_bits(),
             eta.to_bits()
         );
     }

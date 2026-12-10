@@ -1,12 +1,7 @@
 //! Invalid input is an error with the kind `Input`, not a panic and not an
 //! empty outcome: duplicate ids and events before birth in risk-set matching,
 //! caliper windows that are negative or not finite, and the columns of the
-//! estimators that take them. The codes of the crate's error are unique.
-
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
+//! estimators that take them. Each variant keeps its kind and concept.
 
 use crate::codes;
 use codes::code;
@@ -14,23 +9,17 @@ use codes::code;
 use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
-use epistat_core::{Classify, ErrorKind, InputError};
+use epistat_core::{Classify, Concept, ErrorKind, InputError};
 use epistat_matching::abadie_imbens::{AbadieImbensData, AbadieImbensSpec, abadie_imbens};
 use epistat_matching::constraints::caliper_on_field;
 use epistat_matching::effects::UnitData;
-use epistat_matching::output::{MatchDataOptions, Units, match_data_from_weights};
 use epistat_matching::sensitivity::{MatchedSet, WilcoxonDistribution, wilcoxon_bounds};
-use epistat_matching::{
-    AgeLimitYears, BaseRecord, BirthDateWindowDays, DateCol, Error, MatchJob, MatchRatio,
-    MatchWeightMethod, PairDistanceMatrix, QuickMatchOptions, RiskSetCohort, RoleTransitionRecord,
-    TreatmentData, quick_clusters,
-};
-use epistat_testkit::{
-    BadInput, assert_codes_unique, assert_input_error, assert_rejects_bad_input,
-};
+use epistat_matching::Error;
+use epistat_matching::engine::{AgeLimitYears, BaseRecord, BirthDateWindowDays, DateCol, MatchJob, MatchRatio, MatchWeightMethod, PairDistanceMatrix, QuickMatchOptions, RiskSetCohort, RoleTransitionRecord, TreatmentData, quick_clusters};
+use epistat_testkit::{BadInput, assert_concepts, assert_input_error, assert_rejects_bad_input};
 
 fn date(y: i64, m: i64, d: i64) -> Day {
-    Day::from_civil(y, m, d).expect("a valid date")
+    Day::civil(y, m, d).expect("a valid date")
 }
 
 fn member(id: &str, birth: Day, event: Option<Day>) -> RoleTransitionRecord {
@@ -47,7 +36,7 @@ fn cohort() -> Vec<RoleTransitionRecord> {
 
 fn job(
     records: &[RoleTransitionRecord],
-) -> Result<epistat_matching::MatchOutcome, epistat_matching::Error> {
+) -> Result<epistat_matching::engine::PassOutcome, epistat_matching::Error> {
     MatchJob::new_transition(records, Seed(1))
         .with_ratio(MatchRatio::new(1).expect("ratio"))
         .with_birth_window(BirthDateWindowDays::new(30).expect("window"))
@@ -58,7 +47,7 @@ fn job(
 #[test]
 fn a_valid_cohort_matches() {
     let outcome = job(&cohort()).expect("a valid cohort");
-    assert_eq!(outcome.pairs.len(), 1);
+    assert_eq!(outcome.pairs().len(), 1);
 }
 
 #[test]
@@ -206,24 +195,6 @@ fn the_quick_clusters_refuse_bad_points() {
 }
 
 #[test]
-fn the_match_data_refuse_bad_weights() {
-    let ids: Vec<u32> = ["a", "b", "c", "d"].map(code).to_vec();
-    let units = Units::new(ids, vec![true, false, true, false]).expect("valid units");
-    let pair = [Some(0), Some(0), Some(1), Some(1)];
-    let weights = [1.0, 1.0, 1.0, 1.0];
-    assert_rejects_bad_input("match_data_from_weights", |bad| {
-        (bad != BadInput::Unsorted).then(|| {
-            match_data_from_weights(
-                &bad.column(&weights),
-                &pair,
-                &units,
-                MatchDataOptions::default(),
-            )
-        })
-    });
-}
-
-#[test]
 fn the_sensitivity_bounds_refuse_bad_outcomes() {
     let treated = [3.0, 2.5, 4.0, 1.5];
     let control = [1.0, 2.0, 0.5, 1.0];
@@ -268,7 +239,7 @@ fn the_views_refuse_bad_numeric_columns() {
 }
 
 #[test]
-fn every_variant_kind_and_code_is_stable() {
+fn every_variant_kind_and_concept_is_stable() {
     let errors = [
         Error::DuplicateId { id: code("a") },
         Error::EventBeforeBirth { id: code("a") },
@@ -281,7 +252,6 @@ fn every_variant_kind_and_code_is_stable() {
         Error::NoSharedStratum,
         Error::NoMatches,
         Error::SingularCovariance,
-        Error::NotConverged,
         Error::ReestimateAcross,
         Error::UnknownColumn {
             name: "sex".into(),
@@ -306,15 +276,29 @@ fn every_variant_kind_and_code_is_stable() {
             ErrorKind::Input,
             ErrorKind::Input,
             ErrorKind::Input,
-            ErrorKind::Numerical,
-            ErrorKind::Numerical,
+            ErrorKind::Undefined,
             ErrorKind::Numerical,
             ErrorKind::Unsupported,
             ErrorKind::Input,
             ErrorKind::Input,
-            ErrorKind::Numerical,
+            ErrorKind::Undefined,
         ]
     );
-    // The trial's error has the code of its source, so it is left out here.
-    assert_codes_unique("matching", &errors[..errors.len() - 1]);
+    // The trial's error has the concept of its source.
+    let concepts = [
+        Concept::Duplicate,
+        Concept::Domain,
+        Concept::Domain,
+        Concept::Domain,
+        Concept::Domain,
+        Concept::Empty,
+        Concept::Undefined,
+        Concept::Singular,
+        Concept::UnsupportedCombination,
+        Concept::NoColumn,
+        Concept::Missing,
+        Concept::Undefined,
+    ];
+    let cases: Vec<(Error, Concept)> = errors.into_iter().zip(concepts).collect();
+    assert_concepts(&cases);
 }

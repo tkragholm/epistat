@@ -1,19 +1,17 @@
 //! The door's result reaches the effect estimates, the sensitivity sets and
 //! the pooling after imputation through the `from_matched` constructors, and
-//! each gives what the engine's tables gave for the same match.
-#![expect(
-    deprecated,
-    reason = "the tests compare the door's constructors with the deprecated tables"
-)]
+//! each gives what a sample or a set built by hand from the match's unit or
+//! long table gives.
 
+use epistat_core::Estimand;
 use epistat_matching::effects::{
     EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
 };
 use epistat_matching::imputation::{CompleteDataDf, pool_effects, pooled_from_matched};
-use epistat_matching::output::{MatchDataOptions, Units, get_matches, match_data};
 use epistat_matching::sensitivity::{self, matched_sets_from};
 use epistat_matching::treatment::{self, Method, Nearest, Options};
-use epistat_matching::{Error, Matched, TreatmentData};
+use epistat_matching::{Error, MatchRole, Matched};
+use epistat_matching::engine::TreatmentData;
 
 struct Data {
     /// The ids, zero-padded so that their text order is their row order.
@@ -58,12 +56,8 @@ fn view(d: &Data) -> TreatmentData {
 
 fn matched(d: &Data, replace: bool) -> Matched {
     let options = Options {
-        method: Method::Nearest(Nearest {
-            ratio: 2,
-            replace,
-            ..Nearest::default()
-        }),
-        ..Options::default()
+        method: Method::Nearest(Nearest::new().ratio(2).replace(replace)),
+        ..Options::new(Estimand::Att)
     };
     treatment::match_groups(&view(d), &options).expect("a match")
 }
@@ -74,50 +68,73 @@ fn units(d: &Data) -> UnitData {
         .expect("valid units")
 }
 
+/// The sample of a match without replacement, built from its unit table:
+/// one row per unit with its normalised weight and its set as the pair.
+fn sample_of_unit_table(m: &Matched, d: &Data) -> MatchedSample {
+    let table = m.unit_table();
+    let rows: Vec<usize> = table.row().iter().map(|&row| row as usize).collect();
+    MatchedSample::new(
+        table.role().iter().map(|role| *role == MatchRole::Treated).collect(),
+        table.weight_normalized().to_vec(),
+        rows.iter().map(|&row| d.y[row]).collect(),
+        vec![rows.iter().map(|&row| d.x[row]).collect()],
+        table.set().iter().map(|set| set.map(|set| set as usize)).collect(),
+        rows,
+    )
+    .expect("a valid sample")
+}
+
+/// The sample of a match with replacement, built from its long table: one
+/// row per unit and set, with the set as the pair.
+fn sample_of_long_table(m: &Matched, d: &Data) -> MatchedSample {
+    let table = m.long_table();
+    let rows: Vec<usize> = table.row().iter().map(|&row| row as usize).collect();
+    MatchedSample::new(
+        table.role().iter().map(|role| *role == MatchRole::Treated).collect(),
+        table.weight().to_vec(),
+        rows.iter().map(|&row| d.y[row]).collect(),
+        vec![rows.iter().map(|&row| d.x[row]).collect()],
+        table.set().iter().map(|&set| Some(set as usize)).collect(),
+        rows,
+    )
+    .expect("a valid sample")
+}
+
 fn close(a: f64, b: f64) {
     assert!((a - b).abs() <= 1e-12 * a.abs().max(1.0), "{a} against {b}");
 }
 
 #[test]
-fn the_sample_of_a_match_without_replacement_is_that_of_match_data() {
+fn the_sample_of_a_match_without_replacement_is_that_of_its_unit_table() {
     let d = data(1.0);
     let m = matched(&d, false);
-    let spec = EffectSpec::new(OutcomeModel::Linear);
+    assert!(!m.replacement());
+    let spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
     let door =
         estimate_effects(&MatchedSample::from_matched(&m, &units(&d)).unwrap(), &spec).unwrap();
-
-    let outcome = m.to_outcome(0, &d.labels).unwrap().expect("one pass");
-    let old_units = Units::new(d.ids.clone(), d.treated.clone()).unwrap();
-    let table = match_data(&outcome, &old_units, MatchDataOptions::default()).unwrap();
-    let old = estimate_effects(
-        &MatchedSample::from_match_data(&table, &units(&d)).unwrap(),
-        &spec,
-    )
-    .unwrap();
-    close(door.difference.estimate, old.difference.estimate);
-    close(door.difference.se.unwrap(), old.difference.se.unwrap());
+    let by_hand = estimate_effects(&sample_of_unit_table(&m, &d), &spec).unwrap();
+    close(door.difference().estimate, by_hand.difference().estimate);
+    close(
+        door.difference().se.unwrap(),
+        by_hand.difference().se.unwrap(),
+    );
 }
 
 #[test]
-fn the_sample_of_a_match_with_replacement_is_that_of_get_matches() {
+fn the_sample_of_a_match_with_replacement_is_that_of_its_long_table() {
     let d = data(1.0);
     let m = matched(&d, true);
     assert!(m.replacement());
     let sample = MatchedSample::from_matched(&m, &units(&d)).unwrap();
     assert_eq!(sample.len(), m.long_table().len());
-
-    let outcome = m.to_outcome(0, &d.labels).unwrap().expect("one pass");
-    let old_units = Units::new(d.ids.clone(), d.treated.clone()).unwrap();
-    let long = get_matches(&outcome, &old_units, false).unwrap();
-    let spec = EffectSpec::new(OutcomeModel::Linear);
+    let spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
     let door = estimate_effects(&sample, &spec).unwrap();
-    let old = estimate_effects(
-        &MatchedSample::from_long_matches(&long, &units(&d)).unwrap(),
-        &spec,
-    )
-    .unwrap();
-    close(door.difference.estimate, old.difference.estimate);
-    close(door.difference.se.unwrap(), old.difference.se.unwrap());
+    let by_hand = estimate_effects(&sample_of_long_table(&m, &d), &spec).unwrap();
+    close(door.difference().estimate, by_hand.difference().estimate);
+    close(
+        door.difference().se.unwrap(),
+        by_hand.difference().se.unwrap(),
+    );
 }
 
 #[test]
@@ -148,17 +165,34 @@ fn the_sets_of_a_match_are_those_of_its_long_table() {
     let d = data(1.0);
     let options = Options {
         method: Method::Nearest(Nearest::default()),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     };
     let m = treatment::match_groups(&view(&d), &options).unwrap();
     let door = matched_sets_from(&m, &d.y).unwrap();
 
-    let outcome = m.to_outcome(0, &d.labels).unwrap().expect("one pass");
-    let old_units = Units::new(d.ids.clone(), d.treated.clone()).unwrap();
-    let long = get_matches(&outcome, &old_units, false).unwrap();
-    let old = sensitivity::matched_sets(&long, &units(&d)).unwrap();
-    // The door numbers the sets in the order made, the long table in the
-    // order of the units: the same sets in another order.
+    // The sets from the long table: the treated unit of each set with the
+    // outcomes of its controls.
+    let long = m.long_table();
+    let mut by_set: std::collections::BTreeMap<u32, sensitivity::MatchedSet> =
+        std::collections::BTreeMap::new();
+    for i in 0..long.len() {
+        let y = d.y[long.row()[i] as usize];
+        let set = by_set
+            .entry(long.set()[i])
+            .or_insert_with(|| sensitivity::MatchedSet {
+                treated: f64::NAN,
+                controls: Vec::new(),
+            });
+        if long.role()[i] == MatchRole::Treated {
+            set.treated = y;
+        } else {
+            set.controls.push(y);
+        }
+    }
+    let old: Vec<sensitivity::MatchedSet> = by_set.into_values().collect();
+    assert!(old.iter().all(|set| set.treated.is_finite()));
+    // The door numbers the sets in the order made, the long table here in
+    // the order of the sets: the same sets, compared in one order.
     let sorted = |mut sets: Vec<sensitivity::MatchedSet>| {
         sets.sort_by(|a, b| a.treated.total_cmp(&b.treated));
         sets
@@ -181,17 +215,17 @@ fn the_pooled_effects_of_the_door_are_those_of_each_set_pooled() {
     let sets = [data(1.0), data(1.3), data(0.8)];
     let matches: Vec<Matched> = sets.iter().map(|d| matched(d, false)).collect();
     let data: Vec<UnitData> = sets.iter().map(units).collect();
-    let spec = EffectSpec::new(OutcomeModel::Linear);
+    let spec = EffectSpec::new(OutcomeModel::Linear, Estimand::Att);
     let pooled = pooled_from_matched(&matches, &data, &spec, CompleteDataDf::Residual).unwrap();
     let per_set: Vec<_> = matches
         .iter()
         .zip(&data)
         .map(|(m, u)| estimate_effects(&MatchedSample::from_matched(m, u).unwrap(), &spec).unwrap())
         .collect();
-    assert_eq!(pooled.per_set, per_set);
+    assert_eq!(pooled.per_set(), per_set);
     assert_eq!(
-        pooled.pooled,
-        pool_effects(&per_set, CompleteDataDf::Residual).unwrap()
+        pooled.pooled(),
+        &pool_effects(&per_set, CompleteDataDf::Residual).unwrap()
     );
     assert!(matches!(
         pooled_from_matched(&matches[..1], &data[..1], &spec, CompleteDataDf::Residual),

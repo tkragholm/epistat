@@ -64,3 +64,15 @@ mod sensitivity_end_to_end;
 mod threads_abadie_imbens;
 mod threads_effects;
 mod threads_enet_cv;
+
+/// The coefficients of the outcome model of an effect estimate, in the
+/// order of its coefficient table.
+pub fn coefficients_of(out: &epistat_matching::effects::EffectEstimates) -> Vec<f64> {
+    use epistat_core::Tidy;
+    out.tidy()
+        .expect("the coefficient table")
+        .terms()
+        .iter()
+        .map(|term| term.estimate.as_ref().expect("an estimated term").estimate)
+        .collect()
+}

@@ -4,7 +4,8 @@
 
 use epistat_core::Estimand;
 use epistat_matching::treatment::{self, Distance, Mahalanobis, Method, Nearest, Options};
-use epistat_matching::{BalanceOptions, Error, Matched, TreatmentData};
+use epistat_matching::{BalanceOptions, Error, Matched};
+use epistat_matching::engine::TreatmentData;
 
 struct Data {
     ids: Vec<String>,
@@ -41,16 +42,16 @@ fn same_balance(options: &Options) {
     // The door's score is not part of an engine outcome.
     let (a, b) = (door.unit_table(), engine.unit_table());
     assert_eq!(
-        (a.row, a.role, a.set, a.weight, a.weight_normalized),
-        (b.row, b.role, b.set, b.weight, b.weight_normalized)
+        (a.row(), a.role(), a.set(), a.weight(), a.weight_normalized()),
+        (b.row(), b.role(), b.set(), b.weight(), b.weight_normalized())
     );
     let balance = BalanceOptions {
         distance: false,
         ..BalanceOptions::default()
     };
     let (a, b) = (
-        door.balance(&data, &balance).unwrap(),
-        engine.balance(&data, &balance).unwrap(),
+        door.balance_data(&data, &balance).unwrap(),
+        engine.balance_data(&data, &balance).unwrap(),
     );
     assert_eq!(a.rows(), b.rows());
 }
@@ -59,30 +60,23 @@ fn same_balance(options: &Options) {
 fn an_engine_outcome_has_the_balance_of_the_door() {
     same_balance(&Options {
         distance: Distance::Mahalanobis(Mahalanobis::default()),
-        ..Options::default()
+        ..Options::new(Estimand::Att)
     });
     same_balance(&Options {
-        method: Method::Nearest(Nearest {
-            ratio: 2,
-            replace: true,
-            ..Nearest::default()
-        }),
-        ..Options::default()
+        method: Method::Nearest(Nearest::new().ratio(2).replace(true)),
+        ..Options::new(Estimand::Att)
     });
     same_balance(&Options {
         estimand: Estimand::Atc,
-        method: Method::Nearest(Nearest {
-            replace: true,
-            ..Nearest::default()
-        }),
-        ..Options::default()
+        method: Method::Nearest(Nearest::new().replace(true)),
+        ..Options::new(Estimand::Att)
     });
 }
 
 #[test]
 fn a_view_whose_treatments_do_not_fit_the_pairs_is_refused() {
     let d = data();
-    let door = treatment::match_groups(&view(&d), &Options::default()).unwrap();
+    let door = treatment::match_groups(&view(&d), &Options::new(Estimand::Att)).unwrap();
     let outcome = door.to_outcome(0, &d.ids).unwrap().expect("one pass");
     let mut flipped = d.treated.clone();
     flipped[0] = !flipped[0];
@@ -97,7 +91,7 @@ fn a_view_whose_treatments_do_not_fit_the_pairs_is_refused() {
     // Without the bridge the engine's result has no data to balance.
     let bare = Matched::from_outcome(&outcome, &d.ids).unwrap();
     assert!(matches!(
-        bare.balance(&view(&d), &BalanceOptions::default()),
+        bare.balance_data(&view(&d), &BalanceOptions::default()),
         Err(Error::DataMismatch { .. })
     ));
 }

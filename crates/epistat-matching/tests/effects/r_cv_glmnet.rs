@@ -18,11 +18,7 @@
 use crate::r_reference;
 
 use epistat_core::Seed;
-use epistat_matching::{
-    BalanceRecord, CovariateValue, ElasticNetCvConfig, LambdaRule, PropensityDistancePreparation,
-    PropensityEstimator, PropensityScoreConfig, cross_validation_folds,
-    prepare_propensity_distance_config,
-};
+use epistat_matching::engine::{BalanceRecord, CovariateValue, ElasticNetCvConfig, LambdaRule, PropensityDistancePreparation, PropensityEstimator, PropensityScoreConfig, cross_validation_folds, prepare_propensity_distance_config};
 use epistat_testkit::load_json;
 use r_reference::{Versions, covariate_unit, split_by_group, unit_id as id};
 use serde::{Deserialize, Serialize};
@@ -104,9 +100,9 @@ fn fit_case(case: &Case, rule: LambdaRule) -> PropensityDistancePreparation {
     );
     let config = PropensityScoreConfig {
         estimator: PropensityEstimator::ElasticNetCv(ElasticNetCvConfig {
-            alpha: case.alpha,
-            nfolds: case.nfolds,
-            standardize: case.standardize,
+            mixing: case.alpha,
+            folds: case.nfolds,
+            standardise: case.standardize,
             rule,
             ..ElasticNetCvConfig::new(Seed(case.seed))
         }),
@@ -202,11 +198,10 @@ fn cross_validation_matches_cv_glmnet() {
         let prepared = fit_case(case, LambdaRule::OneStandardError);
         let cv = prepared
             .estimate
-            .cross_validation
-            .as_ref()
+            .cross_validation()
             .expect("cross-validation ran");
-        assert_eq!(cv.fold_ids, case.foldid, "{}", case.name);
-        assert_eq!(cv.unconverged_fits, 0, "{}", case.name);
+        assert_eq!(cv.fold_ids(), case.foldid, "{}", case.name);
+        assert_eq!(cv.unconverged_fits(), 0, "{}", case.name);
 
         let worst = |ours: &[f64], theirs: &[f64], relative: bool| {
             assert_eq!(ours.len(), theirs.len(), "{}", case.name);
@@ -221,9 +216,9 @@ fn cross_validation_matches_cv_glmnet() {
                 })
                 .fold(0.0_f64, f64::max)
         };
-        let lambda_dev = worst(&cv.lambda, &case.lambda, true);
-        let cvm_dev = worst(&cv.deviance, &case.cvm, false);
-        let cvsd_dev = worst(&cv.deviance_se, &case.cvsd, false);
+        let lambda_dev = worst(&cv.lambda(), &case.lambda, true);
+        let cvm_dev = worst(&cv.deviance(), &case.cvm, false);
+        let cvsd_dev = worst(&cv.deviance_se(), &case.cvsd, false);
         println!(
             "{}: lambda {lambda_dev:e}, cvm {cvm_dev:e}, cvsd {cvsd_dev:e}",
             case.name
@@ -231,22 +226,22 @@ fn cross_validation_matches_cv_glmnet() {
         assert!(lambda_dev < 1e-12, "{} lambda path", case.name);
         assert!(cvm_dev < 1e-9, "{} cvm", case.name);
         assert!(cvsd_dev < 1e-9, "{} cvsd", case.name);
-        assert_eq!(cv.index_min, case.index_min, "{} lambda.min", case.name);
-        assert_eq!(cv.index_one_se, case.index_1se, "{} lambda.1se", case.name);
+        assert_eq!(cv.index_min(), case.index_min, "{} lambda.min", case.name);
+        assert_eq!(cv.index_one_se(), case.index_1se, "{} lambda.1se", case.name);
         assert_eq!(
-            cv.index_chosen, case.index_1se,
+            cv.index_chosen(), case.index_1se,
             "{} default rule",
             case.name
         );
-        assert_eq!(prepared.estimate.lambda, Some(cv.lambda_chosen()));
+        assert_eq!(prepared.estimate.lambda(), Some(cv.lambda_chosen()));
 
         // Coefficients at lambda.1se: glmnet's first entry is the intercept.
-        let names = &prepared.estimate.column_names;
+        let names = &prepared.estimate.column_names();
         let ours: Vec<f64> = std::iter::once("intercept".to_string())
             .chain(case.covariate_names.iter().cloned())
             .map(|name| {
                 let position = names.iter().position(|n| *n == name).expect("column");
-                prepared.estimate.coefficients[position].expect("fitted")
+                prepared.estimate.estimates()[position].expect("fitted")
             })
             .collect();
         let coef_dev = worst(&ours, &case.coefficients_1se, false);
@@ -255,8 +250,8 @@ fn cross_validation_matches_cv_glmnet() {
 
         // `lambda.min` is the other rule.
         let min_fit = fit_case(case, LambdaRule::Min);
-        let min_cv = min_fit.estimate.cross_validation.as_ref().expect("ran");
-        assert_eq!(min_cv.index_chosen, case.index_min, "{}", case.name);
+        let min_cv = min_fit.estimate.cross_validation().expect("ran");
+        assert_eq!(min_cv.index_chosen(), case.index_min, "{}", case.name);
     }
 }
 

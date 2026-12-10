@@ -9,9 +9,9 @@
 use crate::codes;
 
 use epistat_core::{Day, Seed};
-use epistat_matching::{BaseRecord, ScoreTable};
-use epistat_matching::{DistanceConfig, MatchOrder};
-use epistat_matching::{MatchJob, MatchRatio, MatchedPair, MatchingRecord};
+use epistat_matching::engine::{BaseRecord, ScoreTable};
+use epistat_matching::engine::{DistanceConfig, MatchOrder};
+use epistat_matching::engine::{MatchJob, MatchRatio, MatchedPair, MatchingRecord};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 use rapidhash::RapidHashMap;
 
@@ -42,7 +42,7 @@ struct Units {
 
 fn units(seed: u64) -> Units {
     let mut rng = Lcg(seed);
-    let birth = Day::from_civil(2010, 1, 1).unwrap();
+    let birth = Day::civil(2010, 1, 1).unwrap();
     let mut ids = Vec::new();
     let mut scores = Vec::new();
     let mut anchors = Vec::new();
@@ -83,7 +83,8 @@ fn run(units: &Units, config: DistanceConfig, replacement: bool, ratio: usize) -
         .with_distance_config(config)
         .run()
         .expect("a valid job")
-        .pairs
+        .pairs()
+        .to_vec()
 }
 
 fn by_anchor(pairs: &[MatchedPair]) -> RapidHashMap<u32, Vec<u32>> {

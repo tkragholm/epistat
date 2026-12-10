@@ -26,7 +26,7 @@
 
 use crate::r_reference;
 
-use epistat_core::Level;
+use epistat_core::{Classify, Concept, Level};
 use epistat_epi::rosenbaum::{self, BinaryStratum};
 use epistat_matching::sensitivity::{
     BinaryDistribution, Censored, CensoredSet, EventDirection, MScore, MatchedSet, Sides,
@@ -207,7 +207,7 @@ fn sensitivity_values_agree_with_uniroot() {
     check_value(
         v,
         r.signed_value,
-        |g| wilcoxon_bounds(&paired, &[g], WilcoxonDistribution::Normal).unwrap()[0].p_upper,
+        |g| wilcoxon_bounds(&paired, &[g], WilcoxonDistribution::Normal).unwrap()[0].p_upper(),
         "signed rank",
     );
 
@@ -217,7 +217,7 @@ fn sensitivity_values_agree_with_uniroot() {
     check_value(
         v,
         r.mv_value,
-        |g| m_statistic_bounds(&mv, &[g], &spec).unwrap()[0].p_upper,
+        |g| m_statistic_bounds(&mv, &[g], &spec).unwrap()[0].p_upper(),
         "senmv",
     );
 
@@ -226,7 +226,7 @@ fn sensitivity_values_agree_with_uniroot() {
     check_value(
         v,
         r.binom_value,
-        |g| binary_bounds(&bp, &[g], BinaryDistribution::Exact).unwrap()[0].p_upper,
+        |g| binary_bounds(&bp, &[g], BinaryDistribution::Exact).unwrap()[0].p_upper(),
         "binomial",
     );
     // The exact signed rank bound of 0-1 pairs is the same binomial tail.
@@ -243,7 +243,7 @@ fn sensitivity_values_agree_with_uniroot() {
     check_value(
         v,
         r.mh_value,
-        |g| binary_bounds(&b13, &[g], BinaryDistribution::Exact).unwrap()[0].p_upper,
+        |g| binary_bounds(&b13, &[g], BinaryDistribution::Exact).unwrap()[0].p_upper(),
         "mh",
     );
 
@@ -252,7 +252,7 @@ fn sensitivity_values_agree_with_uniroot() {
     check_value(
         v,
         r.censored_value,
-        |g| censored_bounds(&cs, &[g], EventDirection::Earlier).unwrap()[0].p_upper,
+        |g| censored_bounds(&cs, &[g], EventDirection::Earlier).unwrap()[0].p_upper(),
         "gehan",
     );
 }
@@ -264,24 +264,24 @@ fn binary_pairs_give_the_binomial_tail() {
     let got = binary_bounds(&bp, &r.gammas, BinaryDistribution::Exact).unwrap();
     let exact = wilcoxon_bounds(&bp, &r.gammas, WilcoxonDistribution::Exact).unwrap();
     for (i, b) in got.iter().enumerate() {
-        assert_eq!(b.informative, 45);
+        assert_eq!(b.informative(), 45);
         // pbinom is accurate to a few units in the last place, and ours sums
         // 46 terms: 1e-13 relative.
         assert_close_to(
             "upper",
-            b.p_upper,
+            b.p_upper(),
             r.binom_tail.upper[i],
             Tolerance::exact().rel(1e-13),
         );
         assert_close_to(
             "lower",
-            b.p_lower,
+            b.p_lower(),
             r.binom_tail.lower[i],
             Tolerance::exact().rel(1e-13),
         );
         assert_close_to(
             "signed rank",
-            exact[i].p_upper,
+            exact[i].p_upper(),
             r.binom_tail.upper[i],
             Tolerance::exact().rel(1e-13),
         );
@@ -295,35 +295,35 @@ fn check_binary(
     what: &str,
 ) {
     for ((b, n), e) in got.iter().zip(normal).zip(expected) {
-        assert_eq!(b.gamma.to_bits(), e.gamma.to_bits());
-        assert_eq!(b.statistic, e.statistic, "{what}");
+        assert_eq!(b.gamma().to_bits(), e.gamma.to_bits());
+        assert_eq!(b.statistic(), e.statistic, "{what}");
         assert_close_to(
             &format!("{what} upper {}", e.gamma),
-            b.p_upper,
+            b.p_upper(),
             e.p_upper,
             Tolerance::exact().abs(1e-12 * (e.p_upper).abs() + 1e-14),
         );
         assert_close_to(
             &format!("{what} lower {}", e.gamma),
-            b.p_lower,
+            b.p_lower(),
             e.p_lower,
             Tolerance::exact().abs(1e-12 * (e.p_lower).abs() + 1e-14),
         );
         assert_close_to(
             &format!("{what} mean"),
-            n.expectation,
+            n.expectation(),
             e.ls_expectation,
             Tolerance::exact().rel(1e-12),
         );
         assert_close_to(
             &format!("{what} variance"),
-            n.variance,
+            n.variance(),
             e.ls_variance,
             Tolerance::exact().rel(1e-12),
         );
         assert_close_to(
             &format!("{what} normal"),
-            n.p_upper,
+            n.p_upper(),
             e.ls_p_upper,
             Tolerance::exact().abs(1e-14),
         );
@@ -367,25 +367,25 @@ fn censored_bounds_agree_with_separable1v_on_gehan_scores() {
     let cs = censored_sets(&r);
     let got = censored_bounds(&cs, &r.gammas, EventDirection::Earlier).unwrap();
     for (b, e) in got.iter().zip(&r.censored_bounds) {
-        assert_eq!(b.gamma.to_bits(), e.gamma.to_bits());
-        assert_eq!(b.statistic.to_bits(), e.statistic.to_bits());
+        assert_eq!(b.gamma().to_bits(), e.gamma.to_bits());
+        assert_eq!(b.statistic().to_bits(), e.statistic.to_bits());
         assert_close_to(
             "expectation",
-            b.expectation,
+            b.expectation(),
             e.expectation,
             Tolerance::exact().abs(1e-12 * (e.expectation).abs() + 1e-13),
         );
         assert_close_to(
             "variance",
-            b.variance,
+            b.variance(),
             e.variance,
             Tolerance::exact().rel(1e-12),
         );
-        assert_close_to("p", b.p_upper, e.pval, Tolerance::exact().abs(1e-14));
+        assert_close_to("p", b.p_upper(), e.pval, Tolerance::exact().abs(1e-14));
     }
     // The other direction negates the scores and so the statistic.
     let later = censored_bounds(&cs, &[1.0], EventDirection::Later).unwrap();
-    assert_eq!(later[0].statistic, -got[0].statistic);
+    assert_eq!(later[0].statistic(), -got[0].statistic());
 }
 
 #[test]
@@ -393,13 +393,15 @@ fn amplification_agrees_with_amplify_to_the_bit() {
     let r = reference();
     for a in &r.amplify {
         for (lambda, delta) in a.lambda.iter().zip(&a.delta) {
-            let got = amplify(a.gamma, *lambda).unwrap().unwrap();
+            let got = amplify(a.gamma, *lambda).unwrap();
             assert_eq!(got.to_bits(), delta.to_bits(), "{} {lambda}", a.gamma);
             // The relation is symmetric.
-            let back = amplify(a.gamma, got).unwrap().unwrap();
+            let back = amplify(a.gamma, got).unwrap();
             assert!((back - lambda).abs() <= 1e-12 * lambda);
         }
-        assert_eq!(amplify(a.gamma, a.gamma).unwrap(), None);
+        // No delta goes with a lambda of gamma.
+        let none = amplify(a.gamma, a.gamma).expect_err("lambda is not above gamma");
+        assert_eq!(none.code(), Concept::Undefined, "{none:?}");
     }
 }
 

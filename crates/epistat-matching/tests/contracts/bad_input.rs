@@ -5,20 +5,20 @@
 //! `epistat_testkit::BadInput` that apply to it; a column that keeps NaN as a
 //! value, as a numeric field does, is spoiled only in its length.
 
+use epistat_core::Concept;
 use crate::codes;
 use codes::code;
 
 use epistat_core::Day;
 use epistat_core::{Panel, Seed};
 use epistat_matching::constraints::{DateWindow, caliper_on_field};
-use epistat_matching::{
-    BaseRecord, Cohort, CohortBuilder, Error, MatchJob, MatchOutcome, MatchRatio,
-    RoleTransitionRecord, TrialPanel,
-};
+use epistat_matching::Error;
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::{BaseRecord, Cohort, CohortBuilder, MatchJob, MatchRatio, RoleTransitionRecord, TrialPanel};
 use epistat_testkit::{BadInput, assert_input_error_code, assert_rejects_bad_input_with_codes};
 
 fn date(y: i64, m: i64, d: i64) -> Day {
-    Day::from_civil(y, m, d).expect("a valid date")
+    Day::civil(y, m, d).expect("a valid date")
 }
 
 const ROWS: usize = 5;
@@ -53,7 +53,7 @@ fn cohort_with(
 fn a_cohort_refuses_a_column_of_another_length() {
     let good = [1.0, 2.0, 3.0, 4.0, 5.0];
     let build = |add: fn(CohortBuilder, &[f64]) -> CohortBuilder| move |bad| cohort_with(bad, add);
-    let code = |_: BadInput| "matching.column_length";
+    let code = |_: BadInput| Concept::Length;
     assert_rejects_bad_input_with_codes(
         "numeric field",
         code,
@@ -101,7 +101,7 @@ fn a_cohort_refuses_a_name_used_twice() {
         .stratum("s", (0..ROWS).map(|_| Some("a")))
         .stratum("s", (0..ROWS).map(|_| Some("b")))
         .build();
-    assert_input_error_code("duplicate stratum", "matching.duplicate_column", || built);
+    assert_input_error_code("duplicate stratum", Concept::Duplicate, || built);
 }
 
 fn transition_cohort() -> Vec<RoleTransitionRecord> {
@@ -114,7 +114,7 @@ fn transition_cohort() -> Vec<RoleTransitionRecord> {
         .collect()
 }
 
-fn run_with_window(records: &[RoleTransitionRecord], window: f64) -> Result<MatchOutcome, Error> {
+fn run_with_window(records: &[RoleTransitionRecord], window: f64) -> Result<PassOutcome, Error> {
     MatchJob::new_transition(records, Seed(1))
         .with_ratio(MatchRatio::new(1).expect("ratio"))
         .with_constraint(caliper_on_field("x", window))
@@ -125,7 +125,7 @@ fn run_with_window(records: &[RoleTransitionRecord], window: f64) -> Result<Matc
 fn a_caliper_refuses_a_width_that_is_not_finite_or_is_negative() {
     let records = transition_cohort();
     for window in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.5] {
-        assert_input_error_code(&format!("caliper {window}"), "input.domain", || {
+        assert_input_error_code(&format!("caliper {window}"), Concept::Domain, || {
             run_with_window(&records, window)
         });
     }
@@ -144,7 +144,7 @@ fn a_date_window_refuses_a_negative_width() {
             ))
             .run()
     };
-    assert_input_error_code("negative date window", "input.domain", || run(-1));
+    assert_input_error_code("negative date window", Concept::Domain, || run(-1));
     run(0).expect("a zero window");
 }
 
@@ -152,12 +152,12 @@ fn a_date_window_refuses_a_negative_width() {
 fn a_job_refuses_duplicate_ids_and_events_before_birth() {
     let mut twice = transition_cohort();
     twice.push(twice[1].clone());
-    assert_input_error_code("duplicate id", "matching.duplicate_id", || {
+    assert_input_error_code("duplicate id", Concept::Duplicate, || {
         run_with_window(&twice, 10.0)
     });
     let mut early = transition_cohort();
     early[2].transition_date = Some(date(2009, 1, 1));
-    assert_input_error_code("event before birth", "matching.event_before_birth", || {
+    assert_input_error_code("event before birth", Concept::Domain, || {
         run_with_window(&early, 10.0)
     });
 }
@@ -174,30 +174,30 @@ fn a_trial_panel_refuses_bad_columns() {
     let treatment = [Some(true), Some(false), Some(false), Some(false)];
     let event = [false; 4];
     let short_eligible = [true; 3];
-    assert_input_error_code("short eligibility", "input.length", || {
+    assert_input_error_code("short eligibility", Concept::Length, || {
         TrialPanel::builder(&records, key, &short_eligible, &treatment, &event).build()
     });
     let short_treatment = [Some(true); 3];
-    assert_input_error_code("short treatment", "input.length", || {
+    assert_input_error_code("short treatment", Concept::Length, || {
         TrialPanel::builder(&records, key, &eligible, &short_treatment, &event).build()
     });
     let short_event = [false; 3];
-    assert_input_error_code("short event", "input.length", || {
+    assert_input_error_code("short event", Concept::Length, || {
         TrialPanel::builder(&records, key, &eligible, &treatment, &short_event).build()
     });
     let dates = [date(2010, 1, 1); 3];
-    assert_input_error_code("short dates", "input.length", || {
+    assert_input_error_code("short dates", Concept::Length, || {
         TrialPanel::builder(&records, key, &eligible, &treatment, &event)
             .dates(&dates)
             .build()
     });
     let far = [0_u32, 0, 7, 7];
     let far_key = Panel::new(&far, &period).expect("a valid key");
-    assert_input_error_code("unit beyond the records", "input.domain", || {
+    assert_input_error_code("unit beyond the records", Concept::Domain, || {
         TrialPanel::builder(&records, far_key, &eligible, &treatment, &event).build()
     });
     let twice = vec![records[0].clone(), records[0].clone()];
-    assert_input_error_code("duplicate id", "matching.duplicate_id", || {
+    assert_input_error_code("duplicate id", Concept::Duplicate, || {
         TrialPanel::builder(&twice, key, &eligible, &treatment, &event).build()
     });
     TrialPanel::builder(&records, key, &eligible, &treatment, &event)

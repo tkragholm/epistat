@@ -6,14 +6,15 @@ use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::MatchOrder;
-use epistat_matching::{Assignment, DistanceConfig, ExclusionReason, InvalidCriteriaReason};
-use epistat_matching::{BaseRecord, BirthDateWindowDays, Error, MatchJob, MatchRatio};
+use epistat_matching::engine::MatchOrder;
+use epistat_matching::engine::{Assignment, DistanceConfig, ExclusionReason, InvalidCriteriaReason};
+use epistat_matching::Error;
+use epistat_matching::engine::{BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio};
 use rapidhash::RapidHashMap;
 use std::collections::HashSet;
 
 fn d(y: i64, m: i64, day: i64) -> Day {
-    Day::from_civil(y, m, day).expect("date")
+    Day::civil(y, m, day).expect("date")
 }
 
 fn rec(id: &str, date: Day) -> BaseRecord {
@@ -42,7 +43,7 @@ fn replacement_random_selection_draws_a_stream_per_anchor() {
         .with_replacement(true)
         .run()
         .expect("a valid job");
-    let distinct: HashSet<_> = out.pairs.iter().map(|p| p.control_id).collect();
+    let distinct: HashSet<_> = out.pairs().iter().map(|p| p.control_id).collect();
     assert!(
         distinct.len() > 5,
         "30 anchors, 30 identical candidates, distinct controls used: {}",
@@ -72,7 +73,7 @@ fn random_selection_differs_between_strata() {
         .run()
         .expect("a valid job");
     let positions: HashSet<_> = out
-        .pairs
+        .pairs()
         .iter()
         .map(|p| (p.control_id & 0x00ff_ffff) % 100)
         .collect();
@@ -97,7 +98,7 @@ fn unique_key_not_reused_within_one_anchor_default_engine() {
         .with_unique_by_key(Some("family".into()))
         .run()
         .expect("a valid job");
-    assert_eq!(out.pairs.len(), 1, "pairs: {:?}", out.pairs);
+    assert_eq!(out.pairs().len(), 1, "pairs: {:?}", out.pairs());
 }
 
 #[test]
@@ -115,7 +116,7 @@ fn unique_key_not_reused_within_one_anchor_nearest() {
         .with_unique_by_key(Some("family".into()))
         .run()
         .expect("a valid job");
-    assert_eq!(out.pairs.len(), 1, "pairs: {:?}", out.pairs);
+    assert_eq!(out.pairs().len(), 1, "pairs: {:?}", out.pairs());
 }
 
 /// A family must be used once across the whole match, also across exact strata.
@@ -137,7 +138,7 @@ fn unique_key_not_reused_across_exact_strata() {
         .with_unique_by_key(Some("family".into()))
         .run()
         .expect("a valid job");
-    assert_eq!(out.pairs.len(), 1, "pairs: {:?}", out.pairs);
+    assert_eq!(out.pairs().len(), 1, "pairs: {:?}", out.pairs());
 }
 
 /// Closest order: pair taken after another with the same family in the same round.
@@ -161,7 +162,7 @@ fn unique_key_not_reused_in_closest_order() {
         .with_unique_by_key(Some("family".into()))
         .run()
         .expect("a valid job");
-    assert_eq!(out.pairs.len(), 1, "pairs: {:?}", out.pairs);
+    assert_eq!(out.pairs().len(), 1, "pairs: {:?}", out.pairs());
 }
 
 /// with_birth_window documents: candidates must be within the window of the case.
@@ -176,16 +177,16 @@ fn birth_window_applies_with_a_distance_config() {
         .run()
         .expect("a valid job");
     assert!(
-        out.pairs.is_empty(),
+        out.pairs().is_empty(),
         "matched across 5 years with window 1: {:?}",
-        out.pairs
+        out.pairs()
     );
 }
 
 /// The risk-set path: one case, ratio 2, two controls of one family and no other control.
 #[test]
 fn unique_key_not_reused_within_one_case_risk_set() {
-    use epistat_matching::RoleTransitionRecord;
+    use epistat_matching::engine::RoleTransitionRecord;
     let case = RoleTransitionRecord::from_record(rec("a1", d(2010, 1, 1)), Some(d(2012, 1, 1)));
     let mut c1 = rec("c1", d(2010, 1, 1));
     let mut c2 = rec("c2", d(2010, 1, 1));
@@ -201,23 +202,23 @@ fn unique_key_not_reused_within_one_case_risk_set() {
         .with_unique_by_key(Some("family".into()))
         .run()
         .expect("a valid job");
-    assert_eq!(out.pairs.len(), 1, "pairs: {:?}", out.pairs);
+    assert_eq!(out.pairs().len(), 1, "pairs: {:?}", out.pairs());
 }
 
 /// Exclusion diagnostics use the typed reason the constraint's text names.
 #[test]
 fn exclusion_reasons_map_to_typed_variants() {
-    use epistat_matching::ConstraintReason;
+    use epistat_matching::engine::ConstraintReason;
     let anchors = vec![rec("a1", d(2010, 1, 1)), rec("a2", d(2010, 1, 1))];
     let candidates = vec![rec("c1", d(2010, 1, 1))];
     let out = MatchJob::new_standard(&anchors, &candidates, Seed(1))
         .with_ratio(ratio(1))
         .run()
         .expect("a valid job");
-    let keys: Vec<_> = out.diagnostics.exclusion_counts.keys().collect();
+    let keys: Vec<_> = out.diagnostics().exclusion_counts().keys().collect();
     assert!(
-        out.diagnostics
-            .exclusion_counts
+        out.diagnostics()
+            .exclusion_counts()
             .contains_key(&ExclusionReason::Constraint(
                 ConstraintReason::ReplacementDisallowed
             )),
@@ -235,8 +236,8 @@ fn used_controls_with_replacement() {
         .with_replacement(true)
         .run()
         .expect("a valid job");
-    assert_eq!(out.pairs.len(), 2);
-    assert_eq!(out.used_controls, 1, "used_controls {}", out.used_controls);
+    assert_eq!(out.pairs().len(), 2);
+    assert_eq!(out.used_controls(), 1, "used_controls {}", out.used_controls());
 }
 
 #[test]
@@ -249,7 +250,7 @@ fn used_controls_with_replacement_nearest() {
         .with_replacement(true)
         .run()
         .expect("a valid job");
-    assert_eq!(out.used_controls, 1, "used_controls {}", out.used_controls);
+    assert_eq!(out.used_controls(), 1, "used_controls {}", out.used_controls());
 }
 
 /// A fallback ratio above the primary ratio is an invalid job.
@@ -282,15 +283,15 @@ fn fallback_tier_below_primary_is_counted_apart_from_shortfall() {
         .with_ratio_fallback(vec![ratio(2)])
         .run()
         .expect("a valid job");
-    assert_eq!(out.pairs.len(), 2);
+    assert_eq!(out.pairs().len(), 2);
     assert_eq!(
-        out.diagnostics.cases_below_required_ratio, 0,
+        out.diagnostics().cases_below_required_ratio(), 0,
         "{:?}",
-        out.diagnostics
+        out.diagnostics()
     );
     assert_eq!(
-        out.diagnostics.cases_on_lower_tier, 1,
+        out.diagnostics().cases_on_lower_tier(), 1,
         "{:?}",
-        out.diagnostics
+        out.diagnostics()
     );
 }

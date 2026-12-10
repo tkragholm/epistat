@@ -49,14 +49,14 @@ fn estimate_does_not_depend_on_the_number_of_threads() {
     assert_same_on_pools(&POOLS, || {
         let e = abadie_imbens(&data, &spec).unwrap();
         let mut bits = vec![
-            e.estimate,
-            e.estimate_unadjusted,
-            e.se,
-            e.se_sample,
-            e.se_conditional,
-            e.se_standard,
+            e.estimate(),
+            e.estimate_unadjusted(),
+            e.se(),
+            e.se_sample(),
+            e.se_conditional(),
+            e.se_standard(),
         ];
-        bits.extend(e.times_matched);
+        bits.extend(e.times_matched());
         bits
     });
 }

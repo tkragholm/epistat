@@ -12,10 +12,7 @@ use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::{
-    BalanceRecord, CovariateValue, ElasticNetCvConfig, PropensityEstimator, PropensityScoreConfig,
-    prepare_propensity_distance_config,
-};
+use epistat_matching::engine::{BalanceRecord, CovariateValue, ElasticNetCvConfig, PropensityEstimator, PropensityScoreConfig, prepare_propensity_distance_config};
 use epistat_testkit::{POOLS, assert_same_on_pools};
 
 /// A small deterministic generator.
@@ -32,7 +29,7 @@ impl Lcg {
 }
 
 fn cohort(seed: u64, n: usize) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let mut rng = Lcg(seed);
     let (mut anchors, mut candidates) = (Vec::new(), Vec::new());
     for idx in 0..n {
@@ -62,9 +59,9 @@ fn fit(alpha: f64, standardize: bool) -> Vec<f64> {
     let (anchors, candidates) = cohort(11, 500);
     let config = PropensityScoreConfig {
         estimator: PropensityEstimator::ElasticNetCv(ElasticNetCvConfig {
-            alpha,
-            nfolds: 10,
-            standardize,
+            mixing: alpha,
+            folds: 10,
+            standardise: standardize,
             ..ElasticNetCvConfig::new(Seed(5))
         }),
         ..PropensityScoreConfig::default()
@@ -72,15 +69,15 @@ fn fit(alpha: f64, standardize: bool) -> Vec<f64> {
     let prepared = prepare_propensity_distance_config(&anchors, &candidates, &config, None)
         .expect("cross-validation succeeds");
     let estimate = &prepared.estimate;
-    let cv = estimate.cross_validation.as_ref().expect("ran");
-    assert_eq!(cv.unconverged_fits, 0);
+    let cv = estimate.cross_validation().expect("ran");
+    assert_eq!(cv.unconverged_fits(), 0);
     let mut out = Vec::new();
-    out.extend(&cv.lambda);
-    out.extend(&cv.deviance);
-    out.extend(&cv.deviance_se);
-    out.push(cv.index_chosen as f64);
-    out.extend(estimate.coefficients.iter().map(|c| c.expect("fitted")));
-    out.extend(&estimate.probabilities);
+    out.extend(cv.lambda());
+    out.extend(cv.deviance());
+    out.extend(cv.deviance_se());
+    out.push(cv.index_chosen() as f64);
+    out.extend(estimate.estimates().iter().map(|c| c.expect("fitted")));
+    out.extend(estimate.probabilities());
     out
 }
 

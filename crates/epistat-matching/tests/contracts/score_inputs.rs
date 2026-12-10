@@ -10,21 +10,13 @@ use epistat_core::Day;
 use epistat_core::Estimand;
 use epistat_core::Seed;
 use epistat_matching::Error;
-use epistat_matching::{
-    BalanceRecord, ElasticNetLogisticConfig, MahalanobisPreparationConfig, PropensityEstimator,
-    PropensityScoreConfig, SubclassificationConfig, cross_validation_folds,
-    prepare_mahalanobis_distance_config, prepare_propensity_distance_config,
-    subclassify_by_propensity_score_map,
-};
-use epistat_matching::{BaseRecord, MatchingRecord};
-use epistat_matching::{
-    GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, QuickMatchOptions,
-    quick_match_subclasses,
-};
+use epistat_matching::engine::{BalanceRecord, ElasticNetLogisticConfig, MahalanobisPreparationConfig, PropensityEstimator, PropensityScoreConfig, SubclassificationConfig, cross_validation_folds, prepare_mahalanobis_distance_config, prepare_propensity_distance_config, subclassify_by_propensity_score_map};
+use epistat_matching::engine::{BaseRecord, MatchingRecord};
+use epistat_matching::engine::{GeneticFit, GeneticMatchOptions, GeneticProblem, GeneticSearch, QuickMatchOptions, quick_match_subclasses};
 use std::collections::HashMap;
 
 fn birth() -> Day {
-    Day::from_civil(2010, 1, 1).unwrap()
+    Day::civil(2010, 1, 1).unwrap()
 }
 
 fn balance_records(n: usize, f: impl Fn(usize) -> f64) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
@@ -79,7 +71,7 @@ fn elastic_net_rejects_alpha_above_one_and_negative_lambda() {
     for (alpha, lambda) in [(2.0, 0.01), (0.5, -1.0), (-0.5, 0.01)] {
         let cfg = PropensityScoreConfig {
             estimator: PropensityEstimator::ElasticNetLogit(ElasticNetLogisticConfig {
-                alpha,
+                mixing: alpha,
                 lambda,
                 ..ElasticNetLogisticConfig::default()
             }),
@@ -97,9 +89,9 @@ fn a_small_scale_covariate_is_not_dropped_silently() {
     let est = prepare_propensity_distance_config(&a, &c, &PropensityScoreConfig::default(), None)
         .unwrap();
     assert!(
-        est.estimate.column_names.iter().any(|n| n == "x"),
+        est.estimate.column_names().iter().any(|n| n == "x"),
         "column x (range 4e-13, not constant) was dropped; columns: {:?}",
-        est.estimate.column_names
+        est.estimate.column_names()
     );
 }
 
@@ -116,8 +108,8 @@ fn an_exactly_constant_covariate_is_dropped_and_reported() {
     let c: Vec<_> = (0..20).filter(|i| i % 2 == 1).map(mk).collect();
     let est = prepare_propensity_distance_config(&a, &c, &PropensityScoreConfig::default(), None)
         .unwrap();
-    assert_eq!(est.estimate.dropped_columns, vec!["flat".to_string()]);
-    assert!(est.estimate.column_names.iter().any(|n| n == "x"));
+    assert_eq!(est.estimate.dropped_columns(), vec!["flat".to_string()]);
+    assert!(est.estimate.column_names().iter().any(|n| n == "x"));
 }
 
 /// A population of 1 to 8 cannot make a child with every operator and is an
@@ -162,7 +154,7 @@ fn a_population_too_small_for_every_operator_is_an_error() {
             },
         )
         .unwrap();
-    assert!(out.evaluations > 9, "{} evaluations", out.evaluations);
+    assert!(out.evaluations() > 9, "{} evaluations", out.evaluations());
 }
 
 /// The default starting weights are 1, so a weight range that excludes 1 is an

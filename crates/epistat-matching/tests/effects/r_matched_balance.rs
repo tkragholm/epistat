@@ -45,9 +45,8 @@ use std::collections::BTreeMap;
 
 use epistat_core::{CaseWeights, Estimand};
 use epistat_matching::treatment::{self, Full, Method, Options, Subclass};
-use epistat_matching::{
-    Balance, BalanceOptions, BinaryDifference, Matched, Stats, TermKind, Thresholds, TreatmentData,
-};
+use epistat_matching::{Balance, BalanceOptions, BinaryDifference, Matched, Stats, TermKind, Thresholds};
+use epistat_matching::engine::TreatmentData;
 use r_reference::{Versions, assert_r_version, reference};
 use serde::Deserialize;
 use serde_json::Value;
@@ -138,7 +137,7 @@ fn view(data: &Data, sampling: bool) -> TreatmentData {
         .numeric("re74", &data.re74)
         .numeric("re75", &data.re75);
     let builder = if sampling {
-        builder.sampling_weights(CaseWeights::sampling(&data.sw).expect("valid weights"))
+        builder.weights(CaseWeights::sampling(&data.sw).expect("valid weights"))
     } else {
         builder
     };
@@ -147,19 +146,19 @@ fn view(data: &Data, sampling: bool) -> TreatmentData {
 
 fn options(name: &str) -> Options {
     match name {
-        "nearest_att" | "sampling_nearest" => Options::default(),
+        "nearest_att" | "sampling_nearest" => Options::new(Estimand::Att),
         "nearest_atc" => Options {
             estimand: Estimand::Atc,
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "full_ate" => Options {
             method: Method::Full(Full::default()),
             estimand: Estimand::Ate,
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         "subclass_att" => Options {
             method: Method::Subclass(Subclass::default()),
-            ..Options::default()
+            ..Options::new(Estimand::Att)
         },
         other => panic!("run {other}"),
     }
@@ -170,7 +169,7 @@ type StatColumn = (&'static str, fn(&Stats) -> Option<f64>);
 /// A column of R's improvement table and the improvement it holds.
 type ImprovementColumn = (
     &'static str,
-    fn(&epistat_matching::NumericImprovement) -> Option<f64>,
+    fn(&epistat_matching::engine::NumericImprovement) -> Option<f64>,
 );
 /// The check that reads a threshold.
 type Pick = fn(&epistat_matching::ThresholdCheck) -> Option<bool>;
@@ -200,8 +199,8 @@ fn assert_close(label: &str, got: Option<f64>, want: Option<f64>) {
 fn weights(matched: &Matched) -> Vec<f64> {
     let table = matched.unit_table();
     let mut weights = vec![0.0; matched.n_rows()];
-    for (at, &row) in table.row.iter().enumerate() {
-        weights[row as usize] += table.weight_normalized[at];
+    for (at, &row) in table.row().iter().enumerate() {
+        weights[row as usize] += table.weight_normalized()[at];
     }
     weights
 }
@@ -216,33 +215,33 @@ fn check_stats(
     raw: &Table,
     pairs: bool,
 ) {
-    let terms: Vec<&str> = balance.rows().iter().map(|row| row.term.as_str()).collect();
+    let terms: Vec<&str> = balance.rows().iter().map(|row| row.term()).collect();
     assert_eq!(terms, table.term, "{label}: the terms");
     let pick = |row: &epistat_matching::BalanceRow| -> Stats {
-        if after { row.after } else { row.before }
+        if after { row.after().clone() } else { row.before().clone() }
     };
     let columns: [StatColumn; 6] = [
-        ("Means Treated", |s| s.mean_case),
-        ("Means Control", |s| s.mean_control),
-        ("Std. Mean Diff.", |s| s.smd),
-        ("Var. Ratio", |s| s.var_ratio),
-        ("eCDF Mean", |s| s.ecdf_mean),
-        ("eCDF Max", |s| s.ecdf_max),
+        ("Means Treated", |s| s.mean_case()),
+        ("Means Control", |s| s.mean_control()),
+        ("Std. Mean Diff.", |s| s.smd()),
+        ("Var. Ratio", |s| s.var_ratio()),
+        ("eCDF Mean", |s| s.ecdf_mean()),
+        ("eCDF Max", |s| s.ecdf_max()),
     ];
     for (column, get) in columns {
         for (row, want) in balance.rows().iter().zip(table.numbers(column)) {
             assert_close(
-                &format!("{label} {} {column}", row.term),
+                &format!("{label} {} {column}", row.term()),
                 get(&pick(row)),
                 want,
             );
         }
     }
-    let raw_columns: [StatColumn; 2] = [("eQQ Mean", |s| s.eqq_mean), ("eQQ Max", |s| s.eqq_max)];
+    let raw_columns: [StatColumn; 2] = [("eQQ Mean", |s| s.eqq_mean()), ("eQQ Max", |s| s.eqq_max())];
     for (column, get) in raw_columns {
         for (row, want) in balance.rows().iter().zip(raw.numbers(column)) {
             assert_close(
-                &format!("{label} {} {column}", row.term),
+                &format!("{label} {} {column}", row.term()),
                 get(&pick(row)),
                 want,
             );
@@ -252,16 +251,16 @@ fn check_stats(
         let standardised = table.numbers("Std. Pair Dist.");
         let unstandardised = raw.numbers("Pair Dist.");
         for (k, row) in balance.rows().iter().enumerate() {
-            let term = &row.term;
+            let term = &row.term();
             assert_close(
                 &format!("{label} {term} raw pair distance"),
-                row.raw_pair_distance,
+                row.raw_pair_distance(),
                 unstandardised[k],
             );
             // Where the difference in means is below the square root of the
             // machine epsilon, R reports the pair distance unstandardised.
             if row
-                .after
+                .after()
                 .mean_diff()
                 .is_some_and(|d| d.abs() < f64::EPSILON.sqrt())
             {
@@ -269,7 +268,7 @@ fn check_stats(
             }
             assert_close(
                 &format!("{label} {term} pair distance"),
-                row.pair_distance,
+                row.pair_distance(),
                 standardised[k],
             );
         }
@@ -279,10 +278,10 @@ fn check_stats(
 fn check_improvement(label: &str, balance: &Balance, table: &Table, subclass: bool) {
     let improvement = balance.improvement();
     let columns: [ImprovementColumn; 4] = [
-        ("Std. Mean Diff.", |i| i.smd),
-        ("Var. Ratio", |i| i.var_ratio),
-        ("eCDF Mean", |i| i.ecdf_mean),
-        ("eCDF Max", |i| i.ecdf_max),
+        ("Std. Mean Diff.", |i| i.smd()),
+        ("Var. Ratio", |i| i.var_ratio()),
+        ("eCDF Mean", |i| i.ecdf_mean()),
+        ("eCDF Max", |i| i.ecdf_max()),
     ];
     for (column, get) in columns {
         if subclass && column == "Var. Ratio" {
@@ -294,7 +293,7 @@ fn check_improvement(label: &str, balance: &Balance, table: &Table, subclass: bo
                 continue;
             }
             assert_close(
-                &format!("{label} {} improvement {column}", row.name),
+                &format!("{label} {} improvement {column}", row.name()),
                 got,
                 want,
             );
@@ -304,38 +303,38 @@ fn check_improvement(label: &str, balance: &Balance, table: &Table, subclass: bo
 
 fn check_sample_sizes(label: &str, balance: &Balance, nn: &Table) {
     let sizes = balance.sample_sizes();
-    for (group, column) in [(&sizes.controls, "Control"), (&sizes.cases, "Treated")] {
+    for (group, column) in [(&sizes.controls(), "Control"), (&sizes.cases(), "Treated")] {
         let want = nn.numbers(column);
         let at = |term: &str| want[nn.term.iter().position(|t| t == term).expect(term)];
         let count = |value: usize| Some(f64::from(u32::try_from(value).expect("small")));
         assert_close(
             &format!("{label} {column} All (ESS)"),
-            group.all_ess,
+            group.all_ess(),
             at("All (ESS)"),
         );
         assert_close(
             &format!("{label} {column} All"),
-            count(group.all),
+            count(group.all()),
             at("All"),
         );
         assert_close(
             &format!("{label} {column} Matched (ESS)"),
-            group.matched_ess,
+            group.matched_ess(),
             at("Matched (ESS)"),
         );
         assert_close(
             &format!("{label} {column} Matched"),
-            count(group.matched),
+            count(group.matched()),
             at("Matched"),
         );
         assert_close(
             &format!("{label} {column} Unmatched"),
-            count(group.unmatched),
+            count(group.unmatched()),
             at("Unmatched"),
         );
         assert_close(
             &format!("{label} {column} Discarded"),
-            count(group.discarded),
+            count(group.discarded()),
             at("Discarded"),
         );
     }
@@ -352,19 +351,19 @@ fn label_of(check: Option<bool>, limit: &str) -> String {
 fn check_cobalt(label: &str, balance: &Balance, run: &Run) {
     let cobalt = &run.cobalt;
     let terms: Vec<String> = cobalt.term.iter().map(|t| t.replace('_', "")).collect();
-    let ours: Vec<&str> = balance.rows().iter().map(|row| row.term.as_str()).collect();
+    let ours: Vec<&str> = balance.rows().iter().map(|row| row.term()).collect();
     assert_eq!(ours, terms, "{label}: cobalt's terms");
     let kinds = cobalt.labels("type");
     for (row, kind) in balance.rows().iter().zip(&kinds) {
-        assert_eq!(row.kind.as_str(), kind, "{label} {} type", row.term);
+        assert_eq!(row.kind().as_str(), kind, "{label} {} type", row.term());
     }
     for (after, suffix) in [(false, "Un"), (true, "Adj")] {
         let diff = cobalt.numbers(&format!("Diff.{suffix}"));
         let ratio = cobalt.numbers(&format!("V.Ratio.{suffix}"));
         let ks = cobalt.numbers(&format!("KS.{suffix}"));
         for (k, row) in balance.rows().iter().enumerate() {
-            let stats = if after { &row.after } else { &row.before };
-            let term = &row.term;
+            let stats = if after { &row.after() } else { &row.before() };
+            let term = &row.term();
             assert_close(
                 &format!("{label} {term} Diff.{suffix}"),
                 row.difference(BinaryDifference::Raw, stats),
@@ -372,12 +371,12 @@ fn check_cobalt(label: &str, balance: &Balance, run: &Run) {
             );
             assert_close(
                 &format!("{label} {term} V.Ratio.{suffix}"),
-                stats.var_ratio,
+                stats.var_ratio(),
                 ratio[k],
             );
             assert_close(
                 &format!("{label} {term} KS.{suffix}"),
-                stats.ecdf_max,
+                stats.ecdf_max(),
                 ks[k],
             );
         }
@@ -387,27 +386,27 @@ fn check_cobalt(label: &str, balance: &Balance, run: &Run) {
         (
             "M.Threshold",
             "0.1",
-            |c| c.mean_diff,
+            |c| c.mean_diff(),
             &run.tally_m,
             &run.max_m,
         ),
         (
             "V.Threshold",
             "2",
-            |c| c.variance_ratio,
+            |c| c.variance_ratio(),
             &run.tally_v,
             &run.max_v,
         ),
-        ("KS.Threshold", "0.05", |c| c.ks, &run.tally_ks, &run.max_ks),
+        ("KS.Threshold", "0.05", |c| c.ks(), &run.tally_ks, &run.max_ks),
     ];
     let max = balance.max_imbalance();
     for (column, limit, pick, tally, worst) in measures {
         let want = cobalt.labels(column);
         let mut counted = [0_usize; 2];
         for check in &checks {
-            let k = terms.iter().position(|t| *t == check.term).expect("a term");
+            let k = terms.iter().position(|t| *t == check.term()).expect("a term");
             let got = label_of(pick(check), limit);
-            assert_eq!(got, want[k], "{label} {} {column}", check.term);
+            assert_eq!(got, want[k], "{label} {} {column}", check.term());
             match pick(check) {
                 Some(true) => counted[0] += 1,
                 Some(false) => counted[1] += 1,
@@ -440,9 +439,9 @@ fn check_cobalt(label: &str, balance: &Balance, run: &Run) {
             && worst.variable != "distance"
         {
             let ours = match column {
-                "M.Threshold" => max.mean_diff.clone(),
-                "V.Threshold" => max.variance_ratio.clone(),
-                _ => max.ks.clone(),
+                "M.Threshold" => max.mean_diff().map(str::to_owned),
+                "V.Threshold" => max.variance_ratio().map(str::to_owned),
+                _ => max.ks().map(str::to_owned),
             };
             assert_eq!(
                 ours,
@@ -532,11 +531,11 @@ fn check_printed(label: &str, balance: &Balance, printed: &[String], subclass: b
         .rows()
         .iter()
         .filter(|row| {
-            row.after
+            row.after()
                 .mean_diff()
                 .is_some_and(|d| d.abs() < f64::EPSILON.sqrt())
         })
-        .map(|row| row.term.as_str())
+        .map(|row| row.term())
         .collect();
     for lines in [&mut ours, &mut want] {
         let mut matched = false;
@@ -602,9 +601,9 @@ fn matched_balance_equals_summary_matchit_and_bal_tab_on_lalonde() {
                 Some(*want),
             );
         }
-        let balance = matched.balance(&data, &summary).expect("balance");
+        let balance = matched.balance_data(&data, &summary).expect("balance");
         assert_eq!(
-            balance.rows()[0].kind == TermKind::Distance,
+            balance.rows()[0].kind() == TermKind::Distance,
             matched.distance().is_some(),
             "{label}"
         );
@@ -626,7 +625,7 @@ fn matched_balance_equals_summary_matchit_and_bal_tab_on_lalonde() {
             label == "subclass_att",
             same_subclasses,
         );
-        let balance = matched.balance(&data, &cobalt).expect("balance");
+        let balance = matched.balance_data(&data, &cobalt).expect("balance");
         check_cobalt(label, &balance, run);
     }
 }

@@ -8,8 +8,8 @@
 //! the matched rows with the matching weights, and records the coefficients,
 //! the cluster-robust covariance from `vcovCL()` and the estimates from
 //! `avg_comparisons()` with the weights as `wts`. The test builds the matched
-//! sample from the rows MatchIt gave, through `match_data` or `get_matches`
-//! shapes, so it checks the effect code and not the matching.
+//! sample from the rows, weights and subclasses MatchIt gave, so it checks the
+//! effect code and not the matching.
 //!
 //! It covers a linear model of `re78` and a logistic model of `re78 > 0`,
 //! each with the treatment alone, with age and educ, and with their
@@ -31,20 +31,13 @@
 //! deviation is 2e-7. The script runs R's logistic fits to a relative deviance
 //! change of 1e-14, where its default of 1e-8 would add an error of the same
 //! order as the bound.
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
 
-use crate::codes;
 use crate::r_reference;
 
 use epistat_core::Estimand;
-use epistat_matching::UnitRole;
 use epistat_matching::effects::{
-    Clustering, EffectSpec, MatchedSample, OutcomeModel, UnitData, estimate_effects,
+    Clustering, EffectSpec, MatchedSample, OutcomeModel, estimate_effects,
 };
-use epistat_matching::output::{LongMatches, MatchData};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
 use serde::Deserialize;
@@ -99,12 +92,12 @@ fn reference() -> Reference {
     load_reference("effects.json")
 }
 
-fn units(r: &Reference, binary: bool, covariates: &[String]) -> UnitData {
-    let n = r.lalonde.treat.len();
-    let ids = (1..=n).map(|i| codes::numbered(b'u', i)).collect();
-    let treated = r.lalonde.treat.iter().map(|t| *t > 0.5).collect();
-    let outcome = r
-        .lalonde
+/// The matched sample of a case, with the outcome `re78`, or `re78 > 0`
+/// when `binary`, and the named covariates.
+fn sample(case: &Case, r: &Reference, binary: bool, covariates: &[String]) -> MatchedSample {
+    let l = &r.lalonde;
+    let treated: Vec<bool> = l.treat.iter().map(|t| *t > 0.5).collect();
+    let outcome: Vec<f64> = l
         .re78
         .iter()
         .map(|y| {
@@ -115,42 +108,22 @@ fn units(r: &Reference, binary: bool, covariates: &[String]) -> UnitData {
             }
         })
         .collect();
-    let mut data = UnitData::new(ids, treated, outcome).unwrap();
-    for name in covariates {
-        let column = match name.as_str() {
-            "age" => r.lalonde.age.clone(),
-            "educ" => r.lalonde.educ.clone(),
-            other => panic!("covariate {other}"),
-        };
-        data = data.with_covariate(name.clone(), column).unwrap();
-    }
-    data
-}
-
-fn sample(case: &Case, units: &UnitData) -> MatchedSample {
-    let id: Vec<u32> = case
-        .rows
+    let columns: Vec<&[f64]> = covariates
         .iter()
-        .map(|&r| codes::numbered(b'u', r))
+        .map(|name| match name.as_str() {
+            "age" => &l.age[..],
+            "educ" => &l.educ[..],
+            other => panic!("covariate {other}"),
+        })
         .collect();
-    let role = vec![UnitRole::Case; id.len()];
-    if case.name.starts_with("replace") {
-        let long = LongMatches {
-            id,
-            role,
-            pair_id: case.subclass.clone(),
-            weight: case.weight.clone(),
-        };
-        MatchedSample::from_long_matches(&long, units).unwrap()
-    } else {
-        let data = MatchData {
-            id,
-            role,
-            weight: case.weight.clone(),
-            subclass: case.subclass.clone(),
-        };
-        MatchedSample::from_match_data(&data, units).unwrap()
-    }
+    crate::sample_of_rows(
+        &case.rows,
+        &case.weight,
+        &case.subclass,
+        &treated,
+        &outcome,
+        &columns,
+    )
 }
 
 fn target(estimand: &str) -> Estimand {
@@ -200,12 +173,12 @@ fn effects_agree_with_marginaleffects() {
     for res in &r.results {
         let case = r.cases.iter().find(|c| c.name == res.case).unwrap();
         let binary = res.outcome == "binary";
-        let sample = sample(case, &units(&r, binary, &res.covariates));
+        let sample = sample(case, &r, binary, &res.covariates);
         let mut spec = EffectSpec::new(if binary {
             OutcomeModel::Logistic
         } else {
             OutcomeModel::Linear
-        });
+        }, Estimand::Att);
         spec.target = target(&case.estimand);
         spec.interactions = res.interactions;
         spec.clustering = clustering(&res.clustering);
@@ -228,13 +201,13 @@ fn effects_agree_with_marginaleffects() {
         for (k, expected) in res.coefficients.iter().enumerate() {
             worst.check(
                 &format!("{label} coef {k}"),
-                out.coefficients[k],
+                crate::coefficients_of(&out)[k],
                 *expected,
                 rel,
                 floor,
             );
         }
-        let v = out.covariance.as_ref().unwrap();
+        let v = out.covariance().unwrap();
         for a in 0..p {
             for b in 0..p {
                 // The covariance entries are small beside their diagonals, so
@@ -246,7 +219,7 @@ fn effects_agree_with_marginaleffects() {
             }
         }
         let check = |name: &str,
-                     got: Option<epistat_matching::effects::Effect>,
+                     got: Option<(f64, Option<f64>)>,
                      want: &Option<Pair>,
                      scale: f64,
                      w: &mut Worst| {
@@ -256,14 +229,14 @@ fn effects_agree_with_marginaleffects() {
             let got = got.unwrap_or_else(|| panic!("{label} {name} missing"));
             w.check(
                 &format!("{label} {name}"),
-                got.estimate,
+                got.0,
                 scale * want.estimate,
                 rel,
                 floor,
             );
             w.check(
                 &format!("{label} {name} se"),
-                got.se.unwrap(),
+                got.1.unwrap(),
                 want.se,
                 rel,
                 floor,
@@ -271,22 +244,29 @@ fn effects_agree_with_marginaleffects() {
         };
         worst.check(
             &format!("{label} difference"),
-            out.difference.estimate,
+            out.difference().estimate,
             res.difference.estimate,
             rel,
             floor,
         );
         worst.check(
             &format!("{label} difference se"),
-            out.difference.se.unwrap(),
+            out.difference().se.unwrap(),
             res.difference.se,
             rel,
             floor,
         );
         if binary {
-            check("ratio", out.ratio, &res.ratio, 1.0, &mut worst);
-            check("lnratio", out.log_ratio, &res.lnratio, 1.0, &mut worst);
-            check("lnor", out.log_odds_ratio, &res.lnor, 1.0, &mut worst);
+            // The ratios carry their standard errors on the log scale; the
+            // delta method gives the ratio's as the ratio times that.
+            let ratio = out
+                .risk_ratio()
+                .map(|e| (e.estimate, e.se.map(|se| e.estimate * se)));
+            let log_ratio = out.risk_ratio().map(|e| (e.estimate.ln(), e.se));
+            let log_odds_ratio = out.odds_ratio().map(|e| (e.estimate.ln(), e.se));
+            check("ratio", ratio, &res.ratio, 1.0, &mut worst);
+            check("lnratio", log_ratio, &res.lnratio, 1.0, &mut worst);
+            check("lnor", log_odds_ratio, &res.lnor, 1.0, &mut worst);
         }
     }
     println!("worst deviation as a share of its tolerance: {}", worst.0);

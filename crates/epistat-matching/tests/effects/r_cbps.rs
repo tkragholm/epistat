@@ -37,14 +37,10 @@
 use crate::r_reference;
 
 use epistat_core::Day;
-use epistat_core::Estimand;
-use epistat_matching::{
-    BalanceRecord, CovariateEncodingConfig, CovariateValue, PropensityDistancePreparation,
-    PropensityEstimator, PropensityScoreConfig, PropensityScoreOutputScale,
-    prepare_propensity_distance_config,
-};
+use epistat_core::{Classify, Concept, Estimand};
+use epistat_matching::engine::{BalanceRecord, CovariateEncodingConfig, CovariateValue, PropensityDistancePreparation, PropensityEstimator, PropensityScoreConfig, PropensityScoreOutputScale, prepare_propensity_distance_config};
 use epistat_matching::{CausalError, Error};
-use epistat_matching::{CbpsConfig, CbpsMethod};
+use epistat_matching::engine::{CbpsConfig, CbpsMethod};
 
 use r_reference::{Versions, assert_r_version, reference as load_reference, unit_id as id};
 use serde::Deserialize;
@@ -106,7 +102,7 @@ fn fit_ours(
     fit: &RFit,
     scale: PropensityScoreOutputScale,
 ) -> PropensityDistancePreparation {
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (idx, label) in data.treat.iter().enumerate() {
@@ -147,7 +143,7 @@ fn fit_ours(
 /// The values of `column`, which is aligned with the ids of `estimate`, in the
 /// order of the data rows.
 fn in_row_order(
-    estimate: &epistat_matching::PropensityScoreEstimate,
+    estimate: &epistat_matching::engine::PropensityScoreEstimate,
     column: &[f64],
     n: usize,
 ) -> Vec<f64> {
@@ -243,12 +239,12 @@ fn cbps_matches_the_minimum_and_cbps() {
             let label = format!("{} {} {}", data.name, fit.estimand, fit.method);
             let ours = fit_ours(data, fit, PropensityScoreOutputScale::Probability);
             let estimate = &ours.estimate;
-            let diag = estimate.cbps.expect("a CBPS fit has diagnostics");
-            assert!(estimate.converged, "{label}: not converged");
-            assert!(!estimate.fitted_at_boundary, "{label}");
-            assert!(estimate.aliased_columns.is_empty(), "{label}");
+            let diag = estimate.cbps().expect("a CBPS fit has diagnostics");
+            assert!(estimate.converged(), "{label}: not converged");
+            assert!(!estimate.fitted_at_boundary(), "{label}");
+            assert!(estimate.aliased_columns().is_empty(), "{label}");
             assert_eq!(
-                estimate.estimator,
+                estimate.estimator(),
                 format!("cbps_{}_{}", fit.method, fit.estimand),
                 "{label}"
             );
@@ -269,11 +265,11 @@ fn cbps_matches_the_minimum_and_cbps() {
                     .iter()
                     .fold(1.0_f64, |most, x| most.max(x.abs()));
             let weighting = if fit.method == "over" { 1e-7 } else { 0.0 };
-            let ours_distance = 2.0 * diag.newton_step
+            let ours_distance = 2.0 * diag.newton_step()
                 + distance_from_gradient(fit, fit.grad_star, 0.0)
                 + rounding
                 + weighting;
-            let theta = in_row_order(estimate, &estimate.linear_predictor, n);
+            let theta = in_row_order(estimate, &estimate.linear_predictor(), n);
             let to_star = max_abs_diff(&theta, &fit.star_linear);
             assert!(
                 to_star <= ours_distance,
@@ -287,11 +283,11 @@ fn cbps_matches_the_minimum_and_cbps() {
                     name
                 };
                 let position = estimate
-                    .column_names
+                    .column_names()
                     .iter()
                     .position(|c| c == ours_name)
                     .unwrap_or_else(|| panic!("{label}: column {ours_name}"));
-                let got = estimate.coefficients[position].expect("identified");
+                let got = estimate.estimates()[position].expect("identified");
                 assert!(
                     (got - want).abs() <= fit.t_norm * ours_distance,
                     "{label}: coefficient {name} {got} against {want}, bound {:e}",
@@ -306,9 +302,9 @@ fn cbps_matches_the_minimum_and_cbps() {
             // eight times that.
             let rounding = 8.0 * f64::EPSILON * fit.v_cond * fit.j_scale;
             assert!(
-                (diag.start_scale - fit.start_scale).abs() <= 1e-9,
+                (diag.start_scale() - fit.start_scale).abs() <= 1e-9,
                 "{label}: scale {} against {}",
-                diag.start_scale,
+                diag.start_scale(),
                 fit.start_scale
             );
             // J at the minimum: for a point at distance `d`, J exceeds its
@@ -317,25 +313,25 @@ fn cbps_matches_the_minimum_and_cbps() {
                 + 0.5 * fit.jhess_norm * ours_distance * ours_distance
                 + rounding;
             assert!(
-                (diag.j_statistic - fit.star_j).abs() <= j_bound,
+                (diag.j_statistic() - fit.star_j).abs() <= j_bound,
                 "{label}: J {} against {}, bound {j_bound:e}",
-                diag.j_statistic,
+                diag.j_statistic(),
                 fit.star_j
             );
             assert!(
-                diag.logistic_j_statistic >= diag.j_statistic * (1.0 - 1e-12)
+                diag.logistic_j_statistic() >= diag.j_statistic() * (1.0 - 1e-12)
                     || fit.method == "exact"
             );
             assert!(
-                (diag.logistic_j_statistic - fit.logistic_j).abs()
+                (diag.logistic_j_statistic() - fit.logistic_j).abs()
                     <= 1e-9 * fit.logistic_j.abs().max(1.0),
                 "{label}: J at the logistic fit {} against {}",
-                diag.logistic_j_statistic,
+                diag.logistic_j_statistic(),
                 fit.logistic_j
             );
 
             // The balance moments, against the moments at the minimum.
-            let p = in_row_order(estimate, &estimate.probabilities, n);
+            let p = in_row_order(estimate, &estimate.probabilities(), n);
             let balance = balance_of(data, fit, &p);
             let bound = balance_bound(data, fit, &p, ours_distance);
             for ((got, want), tol) in balance.iter().zip(&fit.balance_star).zip(&bound) {
@@ -391,11 +387,11 @@ fn cbps_matches_the_minimum_and_cbps() {
                         name
                     };
                     let position = estimate
-                        .column_names
+                        .column_names()
                         .iter()
                         .position(|c| c == ours_name)
                         .expect("column");
-                    let got = estimate.coefficients[position].expect("identified");
+                    let got = estimate.estimates()[position].expect("identified");
                     assert!(
                         (got - want).abs() <= fit.t_norm * allowed,
                         "{label}: coefficient {name} {got} against CBPS {want}"
@@ -407,9 +403,9 @@ fn cbps_matches_the_minimum_and_cbps() {
                 let j_tol =
                     fit.grad_star * allowed + 0.5 * fit.jhess_norm * allowed * allowed + rounding;
                 assert!(
-                    (diag.j_statistic - fit.j).abs() <= j_tol + 1e-12,
+                    (diag.j_statistic() - fit.j).abs() <= j_tol + 1e-12,
                     "{label}: J {} against CBPS {}, allowed {j_tol:e}",
-                    diag.j_statistic,
+                    diag.j_statistic(),
                     fit.j
                 );
                 let balance_r = &fit.balance_cbps;
@@ -430,7 +426,7 @@ fn cbps_matches_the_minimum_and_cbps() {
                     "{label}: CBPS gradient {}",
                     fit.grad_cbps
                 );
-                assert!(diag.j_statistic < fit.j, "{label}");
+                assert!(diag.j_statistic() < fit.j, "{label}");
                 assert!(
                     (fit.loss_at_cbps - fit.j).abs() <= 1e-9 * fit.j,
                     "{label}: the loss written in the script reproduces CBPS's J"
@@ -448,8 +444,8 @@ fn the_linear_scale_distance_is_the_linear_predictor() {
         for fit in &data.fits {
             let label = format!("{} {} {}", data.name, fit.estimand, fit.method);
             let ours = fit_ours(data, fit, PropensityScoreOutputScale::LinearPredictor);
-            let scores = in_row_order(&ours.estimate, &ours.estimate.distance_scores, n);
-            let theta = in_row_order(&ours.estimate, &ours.estimate.linear_predictor, n);
+            let scores = in_row_order(&ours.estimate, &ours.estimate.distance_scores(), n);
+            let theta = in_row_order(&ours.estimate, &ours.estimate.linear_predictor(), n);
             assert_eq!(scores, theta, "{label}");
         }
     }
@@ -458,7 +454,7 @@ fn the_linear_scale_distance_is_the_linear_predictor() {
 /// Anchors and candidates of the first data set with the covariates of
 /// `names`.
 fn records_of(data: &Data, names: &[&str]) -> (Vec<BalanceRecord>, Vec<BalanceRecord>) {
-    let birth = Day::from_civil(2010, 1, 1).expect("valid date");
+    let birth = Day::civil(2010, 1, 1).expect("valid date");
     let mut anchors = Vec::new();
     let mut candidates = Vec::new();
     for (idx, label) in data.treat.iter().enumerate() {
@@ -501,9 +497,9 @@ fn equal_sampling_weights_change_nothing_and_bad_settings_are_errors() {
     let weighted = fit(weighted).expect("fits");
     for (key, want) in plain
         .estimate
-        .ids
+        .ids()
         .iter()
-        .zip(&plain.estimate.linear_predictor)
+        .zip(plain.estimate.linear_predictor())
     {
         let got = weighted.estimate.linear_predictor_of(*key).expect("a unit");
         assert!((got - want).abs() <= 3e-7, "{key}: {got} against {want}");
@@ -511,14 +507,11 @@ fn equal_sampling_weights_change_nothing_and_bad_settings_are_errors() {
 
     // A fit stopped by the iteration limit is an error, not a repair.
     let stopped = fit(cbps(CbpsConfig {
-        max_iter: 1,
+        max_iterations: 1,
         ..CbpsConfig::default()
     }));
     assert!(
-        matches!(
-            stopped,
-            Err(Error::Causal(CausalError::NotConverged { .. }))
-        ),
+        matches!(&stopped, Err(error @ Error::Causal(_)) if error.code() == Concept::NotConverged),
         "{stopped:?}"
     );
 

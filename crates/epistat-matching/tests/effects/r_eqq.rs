@@ -6,7 +6,7 @@
 //! of distinct values (so that both the branch for at most five distinct values
 //! and the continuous one are used), ties, and the weights (one, random, integer
 //! and with zeros). Each case is compared to
-//! `epistat_epi::balance::eqq_distance_weighted`.
+//! `epistat_epi::engine::balance::eqq_distance_weighted`.
 //!
 //! The two agree except in one situation, where MatchIt has a defect. With at
 //! most five distinct values in the pooled sample, MatchIt reads the larger
@@ -28,7 +28,7 @@
 
 use crate::r_reference;
 
-use epistat_epi::balance::eqq_distance_weighted;
+use epistat_epi::engine::balance::eqq_distance_weighted;
 use epistat_testkit::{Tolerance, load_json, na_f64};
 use r_reference::{Versions, assert_r_version};
 use serde::Deserialize;
@@ -65,7 +65,7 @@ fn ours(case: &Case) -> Option<(f64, f64)> {
     };
     let (a, wa) = pick(1.0);
     let (b, wb) = pick(0.0);
-    eqq_distance_weighted(&a, &wa, &b, &wb)
+    eqq_distance_weighted(&a, &wa, &b, &wb).ok()
 }
 
 /// Whether the few-valued branch of MatchIt reads a value the larger group

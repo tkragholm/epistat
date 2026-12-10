@@ -31,7 +31,7 @@
 
 use crate::r_reference;
 
-use epistat_core::{Estimate, Interval, Level, Scale};
+use epistat_core::{Estimate, Interval, Level, OpenProbability, Scale};
 use epistat_epi::rosenbaum;
 use epistat_matching::sensitivity::{
     EValues, EffectMeasure, MScore, MatchedSet, Outcome, WilcoxonDistribution, evalues,
@@ -141,22 +141,22 @@ fn signed_rank_bounds_agree_with_psens() {
     let p = &r.pairs;
     let sets = pair_sets(&p.trt, &p.ctrl);
     let got = wilcoxon_bounds(&sets, &p.gammas, WilcoxonDistribution::Normal).unwrap();
-    assert!((got[0].statistic - p.statistic).abs() < 1e-12);
+    assert!((got[0].statistic() - p.statistic).abs() < 1e-12);
     for (i, b) in got.iter().enumerate() {
         assert_close_to(
             "lower",
-            b.p_lower,
+            b.p_lower(),
             p.psens_exact_lower[i],
             Tolerance::exact().rel(1e-12),
         );
         assert_close_to(
             "upper",
-            b.p_upper,
+            b.p_upper(),
             p.psens_exact_upper[i],
             Tolerance::exact().rel(1e-12),
         );
-        assert!((b.p_lower - p.psens_lower[i]).abs() <= 5e-5 + 1e-12);
-        assert!((b.p_upper - p.psens_upper[i]).abs() <= 5e-5 + 1e-12);
+        assert!((b.p_lower() - p.psens_lower[i]).abs() <= 5e-5 + 1e-12);
+        assert!((b.p_upper() - p.psens_upper[i]).abs() <= 5e-5 + 1e-12);
     }
 }
 
@@ -166,15 +166,15 @@ fn exact_signed_rank_tail_agrees_with_r() {
     let b = rosenbaum::wilcoxon_bounds(&r.exact1.diffs, 1.0, WilcoxonDistribution::Exact).unwrap();
     assert_close_to(
         "psignrank",
-        b.p_upper,
+        b.p_upper(),
         r.exact1.p,
         Tolerance::exact().rel(1e-12),
     );
     let e = &r.exact2;
     for (i, g) in e.gammas.iter().enumerate() {
         let b = rosenbaum::wilcoxon_bounds(&e.diffs, *g, WilcoxonDistribution::Exact).unwrap();
-        assert!((b.p_lower - e.p_lower[i]).abs() < 1e-13, "lower {g}");
-        assert!((b.p_upper - e.p_upper[i]).abs() < 1e-13, "upper {g}");
+        assert!((b.p_lower() - e.p_lower[i]).abs() < 1e-13, "lower {g}");
+        assert!((b.p_upper() - e.p_upper[i]).abs() < 1e-13, "upper {g}");
     }
 }
 
@@ -186,22 +186,22 @@ fn hodges_lehmann_bounds_agree_with_hlsens() {
     let got = hodges_lehmann_bounds(&sets, &p.gammas).unwrap();
     let slack = p.pr + 5e-5;
     for (i, b) in got.iter().enumerate() {
-        if (b.gamma - 1.0).abs() < 1e-12 {
-            assert!((b.lower - p.hl_lower[i]).abs() < 1e-3);
-            assert!((b.upper - p.hl_upper[i]).abs() < 1e-3);
+        if (b.gamma() - 1.0).abs() < 1e-12 {
+            assert!((b.lower() - p.hl_lower[i]).abs() < 1e-3);
+            assert!((b.upper() - p.hl_upper[i]).abs() < 1e-3);
         } else {
             assert!(
-                b.upper - 1e-9 <= p.hl_upper[i] && p.hl_upper[i] <= b.upper + slack,
+                b.upper() - 1e-9 <= p.hl_upper[i] && p.hl_upper[i] <= b.upper() + slack,
                 "upper {}: {} against {}",
-                b.gamma,
-                b.upper,
+                b.gamma(),
+                b.upper(),
                 p.hl_upper[i]
             );
             assert!(
-                b.lower - slack <= p.hl_lower[i] && p.hl_lower[i] <= b.lower + 1e-9,
+                b.lower() - slack <= p.hl_lower[i] && p.hl_lower[i] <= b.lower() + 1e-9,
                 "lower {}: {} against {}",
-                b.gamma,
-                b.lower,
+                b.gamma(),
+                b.lower(),
                 p.hl_lower[i]
             );
         }
@@ -219,27 +219,27 @@ fn check_set_bound(
 ) {
     assert_close_to(
         label,
-        got.statistic,
+        got.statistic(),
         statistic,
         Tolerance::exact().abs(1e-10 * (statistic).abs() + 1e-13),
     );
     assert_close_to(
         label,
-        got.expectation,
+        got.expectation(),
         expectation,
         Tolerance::exact().abs(1e-10 * (expectation).abs() + 1e-13),
     );
-    assert_close_to(label, got.variance, variance, Tolerance::exact().rel(1e-10));
+    assert_close_to(label, got.variance(), variance, Tolerance::exact().rel(1e-10));
     assert_close_to(
         label,
-        got.deviate,
+        got.deviate(),
         deviate,
         Tolerance::exact().abs(1e-10 * (deviate).abs() + 1e-12),
     );
     assert!(
-        (got.p_upper - pval).abs() < 1e-14,
+        (got.p_upper() - pval).abs() < 1e-14,
         "{label} p: {} {pval}",
-        got.p_upper
+        got.p_upper()
     );
 }
 
@@ -265,21 +265,14 @@ fn matched_set_bounds_agree_with_senmv() {
     for case in &r.senmv {
         let spec = match case.case.as_str() {
             "default" | "tau" => MScore::default(),
-            "inner" => MScore {
-                inner: 0.5,
-                ..MScore::default()
-            },
-            "lambda" => MScore {
-                inner: 0.25,
-                trim: 2.0,
-                lambda: 0.75,
-                ..MScore::default()
-            },
-            "trimmean" => MScore {
-                trim: f64::INFINITY,
-                treated_on_treated: true,
-                ..MScore::default()
-            },
+            "inner" => MScore::new().inner(0.5),
+            "lambda" => MScore::new()
+                .inner(0.25)
+                .trim(2.0)
+                .lambda(OpenProbability::new(0.75).expect("a probability")),
+            "trimmean" => MScore::new()
+                .trim(f64::INFINITY)
+                .estimand(rosenbaum::ScoreEstimand::TreatedOnTreated),
             other => panic!("{other}"),
         };
         let used: Vec<MatchedSet> = if case.input == "diff" {
@@ -319,10 +312,7 @@ fn matched_set_bounds_agree_with_senmw() {
         })
         .collect();
     // senmw's default outer trim is 3.
-    let spec = MScore {
-        trim: 3.0,
-        ..MScore::default()
-    };
+    let spec = MScore::new().trim(3.0);
     for case in &r.senmw {
         let got = m_statistic_bounds(&sets, &[case.gamma], &spec).unwrap();
         check_set_bound(

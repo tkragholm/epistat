@@ -8,7 +8,7 @@
 
 use epistat_core::Estimand;
 use epistat_matching::Error;
-use epistat_matching::{CardinalityLimits, CardinalityRequest, match_cardinality, pair_units};
+use epistat_matching::engine::{CardinalityLimits, CardinalityRequest, match_cardinality, pair_units};
 
 struct Rng(u64);
 
@@ -128,28 +128,29 @@ fn cardinality_and_profile_sizes_agree_with_enumeration() {
         request.tols = tols.clone();
         request.std_tols = vec![false];
         request.limits = CardinalityLimits {
-            time: None,
-            nodes: None,
+            time_limit: None,
+            node_limit: None,
+            ..CardinalityLimits::default()
         };
         let reference = brute_size(&treated, &x, &tols, mode);
         match (reference, match_cardinality(&request)) {
             (Some(r), Ok(out)) => {
-                let s = &out.strata[0];
+                let s = &out.strata()[0];
                 let size = match mode {
-                    Mode::ProfileAtt => s.selected_control,
-                    _ => s.selected_treated + s.selected_control,
+                    Mode::ProfileAtt => s.selected_control(),
+                    _ => s.selected_treated() + s.selected_control(),
                 };
-                if size != r || !s.proven_optimal {
+                if size != r || !s.proven_optimal() {
                     failures.push(format!(
                         "trial {trial} {mode:?}: {size} selected (proven {}, bound {}), optimum {r}",
-                        s.proven_optimal, s.bound
+                        s.proven_optimal(), s.bound()
                     ));
                 }
             }
             (None, Err(_)) => {}
             (r, g) => failures.push(format!(
                 "trial {trial} {mode:?}: reference {r:?}, got {:?}",
-                g.map(|o| o.strata)
+                g.map(|o| o.strata().to_vec())
             )),
         }
     }
@@ -179,7 +180,7 @@ fn profile_att_with_sampling_weights_keeps_every_control_when_all_fit() {
         request.std_tols = vec![false];
         request.sampling_weights = Some(&w);
         let out = match_cardinality(&request).expect("feasible");
-        let kept = out.strata[0].selected_control;
+        let kept = out.strata()[0].selected_control();
         if kept != nc {
             short.push((trial, kept, nc));
         }
@@ -250,7 +251,7 @@ fn cardinality_matching_that_selects_nobody_is_not_a_success() {
     match match_cardinality(&r) {
         Ok(out) => panic!(
             "Ok with weights {:?} and {} + {} selected",
-            out.weights, out.strata[0].selected_treated, out.strata[0].selected_control
+            out.weights(), out.strata()[0].selected_treated(), out.strata()[0].selected_control()
         ),
         Err(e) => assert_eq!(e, Error::InfeasibleBalance { stratum: 0 }),
     }

@@ -20,13 +20,10 @@
 //!   exposed person, over fixed seeds, against a chi-square threshold derived
 //!   from the level and the number of tests.
 //!
-//! What the engine adds is checked here and not against R: the index date of
-//! each set and the date on which each control is later exposed.
-
-#![expect(
-    deprecated,
-    reason = "the tests check the deprecated items until they are removed"
-)]
+//! The sets are built here from the engine's pairs and the cohort's exposure
+//! dates. The index date of each set and the date on which each control is
+//! later exposed are checked here and not against R; the risk-set door gives
+//! the later date in its long table, which `matched_tables.rs` checks.
 
 use crate::codes;
 use crate::r_reference;
@@ -34,13 +31,11 @@ use codes::code;
 
 use epistat_core::Day;
 use epistat_core::Seed;
-use epistat_matching::Error;
-use epistat_matching::spec::{MatchMethod, MatchMode};
-use epistat_matching::{
-    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchOutcome, MatchRatio, MatchSpec,
-    RoleTransitionRecord, SpecInput, run_spec,
+use epistat_matching::engine::PassOutcome;
+use epistat_matching::engine::BalanceRecord;
+use epistat_matching::engine::{
+    AgeLimitYears, BaseRecord, BirthDateWindowDays, MatchJob, MatchRatio, RoleTransitionRecord,
 };
-use epistat_matching::{BalanceRecord, ExposureDensityOutcome, SpecOutput, exposure_density_sets};
 use epistat_stats::dist::chi_square::sf as chi_square_sf;
 
 use r_reference::{Versions, assert_r_version, reference as load_reference};
@@ -89,7 +84,7 @@ fn reference() -> Reference {
 }
 
 fn day(days: i64) -> Day {
-    Day::from_civil(1970, 1, 1)
+    Day::civil(1970, 1, 1)
         .expect("valid date")
         .checked_add_days(
             i64::try_from(u64::try_from(days).expect("after 1970")).expect("a day count"),
@@ -138,7 +133,7 @@ fn run_job(
     k: usize,
     replacement: bool,
     seed: u64,
-) -> MatchOutcome {
+) -> PassOutcome {
     MatchJob::new_transition(recs, Seed(seed))
         .with_ratio(ratio(k))
         .with_birth_window(window())
@@ -151,18 +146,67 @@ fn run_job(
         .expect("a valid job")
 }
 
-fn run(
-    reference: &Reference,
-    recs: &[Rec],
-    k: usize,
-    replacement: bool,
-    seed: u64,
-) -> ExposureDensityOutcome {
-    let outcome = run_job(reference, recs, k, replacement, seed);
-    exposure_density_sets(recs, outcome).expect("unique ids")
+/// An exposed person with controls, and the day they became exposed.
+struct ExposedPerson {
+    id: u32,
+    index_date: Day,
+    n_controls: usize,
 }
 
-fn by_exposed(sets: &ExposureDensityOutcome) -> BTreeMap<String, Vec<String>> {
+/// A control in the set of one exposed person, with the index date of the
+/// set and the day the control is itself exposed, if ever.
+struct Control {
+    exposed_id: u32,
+    control_id: u32,
+    index_date: Day,
+    exposure_date: Option<Day>,
+}
+
+/// The sets of exposure density sampling: the engine's pairs, with the
+/// exposed people in the order of their index dates, then codes.
+struct Sets {
+    outcome: PassOutcome,
+    exposed: Vec<ExposedPerson>,
+    controls: Vec<Control>,
+}
+
+fn run(reference: &Reference, recs: &[Rec], k: usize, replacement: bool, seed: u64) -> Sets {
+    let outcome = run_job(reference, recs, k, replacement, seed);
+    let people = &reference.people;
+    let exposure: HashMap<u32, Option<Day>> = (0..people.id.len())
+        .map(|i| (code(&people.id[i]), people.exposure[i].map(day)))
+        .collect();
+    let controls: Vec<Control> = outcome
+        .pairs()
+        .iter()
+        .map(|pair| Control {
+            exposed_id: pair.case_id,
+            control_id: pair.control_id,
+            index_date: exposure[&pair.case_id].expect("a case is exposed"),
+            exposure_date: exposure[&pair.control_id],
+        })
+        .collect();
+    let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
+    for control in &controls {
+        *counts.entry(control.exposed_id).or_default() += 1;
+    }
+    let mut exposed: Vec<ExposedPerson> = counts
+        .into_iter()
+        .map(|(id, n_controls)| ExposedPerson {
+            id,
+            index_date: exposure[&id].expect("a case is exposed"),
+            n_controls,
+        })
+        .collect();
+    exposed.sort_by_key(|person| (person.index_date, person.id));
+    Sets {
+        outcome,
+        exposed,
+        controls,
+    }
+}
+
+fn by_exposed(sets: &Sets) -> BTreeMap<String, Vec<String>> {
     let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for control in &sets.controls {
         map.entry(codes::label(control.exposed_id))
@@ -203,7 +247,7 @@ fn risk_sets_equal_heaven_and_ccwc() {
         assert_eq!(&controls, expected, "risk set of {case}");
     }
     assert_eq!(
-        sets.outcome.diagnostics.total_cases_evaluated,
+        sets.outcome.diagnostics().total_cases_evaluated(),
         reference.cases.len(),
         "the exposed people the age limit leaves"
     );
@@ -235,7 +279,7 @@ fn sets_carry_index_dates_and_later_exposure() {
         );
         let own = position[codes::label(control.control_id).as_str()];
         assert_eq!(control.exposure_date, people.exposure[own].map(day));
-        match control.days_to_exposure() {
+        match control.exposure_date.map(|date| date - control.index_date) {
             Some(days) => {
                 assert!(days > 0, "a control is unexposed on the index date");
                 later += 1;
@@ -301,49 +345,6 @@ fn controls_are_exposed_later_and_reused_with_replacement() {
             .any(|c| cases.contains(&c.control_id)),
         "an exposed person is a control without replacement too"
     );
-}
-
-/// The mode of the spec gives the same sets as the matching job.
-#[test]
-fn spec_mode_matches_the_job() {
-    let reference = reference();
-    let recs = records(&reference.people);
-    let spec = MatchSpec {
-        mode: MatchMode::ExposureDensity,
-        method: MatchMethod::Random,
-        seed: Some(23),
-        ratio: 2,
-        replace: true,
-        birth_window_days: 30_000,
-        age_limit_years: Some(reference.age_limit_years),
-        exact: vec!["sex".into(), "area".into()],
-        require_alive: true,
-        require_resident: true,
-        ..MatchSpec::default()
-    };
-    let SpecOutput::ExposureDensity(from_spec) =
-        run_spec(&spec, SpecInput::RiskSet { cohort: &recs }).expect("valid spec")
-    else {
-        panic!("expected exposure density sets");
-    };
-    let by_hand = run(&reference, &recs, 2, true, 23);
-    assert_eq!(from_spec.outcome.pairs, by_hand.outcome.pairs);
-    assert_eq!(from_spec.controls, by_hand.controls);
-    assert_eq!(from_spec.exposed, by_hand.exposed);
-}
-
-/// A cohort with two units of one id has pairs that name no single unit.
-#[test]
-fn duplicate_ids_are_an_error() {
-    let reference = reference();
-    let mut recs = records(&reference.people);
-    let first = recs[0].clone();
-    let outcome = run_job(&reference, &recs, 1, true, 1);
-    recs.push(first);
-    assert!(matches!(
-        exposure_density_sets(&recs, outcome),
-        Err(Error::DuplicateId { .. })
-    ));
 }
 
 /// Chi-square critical value for `df` at upper-tail probability `alpha`,
@@ -477,39 +478,4 @@ fn age_limit_selects_the_cases_heaven_gets() {
             .any(|(e, c)| e.is_some() && *c == 0),
         "the data has an exposure after the age limit"
     );
-}
-
-/// The mode needs one cohort, and takes the options of risk-set matching.
-#[test]
-fn spec_mode_needs_a_cohort_and_risk_set_options() {
-    let reference = reference();
-    let recs = records(&reference.people);
-    let spec = MatchSpec {
-        mode: MatchMode::ExposureDensity,
-        seed: Some(0),
-        ..MatchSpec::default()
-    };
-    assert!(matches!(
-        run_spec::<BalanceRecord>(
-            &spec,
-            SpecInput::Standard {
-                cases: &[],
-                controls: &[]
-            }
-        ),
-        Err(Error::InputMode {
-            mode: MatchMode::ExposureDensity
-        })
-    ));
-    let nearest = MatchSpec {
-        method: MatchMethod::Nearest,
-        ..spec
-    };
-    assert!(matches!(
-        run_spec(&nearest, SpecInput::RiskSet { cohort: &recs }),
-        Err(Error::Option {
-            option: "method",
-            ..
-        })
-    ));
 }
