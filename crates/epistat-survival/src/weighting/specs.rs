@@ -574,7 +574,15 @@ impl IptwKm {
             let Some(&last) = km.times.last() else {
                 continue;
             };
-            curve.series(label, "event-free", 0.0_f64.min(km.times[0]), last)?;
+            let origin = 0.0_f64.min(km.times[0]);
+            curve.series(label, "event-free", origin, last)?;
+            if km.times[0] > origin {
+                curve.row(
+                    CurveRow::new(origin, 1.0)
+                        .with_se(Some(0.0))
+                        .with_interval(Some(1.0), Some(1.0)),
+                )?;
+            }
             for (t, &time) in km.times.iter().enumerate() {
                 let Some(s) = km.survival(g, t) else {
                     continue;
