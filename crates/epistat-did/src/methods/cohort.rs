@@ -18,7 +18,7 @@ const LIMIT: f64 = 9_223_372_036_854_775_808.0;
 /// value is the period itself, which must be a whole number.
 ///
 /// ```
-/// use epistat_did::engine::cohort_from_r;
+/// use epistat_did::cohort_from_r;
 ///
 /// let gname = [2004.0, 0.0, f64::INFINITY, 2006.0];
 /// assert_eq!(cohort_from_r(&gname)?, vec![Some(2004), None, None, Some(2006)]);

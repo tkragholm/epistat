@@ -9,6 +9,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 - `TwoByTwo` reads the canonical 2x2 difference in means from a table, and `TwoPeriod::nuisance_fit` the panel's nuisance models, propensity scores among them.
 - `AttGtFit::pretest` returns a `PretrendWald` that holds a core `Test`; `AttGtFit`, `PretrendWald` and `UnbalancedPanel` are in the prelude.
 - `TwoPeriod::change` reads a panel given as one row per unit with its change in outcome, `drdid_panel`'s `y1 - y0`, in place of the id, period and outcome.
+- `cohort_from_r` is at the crate root, beside the specifications whose first treated column it builds.
 - `Folds` is `CrossFitting` and the imputation estimator's `Pretrends` is `PretrendPeriods`, so neither shares a name with another crate's type.
 
 ## [0.1.0] - unreleased

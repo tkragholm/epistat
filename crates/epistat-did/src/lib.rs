@@ -138,7 +138,8 @@
 //! others shift the first treated periods by hand. A never-treated unit's
 //! first treated period is `None`; R's `did` codes it 0, which
 //! [`StaggeredPanel`] refuses among positive periods, and
-//! [`engine::cohort_from_r`] converts R's 0, `Inf` and `NA`.
+//! [`cohort_from_r`] converts R's 0, `Inf` and `NA` into a column the
+//! specifications read.
 //!
 //! R's `att_gt` and `aggte` bootstrap and print uniform bands by default.
 //! Here the default is analytic and pointwise, because a bootstrap needs a
@@ -309,6 +310,7 @@ pub use methods::triple_did::TripleDid;
 pub use methods::twfe;
 pub use methods::twfe::{Twfe, TwfeFit, TwfeForm, TwfeTerm};
 pub use methods::two_period;
+pub use methods::cohort::from_r as cohort_from_r;
 pub use methods::two_period::{TwoByTwo, TwoPeriod};
 pub use methods::two_stage;
 pub use methods::two_stage::{TwoStage, TwoStageFit, TwoStageForm, TwoStageTerm};
@@ -323,7 +325,6 @@ pub mod engine {
     pub use crate::inference::did_clusters::{
         did_cluster_sums, did_covariance, did_standard_error,
     };
-    pub use crate::methods::cohort::from_r as cohort_from_r;
     pub use crate::methods::continuous::data::{ContinuousData, ContinuousDataBuilder};
     pub use crate::methods::dcdh::data::{SwitchingPanel, SwitchingPanelBuilder};
     pub use crate::methods::dcdh::design::{design as dcdh_design, first_switch_dates};
