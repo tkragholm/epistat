@@ -1,6 +1,7 @@
 # epistat-causal
 
 ```rust
+use epistat_causal::Family;
 use epistat_causal::prelude::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

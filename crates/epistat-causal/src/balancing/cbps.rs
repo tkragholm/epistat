@@ -316,7 +316,7 @@ epistat_core::spec! {
     /// elsewhere.
     ///
     /// ```
-    /// use epistat_causal::balancing::Cbps;
+    /// use epistat_causal::balancing::{Cbps, Identification};
     /// use epistat_causal::Estimand;
     /// use epistat_core::Table;
     /// use epistat_linalg::design::Terms;
@@ -326,6 +326,7 @@ epistat_core::spec! {
     /// let statin: Vec<bool> = (0..n).map(|i| (i * 7) % 10 < 3 + i % 4).collect();
     /// let cohort = Table::builder().col("age", &age).col("statin", &statin).build()?;
     /// let fit = Cbps::new(Estimand::Ate)
+    ///     .identification(Identification::Exact)
     ///     .treatment("statin")
     ///     .terms(Terms::new().numeric("age"))
     ///     .fit(&cohort)?;

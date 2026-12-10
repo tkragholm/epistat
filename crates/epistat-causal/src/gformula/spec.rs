@@ -632,7 +632,9 @@ epistat_core::spec! {
     /// let t: Vec<i64> = (0..n).map(|r| (r % periods) as i64).collect();
     /// let l: Vec<f64> = (0..n).map(|r| ((r * 7) % 11) as f64 / 10.0).collect();
     /// let a: Vec<f64> = (0..n).map(|r| f64::from(u8::from((r * 13) % 10 < 4))).collect();
-    /// let y: Vec<bool> = (0..n).map(|r| (r * 17) % 23 == 0).collect();
+    /// let y: Vec<bool> = (0..n)
+    ///     .map(|r| r % periods == periods - 1 && (r * 17) % 5 < 2)
+    ///     .collect();
     /// let table = Table::builder()
     ///     .col("id", &id).col("t", &t).col("l", &l).col("a", &a).col("y", &y)
     ///     .build()?;

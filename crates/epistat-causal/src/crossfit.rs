@@ -378,9 +378,10 @@ epistat_core::spec! {
     /// take.
     ///
     /// ```
-    /// use epistat_causal::CrossFit;
     /// use epistat_causal::prelude::*;
     /// use epistat_causal::superlearner::{FoldAssignment, GlmLearner};
+    /// use epistat_causal::{CrossFit, Family};
+    /// use epistat_linalg::design::Terms;
     ///
     /// let n = 200;
     /// let x: Vec<f64> = (0..n).map(|i| ((i * 3) % 17) as f64 / 17.0).collect();
