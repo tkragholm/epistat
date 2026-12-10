@@ -229,11 +229,7 @@ impl TermGroup {
     /// The term `label` with the coefficients `names` and the factor's
     /// `reference` level.
     #[must_use]
-    pub fn new(
-        label: impl Into<String>,
-        names: Vec<String>,
-        reference: Option<String>,
-    ) -> Self {
+    pub fn new(label: impl Into<String>, names: Vec<String>, reference: Option<String>) -> Self {
         Self {
             label: label.into(),
             names,
@@ -441,7 +437,10 @@ fn validate(
 ) -> Result<(), InputError> {
     check::same_length("covariance", terms.len(), covariance.dim())?;
     for (row, term) in terms.iter().enumerate() {
-        if let Some(first) = terms[..row].iter().position(|earlier| earlier.name == term.name) {
+        if let Some(first) = terms[..row]
+            .iter()
+            .position(|earlier| earlier.name == term.name)
+        {
             return Err(InputError::DuplicateOf {
                 what: "term names",
                 row,
@@ -969,7 +968,11 @@ impl Coefficients {
     /// ```
     #[must_use]
     pub fn to_table(&self) -> Table<'static> {
-        rows_table(None, &self.rows(), self.distribution == NullDistribution::StudentT)
+        rows_table(
+            None,
+            &self.rows(),
+            self.distribution == NullDistribution::StudentT,
+        )
     }
 
     /// The long table of [`to_table`](Self::to_table) with no rows, for a
@@ -1288,6 +1291,7 @@ impl fmt::Display for Glance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Classify, Concept};
 
     const Z: f64 = 1.959_963_984_540_054;
 
@@ -1390,7 +1394,7 @@ mod tests {
 
     #[test]
     fn tidy_rows_have_broom_columns() {
-        let rows = table().tidy();
+        let rows = table().rows();
         assert_eq!(rows[0].term, "treated");
         assert_eq!(rows[0].std_error, Some(0.0893));
         assert_eq!(rows[0].statistic, Some(-0.673 / 0.0893));
@@ -1435,13 +1439,14 @@ mod tests {
         };
         assert_eq!(
             build(vec![Term::new("a", a, za)], 2).unwrap_err().code(),
-            "input.length"
+            Concept::Length
         );
         assert_eq!(
             build(vec![Term::new("a", a, za), Term::new("a", a, za)], 2),
-            Err(InputError::Duplicate {
+            Err(InputError::DuplicateOf {
                 what: "term names",
-                row: 1
+                row: 1,
+                first: 0
             })
         );
         let log = a.map(|e| e.with_scale(Scale::Log));
@@ -1477,32 +1482,39 @@ mod tests {
         assert_eq!(with_t.df(), Some(30.0));
         assert!(with_t.to_string().contains("t value"));
         assert!(with_t.to_string().ends_with("; t on 30 df."));
-        assert!(t.clone().with_distribution(NullDistribution::StudentT, None).is_err());
+        assert!(
+            t.clone()
+                .with_distribution(NullDistribution::StudentT, None)
+                .is_err()
+        );
         assert!(
             t.clone()
                 .with_distribution(NullDistribution::Normal, Some(3.0))
                 .is_err()
         );
-        assert!(t.with_distribution(NullDistribution::ChiSquare, Some(3.0)).is_err());
+        assert!(
+            t.with_distribution(NullDistribution::ChiSquare, Some(3.0))
+                .is_err()
+        );
     }
 
     #[test]
     fn a_glance_prints_what_is_defined() {
-        let g = Glance::new(100, 98, true)
+        let g = Glance::new(100, 98)
             .with_events(Some(40))
             .with_log_likelihood(Some(-123.4), Some(-130.2))
             .with_information(Some(250.8), None)
             .with_iterations(Some(5));
         assert_eq!(
             g.to_string(),
-            "n = 100 (98 used), 40 events; log-likelihood -123.40 (null -130.20); AIC 250.80; converged in 5 iterations"
+            "n = 100 (98 used), 40 events; log-likelihood -123.40 (null -130.20); AIC 250.80; 5 iterations"
         );
-        let stuck = Glance::new(10, 10, false)
+        let stuck = Glance::new(10, 10)
             .with_deviance(Some(12.5), Some(8.0))
             .with_iterations(Some(1));
         assert_eq!(
             stuck.to_string(),
-            "n = 10; deviance 12.500 on 8 df; did not converge after 1 iteration"
+            "n = 10; deviance 12.500 on 8 df; 1 iteration"
         );
     }
 
@@ -1525,10 +1537,10 @@ mod tests {
         let mislabelled =
             exponentiated.replace(r#""exponentiated":true"#, r#""exponentiated":false"#);
         assert!(serde_json::from_str::<Coefficients>(&mislabelled).is_err());
-        let g = Glance::new(3, 3, true);
+        let g = Glance::new(3, 3);
         let back: Glance = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
         assert_eq!(back, g);
-        let row = &t.tidy()[0];
+        let row = &t.rows()[0];
         let back: TidyRow = serde_json::from_str(&serde_json::to_string(row).unwrap()).unwrap();
         assert_eq!(&back, row);
     }

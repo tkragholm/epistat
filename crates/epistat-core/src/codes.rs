@@ -354,7 +354,9 @@ where
         }
     };
     if order == CodeOrder::Text {
-        reorder(&mut codes, &mut distinct, |a, b| text_key(a).cmp(&text_key(b)));
+        reorder(&mut codes, &mut distinct, |a, b| {
+            text_key(a).cmp(&text_key(b))
+        });
     }
     Ok((codes, distinct))
 }

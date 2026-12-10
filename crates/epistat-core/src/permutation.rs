@@ -238,7 +238,7 @@ impl<const N: usize> PartialEq<[u32; N]> for Permutation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::Classify;
+    use crate::{Classify, Concept};
 
     #[test]
     fn a_permutation_applies_inverts_and_knows_the_identity() {
@@ -276,14 +276,15 @@ mod tests {
     fn a_list_that_is_not_a_permutation_is_refused() {
         assert_eq!(
             Permutation::new(vec![0, 2, 0]),
-            Err(InputError::Duplicate {
+            Err(InputError::DuplicateOf {
                 what: "permutation",
-                row: 2
+                row: 2,
+                first: 0
             })
         );
         assert_eq!(
             Permutation::new(vec![0, 3, 1]).unwrap_err().code(),
-            "input.domain"
+            Concept::Domain
         );
         assert!(Permutation::new(Vec::new()).unwrap().is_identity());
     }

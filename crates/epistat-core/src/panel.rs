@@ -124,7 +124,7 @@ impl<'a> Panel<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::Classify;
+    use crate::{Classify, Concept};
 
     #[test]
     fn a_sorted_key_is_accepted_and_read_by_unit() {
@@ -174,7 +174,7 @@ mod tests {
         );
         assert_eq!(
             Panel::new(&[0], &[1, 2]).unwrap_err().code(),
-            "input.length"
+            Concept::Length
         );
     }
 

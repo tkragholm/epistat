@@ -1,9 +1,11 @@
 //! The checks of this crate refuse bad input with an `Input` error, and its
-//! error codes are unique. Uses the helpers of `epistat-testkit`.
+//! errors name the concepts the documentation gives them. Uses the helpers
+//! of `epistat-testkit`.
 
-use epistat_core::{InputError, check};
+use epistat_core::{Concept, InputError, check};
 use epistat_testkit::{
-    BadInput, assert_codes_documented, assert_codes_unique, assert_rejects_bad_input_with_codes,
+    BadInput, assert_concepts, assert_concepts_documented, assert_origin,
+    assert_rejects_bad_input_with_codes,
 };
 
 #[test]
@@ -25,7 +27,7 @@ fn column_checks_reject_bad_columns() {
 }
 
 #[test]
-fn the_codes_of_input_error_are_unique() {
+fn input_errors_name_their_concepts() {
     let errors = [
         InputError::Length {
             what: "a",
@@ -63,6 +65,21 @@ fn the_codes_of_input_error_are_unique() {
             value: 95.0,
         },
     ];
-    assert_codes_unique("input", &errors);
-    assert_codes_documented(include_str!("../src/check.rs"), &errors);
+    let concepts = [
+        Concept::Length,
+        Concept::Empty,
+        Concept::NotFinite,
+        Concept::Domain,
+        Concept::Unsorted,
+        Concept::Duplicate,
+        Concept::NotConstant,
+        Concept::Domain,
+        Concept::Domain,
+        Concept::Domain,
+        Concept::Domain,
+    ];
+    let cases: Vec<_> = errors.iter().cloned().zip(concepts).collect();
+    assert_concepts(&cases);
+    assert_concepts_documented(include_str!("../src/check.rs"), &errors);
+    assert_origin("epistat-core", &errors);
 }

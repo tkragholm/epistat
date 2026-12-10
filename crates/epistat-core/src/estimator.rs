@@ -92,8 +92,8 @@ use core::fmt;
 
 use crate::coefficients::{CoefficientError, Coefficients, Glance, VarianceKind};
 use crate::diagnostics::Diagnostics;
-use crate::estimate::Estimate;
 use crate::error::Classify;
+use crate::estimate::Estimate;
 use crate::level::Level;
 use crate::refusal::FitError;
 use crate::table::Table;

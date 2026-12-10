@@ -1,0 +1,9 @@
+error[E0451]: fields `outcome` and `max_iterations` of struct `Fit` are private
+  --> tests/ui/spec_literal.rs:22:9
+   |
+21 |     let _ = specs::Fit {
+   |             ---------- in this type
+22 |         outcome: "y".to_owned(),
+   |         ^^^^^^^ private field
+23 |         max_iterations: 50,
+   |         ^^^^^^^^^^^^^^ private field

@@ -1,8 +1,8 @@
 //! The promises of the API that are about what does not compile.
 
 #[test]
-fn options_literals_end_in_the_defaults() {
+fn specifications_are_built_by_their_setters() {
     let t = trybuild::TestCases::new();
-    t.pass("tests/ui/options_literal_with_defaults.rs");
-    t.compile_fail("tests/ui/exhaustive_options_literal.rs");
+    t.pass("tests/ui/spec_built_by_setters.rs");
+    t.compile_fail("tests/ui/spec_literal.rs");
 }

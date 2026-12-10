@@ -209,7 +209,7 @@ impl serde::Serialize for CaseWeights<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::Classify;
+    use crate::{Classify, Concept};
 
     #[test]
     fn valid_weights_keep_the_column_and_its_kind() {
@@ -223,7 +223,7 @@ mod tests {
         assert_eq!(weights[2], 2.0);
         assert_eq!(weights.as_slice().as_ptr(), w.as_ptr());
         assert_eq!(weights.check_rows(3), Ok(()));
-        assert_eq!(weights.check_rows(4).unwrap_err().code(), "input.length");
+        assert_eq!(weights.check_rows(4).unwrap_err().code(), Concept::Length);
         assert_eq!(
             CaseWeights::of_kind(&w, WeightKind::Prior),
             CaseWeights::new(&w)
@@ -243,7 +243,7 @@ mod tests {
             assert_eq!(weights.n_positive(), 0);
             assert_eq!(weights.total(), 0.0);
             assert_eq!(weights.check_rows(0), Ok(()));
-            assert_eq!(weights.check_rows(1).unwrap_err().code(), "input.length");
+            assert_eq!(weights.check_rows(1).unwrap_err().code(), Concept::Length);
         }
     }
 
@@ -260,15 +260,15 @@ mod tests {
         );
         assert_eq!(
             CaseWeights::new(&[1.0, f64::NAN]).unwrap_err().code(),
-            "input.not_finite"
+            Concept::NotFinite
         );
         assert_eq!(
             CaseWeights::sampling(&[0.0, 0.0]).unwrap_err().code(),
-            "input.all_zero"
+            Concept::Domain
         );
         assert_eq!(
             CaseWeights::sampling(&[0.0]).unwrap_err().code(),
-            "input.all_zero"
+            Concept::Domain
         );
         assert_eq!(
             CaseWeights::frequency(&[1.0, 2.5]),

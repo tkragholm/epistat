@@ -180,7 +180,9 @@ impl fmt::Display for Test {
         let df = self.df.map_or_else(|| "NA".to_owned(), degrees);
         match self.distribution {
             NullDistribution::F { df2 } => write!(f, " on {df} and {} df", degrees(df2))?,
-            NullDistribution::StudentT | NullDistribution::ChiSquare | NullDistribution::ChiBarSquare => {
+            NullDistribution::StudentT
+            | NullDistribution::ChiSquare
+            | NullDistribution::ChiBarSquare => {
                 write!(f, " on {df} df")?;
             }
             NullDistribution::Normal | NullDistribution::Exact | NullDistribution::Kolmogorov => {}
@@ -211,7 +213,13 @@ mod tests {
     #[test]
     fn tests_print_with_their_reference() {
         assert_eq!(
-            Test::new(Some(2.1), Some(14.0), Some(0.054), NullDistribution::StudentT).to_string(),
+            Test::new(
+                Some(2.1),
+                Some(14.0),
+                Some(0.054),
+                NullDistribution::StudentT
+            )
+            .to_string(),
             "t = 2.10 on 14 df, p = 0.054"
         );
         assert_eq!(
@@ -235,7 +243,13 @@ mod tests {
             "F = 3.20 on 2 and Inf df, p = NA"
         );
         assert_eq!(
-            Test::new(Some(2.7), Some(1.0), Some(0.05), NullDistribution::ChiBarSquare).to_string(),
+            Test::new(
+                Some(2.7),
+                Some(1.0),
+                Some(0.05),
+                NullDistribution::ChiBarSquare
+            )
+            .to_string(),
             "chi-bar-square = 2.70 on 1 df, p = 0.050"
         );
         assert_eq!(
@@ -251,7 +265,12 @@ mod tests {
     #[cfg(feature = "serde")]
     #[test]
     fn tests_round_trip_through_serde() {
-        let f_test = Test::new(Some(1.0), Some(2.0), Some(0.5), NullDistribution::F { df2: 9.0 });
+        let f_test = Test::new(
+            Some(1.0),
+            Some(2.0),
+            Some(0.5),
+            NullDistribution::F { df2: 9.0 },
+        );
         let json = serde_json::to_string(&f_test).unwrap();
         assert_eq!(
             json,

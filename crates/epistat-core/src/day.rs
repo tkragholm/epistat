@@ -536,9 +536,11 @@ impl core::str::FromStr for Day {
                 .then(|| part.parse::<i64>().ok())
                 .flatten()
         };
-        let (Some(year), Some(month), Some(day)) =
-            (digits(year, 4..=11), digits(month, 2..=2), digits(day, 2..=2))
-        else {
+        let (Some(year), Some(month), Some(day)) = (
+            digits(year, 4..=11),
+            digits(month, 2..=2),
+            digits(day, 2..=2),
+        ) else {
             return Err(not_a_date());
         };
         Self::civil(sign * year, month, day).map_err(|_| not_a_date())
@@ -576,9 +578,13 @@ impl From<Day> for i64 {
 mod tests {
     use super::*;
 
+    fn date(year: i64, month: i64, d: i64) -> Option<Day> {
+        Day::civil(year, month, d).ok()
+    }
+
     #[test]
     fn the_default_day_is_the_unix_epoch() {
-        assert_eq!(Day::default(), Day::from_civil(1970, 1, 1).unwrap());
+        assert_eq!(Day::default(), date(1970, 1, 1).unwrap());
         let col = crate::Col::from_options(&[Some(Day::from_unix_days(5).unwrap()), None]);
         assert_eq!(col.get(1), None);
         assert_eq!(col.values()[1], Day::default());
@@ -588,25 +594,22 @@ mod tests {
     fn a_day_is_made_only_from_a_date_that_exists() {
         assert_eq!(checked_from_civil(2020, 13, 45), None);
         assert_eq!(from_civil(2020, 13, 45), from_civil(2021, 2, 14));
-        assert_eq!(Day::from_civil(2023, 2, 29), None);
-        assert_eq!(Day::from_civil(2023, 4, 31), None);
-        assert_eq!(Day::from_civil(2023, 0, 1), None);
-        assert_eq!(Day::from_civil(2023, 1, 0), None);
-        assert_eq!(Day::from_civil(Day::MAX_YEAR + 1, 1, 1), None);
-        assert_eq!(
-            Day::from_civil(2024, 2, 29).map(Day::unix_days),
-            Some(19_782)
-        );
-        assert_eq!(Day::from_civil(1960, 1, 1).map(Day::sas_days), Some(0));
-        assert_eq!(Day::from_civil(1970, 1, 1).map(Day::unix_days), Some(0));
+        assert_eq!(date(2023, 2, 29), None);
+        assert_eq!(date(2023, 4, 31), None);
+        assert_eq!(date(2023, 0, 1), None);
+        assert_eq!(date(2023, 1, 0), None);
+        assert_eq!(date(Day::MAX_YEAR + 1, 1, 1), None);
+        assert_eq!(date(2024, 2, 29).map(Day::unix_days), Some(19_782));
+        assert_eq!(date(1960, 1, 1).map(Day::sas_days), Some(0));
+        assert_eq!(date(1970, 1, 1).map(Day::unix_days), Some(0));
     }
 
     #[test]
     fn the_epochs_differ_by_ten_years() {
-        let day = Day::from_civil(1970, 1, 1).expect("a date");
+        let day = date(1970, 1, 1).expect("a date");
         assert_eq!(day.sas_days(), SAS_OFFSET_DAYS);
         assert_eq!(Day::from_sas_days(SAS_OFFSET_DAYS), Some(day));
-        assert_eq!(Day::from_sas_days(0), Day::from_civil(1960, 1, 1));
+        assert_eq!(Day::from_sas_days(0), date(1960, 1, 1));
         assert_eq!(Day::from_sas_days(i64::MIN), None);
         assert_eq!(Day::from_unix_days(i64::MAX), None);
         assert_eq!(Day::from_unix_days(Day::MAX.unix_days()), Some(Day::MAX));
@@ -622,22 +625,22 @@ mod tests {
 
     #[test]
     fn a_day_prints_as_an_iso_date() {
-        let print = |y, m, d| Day::from_civil(y, m, d).expect("a date").to_string();
+        let print = |y, m, d| date(y, m, d).expect("a date").to_string();
         assert_eq!(print(2024, 2, 29), "2024-02-29");
         assert_eq!(print(5, 3, 1), "0005-03-01");
         assert_eq!(print(-1, 12, 31), "-0001-12-31");
         assert_eq!(print(12_345, 1, 1), "+12345-01-01");
         assert_eq!(
-            format!("{:?}", Day::from_civil(2000, 1, 1).expect("a date")),
+            format!("{:?}", date(2000, 1, 1).expect("a date")),
             "Day(2000-01-01)"
         );
-        assert!(Day::from_civil(1999, 12, 31) < Day::from_civil(2000, 1, 1));
+        assert!(date(1999, 12, 31) < date(2000, 1, 1));
     }
 
     #[test]
     fn days_subtract_and_add_calendar_units() {
-        let day = Day::from_civil(2000, 2, 29).expect("a date");
-        let later = Day::from_civil(2019, 3, 1).expect("a date");
+        let day = date(2000, 2, 29).expect("a date");
+        let later = date(2019, 3, 1).expect("a date");
         assert_eq!(later - day, 6_940);
         assert_eq!(day.days_since(later), -6_940);
         assert_eq!(day.checked_add_years(19, LeapBirthday::March1), Some(later));
@@ -685,7 +688,7 @@ mod tests {
     #[cfg(feature = "serde")]
     #[test]
     fn serde_writes_the_unix_count_and_refuses_one_out_of_range() {
-        let day = Day::from_civil(2024, 2, 29).expect("a date");
+        let day = date(2024, 2, 29).expect("a date");
         assert_eq!(serde_json::to_string(&day).unwrap(), "19782");
         assert_eq!(serde_json::from_str::<Day>("19782").unwrap(), day);
         assert!(serde_json::from_str::<Day>("9223372036854775807").is_err());
