@@ -22,8 +22,10 @@
 //! divided by a scale, so they move as the weights.
 
 use epistat_causal::balancing::WeightVariance;
-use epistat_causal::gps::{GpsInput, GpsOptions, GpsTreatment, GpsWeights, gps_weights};
-use epistat_causal::{CaseWeights, Estimand};
+use epistat_causal::CaseWeights;
+use epistat_causal::engine::{GpsInput, GpsTreatment};
+use epistat_causal::gps::{Gps, GpsEstimand, GpsWeights};
+use epistat_core::Stabilisation;
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -88,20 +90,14 @@ fn fit(r: &Reference, s: &Scenario) -> GpsWeights {
             .weighted
             .then(|| CaseWeights::new(&r.sw).expect("weights")),
     };
-    gps_weights(
-        &input,
-        &GpsOptions {
-            estimand: if s.focal.is_some() {
-                Estimand::Att
-            } else {
-                Estimand::Ate
-            },
-            focal: s.focal,
-            stabilise: s.stabilize,
-            ..GpsOptions::default()
-        },
-    )
-    .expect("gps_weights")
+    Gps::new(s.focal.map_or(GpsEstimand::Ate, |k| GpsEstimand::Att(k.to_string())))
+        .stabilisation(if s.stabilize {
+            Stabilisation::Marginal
+        } else {
+            Stabilisation::None
+        })
+        .fit_data(&input)
+        .expect("gps_weights")
 }
 
 fn largest(m: &[Vec<f64>]) -> f64 {
@@ -148,7 +144,7 @@ fn weights_and_outcome_models_match_weightit() {
         .expect("outcome model");
         let k = design.ncols() as f64;
         let bound = TREATMENT + 16.0 * k * 10.0 * EPS;
-        for (got, want) in model.coefficients.iter().zip(&s.coefficients) {
+        for (got, want) in model.estimates().iter().zip(&s.coefficients) {
             assert!(
                 (got - want).abs() <= bound * want.abs().max(1.0),
                 "{name}: {got} against {want}"
@@ -166,7 +162,7 @@ fn weights_and_outcome_models_match_weightit() {
         let tolerance = 4.0 * bound + 4.0 * fd;
         for (a, row) in s.vcov.iter().enumerate() {
             for (b, &want) in row.iter().enumerate() {
-                let got = model.covariance.get(a, b).expect("covariance");
+                let got = model.covariance().get(a, b).expect("covariance");
                 assert!(
                     (got - want).abs() <= tolerance * scale,
                     "{name} covariance ({a}, {b}): {got} against {want}, tolerance {tolerance}"
@@ -177,8 +173,8 @@ fn weights_and_outcome_models_match_weightit() {
         let balance = w.balance(x.as_ref()).expect("balance");
         for (j, b) in balance.iter().enumerate() {
             for (got, want) in [
-                (b.before.expect("before"), s.balance_before[j]),
-                (b.after.expect("after"), s.balance_after[j]),
+                (b.before().expect("before"), s.balance_before[j]),
+                (b.after().expect("after"), s.balance_after[j]),
             ] {
                 assert!(
                     (got - want).abs() <= 4.0 * bound,

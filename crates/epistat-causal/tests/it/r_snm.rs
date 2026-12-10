@@ -21,7 +21,8 @@
 
 use epistat_causal::CaseWeights;
 use epistat_causal::balancing::WeightVariance;
-use epistat_causal::snm::{GestInput, GestOptions, GestStage, g_estimation};
+use epistat_causal::engine::{GestInput, GestStage};
+use epistat_causal::snm::{GEstimation, StageTerms};
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -79,7 +80,7 @@ fn covariance(fit: &epistat_causal::snm::Gest, want: &[Vec<f64>], tolerance: f64
     let scale = largest(want);
     for (a, row) in want.iter().enumerate() {
         for (b, &w) in row.iter().enumerate() {
-            let got = fit.covariance.get(a, b).expect("covariance");
+            let got = fit.covariance().get(a, b).expect("covariance");
             assert!(
                 (got - w).abs() <= tolerance * scale,
                 "{what} ({a}, {b}): {got} against {w}, tolerance {tolerance}"
@@ -123,17 +124,18 @@ fn g_estimation_matches_dtrreg_and_the_stacked_sandwich() {
         };
         let p = [6.0, 13.0][s.stages - 1];
         let bound = 16.0 * p * s.kappa * EPS;
-        let estimated = g_estimation(&input, &GestOptions::default()).expect("g_estimation");
-        for (k, stage) in estimated.stages.iter().enumerate() {
-            close(&stage.blip, &s.blip[k], bound, &format!("{name} psi {k}"));
+        let spec = GEstimation::new(Vec::<StageTerms>::new());
+        let estimated = spec.fit_data(&input).expect("g_estimation");
+        for (k, stage) in estimated.stages().iter().enumerate() {
+            close(stage.blip(), &s.blip[k], bound, &format!("{name} psi {k}"));
             close(
-                &stage.treatment_free,
+                stage.treatment_free(),
                 &s.treatment_free[k],
                 bound,
                 &format!("{name} beta {k}"),
             );
             close(
-                &stage.propensity,
+                stage.propensity(),
                 &s.propensity[k],
                 bound,
                 &format!("{name} alpha {k}"),
@@ -153,14 +155,10 @@ fn g_estimation_matches_dtrreg_and_the_stacked_sandwich() {
             4.0 * bound + 4.0 * fd,
             &format!("{name} estimated"),
         );
-        let fixed = g_estimation(
-            &input,
-            &GestOptions {
-                variance: WeightVariance::Fixed,
-                ..GestOptions::default()
-            },
-        )
-        .expect("g_estimation");
+        let fixed = spec
+            .variance(WeightVariance::Fixed)
+            .fit_data(&input)
+            .expect("g_estimation");
         assert_eq!(fixed.blip(), estimated.blip(), "{name}");
         covariance(&fixed, &s.fixed, 4.0 * bound, &format!("{name} fixed"));
     }

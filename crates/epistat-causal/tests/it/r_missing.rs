@@ -22,7 +22,8 @@
 
 use epistat_causal::CaseWeights;
 use epistat_causal::balancing::WeightVariance;
-use epistat_causal::missing_data::{ResponseInput, ResponseOptions, response_weights};
+use epistat_causal::engine::{ResponseInput, ResponseOptions, response_weights};
+use epistat_core::Stabilisation;
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -92,14 +93,18 @@ fn weighted_complete_cases_match_the_r_analysis() {
                     .then(|| CaseWeights::new(&r.sw).expect("weights")),
             },
             &ResponseOptions {
-                stabilise: s.stabilize,
+                stabilisation: if s.stabilize {
+                    Stabilisation::Marginal
+                } else {
+                    Stabilisation::None
+                },
                 ..ResponseOptions::default()
             },
         )
         .expect("response_weights");
         let p = 4.0 + 3.0 + f64::from(u8::from(s.stabilize));
         let bound = 16.0 * p * s.kappa * EPS;
-        close(w.coefficients(), &s.alpha, bound, &format!("{name} alpha"));
+        close(w.response_coefficients(), &s.alpha, bound, &format!("{name} alpha"));
         close(w.probability(), &s.probability, bound, &format!("{name} p"));
         let x = Mat::from_fn(n, 3, |i, j| [1.0, s.x[i], r.z1[i]][j]);
         let cluster = s.clustered.then_some(r.cl.as_slice());
@@ -109,20 +114,20 @@ fn weighted_complete_cases_match_the_r_analysis() {
             _ => Family::Gaussian,
         };
         let fit = w
-            .weighted_glm(&s.y, x.as_ref(), family, cluster, WeightVariance::Estimated)
+            .weighted_glm_data(&s.y, x.as_ref(), family, cluster, WeightVariance::Estimated)
             .expect("outcome model");
         close(
-            &fit.coefficients,
+            fit.estimates(),
             &s.coefficients,
             bound,
             &format!("{name} beta"),
         );
         if family == Family::Gaussian {
             let ls = w
-                .weighted_regression(&s.y, x.as_ref(), cluster, WeightVariance::Estimated)
+                .weighted_regression_data(&s.y, x.as_ref(), cluster, WeightVariance::Estimated)
                 .expect("least squares");
             close(
-                &ls.coefficients,
+                ls.estimates(),
                 &s.coefficients,
                 bound,
                 &format!("{name} ls"),
@@ -140,7 +145,7 @@ fn weighted_complete_cases_match_the_r_analysis() {
         let tolerance = 4.0 * bound + 4.0 * fd;
         for (a, row) in s.vcov.iter().enumerate() {
             for (b, &want) in row.iter().enumerate() {
-                let got = fit.covariance.get(a, b).expect("covariance");
+                let got = fit.covariance().get(a, b).expect("covariance");
                 assert!(
                     (got - want).abs() <= tolerance * scale,
                     "{name} covariance ({a}, {b}): {got} against {want}, tolerance {tolerance}"
