@@ -440,7 +440,7 @@ mod tests {
             .controls(x.as_ref())
             .strata(&codes)
             .cluster(&codes)
-            .subgroups(&codes)
+            .by(&codes)
             .het_covariates(h.as_ref())
             .build()
             .unwrap();
@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(panel.controls().map(|x| x.ncols()), Some(1));
         assert_eq!(panel.strata(), Some(&codes[..]));
         assert_eq!(panel.clusters(), Some(&codes[..]));
-        assert_eq!(panel.subgroups(), Some(&codes[..]));
+        assert_eq!(panel.by(), Some(&codes[..]));
         assert_eq!(panel.het_covariates().map(|x| x.ncols()), Some(1));
     }
 
@@ -462,7 +462,7 @@ mod tests {
     fn bad_columns_are_refused() {
         let period = [1, 1, 3, 1, 2, 3];
         let error = input(SwitchingPanel::builder(&UNIT, &period, &Y[..], &D[..]).build());
-        assert_eq!(error.code(), "input.duplicate");
+        assert_eq!(error.code(), epistat_core::Concept::Duplicate);
         let error = input(SwitchingPanel::builder(&UNIT, &PERIOD, &Y[..5], &D[..]).build());
         assert_eq!(
             error,
@@ -485,7 +485,7 @@ mod tests {
         );
         let w = [1.0, -1.0, 1.0, 1.0, 1.0, 1.0];
         let error = epistat_core::CaseWeights::new(&w).unwrap_err();
-        assert_eq!(error.code(), "input.domain");
+        assert_eq!(error.code(), epistat_core::Concept::Domain);
         let x = Mat::from_fn(6, 1, |i, _| if i == 2 { f64::INFINITY } else { 0.0 });
         let error = input(
             SwitchingPanel::builder(&UNIT, &PERIOD, &Y[..], &D[..])

@@ -22,7 +22,7 @@ fn a_hand_computed_example() {
         pre_control: &[1.0, 1.25, 1.5, 1.75],
         nested_control: None,
     };
-    let config = MissingOptions::default();
+    let config = MissingDid::new();
     let got = from_predictions(&data, &p, &config).unwrap();
     // Treated: Y1 - mu01 - R (Y0 - mu01) / g1 - mu10 + mu00.
     let t0 = 4.0 - 1.5 - (1.0 - 1.5) / 0.5 - 3.0 + 1.0;
@@ -50,10 +50,7 @@ fn a_hand_computed_example() {
         nested_control: Some(&eta),
         ..p
     };
-    let marxy1 = MissingOptions {
-        assumption: MissingAssumption::MarXY1,
-        ..config
-    };
+    let marxy1 = config.clone().assumption(MissingAssumption::MarXY1);
     let got = from_predictions(&data, &q, &marxy1).unwrap();
     let t0 = 4.0 - 1.5 - (1.0 - 1.5) / 0.5 - 3.0 + 0.5;
     let t1 = 5.0 - 2.0 - 3.5 + 0.75;
@@ -85,7 +82,7 @@ fn saturated_logistic_fits_are_the_group_shares() {
         .covariates(x.as_ref())
         .build()
         .unwrap();
-    let got = estimate(&data, &MissingOptions::default()).unwrap();
+    let got = estimate(&data, &MissingDid::new()).unwrap();
     let share = |rows: &dyn Fn(usize) -> bool, hit: &dyn Fn(usize) -> bool| {
         let total = (0..n).filter(|&i| rows(i)).count() as f64;
         (0..n).filter(|&i| rows(i) && hit(i)).count() as f64 / total
@@ -122,7 +119,7 @@ fn bad_columns_are_input_errors() {
         pre_control: &level,
         nested_control: None,
     };
-    let options = MissingOptions::default();
+    let options = MissingDid::new();
     let code = |bad: BadInput| match bad {
         BadInput::Empty => "input.length",
         other => other.code(),
@@ -157,103 +154,11 @@ fn bad_columns_are_input_errors() {
             estimate(&data, &options).map(|fit| fit.estimate.estimate)
         })
     });
-    let invalid = MissingOptions {
-        gamma_floor: 1.0,
-        ..options.clone()
-    };
+    let invalid = options.clone().gamma_floor(1.0);
     let data = MissingData::builder(&treated, &pre[..], &post)
         .build()
         .unwrap();
     epistat_testkit::assert_input_error_code("gamma_floor", "input.domain", || {
         from_predictions(&data, &p, &invalid).map(|fit| fit.estimate.estimate)
     });
-}
-
-/// The deprecated entry points give the bits of the new ones, with the
-/// clusters given as a `Clusters` numbered by first appearance.
-#[test]
-#[expect(deprecated, reason = "the 0.1 names stay one release")]
-fn the_deprecated_entry_points_give_the_same_bits() {
-    let n = 60;
-    let treated: Vec<bool> = (0..n).map(|i| i % 3 == 0).collect();
-    let pre: Vec<Option<f64>> = (0..n)
-        .map(|i| (i % 4 != 1).then_some((i as f64 * 0.21).cos()))
-        .collect();
-    let post: Vec<f64> = (0..n)
-        .map(|i| (i as f64 * 0.37).sin() + f64::from(u8::from(treated[i])))
-        .collect();
-    let x = Mat::from_fn(n, 2, |i, j| ((i * (j + 2)) as f64 * 0.13).sin());
-    // Codes in first-seen order, so that both numberings agree.
-    let codes: Vec<u32> = (0..n).map(|i| u32::try_from(i / 3).unwrap()).collect();
-    let clusters = Clusters::from_labels_first_seen(&codes).unwrap();
-    let old = MissingPreData {
-        treated: &treated,
-        outcome_pre: &pre,
-        outcome_post: &post,
-        clusters: Some(&clusters),
-    };
-    let data = MissingData::builder(&treated, &pre, &post)
-        .covariates(x.as_ref())
-        .cluster(&codes)
-        .build()
-        .unwrap();
-    let folds = MissingFolds::CrossFit {
-        folds: 3,
-        seed: epistat_core::Seed(11),
-    };
-    let options = MissingOptions {
-        assumption: MissingAssumption::MarXY1,
-        models: NuisanceModels {
-            nested: Some(vec![1]),
-            ..NuisanceModels::default()
-        },
-        folds,
-        ..MissingOptions::default()
-    };
-    let new = estimate(&data, &options).unwrap();
-    let all = [0, 1];
-    let deprecated = att_missing_pre(
-        &old,
-        x.as_ref(),
-        MissingAssumption::MarXY1,
-        &MissingModels {
-            propensity: &all,
-            missingness: &all,
-            outcome: &all,
-            nested: &[1],
-        },
-        folds,
-        &MissingOptions::default(),
-    )
-    .unwrap();
-    assert_eq!(new, deprecated);
-    assert_eq!(
-        cross_fit_folds(&data, 3, epistat_core::Seed(11)).unwrap(),
-        missing_cross_fit_folds(n, Some(&clusters), 3, 11).unwrap()
-    );
-    let n_ = &new.nuisance;
-    let predictions = MissingPredictions {
-        propensity: &n_.propensity,
-        gamma_treated: &n_.gamma_treated,
-        gamma_control: &n_.gamma_control,
-        pre_treated: &n_.pre_treated,
-        post_control: &n_.post_control,
-        pre_control: &n_.pre_control,
-        nested_control: n_.nested_control.as_deref(),
-    };
-    let unclustered = MissingData::builder(&treated, &pre, &post).build().unwrap();
-    let old_unclustered = MissingPreData {
-        clusters: None,
-        ..old
-    };
-    assert_eq!(
-        from_predictions(&unclustered, &predictions, &options).unwrap(),
-        att_missing_pre_from_predictions(
-            &old_unclustered,
-            MissingAssumption::MarXY1,
-            &predictions,
-            &MissingOptions::default(),
-        )
-        .unwrap()
-    );
 }

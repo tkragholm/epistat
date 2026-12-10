@@ -173,8 +173,10 @@ mod tests {
         let mut draws = Vec::with_capacity(bootstrap.reps);
 
         for replicate in 0..bootstrap.reps as u64 {
-            let mut stream =
-                epistat_rng::Stream::seeded(epistat_rng::replicate_seed(bootstrap.seed, replicate));
+            let mut stream = epistat_rng::Stream::seeded(epistat_rng::replicate_seed(
+                epistat_core::Seed(bootstrap.seed),
+                replicate,
+            ));
             let perturbation = epistat_rng::rademacher_sum(influence_function, &mut stream);
             draws.push(estimate + perturbation / n_f);
         }
@@ -299,11 +301,11 @@ mod tests {
         let seed_scalar = 1_337u64;
         let seed_bitpacked = 7_331u64;
 
-        let mut scalar_rng = Stream::seeded(seed_scalar);
+        let mut scalar_rng = Stream::seeded(epistat_core::Seed(seed_scalar));
         let scalar_draws = (0..reps)
             .map(|_| rademacher_perturbation_scalar(&influence, &mut scalar_rng))
             .collect::<Vec<_>>();
-        let mut bitpacked_stream = epistat_rng::Stream::seeded(seed_bitpacked);
+        let mut bitpacked_stream = epistat_rng::Stream::seeded(epistat_core::Seed(seed_bitpacked));
         let bitpacked_draws = (0..reps)
             .map(|_| epistat_rng::rademacher_sum(&influence, &mut bitpacked_stream))
             .collect::<Vec<_>>();

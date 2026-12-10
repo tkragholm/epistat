@@ -475,10 +475,9 @@ pub fn estimate_drdid_repeated_efficient(
         .map(|row| {
             let treat = inf_treat_post[row] - inf_treat_pre[row] + inf_treat_or_post[row]
                 - inf_treat_or_pre[row];
-            let cont = inf_cont_post[row] - inf_cont_pre[row]
-                + inf_cont_ps[row]
-                + inf_cont_or_post[row]
-                - inf_cont_or_pre[row];
+            let cont =
+                inf_cont_post[row] - inf_cont_pre[row] + inf_cont_ps[row] + inf_cont_or_post[row]
+                    - inf_cont_or_pre[row];
             let efficiency = (inf_eff1[row] - inf_eff2[row]) - (inf_eff3[row] - inf_eff4[row]);
             let regression = inf_or_post[row] - inf_or_pre[row];
             (treat - cont) + efficiency + regression

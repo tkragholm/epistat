@@ -319,7 +319,10 @@ mod tests {
 
     #[test]
     fn the_varying_grid_steps_over_gaps_between_periods() {
-        let config = Config::default();
+        let config = Config::new(&super::super::AttGt::new(
+            super::super::Comparison::NeverTreated,
+        ))
+        .expect("config");
         // Periods 1, 2, 4, 5, 7; cohort 5. The base of the post cells is 4.
         let grid = cell_grid(&[1, 2, 4, 5, 7], 5, config);
         assert_eq!(grid, vec![(2, 1), (4, 2), (5, 4), (7, 4)]);

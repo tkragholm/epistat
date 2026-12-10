@@ -1,7 +1,7 @@
 //! The sieve regression behind [`super::estimate`].
 
-use epistat_linalg::basis::Basis;
 use epistat_linalg::Mat;
+use epistat_linalg::basis::Basis;
 
 use crate::error::Error;
 use crate::estimators::common::linalg::{solve_spd_system, solve_spd_system_multi_rhs};

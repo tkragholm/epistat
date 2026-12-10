@@ -76,8 +76,14 @@ mod tests {
             cohorts,
             [None, None, None, None, None, Some(2004), Some(-3)]
         );
-        assert_eq!(from_r(&[2004.5]).unwrap_err().code(), "input.domain");
-        assert_eq!(from_r(&[1e19]).unwrap_err().code(), "input.domain");
+        assert_eq!(
+            from_r(&[2004.5]).unwrap_err().code(),
+            epistat_core::Concept::Domain
+        );
+        assert_eq!(
+            from_r(&[1e19]).unwrap_err().code(),
+            epistat_core::Concept::Domain
+        );
         assert_eq!(from_r(&[]).unwrap(), Vec::new());
     }
 }

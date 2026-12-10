@@ -51,7 +51,12 @@ mod tests {
     fn logistic_fit_converges_on_separable_data() {
         let design = simple_design();
         let target = Mat::from_fn(5, 1, |row, _| if row < 2 { 0.0 } else { 1.0 });
-        let cfg = Config::default();
+        let strict = LogisticPS::new(Config::default());
+        assert!(strict.fit(design.as_ref(), target.as_ref()).is_err());
+        let cfg = Config {
+            separation: epistat_core::Separation::Accept,
+            ..Config::default()
+        };
         let est = LogisticPS::new(cfg);
         let params = est
             .fit(design.as_ref(), target.as_ref())
@@ -68,6 +73,7 @@ mod tests {
             max_iter: 0,
             tol: 1e-8,
             min_weight: 1e-8,
+            separation: epistat_core::Separation::Error,
         };
         let est = LogisticPS::new(cfg);
         assert!(est.fit(design.as_ref(), target.as_ref()).is_err());

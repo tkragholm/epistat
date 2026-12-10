@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn ridge_solve_lu_gives_the_bits_of_faer_lu_on_one_thread() {
-        let mut stream = epistat_rng::Stream::seeded(41);
+        let mut stream = epistat_rng::Stream::seeded(epistat_core::Seed(41));
         for (dim, rhs) in [(1, 1), (3, 1), (7, 2), (22, 1), (40, 3)] {
             let x = Mat::from_fn(4 * dim, dim, |_, _| stream.uniform() - 0.5);
             let a = x.transpose() * &x;

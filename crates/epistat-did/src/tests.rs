@@ -2,6 +2,7 @@ use super::*;
 use epistat_core::{Bootstrap, InputError, Level, Seed};
 use epistat_linalg::{Mat, MatRef};
 
+use crate::engine::TwoPeriodData;
 use crate::error::InternalDidError as PortedDidError;
 use crate::estimators::common::linalg::ridge_solve_lu;
 use crate::estimators::common::testing::{
@@ -13,7 +14,7 @@ use crate::estimators::propensity::common::logistic_scores;
 use crate::estimators::propensity::irls::irls as irls_fit;
 use crate::methods::standard::summarize_two_by_two;
 use crate::types::DidCell;
-use two_period::{Estimator, TwoPeriodOptions};
+use two_period::{TwoPeriod, TwoPeriodEstimator, TwoPeriodFit};
 
 fn two_by_two(
     treated: &[bool],
@@ -26,7 +27,7 @@ fn two_by_two(
         Some(w) => builder.weights(epistat_core::CaseWeights::new(w).expect("weights")),
         None => builder,
     };
-    two_period::two_by_two(&builder.build()?, Level::default())
+    crate::engine::two_by_two(&builder.build()?, Level::default())
 }
 
 #[test]
@@ -102,21 +103,18 @@ fn dr_panel(
     treated: &[bool],
     change: &[f64],
     x: Option<&[f64]>,
-    options: &TwoPeriodOptions,
-) -> Result<two_period::TwoPeriod, Error> {
+    options: &TwoPeriod,
+) -> Result<TwoPeriodFit, Error> {
     let builder = TwoPeriodData::panel(treated, change);
     let builder = match x {
         Some(x) => builder.covariates(MatRef::from_column_major_slice(x, treated.len(), 1)),
         None => builder,
     };
-    two_period::estimate(&builder.build()?, options)
+    options.fit_data(&builder.build()?).map_err(Error::from)
 }
 
-fn doubly_robust() -> TwoPeriodOptions {
-    TwoPeriodOptions {
-        estimator: Estimator::DoublyRobust,
-        ..TwoPeriodOptions::default()
-    }
+fn doubly_robust() -> TwoPeriod {
+    TwoPeriod::new().estimator(TwoPeriodEstimator::DoublyRobust)
 }
 
 #[test]
@@ -124,16 +122,13 @@ fn drdid_estimates_att_with_covariates() {
     let treated = [true, true, true, false, false, false];
     let change = [9.0, 8.0, 7.0, 6.0, 5.0, 4.0];
     let x = [1.0, 0.0, 1.0, 1.0, 0.0, 1.0];
-    let options = TwoPeriodOptions {
-        bootstrap: Some(Bootstrap::new(199, Seed(42))),
-        ..doubly_robust()
-    };
+    let options = doubly_robust().bootstrap(Bootstrap::new(199, Seed(42)));
     let fit = dr_panel(&treated, &change, Some(&x), &options).expect("estimate drdid");
-    assert_eq!(fit.n_treated, 3);
-    assert_eq!(fit.n_control, 3);
-    assert!((fit.estimate.estimate - 3.0).abs() < 0.35);
-    assert!(fit.estimate.se.is_some());
-    assert!(fit.estimate.lower().unwrap() <= fit.estimate.upper().unwrap());
+    assert_eq!(fit.n_treated(), 3);
+    assert_eq!(fit.n_control(), 3);
+    assert!((fit.effect().estimate - 3.0).abs() < 0.35);
+    assert!(fit.effect().se.is_some());
+    assert!(fit.effect().lower().unwrap() <= fit.effect().upper().unwrap());
 }
 
 #[test]
@@ -146,18 +141,16 @@ fn drdid_rejects_missing_treated_or_control_groups() {
 
 #[test]
 fn drdid_rejects_invalid_options_and_values() {
-    let options = TwoPeriodOptions {
-        nuisance: two_period::NuisanceOptions {
-            propensity_clip: 0.5,
-            ..two_period::NuisanceOptions::default()
-        },
-        ..doubly_robust()
-    };
+    let options = doubly_robust().nuisance(two_period::NuisanceOptions::new().propensity_rule(
+        epistat_core::PropensityRule::truncate_symmetric(
+            epistat_core::OpenProbability::new(0.5).expect("probability"),
+        ),
+    ));
     let err = dr_panel(&[true, false], &[9.0, 6.0], None, &options).expect_err("fail");
     assert!(matches!(
         err,
         Error::Input(InputError::Domain {
-            what: "propensity_clip",
+            what: "propensity truncation",
             ..
         })
     ));
@@ -219,7 +212,25 @@ fn irls_converges_for_simple_logistic_problem() {
     let design = make_logit_design();
     let target = make_logit_target();
 
-    let beta = irls_fit(design.as_ref(), target.as_ref(), 200, 1e-8).expect("irls should converge");
+    assert!(
+        irls_fit(
+            design.as_ref(),
+            target.as_ref(),
+            200,
+            1e-8,
+            epistat_core::Separation::Error,
+        )
+        .is_err(),
+        "separated data are refused by default"
+    );
+    let beta = irls_fit(
+        design.as_ref(),
+        target.as_ref(),
+        200,
+        1e-8,
+        epistat_core::Separation::Accept,
+    )
+    .expect("irls should converge");
     assert_eq!(beta.nrows(), 2);
     assert_eq!(beta.ncols(), 1);
     assert!(beta.col_as_slice(0).iter().all(|v| v.is_finite()));
@@ -233,7 +244,14 @@ fn irls_converges_for_simple_logistic_problem() {
 fn irls_reports_non_convergence_when_no_iterations_allowed() {
     let design = make_logit_design();
     let target = make_logit_target();
-    let err = irls_fit(design.as_ref(), target.as_ref(), 0, 1e-8).expect_err("must fail");
+    let err = irls_fit(
+        design.as_ref(),
+        target.as_ref(),
+        0,
+        1e-8,
+        epistat_core::Separation::Error,
+    )
+    .expect_err("must fail");
     assert_eq!(
         err,
         PortedDidError::Convergence("IRLS did not converge".to_string())

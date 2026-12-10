@@ -183,7 +183,7 @@ pub fn fit_logit_collapsed(
         if check.separated() {
             let diagnostics = Diagnostics::new(FitPolicy::strict().separation(separation).into())
                 .with_separation(Vec::new());
-            return Err(GlmError::Refused(Refusal::new(
+            return Err(GlmError::from(Refusal::new(
                 Concern::Separation,
                 crate::error::ORIGIN,
                 diagnostics,
@@ -346,8 +346,23 @@ mod tests {
         });
         let treated = [1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0];
         [
-            fit_logit(design.as_ref(), &treated, None, TOLERANCE, 200).expect("fit"),
-            fit_logit_collapsed(design.as_ref(), &treated, TOLERANCE, 200).expect("fit"),
+            fit_logit(
+                design.as_ref(),
+                &treated,
+                None,
+                TOLERANCE,
+                200,
+                epistat_core::Separation::Accept,
+            )
+            .expect("fit"),
+            fit_logit_collapsed(
+                design.as_ref(),
+                &treated,
+                TOLERANCE,
+                200,
+                epistat_core::Separation::Accept,
+            )
+            .expect("fit"),
         ]
     }
 

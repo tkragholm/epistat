@@ -1366,6 +1366,7 @@ mod tests {
             LogisticIrlsSettings {
                 max_iter: 200,
                 tol: 1e-8,
+                separation: Separation::Accept,
             },
         )
         .expect("irls")
@@ -1393,6 +1394,7 @@ mod tests {
             LogisticIrlsSettings {
                 max_iter: 25,
                 tol: 1e-12,
+                separation: Separation::Error,
             },
         )
         .expect("fit");

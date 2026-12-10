@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn estimates_improved_repeated_cross_section_att() {
-        let mut rng = Stream::seeded(20_260_309);
+        let mut rng = Stream::seeded(epistat_core::Seed(20_260_309));
         let rows = simulate_repeated_cross_section(&mut rng, 2_000, 2.5);
         let config = DrDidConfig {
             bootstrap_reps: 199,

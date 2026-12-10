@@ -609,7 +609,7 @@ mod tests {
     fn repeated_cross_section_simulation_recovers_true_att() {
         let true_att = 2.0;
         let draws = 25;
-        let mut rng = Stream::seeded(11_003);
+        let mut rng = Stream::seeded(epistat_core::Seed(11_003));
         let mut estimates = Vec::with_capacity(draws);
 
         for draw in 0..draws {

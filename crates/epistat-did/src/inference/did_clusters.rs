@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn the_standard_error_is_the_norm_of_the_cluster_sums() {
-        let mut stream = epistat_rng::Stream::seeded(17);
+        let mut stream = epistat_rng::Stream::seeded(epistat_core::Seed(17));
         let n: u32 = 301;
         let labels: Vec<u32> = (0..n).map(|i| (i * 7) % 41).collect();
         let psi: Vec<f64> = (0..n).map(|_| stream.uniform() - 0.4).collect();

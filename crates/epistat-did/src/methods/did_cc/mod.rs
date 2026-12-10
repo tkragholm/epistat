@@ -1872,7 +1872,7 @@ mod tests {
     fn did_cc_cross_fit_simulation_recovers_constant_effect() {
         let true_att = 1.5;
         let draws = 8;
-        let mut rng = Stream::seeded(24_0310);
+        let mut rng = Stream::seeded(epistat_core::Seed(24_0310));
         let mut estimates = Vec::with_capacity(draws);
 
         for draw in 0..draws {
@@ -1890,7 +1890,7 @@ mod tests {
                     bootstrap_confidence_intervals: true,
                     cross_fit_folds: 4,
                     cross_fit_seed: 91,
-                    propensity_fallback: false,
+                    propensity_fallback: Fallback::None,
                 },
             )
             .expect("cross-fit estimate");
@@ -1920,7 +1920,7 @@ mod tests {
     fn did_cc_robust_outperforms_stationary_under_composition_shift_simulation() {
         let target_att = 1.75;
         let draws = 8;
-        let mut rng = Stream::seeded(24_0311);
+        let mut rng = Stream::seeded(epistat_core::Seed(24_0311));
         let mut robust_abs_error = 0.0;
         let mut stationary_abs_error = 0.0;
         let mut hausman_rejections = 0usize;
@@ -1938,7 +1938,7 @@ mod tests {
                 bootstrap_confidence_intervals: true,
                 cross_fit_folds: 4,
                 cross_fit_seed: 17,
-                propensity_fallback: false,
+                propensity_fallback: Fallback::None,
             };
             let robust = robust(&rows, config).expect("robust estimate");
             let stationary = stationary(&rows, config).expect("stationary estimate");
@@ -1963,7 +1963,8 @@ mod tests {
 
     #[test]
     fn did_cc_can_skip_bootstrap_confidence_intervals() {
-        let rows = simulate_did_cc_sample(&mut Stream::seeded(24_0312), 40, false);
+        let rows =
+            simulate_did_cc_sample(&mut Stream::seeded(epistat_core::Seed(24_0312)), 40, false);
         let estimate = robust(
             &rows,
             DidCcConfig {
@@ -1976,7 +1977,7 @@ mod tests {
                 bootstrap_confidence_intervals: false,
                 cross_fit_folds: 4,
                 cross_fit_seed: 33,
-                propensity_fallback: false,
+                propensity_fallback: Fallback::None,
             },
         )
         .expect("estimate without bootstrap ci");
@@ -1999,14 +2000,19 @@ mod tests {
             },
             cross_fit_folds,
             cross_fit_seed: 5,
-            propensity_fallback,
+            propensity_fallback: if propensity_fallback {
+                Fallback::Shares
+            } else {
+                Fallback::None
+            },
             ..DidCcConfig::default()
         }
     }
 
     #[test]
     fn a_failed_propensity_logit_is_an_error_without_the_fallback() {
-        let rows = simulate_did_cc_sample(&mut Stream::seeded(24_0313), 40, false);
+        let rows =
+            simulate_did_cc_sample(&mut Stream::seeded(epistat_core::Seed(24_0313)), 40, false);
         assert_eq!(
             stationary(&rows, one_iteration(false, 1)),
             Err(DidCcError::PropensityFit { fold: None })
@@ -2027,7 +2033,8 @@ mod tests {
 
     #[test]
     fn the_fallback_is_reported_where_it_was_taken() {
-        let rows = simulate_did_cc_sample(&mut Stream::seeded(24_0313), 40, false);
+        let rows =
+            simulate_did_cc_sample(&mut Stream::seeded(epistat_core::Seed(24_0313)), 40, false);
         let shares = |fold| PropensityFallback {
             fold,
             fallback: Fallback::Shares,

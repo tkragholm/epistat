@@ -1,4 +1,6 @@
-use epistat_core::{Bootstrap, Classify, InputError, Seed};
+use epistat_core::{
+    Bootstrap, CellFailure, Classify, Concept, InputError, OpenProbability, PropensityRule, Seed,
+};
 use epistat_linalg::MatRef;
 
 use super::*;
@@ -35,7 +37,7 @@ impl Data {
 
     /// The fit of the panel, with the covariates, the clusters and the
     /// matched cohorts as asked.
-    fn fit(&self, clusters: bool, options: &AttGtOptions) -> Result<AttGt, Error> {
+    fn fit(&self, clusters: bool, options: &AttGt) -> Result<AttGtFit, Error> {
         self.fit_design(Design::Panel, clusters, options)
     }
 
@@ -44,8 +46,8 @@ impl Data {
         &self,
         design: Design,
         clusters: bool,
-        options: &AttGtOptions,
-    ) -> Result<AttGt, Error> {
+        options: &AttGt,
+    ) -> Result<AttGtFit, Error> {
         let flat: Vec<f64> = self.covariates.concat();
         let n = self.unit.len();
         let builder = match design {
@@ -75,18 +77,17 @@ impl Data {
         } else {
             builder
         };
-        estimate(&builder.build()?, options)
+        options.fit_data(&builder.build()?).map_err(Error::from)
     }
 }
 
-fn universal() -> AttGtOptions {
-    AttGtOptions {
-        base_period: BasePeriod::Universal,
-        ..AttGtOptions::default()
-    }
+fn universal() -> AttGt {
+    AttGt::new(Comparison::NeverTreated)
+        .cells(CellFailure::Skip)
+        .base_period(BasePeriod::Universal)
 }
 
-fn att(fit: &AttGt, group: i64, time: i64) -> f64 {
+fn att(fit: &AttGtFit, group: i64, time: i64) -> f64 {
     fit.cells()
         .iter()
         .find(|cell| cell.group == group && cell.time == time)
@@ -174,17 +175,17 @@ fn a_constant_effect_is_recovered_cell_by_cell() {
 fn the_four_summaries_weight_the_cells_as_aggte() {
     let fit = staggered(0.0).fit(false, &universal()).unwrap();
     let run = |aggregation, weights| {
-        fit.aggregate(&AggteOptions {
-            aggregation,
-            weights,
-            ..AggteOptions::default()
-        })
+        fit.aggregate(
+            &Aggregation::new(AggteType::Group)
+                .kind(aggregation)
+                .cell_weights(weights),
+        )
         .unwrap()
     };
     let close = |a: f64, b: f64| (a - b).abs() < EXACT;
     let keyed = |result: &Aggte| -> Vec<(i64, f64)> {
         result
-            .points
+            .points()
             .iter()
             .map(|p| (p.key, p.estimate.estimate))
             .collect()
@@ -207,7 +208,7 @@ fn the_four_summaries_weight_the_cells_as_aggte() {
     let calendar = run(AggteType::Calendar, CellWeights::Estimated);
     assert!(close(overall(&calendar), 5.0 / 3.0));
     let simple = run(AggteType::Simple, CellWeights::Estimated);
-    assert_eq!(simple.points, []);
+    assert_eq!(simple.points(), []);
     assert!(close(overall(&simple), 1.6));
     assert_eq!(simple.overall.unwrap().n_cells, 5);
 
@@ -221,9 +222,9 @@ fn the_four_summaries_weight_the_cells_as_aggte() {
     ] {
         let group = run(AggteType::Group, weights);
         assert!(group.overall.is_none());
-        assert_eq!(group.points[0].n_cells, 3);
+        assert_eq!(group.points()[0].n_cells, 3);
         assert_eq!(
-            group.points[0].total_weight.to_bits(),
+            group.points()[0].total_weight.to_bits(),
             (3.0 * cell_weight).to_bits()
         );
         let simple = run(AggteType::Simple, weights);
@@ -232,7 +233,7 @@ fn the_four_summaries_weight_the_cells_as_aggte() {
             (5.0 * cell_weight).to_bits()
         );
         // Every cell of an event time, the pre-treatment one included.
-        assert_eq!(run(AggteType::Dynamic, weights).points.len(), 4);
+        assert_eq!(run(AggteType::Dynamic, weights).points().len(), 4);
     }
 }
 
@@ -240,10 +241,7 @@ fn the_four_summaries_weight_the_cells_as_aggte() {
 fn a_combination_of_points_has_the_standard_error_of_its_influence() {
     let fit = staggered(0.3).fit(true, &universal()).unwrap();
     let dynamic = fit
-        .aggregate(&AggteOptions {
-            aggregation: AggteType::Dynamic,
-            ..AggteOptions::default()
-        })
+        .aggregate(&Aggregation::new(AggteType::Group).kind(AggteType::Dynamic))
         .unwrap();
     let alone = dynamic.combine(&[(0, 1.0)]).unwrap();
     let point = dynamic.point(0).unwrap().estimate;
@@ -262,13 +260,18 @@ fn a_combination_of_points_has_the_standard_error_of_its_influence() {
     let study = dynamic.event_study().unwrap();
     assert_eq!(study.relative_periods(), [-2, 0, 1, 2]);
     assert_eq!(study.reference(), -1);
-    for (j, point) in dynamic.points.iter().enumerate() {
+    for (j, point) in dynamic.points().iter().enumerate() {
         let variance = study.covariance().get(j, j).unwrap();
         assert_eq!(Some(variance.sqrt()), point.estimate.se);
     }
-    let varying = staggered(0.3).fit(true, &AttGtOptions::default()).unwrap();
+    let varying = staggered(0.3)
+        .fit(
+            true,
+            &AttGt::new(Comparison::NeverTreated).cells(CellFailure::Skip),
+        )
+        .unwrap();
     assert!(matches!(
-        varying.event_study(&EventStudyOptions::default()),
+        varying.event_study(&Aggregation::dynamic()),
         Err(Error::Unsupported { .. })
     ));
 }
@@ -310,23 +313,21 @@ fn the_bands_and_the_pretest_read_the_estimated_cells() {
         assert_eq!(estimate.p_value, None);
     }
     let test = fit.pretest().unwrap();
-    assert_eq!((test.df, test.cells.as_slice()), (1, &[(3, 1)][..]));
-    assert!(test.p_value > 0.0 && test.p_value <= 1.0);
+    assert_eq!((test.df(), test.cells()), (1, &[(3, 1)][..]));
+    assert!(test.p_value() > 0.0 && test.p_value() <= 1.0);
 }
 
 #[test]
 fn without_the_influence_function_the_aggregations_refuse() {
-    let options = AttGtOptions {
-        keep_influence: false,
-        ..universal()
-    };
+    let options = universal().keep_influence(false);
     let fit = staggered(0.3).fit(true, &options).unwrap();
     assert!(fit.influence().is_none());
     assert!(fit.cells().iter().all(|cell| cell.estimate.is_some()));
     let kept = staggered(0.3).fit(true, &universal()).unwrap();
     assert_eq!(fit.cells(), kept.cells());
     assert_eq!(
-        fit.aggregate(&AggteOptions::default()).unwrap_err(),
+        fit.aggregate(&Aggregation::new(AggteType::Group))
+            .unwrap_err(),
         Error::NoInfluence
     );
     assert_eq!(fit.pretest().unwrap_err(), Error::NoInfluence);
@@ -335,7 +336,10 @@ fn without_the_influence_function_the_aggregations_refuse() {
             .unwrap_err(),
         Error::NoInfluence
     );
-    assert_eq!(fit.pretest().unwrap_err().code(), "did.no_influence");
+    assert_eq!(
+        fit.pretest().unwrap_err().code(),
+        epistat_core::Concept::UnsupportedCombination
+    );
 }
 
 /// Every unit is eventually treated (cohorts 2, 3 and 4). `did` then drops the
@@ -363,10 +367,7 @@ fn not_yet_treated_comparators_on_a_repeated_cross_section() {
         .fit_design(
             Design::RepeatedCrossSection,
             false,
-            &AttGtOptions {
-                comparison_group: ComparisonGroup::NotYetTreated,
-                ..universal()
-            },
+            &universal().comparison(Comparison::NotYetTreated),
         )
         .unwrap();
     let cells: Vec<(i64, i64)> = fit.cells().iter().map(|c| (c.group, c.time)).collect();
@@ -383,7 +384,7 @@ fn not_yet_treated_comparators_on_a_repeated_cross_section() {
 
 /// Eight units treated at period 2 and eight never treated, over periods 1
 /// to 3, with the treated units unobserved at period 3. The cell `(2, 3)`
-/// has no treated unit: it is reported with its reason, and an error when
+/// has no treated unit: it is reported with its reason, and refused when
 /// failed cells are not skipped.
 #[test]
 fn a_cell_without_treated_units_is_reported_or_refused() {
@@ -403,10 +404,9 @@ fn a_cell_without_treated_units_is_reported_or_refused() {
             data.push(unit, cohort, period, y, &[]);
         }
     }
-    let options = AttGtOptions {
-        unbalanced: UnbalancedPanel::PerCell,
-        ..AttGtOptions::default()
-    };
+    let options = AttGt::new(Comparison::NeverTreated)
+        .cells(CellFailure::Skip)
+        .unbalanced(UnbalancedPanel::PerCell);
     let fit = data.fit(false, &options).unwrap();
     let cells: Vec<_> = fit
         .cells()
@@ -418,18 +418,20 @@ fn a_cell_without_treated_units_is_reported_or_refused() {
         [(2, 2, 1, None), (2, 3, 1, Some(SkipReason::NoTreated))]
     );
     assert_eq!(fit.influence().unwrap().n_columns(), 1);
-    let strict = AttGtOptions {
-        skip_failed_cells: false,
-        ..options
+    let strict = options.clone().cells(CellFailure::Error);
+    let Error::Refused(refusal) = data.fit(false, &strict).unwrap_err() else {
+        panic!("a failed cell is refused");
     };
+    assert_eq!(refusal.concern(), epistat_core::Concern::CellFailure);
+    let skipped = refusal.diagnostics().skipped();
+    assert_eq!(skipped.len(), 1);
     assert_eq!(
-        data.fit(false, &strict).unwrap_err(),
-        Error::CellFailed {
-            group: 2,
-            time: 3,
-            base: 1,
-            reason: SkipReason::NoTreated
-        }
+        (
+            skipped[0].key.as_str(),
+            skipped[0].concept,
+            skipped[0].reason.as_str()
+        ),
+        ("cohort(2):period(3)", Concept::Empty, "no_treated")
     );
 }
 
@@ -470,11 +472,10 @@ fn a_covariate_no_comparator_in_the_cell_holds_is_dropped_for_that_cell() {
     };
     // The indicator separates the arms in the cells it is dropped from, which
     // `did`'s overlap check would refuse; the test is of the pruning.
-    let options = AttGtOptions {
-        unbalanced: UnbalancedPanel::PerCell,
-        refuse_poor_overlap: false,
-        ..AttGtOptions::default()
-    };
+    let options = AttGt::new(Comparison::NeverTreated)
+        .cells(CellFailure::Skip)
+        .unbalanced(UnbalancedPanel::PerCell)
+        .poor_overlap(PoorOverlap::Accept);
     let full = panel(true).fit(false, &options).unwrap();
     let reduced = panel(false).fit(false, &options).unwrap();
     let estimated: Vec<_> = full
@@ -494,11 +495,10 @@ fn a_covariate_no_comparator_in_the_cell_holds_is_dropped_for_that_cell() {
     // The overlap check refuses those cells on every covariate, and none on
     // the covariates their fits keep.
     let checked = |overlap_design| {
-        let options = AttGtOptions {
-            refuse_poor_overlap: true,
-            overlap_design,
-            ..options
-        };
+        let options = options
+            .clone()
+            .poor_overlap(PoorOverlap::Error)
+            .overlap_design(overlap_design);
         panel(true).fit(false, &options).unwrap()
     };
     let every = checked(OverlapDesign::Full);
@@ -539,13 +539,13 @@ fn matched_comparators_recover_the_effect_where_the_pool_reports_the_trends() {
             }
         }
     }
-    let options = |comparison_group| AttGtOptions {
-        comparison_group,
-        unbalanced: UnbalancedPanel::PerCell,
-        ..universal()
+    let options = |comparison_group| {
+        universal()
+            .comparison(comparison_group)
+            .unbalanced(UnbalancedPanel::PerCell)
     };
     let matched = data
-        .fit(false, &options(ComparisonGroup::MatchedNeverTreated))
+        .fit(false, &options(Comparison::MatchedNeverTreated))
         .unwrap();
     assert!(
         matched
@@ -565,9 +565,7 @@ fn matched_comparators_recover_the_effect_where_the_pool_reports_the_trends() {
         // Eight comparators per cell: the set's own and nobody else's.
         assert_eq!(cell.n_control, 8);
     }
-    let pooled = data
-        .fit(false, &options(ComparisonGroup::NeverTreated))
-        .unwrap();
+    let pooled = data.fit(false, &options(Comparison::NeverTreated)).unwrap();
     assert!(pooled.cells().iter().any(|cell| {
         cell.estimate.is_some_and(|e| {
             let want = if cell.time >= cell.group { 1.0 } else { 0.0 };
@@ -595,10 +593,9 @@ fn the_efficient_estimator_combines_every_baseline() {
             );
         }
     }
-    let options = AttGtOptions {
-        estimator: Estimator::Efficient,
-        ..AttGtOptions::default()
-    };
+    let options = AttGt::new(Comparison::NeverTreated)
+        .cells(CellFailure::Skip)
+        .estimator(CellEstimator::Efficient);
     let fit = data.fit(false, &options).unwrap();
     let cell = fit.cells().iter().find(|c| c.time == 4).unwrap();
     assert!((cell.estimate.unwrap().estimate - 2.0).abs() < EXACT);
@@ -617,10 +614,7 @@ fn the_efficient_estimator_combines_every_baseline() {
     assert_eq!(weights.precision_solution.len(), 2);
     // Its cells aggregate as any other.
     let dynamic = fit
-        .aggregate(&AggteOptions {
-            aggregation: AggteType::Dynamic,
-            ..AggteOptions::default()
-        })
+        .aggregate(&Aggregation::new(AggteType::Group).kind(AggteType::Dynamic))
         .unwrap();
     assert!((dynamic.overall.unwrap().estimate.estimate - 2.0).abs() < EXACT);
 
@@ -647,10 +641,9 @@ fn the_efficient_estimator_weights_degenerate_baselines_equally() {
             data.push(unit, cohort, period, level + effect, &[]);
         }
     }
-    let options = AttGtOptions {
-        estimator: Estimator::Efficient,
-        ..AttGtOptions::default()
-    };
+    let options = AttGt::new(Comparison::NeverTreated)
+        .cells(CellFailure::Skip)
+        .estimator(CellEstimator::Efficient);
     let fit = data.fit(false, &options).unwrap();
     let cell = fit.cells().iter().find(|c| c.time == 4).unwrap();
     let weights = cell.efficient.as_ref().unwrap();
@@ -689,63 +682,38 @@ fn invalid_input_and_options_are_refused() {
     zero.weight.iter_mut().take(4).for_each(|w| *w = 0.0);
     assert_eq!(
         zero.fit(false, &universal()).unwrap_err().code(),
-        "input.domain"
+        epistat_core::Concept::Domain
     );
     for options in [
-        AttGtOptions {
-            anticipation: -1,
-            ..universal()
-        },
-        AttGtOptions {
-            nuisance: NuisanceOptions {
-                propensity_clip: 0.5,
-                ..NuisanceOptions::default()
-            },
-            ..universal()
-        },
-        AttGtOptions {
-            bootstrap: Some(Bootstrap::new(0, Seed(1))),
-            ..universal()
-        },
+        universal().anticipation(-1),
+        universal().nuisance(NuisanceOptions::new().propensity_rule(
+            PropensityRule::truncate_symmetric(OpenProbability::new(0.5).expect("clip")),
+        )),
+        universal().bootstrap(Bootstrap::new(0, Seed(1))),
     ] {
         assert_eq!(
             data.fit(false, &options).unwrap_err().code(),
-            "input.domain"
+            epistat_core::Concept::Domain
         );
     }
     for (clusters, options) in [
         (
             false,
-            AttGtOptions {
-                estimator: Estimator::TraditionalDoublyRobust,
-                ..universal()
-            },
+            universal().estimator(CellEstimator::TraditionalDoublyRobust),
         ),
-        (
-            true,
-            AttGtOptions {
-                bootstrap: Some(Bootstrap::new(9, Seed(1))),
-                ..universal()
-            },
-        ),
+        (true, universal().bootstrap(Bootstrap::new(9, Seed(1)))),
     ] {
         assert_eq!(
             data.fit(clusters, &options).unwrap_err().code(),
-            "did.unsupported"
+            epistat_core::Concept::UnsupportedOption
         );
     }
     let fit = data.fit(false, &universal()).unwrap();
-    #[expect(
-        deprecated,
-        reason = "the deprecated band without its bootstrap is refused"
-    )]
-    let uniform = AggteOptions {
-        band: AggteBand::Uniform,
-        ..AggteOptions::default()
-    };
+    // A uniform band without its bootstrap is refused.
+    let uniform = Aggregation::new(AggteType::Group).cband(AggteBand::Uniform);
     assert_eq!(
         fit.aggregate(&uniform).unwrap_err().code(),
-        "did.unsupported"
+        epistat_core::Concept::UnsupportedOption
     );
 }
 
@@ -763,42 +731,15 @@ fn bad_columns_are_input_errors() {
         let built = StaggeredPanel::builder(&data.unit, &data.period, &data.cohort, &y)
             .covariates(x)
             .build()
-            .and_then(|panel| estimate(&panel, &universal()));
+            .and_then(|panel| universal().fit_data(&panel).map_err(Error::from));
         Some(built.map(|fit| fit.cells().len()))
     });
 }
 
-/// Repeated cross-sections built with `StaggeredPanel::cross_sections` give
-/// the bits of the deprecated `design` option on invented unit codes, and the
-/// rows need no order.
+/// The estimators that follow units refuse repeated cross-sections built
+/// with `StaggeredPanel::cross_sections`.
 #[test]
-fn cross_sections_match_the_deprecated_design_option() {
-    let data = staggered(0.3);
-    let mut rows = Data::default();
-    for (i, (&cohort, &y)) in data.cohort.iter().zip(&data.outcome).enumerate() {
-        let x = data.covariates[0][i];
-        rows.push(u32::try_from(i).unwrap(), cohort, data.period[i], y, &[x]);
-    }
-    let options = AttGtOptions {
-        comparison_group: ComparisonGroup::NotYetTreated,
-        ..universal()
-    };
-    let new = rows
-        .fit_design(Design::RepeatedCrossSection, true, &options)
-        .unwrap();
-    #[expect(
-        deprecated,
-        reason = "the deprecated option is compared with its replacement"
-    )]
-    let legacy = AttGtOptions {
-        design: Design::RepeatedCrossSection,
-        ..options
-    };
-    let old = rows.fit(true, &legacy).unwrap();
-    assert_eq!(new.cells(), old.cells());
-    assert_eq!(new.influence(), old.influence());
-    assert_eq!(new.sample(), old.sample());
-
+fn unit_estimators_refuse_repeated_cross_sections() {
     // The estimators that follow units refuse repeated cross-sections.
     let y = [1.0, 2.0];
     let view = StaggeredPanel::cross_sections(&[1, 2], &[None, Some(2)][..], &y)
@@ -807,69 +748,40 @@ fn cross_sections_match_the_deprecated_design_option() {
     assert_eq!(view.design(), Design::RepeatedCrossSection);
     assert_eq!(view.n_units(), 2);
     assert_eq!(
-        crate::twfe::fit(&view, &crate::twfe::TwfeOptions::default())
+        crate::twfe::Twfe::new()
+            .fit_data(&view)
+            .map_err(Error::from)
             .unwrap_err()
             .code(),
-        "did.unsupported"
+        Concept::UnsupportedOption
     );
 }
 
-/// `Inference` holds the bootstrap and the band, gives the bits of the
-/// deprecated pair, and marks a uniform band simultaneous without p-values.
+/// A uniform band marks the points simultaneous without p-values and
+/// leaves the overall summary pointwise; a bootstrap alone stays pointwise.
 #[test]
-fn inference_replaces_the_bootstrap_and_band_fields() {
+fn a_uniform_band_is_simultaneous_without_p_values() {
     let fit = staggered(0.3).fit(false, &universal()).unwrap();
     let draws = Bootstrap::new(299, Seed(20_261_128));
-    let dynamic = AggteOptions {
-        aggregation: AggteType::Dynamic,
-        ..AggteOptions::default()
-    };
+    let dynamic = Aggregation::dynamic();
     let new = fit
-        .aggregate(&AggteOptions {
-            inference: Inference::UniformBand(draws),
-            ..dynamic
-        })
+        .aggregate(&dynamic.bootstrap(draws).cband(AggteBand::Uniform))
         .unwrap();
-    #[expect(
-        deprecated,
-        reason = "the deprecated pair is compared with its replacement"
-    )]
-    let legacy = AggteOptions {
-        bootstrap: Some(draws),
-        band: AggteBand::Uniform,
-        ..dynamic
-    };
-    let old = fit.aggregate(&legacy).unwrap();
-    assert!(new.uniform_band);
-    assert_eq!(new.critical_value.to_bits(), old.critical_value.to_bits());
-    for (a, b) in new.points.iter().zip(&old.points) {
-        assert_eq!(a.estimate, b.estimate);
+    assert!(new.uniform_band());
+    for a in new.points() {
         let interval = a.estimate.interval.unwrap();
-        assert_eq!(interval.coverage.critical(), Some(new.critical_value));
+        assert_eq!(interval.coverage.critical(), Some(new.critical_value()));
         assert_eq!(a.estimate.p_value, None);
     }
     let overall = new.overall.unwrap().estimate;
     assert!(!overall.interval.unwrap().coverage.is_simultaneous());
     assert!(overall.p_value.is_some());
 
-    #[expect(deprecated, reason = "both forms at once are refused")]
-    let both = AggteOptions {
-        inference: Inference::Bootstrap(draws),
-        bootstrap: Some(draws),
-        ..dynamic
-    };
-    assert_eq!(fit.aggregate(&both).unwrap_err().code(), "did.unsupported");
-
-    let pointwise = fit
-        .aggregate(&AggteOptions {
-            inference: Inference::Bootstrap(draws),
-            ..dynamic
-        })
-        .unwrap();
-    assert!(!pointwise.uniform_band);
+    let pointwise = fit.aggregate(&dynamic.bootstrap(draws)).unwrap();
+    assert!(!pointwise.uniform_band());
     assert!(
         pointwise
-            .points
+            .points()
             .iter()
             .all(|p| p.estimate.p_value.is_some())
     );
@@ -879,20 +791,20 @@ fn inference_replaces_the_bootstrap_and_band_fields() {
 /// to set, before any aggregation.
 #[test]
 fn the_event_study_names_the_base_period_to_set() {
-    let varying = staggered(0.3).fit(false, &AttGtOptions::default()).unwrap();
-    let error = varying
-        .event_study(&EventStudyOptions::default())
-        .unwrap_err();
+    let varying = staggered(0.3)
+        .fit(
+            false,
+            &AttGt::new(Comparison::NeverTreated).cells(CellFailure::Skip),
+        )
+        .unwrap();
+    let error = varying.event_study(&Aggregation::dynamic()).unwrap_err();
     assert!(
         error.to_string().contains("BasePeriod::Universal"),
         "{error}"
     );
     let universal = staggered(0.3).fit(false, &universal()).unwrap();
     let study = universal
-        .event_study(&EventStudyOptions {
-            min_e: Some(-1),
-            ..EventStudyOptions::default()
-        })
+        .event_study(&Aggregation::dynamic().min_e(-1))
         .unwrap();
     assert!(study.relative_periods().iter().all(|&e| e >= -1));
 }

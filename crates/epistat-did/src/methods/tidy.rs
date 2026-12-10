@@ -695,8 +695,12 @@ impl Fitted for StaggeredSynthDidFit {
     }
 
     fn glance(&self) -> Glance {
-        let units =
-            self.controls().len() + self.cohorts().iter().map(|c| c.treated.len()).sum::<usize>();
+        let units = self.controls().len()
+            + self
+                .cohorts()
+                .iter()
+                .map(|c| c.treated.len())
+                .sum::<usize>();
         Glance::new(units, units)
     }
 
@@ -722,7 +726,8 @@ impl Tidy for BaconDecomposition {
                 None => format!("treated({}):never", c.treated),
             })
             .collect();
-        let mut estimates: Vec<Option<f64>> = self.comparisons().iter().map(|c| c.estimate).collect();
+        let mut estimates: Vec<Option<f64>> =
+            self.comparisons().iter().map(|c| c.estimate).collect();
         if let Some(within) = self.within() {
             names.push("within".to_owned());
             estimates.push(Some(within.estimate));
@@ -865,10 +870,10 @@ att_fit!(
 
 #[cfg(test)]
 mod tests {
-    use epistat_core::{Classify, Estimate};
+    use epistat_core::{Classify, Concept, Estimate};
 
     use super::*;
-    use crate::StaggeredPanel;
+    use crate::engine::StaggeredPanel;
 
     /// Thirty units over six periods in three cohorts and a never-treated
     /// group, with an effect that grows with event time and unit noise.
@@ -926,43 +931,49 @@ mod tests {
             .build()
             .unwrap();
 
-        let twfe = crate::twfe::fit(&panel, &crate::twfe::TwfeOptions::default()).unwrap();
+        let twfe = crate::twfe::Twfe::new().fit_data(&panel).unwrap();
         let table = twfe.tidy().unwrap();
-        let mut own: Vec<Option<Estimate>> = twfe.terms.iter().map(|t| t.estimate).collect();
-        own.extend(twfe.covariate_coefficients.iter().copied());
+        let mut own: Vec<Option<Estimate>> = twfe.terms().iter().map(|t| t.estimate).collect();
+        own.extend(twfe.covariate_coefficients().iter().copied());
         check(&table, &own);
         assert_eq!(twfe.default_variance(), VarianceKind::Robust);
         assert_eq!(
             twfe.coefficients(Level::default(), VarianceKind::ModelBased)
                 .unwrap_err()
                 .code(),
-            "did.unsupported"
+            Concept::UnsupportedOption
         );
         assert_eq!(twfe.glance().n, panel.len());
 
-        let sunab = crate::sunab::fit(&panel, &crate::sunab::SunabOptions::default()).unwrap();
+        let sunab = crate::sunab::Sunab::new(crate::sunab::SunabComparison::NeverTreated)
+            .fit_data(&panel)
+            .unwrap();
         let own: Vec<Option<Estimate>> = sunab
-            .cells
+            .cells()
             .iter()
             .map(|c| c.estimate)
-            .chain(sunab.covariate_coefficients.iter().copied())
+            .chain(sunab.covariate_coefficients().iter().copied())
             .collect();
         check(&sunab.tidy().unwrap(), &own);
 
-        let etwfe = crate::etwfe::fit(&panel, &crate::etwfe::EtwfeOptions::default()).unwrap();
-        let own: Vec<Option<Estimate>> = etwfe.coefficients.iter().map(|c| c.estimate).collect();
+        let etwfe = crate::etwfe::Etwfe::new(crate::etwfe::EtwfeComparison::NotYetTreated)
+            .fit_data(&panel)
+            .unwrap();
+        let own: Vec<Option<Estimate>> = etwfe.estimates().iter().map(|c| c.estimate).collect();
         check(&etwfe.tidy().unwrap(), &own);
 
-        let two_stage =
-            crate::two_stage::estimate(&panel, &crate::two_stage::TwoStageOptions::default())
-                .unwrap();
-        let own: Vec<Option<Estimate>> = two_stage.terms.iter().map(|t| t.estimate).collect();
+        let two_stage = crate::two_stage::TwoStage::new().fit_data(&panel).unwrap();
+        let own: Vec<Option<Estimate>> = two_stage.terms().iter().map(|t| t.estimate).collect();
         check(&two_stage.tidy().unwrap(), &own);
 
-        let imputation =
-            crate::imputation::estimate(&panel, &crate::imputation::ImputationOptions::default())
-                .unwrap();
-        let own: Vec<Option<Estimate>> = imputation.effects.iter().map(|e| e.estimate).collect();
+        let imputation = crate::imputation::Imputation::new()
+            .fit_data(&panel)
+            .unwrap();
+        let own: Vec<Option<Estimate>> = imputation
+            .effects()
+            .iter()
+            .map(|e| e.estimate().copied())
+            .collect();
         check(&imputation.tidy().unwrap(), &own);
     }
 
@@ -977,8 +988,10 @@ mod tests {
                 builder
             };
             let panel = builder.build().unwrap();
-            let fit =
-                crate::att_gt::estimate(&panel, &crate::att_gt::AttGtOptions::default()).unwrap();
+            let fit = crate::att_gt::AttGt::new(crate::att_gt::Comparison::NeverTreated)
+                .cells(epistat_core::CellFailure::Skip)
+                .fit_data(&panel)
+                .unwrap();
             let own: Vec<Option<Estimate>> = fit.cells().iter().map(|c| c.estimate).collect();
             let table = fit.tidy().unwrap();
             check(&table, &own);
@@ -988,7 +1001,7 @@ mod tests {
                 fit.coefficients(Level::default(), VarianceKind::ModelBased)
                     .unwrap_err()
                     .code(),
-                "did.unsupported"
+                Concept::UnsupportedOption
             );
             for aggregation in [
                 crate::att_gt::AggteType::Dynamic,
@@ -997,13 +1010,10 @@ mod tests {
                 crate::att_gt::AggteType::Simple,
             ] {
                 let aggte = fit
-                    .aggregate(&crate::att_gt::AggteOptions {
-                        aggregation,
-                        ..crate::att_gt::AggteOptions::default()
-                    })
+                    .aggregate(&crate::att_gt::Aggregation::new(aggregation))
                     .unwrap();
                 let own: Vec<Option<Estimate>> = aggte
-                    .points
+                    .points()
                     .iter()
                     .map(|p| Some(p.estimate))
                     .chain(aggte.overall.as_ref().map(|o| Some(o.estimate)))
@@ -1022,23 +1032,20 @@ mod tests {
             .map(|(&t, g)| Some(f64::from(u8::from(g.is_some_and(|g| t >= g)))))
             .collect();
         let outcome: Vec<Option<f64>> = y.iter().copied().map(Some).collect();
-        let switching = crate::SwitchingPanel::builder(&unit, &period, &outcome, &treatment)
-            .build()
+        let switching =
+            crate::engine::SwitchingPanel::builder(&unit, &period, &outcome, &treatment)
+                .build()
+                .unwrap();
+        let dcdh = crate::dcdh::Dcdh::new()
+            .effects(2)
+            .placebo(1)
+            .fit_data(&switching)
             .unwrap();
-        let dcdh = crate::dcdh::estimate(
-            &switching,
-            &crate::DcdhOptions {
-                effects: 2,
-                placebo: 1,
-                ..crate::DcdhOptions::default()
-            },
-        )
-        .unwrap();
         let own: Vec<Option<Estimate>> = dcdh
-            .effects
+            .effects()
             .iter()
-            .chain(&dcdh.placebos)
-            .chain(std::iter::once(&dcdh.average_total_effect))
+            .chain(dcdh.placebos())
+            .chain(std::iter::once(dcdh.average_total_effect()))
             .map(|t| t.estimate)
             .collect();
         let table = dcdh.tidy().unwrap();
@@ -1055,9 +1062,9 @@ mod tests {
         let g: Vec<Option<i64>> = keep.iter().map(|&i| cohort[i]).collect();
         let yy = pick(&|i| y[i]);
         let panel = StaggeredPanel::builder(&u, &t, &g, &yy).build().unwrap();
-        let synth = crate::synthdid::estimate(&panel, &crate::SynthDidOptions::default()).unwrap();
+        let synth = crate::synthdid::SynthDid::new().fit_data(&panel).unwrap();
         let table = synth.tidy().unwrap();
-        assert_eq!(table.terms().len(), 1 + synth.effect_curve.len());
+        assert_eq!(table.terms().len(), 1 + synth.effect_curve().len());
         assert_eq!(table.variance(), VarianceKind::Replicate);
         assert!(
             synth
@@ -1072,16 +1079,16 @@ mod tests {
                 .unwrap()
                 .estimate
                 .to_bits(),
-            synth.estimate.estimate.to_bits()
+            synth.effect().estimate.to_bits()
         );
 
         let panel = StaggeredPanel::builder(&unit, &period, &cohort, &y)
             .build()
             .unwrap();
-        let bacon = crate::bacon::decompose(&panel).unwrap();
+        let bacon = crate::bacon::Bacon::new().fit_data(&panel).unwrap();
         let table = bacon.tidy().unwrap();
-        assert_eq!(table.terms().len(), bacon.comparisons.len());
-        for (term, comparison) in table.terms().iter().zip(&bacon.comparisons) {
+        assert_eq!(table.terms().len(), bacon.comparisons().len());
+        for (term, comparison) in table.terms().iter().zip(bacon.comparisons()) {
             assert_eq!(term.estimate.map(|e| e.estimate), comparison.estimate);
             assert_eq!(term.estimate.and_then(|e| e.se), None);
         }

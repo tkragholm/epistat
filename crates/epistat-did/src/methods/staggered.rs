@@ -683,7 +683,7 @@ mod tests {
             }
         );
         let error = input(StaggeredPanel::builder(&[], &[], &[] as &[Option<i64>], &[]).build());
-        assert_eq!(error.code(), "input.empty");
+        assert_eq!(error.code(), epistat_core::Concept::Empty);
     }
 
     #[test]
@@ -702,14 +702,14 @@ mod tests {
                 .cluster(&[0, 0])
                 .build(),
         );
-        assert_eq!(error.code(), "input.length");
+        assert_eq!(error.code(), epistat_core::Concept::Length);
         let x = Mat::<f64>::zeros(5, 1);
         let error = input(
             StaggeredPanel::builder(&UNIT, &PERIOD, &COHORT[..], &Y)
                 .covariates(x.as_ref())
                 .build(),
         );
-        assert_eq!(error.code(), "input.length");
+        assert_eq!(error.code(), epistat_core::Concept::Length);
     }
 
     #[test]
@@ -727,9 +727,9 @@ mod tests {
         );
         let w = [1.0, 1.0, -1.0, 1.0, 1.0, 1.0];
         let error = CaseWeights::new(&w).unwrap_err();
-        assert_eq!(error.code(), "input.domain");
+        assert_eq!(error.code(), epistat_core::Concept::Domain);
         let error = input(StaggeredPanel::builder(&UNIT, &PERIOD, &[Some(0); 6][..], &Y).build());
-        assert_eq!(error.code(), "input.domain");
+        assert_eq!(error.code(), epistat_core::Concept::Domain);
         assert!(
             error
                 .to_string()
