@@ -1,5 +1,5 @@
 //! Parity of the two-period IPW and outcome-regression estimators with
-//! `DRDID` 1.3.0 (`std_ipw_did_panel`, `reg_did_panel`, `std_ipw_did_rc`,
+//! `DRDID` 1.4.1 (`std_ipw_did_panel`, `reg_did_panel`, `std_ipw_did_rc`,
 //! `reg_did_rc`), on data with two covariates and sampling weights written by
 //! `tests/data/generate_ipw_or_reference.R`.
 //!
@@ -18,8 +18,11 @@
 //! against `1e-9`.
 
 use epistat_core::{Bootstrap, Seed};
-use epistat_did::TwoPeriodData;
-use epistat_did::two_period::{self, Estimator, NuisanceOptions, TwoPeriod, TwoPeriodOptions};
+use epistat_did::engine::TwoPeriodData;
+use epistat_did::two_period::{
+    NuisanceOptions, RepeatedCrossSection, TwoPeriod, TwoPeriodEstimator as Estimator,
+    TwoPeriodFit,
+};
 use epistat_linalg::MatRef;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -65,19 +68,14 @@ struct Reference {
 const ESTIMATE_TOLERANCE: f64 = 1e-10;
 const INFLUENCE_TOLERANCE: f64 = 1e-9;
 
-fn options(estimator: Estimator) -> TwoPeriodOptions {
-    TwoPeriodOptions {
-        estimator,
-        nuisance: NuisanceOptions {
-            ridge: 0.0,
-            ..NuisanceOptions::default()
-        },
-        ..TwoPeriodOptions::default()
-    }
+fn options(estimator: Estimator) -> TwoPeriod {
+    TwoPeriod::new()
+        .estimator(estimator)
+        .nuisance(NuisanceOptions::new().ridge(0.0))
 }
 
-fn check(label: &str, fit: &TwoPeriod, reference: &Fit) {
-    let (att, se) = (fit.estimate.estimate, fit.estimate.se.expect("se"));
+fn check(label: &str, fit: &TwoPeriodFit, reference: &Fit) {
+    let (att, se) = (fit.effect().estimate, fit.effect().se.expect("se"));
     assert!(
         (att - reference.att).abs() < ESTIMATE_TOLERANCE,
         "{label} att {att} vs R {}",
@@ -88,9 +86,9 @@ fn check(label: &str, fit: &TwoPeriod, reference: &Fit) {
         "{label} se {se} vs R {}",
         reference.se
     );
-    assert_eq!(fit.influence.n_units(), reference.inffunc.len());
+    assert_eq!(fit.influence().n_units(), reference.inffunc.len());
     let worst = fit
-        .influence
+        .influence()
         .column(0)
         .iter()
         .zip(&reference.inffunc)
@@ -104,7 +102,7 @@ fn check(label: &str, fit: &TwoPeriod, reference: &Fit) {
 
 /// The panel with the covariates `x1` and `x2`; the estimator adds the
 /// intercept.
-fn panel(panel: &Panel, options: &TwoPeriodOptions) -> TwoPeriod {
+fn panel(panel: &Panel, spec: &TwoPeriod) -> TwoPeriodFit {
     let treated: Vec<bool> = panel.d.iter().map(|&v| v > 0.5).collect();
     let change: Vec<f64> = panel.y1.iter().zip(&panel.y0).map(|(a, b)| a - b).collect();
     let x: Vec<f64> = panel.x1.iter().chain(&panel.x2).copied().collect();
@@ -113,10 +111,10 @@ fn panel(panel: &Panel, options: &TwoPeriodOptions) -> TwoPeriod {
         .covariates(MatRef::from_column_major_slice(&x, change.len(), 2))
         .build()
         .expect("data");
-    two_period::estimate(&data, options).expect("fit")
+    spec.fit_data(&data).expect("fit")
 }
 
-fn repeated(rc: &Repeated, options: &TwoPeriodOptions) -> TwoPeriod {
+fn repeated(rc: &Repeated, spec: &TwoPeriod) -> TwoPeriodFit {
     let treated: Vec<bool> = rc.d.iter().map(|&v| v > 0.5).collect();
     let post: Vec<bool> = rc.post.iter().map(|&v| v > 0.5).collect();
     let x: Vec<f64> = rc.x1.iter().chain(&rc.x2).copied().collect();
@@ -125,7 +123,7 @@ fn repeated(rc: &Repeated, options: &TwoPeriodOptions) -> TwoPeriod {
         .covariates(MatRef::from_column_major_slice(&x, rc.y.len(), 2))
         .build()
         .expect("data");
-    two_period::estimate(&data, options).expect("fit")
+    spec.fit_data(&data).expect("fit")
 }
 
 #[test]
@@ -170,19 +168,17 @@ fn the_interval_is_analytic_by_default() {
         &reference.panel,
         &options(Estimator::InverseProbabilityWeighting),
     );
-    let (att, se) = (fit.estimate.estimate, fit.estimate.se.expect("se"));
+    let (att, se) = (fit.effect().estimate, fit.effect().se.expect("se"));
     let z = 1.959_963_984_540_054;
-    assert!((fit.estimate.lower().expect("lower") - (att - z * se)).abs() < 1e-12);
-    assert!((fit.estimate.upper().expect("upper") - (att + z * se)).abs() < 1e-12);
+    assert!((fit.effect().lower().expect("lower") - (att - z * se)).abs() < 1e-12);
+    assert!((fit.effect().upper().expect("upper") - (att + z * se)).abs() < 1e-12);
     let boot = panel(
         &reference.panel,
-        &TwoPeriodOptions {
-            bootstrap: Some(Bootstrap::new(199, Seed(17_431))),
-            ..options(Estimator::InverseProbabilityWeighting)
-        },
+        &options(Estimator::InverseProbabilityWeighting)
+            .bootstrap(Bootstrap::new(199, Seed(17_431))),
     );
-    assert_eq!(boot.estimate.estimate.to_bits(), att.to_bits());
-    assert_ne!(boot.estimate.lower(), fit.estimate.lower());
+    assert_eq!(boot.effect().estimate.to_bits(), att.to_bits());
+    assert_ne!(boot.effect().lower(), fit.effect().lower());
 }
 
 /// The traditional doubly robust estimator with sampling weights,
@@ -200,8 +196,11 @@ fn repeated_dr_matches_drdid_rc1_with_weights() {
 #[test]
 fn the_legacy_repeated_dr_is_kept_as_an_option() {
     let reference: Reference = load_json("tests/data/ipw_or_two_period_ref.json");
-    let mut legacy = options(Estimator::TraditionalDoublyRobust);
-    legacy.nuisance.legacy_repeated_cross_section = true;
+    let legacy = options(Estimator::TraditionalDoublyRobust).nuisance(
+        NuisanceOptions::new()
+            .ridge(0.0)
+            .repeated_cross_section(RepeatedCrossSection::Legacy),
+    );
     let fit = repeated(&reference.rc, &legacy);
-    assert!((fit.estimate.estimate - reference.rc.dr1.att).abs() > 1e-6);
+    assert!((fit.effect().estimate - reference.rc.dr1.att).abs() > 1e-6);
 }

@@ -2,8 +2,9 @@
 //! frames hold them; this turns them into a `StaggeredPanel` and reads the
 //! fitted cells back in the shape the comparisons use.
 
-use epistat_did::att_gt::{self, AttGt, AttGtOptions, Design};
-use epistat_did::{Error, StaggeredPanel};
+use epistat_did::Error;
+use epistat_did::att_gt::{AttGt, AttGtFit, Design};
+use epistat_did::engine::StaggeredPanel;
 use epistat_linalg::MatRef;
 
 /// One row of a fixture.
@@ -44,8 +45,8 @@ impl Obs {
 /// # Panics
 ///
 /// On a row without a unit, or a unit that is not a `u32`.
-pub fn fit(rows: &[Obs], options: &AttGtOptions) -> Result<AttGt, Error> {
-    fit_design(rows, Design::Panel, options)
+pub fn fit(rows: &[Obs], spec: &AttGt) -> Result<AttGtFit, Error> {
+    fit_design(rows, Design::Panel, spec)
 }
 
 /// The fit of `rows` under `design`: on a panel the rows sorted by unit and
@@ -55,7 +56,7 @@ pub fn fit(rows: &[Obs], options: &AttGtOptions) -> Result<AttGt, Error> {
 /// # Panics
 ///
 /// On a panel row without a unit, or a unit that is not a `u32`.
-pub fn fit_design(rows: &[Obs], design: Design, options: &AttGtOptions) -> Result<AttGt, Error> {
+pub fn fit_design(rows: &[Obs], design: Design, spec: &AttGt) -> Result<AttGtFit, Error> {
     let mut order: Vec<usize> = (0..rows.len()).collect();
     let panel = design == Design::Panel;
     if panel {
@@ -110,11 +111,12 @@ pub fn fit_design(rows: &[Obs], design: Design, options: &AttGtOptions) -> Resul
         builder
     };
     let builder = if rows.iter().any(|row| row.cluster.is_some()) {
-        builder.clusters(&cluster)
+        builder.cluster(&cluster)
     } else {
         builder
     };
-    att_gt::estimate(&builder.build()?, options)
+    spec.fit_data(&builder.build()?)
+        .map_err(epistat_core::FitError::into_error)
 }
 
 /// An estimated cell, in the fields the comparisons read.
@@ -137,7 +139,7 @@ fn small(value: i64) -> i32 {
 }
 
 /// The estimated cells in order, with NaN for an undefined part.
-pub fn cells(fit: &AttGt) -> Vec<Cell> {
+pub fn cells(fit: &AttGtFit) -> Vec<Cell> {
     fit.cells()
         .iter()
         .filter_map(|cell| {
@@ -159,7 +161,7 @@ pub fn cells(fit: &AttGt) -> Vec<Cell> {
 }
 
 /// The influence function of each estimated cell.
-pub fn influence(fit: &AttGt) -> Vec<Vec<f64>> {
+pub fn influence(fit: &AttGtFit) -> Vec<Vec<f64>> {
     let influence = fit.influence().expect("influence");
     (0..influence.n_columns())
         .map(|j| influence.column(j).to_vec())
@@ -167,7 +169,7 @@ pub fn influence(fit: &AttGt) -> Vec<Vec<f64>> {
 }
 
 /// The units of the influence function as `i64`.
-pub fn ids(fit: &AttGt) -> Vec<i64> {
+pub fn ids(fit: &AttGtFit) -> Vec<i64> {
     fit.sample().units.iter().map(|&u| i64::from(u)).collect()
 }
 
@@ -203,20 +205,20 @@ pub struct Summary {
 pub fn summary(result: &epistat_did::att_gt::Aggte) -> Summary {
     let influence = result.influence();
     let nan = |value: Option<f64>| value.unwrap_or(f64::NAN);
-    let overall = result.overall;
+    let overall = result.overall();
     Summary {
-        overall_att: overall.map_or(f64::NAN, |o| o.estimate.estimate),
-        overall_se: nan(overall.and_then(|o| o.estimate.se)),
-        overall_ci_low: nan(overall.and_then(|o| o.estimate.lower())),
-        overall_ci_high: nan(overall.and_then(|o| o.estimate.upper())),
+        overall_att: overall.map_or(f64::NAN, |o| o.estimate),
+        overall_se: nan(overall.and_then(|o| o.se)),
+        overall_ci_low: nan(overall.and_then(epistat_core::Estimate::lower)),
+        overall_ci_high: nan(overall.and_then(epistat_core::Estimate::upper)),
         overall_influence: if overall.is_some() {
-            influence.column(result.points.len()).to_vec()
+            influence.column(result.points().len()).to_vec()
         } else {
             Vec::new()
         },
-        overall_components: overall.map_or(0, |o| o.n_cells),
+        overall_components: result.overall_summary().map_or(0, |o| o.n_cells),
         by_key: result
-            .points
+            .points()
             .iter()
             .enumerate()
             .map(|(j, point)| Point {
@@ -230,7 +232,7 @@ pub fn summary(result: &epistat_did::att_gt::Aggte) -> Summary {
                 total_weight: point.total_weight,
             })
             .collect(),
-        critical_value: result.critical_value,
-        uniform_band: result.uniform_band,
+        critical_value: result.critical_value(),
+        uniform_band: result.uniform_band(),
     }
 }

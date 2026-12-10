@@ -5,8 +5,10 @@
 
 use epistat_testkit::load_json;
 
-use epistat_did::TwoPeriodData;
-use epistat_did::two_period::{self, Estimator, NuisanceOptions, TwoPeriodOptions};
+use epistat_did::engine::TwoPeriodData;
+use epistat_did::two_period::{
+    NuisanceOptions, TwoPeriod, TwoPeriodEstimator as Estimator, TwoPeriodFit,
+};
 use epistat_linalg::MatRef;
 use serde::Deserialize;
 
@@ -64,15 +66,10 @@ fn worst(ours: &[f64], theirs: &[f64]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-fn options() -> TwoPeriodOptions {
-    TwoPeriodOptions {
-        estimator: Estimator::Improved,
-        nuisance: NuisanceOptions {
-            ridge: 0.0,
-            ..NuisanceOptions::default()
-        },
-        ..TwoPeriodOptions::default()
-    }
+fn options() -> TwoPeriod {
+    TwoPeriod::new()
+        .estimator(Estimator::Improved)
+        .nuisance(NuisanceOptions::new().ridge(0.0))
 }
 
 /// Rows of covariates as one column-major buffer.
@@ -98,12 +95,12 @@ fn improved_rc_matches_drdid_imp_rc() {
             .covariates(MatRef::from_column_major_slice(&x, d.y.len(), k))
             .build()
             .expect("data");
-        let fit = two_period::estimate(&data, &options())
+        let fit = options().fit_data(&data)
             .unwrap_or_else(|e| panic!("{}: {e}", case.name));
-        let fit_att = fit.estimate.estimate;
-        let fit_se = fit.estimate.se.expect("se");
+        let fit_att = fit.effect().estimate;
+        let fit_se = fit.effect().se.expect("se");
         let (att, se) = ((fit_att - case.att).abs(), (fit_se - case.se).abs());
-        let influence = worst(fit.influence.column(0), &case.inffunc);
+        let influence = worst(fit.influence().column(0), &case.inffunc);
         println!(
             "{}: att {att:e}, se {se:e}, influence {influence:e}",
             case.name
@@ -124,12 +121,12 @@ fn improved_panel_matches_drdid_imp_panel() {
             .covariates(MatRef::from_column_major_slice(&x, change.len(), k))
             .build()
             .expect("data");
-        let fit = two_period::estimate(&data, &options())
+        let fit = options().fit_data(&data)
             .unwrap_or_else(|e| panic!("{}: {e}", case.name));
-        let fit_att = fit.estimate.estimate;
-        let fit_se = fit.estimate.se.expect("se");
+        let fit_att = fit.effect().estimate;
+        let fit_se = fit.effect().se.expect("se");
         let (att, se) = ((fit_att - case.att).abs(), (fit_se - case.se).abs());
-        let influence = worst(fit.influence.column(0), &case.inffunc);
+        let influence = worst(fit.influence().column(0), &case.inffunc);
         println!(
             "{}: att {att:e}, se {se:e}, influence {influence:e}",
             case.name
@@ -146,8 +143,8 @@ fn improved_panel_matches_drdid_imp_panel() {
 fn improved_interval_follows_the_level() {
     let level = epistat_core::Level::confidence(0.9).unwrap();
     let z = epistat_stats::dist::normal::quantile(level.upper_probability());
-    let check = |fit: &two_period::TwoPeriod| {
-        let estimate = &fit.estimate;
+    let check = |fit: &TwoPeriodFit| {
+        let estimate = fit.effect();
         let interval = estimate.interval.expect("interval");
         assert_eq!(interval.level, level);
         let (att, se) = (estimate.estimate, estimate.se.expect("se"));
@@ -156,7 +153,7 @@ fn improved_interval_follows_the_level() {
         assert!((interval.upper.unwrap() - (att + z * se)).abs() <= tolerance);
     };
     let fixture = fixture();
-    let options = TwoPeriodOptions { level, ..options() };
+    let options = options().level(level);
     let d = &fixture.rc[0].data;
     let treated: Vec<bool> = d.d.iter().map(|&v| v > 0.5).collect();
     let post: Vec<bool> = d.post.iter().map(|&v| v > 0.5).collect();
@@ -168,11 +165,11 @@ fn improved_interval_follows_the_level() {
             .weights(epistat_core::CaseWeights::new(&d.weights).expect("weights"))
             .covariates(MatRef::from_column_major_slice(&x, n, k));
         let builder = if clustered {
-            builder.clusters(&clusters)
+            builder.cluster(&clusters)
         } else {
             builder
         };
-        check(&two_period::estimate(&builder.build().unwrap(), &options).unwrap());
+        check(&options.fit_data(&builder.build().unwrap()).unwrap());
     }
     let d = &fixture.panel[0].data;
     let treated: Vec<bool> = d.d.iter().map(|&v| v > 0.5).collect();
@@ -183,5 +180,5 @@ fn improved_interval_follows_the_level() {
         .covariates(MatRef::from_column_major_slice(&x, change.len(), k))
         .build()
         .unwrap();
-    check(&two_period::estimate(&data, &options).unwrap());
+    check(&options.fit_data(&data).unwrap());
 }

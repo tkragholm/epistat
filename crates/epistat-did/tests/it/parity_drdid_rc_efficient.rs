@@ -1,11 +1,13 @@
 //! Parity of the locally efficient repeated-cross-section estimator against
-//! `DRDID::drdid_rc` 1.3.0, which is what `did::att_gt(est_method = "dr")` calls
+//! `DRDID::drdid_rc` 1.4.1, which is what `did::att_gt(est_method = "dr")` calls
 //! on repeated cross sections.
 
 use epistat_testkit::load_json;
 
-use epistat_did::TwoPeriodData;
-use epistat_did::two_period::{self, Estimator, NuisanceOptions, TwoPeriod, TwoPeriodOptions};
+use epistat_did::engine::TwoPeriodData;
+use epistat_did::two_period::{
+    NuisanceOptions, TwoPeriod, TwoPeriodEstimator as Estimator, TwoPeriodFit,
+};
 use epistat_linalg::MatRef;
 use serde::Deserialize;
 
@@ -24,22 +26,17 @@ struct Cell {
 
 /// The cell's fit by `estimator`; the estimator adds the intercept, and R
 /// was given `cbind(1, lpop)` to match.
-fn fit(cell: &Cell, estimator: Estimator, ridge: f64) -> TwoPeriod {
+fn fit(cell: &Cell, estimator: Estimator, ridge: f64) -> TwoPeriodFit {
     let treated: Vec<bool> = cell.d.iter().map(|&v| v > 0.5).collect();
     let post: Vec<bool> = cell.post.iter().map(|&v| v > 0.5).collect();
     let data = TwoPeriodData::repeated_cross_section(&treated, &post, &cell.y)
         .covariates(MatRef::from_column_major_slice(&cell.lpop, cell.y.len(), 1))
         .build()
         .expect("data");
-    let options = TwoPeriodOptions {
-        estimator,
-        nuisance: NuisanceOptions {
-            ridge,
-            ..NuisanceOptions::default()
-        },
-        ..TwoPeriodOptions::default()
-    };
-    two_period::estimate(&data, &options)
+    TwoPeriod::new()
+        .estimator(estimator)
+        .nuisance(NuisanceOptions::new().ridge(ridge))
+        .fit_data(&data)
         .unwrap_or_else(|e| panic!("cell ({}, {}): {e}", cell.group, cell.time))
 }
 
@@ -54,10 +51,10 @@ fn locally_efficient_rc_matches_drdid_rc() {
 
     for cell in &cells {
         let fit = fit(cell, Estimator::DoublyRobust, 0.0);
-        worst_att = worst_att.max((fit.estimate.estimate - cell.att).abs());
-        worst_se = worst_se.max((fit.estimate.se.expect("se") - cell.se).abs());
-        assert_eq!(fit.influence.n_units(), cell.inffunc.len());
-        for (ours, theirs) in fit.influence.column(0).iter().zip(&cell.inffunc) {
+        worst_att = worst_att.max((fit.effect().estimate - cell.att).abs());
+        worst_se = worst_se.max((fit.effect().se.expect("se") - cell.se).abs());
+        assert_eq!(fit.influence().n_units(), cell.inffunc.len());
+        for (ours, theirs) in fit.influence().column(0).iter().zip(&cell.inffunc) {
             worst_influence = worst_influence.max((ours - theirs).abs());
         }
     }
@@ -82,21 +79,21 @@ fn the_two_rc_estimators_differ_only_in_precision() {
 
     let mut differed = 0_usize;
     for cell in &cells {
-        let ridge = NuisanceOptions::default().ridge;
+        let ridge = *NuisanceOptions::new().get_ridge();
         let efficient = fit(cell, Estimator::DoublyRobust, ridge);
         let traditional = fit(cell, Estimator::TraditionalDoublyRobust, ridge);
         let (efficient_se, traditional_se) = (
-            efficient.estimate.se.expect("se"),
-            traditional.estimate.se.expect("se"),
+            efficient.effect().se.expect("se"),
+            traditional.effect().se.expect("se"),
         );
 
         assert!(
-            (efficient.estimate.estimate - traditional.estimate.estimate).abs() < 1e-8,
+            (efficient.effect().estimate - traditional.effect().estimate).abs() < 1e-8,
             "({}, {}) point estimates should agree: {} vs {}",
             cell.group,
             cell.time,
-            efficient.estimate.estimate,
-            traditional.estimate.estimate
+            efficient.effect().estimate,
+            traditional.effect().estimate
         );
         if (efficient_se - traditional_se).abs() / traditional_se > 1e-3 {
             differed += 1;
