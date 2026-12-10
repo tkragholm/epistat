@@ -9,7 +9,7 @@
 //!
 //! // (x - 3)^2 + 2 (y + 1)^2
 //! let f = |p: &[f64]| {
-//!     let value = (p[0] - 3.0).powi(2) + 2.0 * (p[1] + 1.0).powi(2);
+//!     let value = (p[0] - 3.0) * (p[0] - 3.0) + 2.0 * ((p[1] + 1.0) * (p[1] + 1.0));
 //!     (value, vec![2.0 * (p[0] - 3.0), 4.0 * (p[1] + 1.0)])
 //! };
 //! let minimum = Bfgs::new().minimise(&[0.0, 0.0], f, None)?;
@@ -104,7 +104,7 @@ pub use epistat_core::{
 ///
 /// let root = Itp::new().solve(|x| x * x - 2.0, 0.0, 2.0)?;
 /// assert!((root.x - 2.0_f64.sqrt()).abs() < 1e-3);
-/// let best = Brent::new().minimise(|x| Ok::<_, epistat_optim::Error>((x - 1.0).powi(2)), -5.0, 5.0)?;
+/// let best = Brent::new().minimise(|x| Ok::<_, epistat_optim::Error>((x - 1.0) * (x - 1.0)), -5.0, 5.0)?;
 /// assert!((best.x - 1.0).abs() < 1e-3);
 /// # Ok::<(), epistat_optim::Error>(())
 /// ```

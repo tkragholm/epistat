@@ -66,6 +66,7 @@
 //!    Computations. Englewood Cliffs: Prentice-Hall; 1977. Chapter 8.
 
 use epistat_core::{Diagnostics, FitError, FitPolicy};
+use epistat_kernels::math;
 
 use crate::Termination;
 use crate::error::{Error, domain};
@@ -108,7 +109,7 @@ epistat_core::spec! {
     pub struct Brent {
         optional {
             /// The tolerance of the point. The default is R's, $\varepsilon^{1/4}$.
-            tolerance / get_tolerance: f64 = f64::EPSILON.powf(0.25), r "tol";
+            tolerance / get_tolerance: f64 = math::pow(f64::EPSILON, 0.25), r "tol";
             /// The most steps after the first point. R's `optimize` has no
             /// limit. The default, 10,000, does not bind: golden-section search
             /// shrinks any finite interval to the smallest $\mathrm{tol}_ 1$ in fewer

@@ -78,6 +78,7 @@
 //!    2020;47(1):5. doi:10.1145/3423597
 
 use epistat_core::{Diagnostics, FitError, FitPolicy};
+use epistat_kernels::math;
 
 use crate::Termination;
 use crate::error::{Error, domain};
@@ -158,7 +159,7 @@ epistat_core::spec! {
             /// The largest distance allowed between the result and a sign
             /// change, the paper's $\epsilon$. The default is R's `uniroot`
             /// tolerance, $\varepsilon^{1/4}$.
-            tolerance / get_tolerance: f64 = f64::EPSILON.powf(0.25), r "tol";
+            tolerance / get_tolerance: f64 = math::pow(f64::EPSILON, 0.25), r "tol";
             /// The truncation exponent $\kappa_2$, in $[1, 1 + \phi)$ with
             /// $\phi$ the golden ratio. The default is 2.
             kappa2 / get_kappa2: f64 = 2.0, r _;
@@ -380,7 +381,7 @@ fn itp(
         return Err(Error::NoSignChange);
     }
     // The bracket's width over 2 eps can overflow; its base-2 logarithm cannot.
-    let half_steps = ((b / 2.0 - a / 2.0) / eps).log2().ceil().max(0.0);
+    let half_steps = math::log2((b / 2.0 - a / 2.0) / eps).ceil().max(0.0);
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the logarithm of a finite ratio of doubles is below 2,200"
@@ -402,7 +403,7 @@ fn itp(
             break;
         }
         let r = (times_power_of_two(eps, n_max - j) - (b - a) / 2.0).max(0.0);
-        let delta = kappa1 * (b - a).powf(kappa2);
+        let delta = kappa1 * math::pow(b - a, kappa2);
         let mut xf = m;
         if ya.is_finite() && yb.is_finite() {
             let interpolated = (yb * a - ya * b) / (yb - ya);
@@ -462,7 +463,7 @@ mod tests {
         for k in [-1_022_i32, -1, 0, 1, 52, 1_023] {
             assert_eq!(
                 times_power_of_two(1.0, i64::from(k)),
-                2.0_f64.powi(k),
+                math::powi(2.0_f64, k),
                 "{k}"
             );
         }

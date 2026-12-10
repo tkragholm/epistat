@@ -15,7 +15,9 @@ use epistat_optim::Error;
 use epistat_optim::root::{Itp, Root};
 
 fn n_half(lower: f64, upper: f64, tolerance: f64) -> usize {
-    let steps = ((upper - lower) / (2.0 * tolerance)).log2().ceil().max(0.0);
+    let steps = math::log2((upper - lower) / (2.0 * tolerance))
+        .ceil()
+        .max(0.0);
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -103,7 +105,7 @@ fn closed_form_roots() {
         // 0.73908513321516064165531208767387340401341175890076
         (
             "cos x - x",
-            |x| x.cos() - x,
+            |x| math::cos(x) - x,
             0.0,
             1.0,
             0.739_085_133_215_160_6,
@@ -145,7 +147,7 @@ fn roots_at_an_end_or_at_zero_need_no_step() {
 fn test_families_meet_the_bound() {
     for tolerance in [1e-4, 1e-8, 1e-12] {
         check(
-            |x| x.sin() - x / 2.0,
+            |x| math::sin(x) - x / 2.0,
             std::f64::consts::FRAC_PI_2,
             std::f64::consts::PI,
             tolerance,
@@ -156,11 +158,11 @@ fn test_families_meet_the_bound() {
                 -2.0 * (1..=20)
                     .map(|i| {
                         let i = f64::from(i);
-                        (2.0 * i - 5.0).powi(2) / (x - i * i).powi(3)
+                        ((2.0 * i - 5.0) * (2.0 * i - 5.0)) / math::powi(x - i * i, 3)
                     })
                     .sum::<f64>()
             };
-            check(f, n * n + 1e-9, (n + 1.0).powi(2) - 1e-9, tolerance);
+            check(f, n * n + 1e-9, (n + 1.0) * (n + 1.0) - 1e-9, tolerance);
         }
         for (a, b) in [(-40.0, -1.0), (-100.0, -2.0), (-200.0, -3.0)] {
             check(
@@ -172,7 +174,7 @@ fn test_families_meet_the_bound() {
         }
         for a in [0.2, 1.0] {
             for n in [4, 6, 8, 10, 12] {
-                check(move |x: f64| x.powi(n) - a, 0.0, 5.0, tolerance);
+                check(move |x: f64| math::powi(x, n) - a, 0.0, 5.0, tolerance);
             }
         }
         for n in [1, 2, 3, 5, 10, 20, 40, 100] {
@@ -184,14 +186,19 @@ fn test_families_meet_the_bound() {
                 tolerance,
             );
             check(
-                move |x: f64| (1.0 + (1.0 - n).powi(2)) * x - (1.0 - n * x).powi(2),
+                move |x: f64| (1.0 + (1.0 - n) * (1.0 - n)) * x - (1.0 - n * x) * (1.0 - n * x),
                 0.0,
                 1.0,
                 tolerance,
             );
-            check(move |x: f64| x * x - (1.0 - x).powf(n), 0.0, 1.0, tolerance);
             check(
-                move |x: f64| math::exp(-n * x) * (x - 1.0) + x.powf(n),
+                move |x: f64| x * x - math::pow(1.0 - x, n),
+                0.0,
+                1.0,
+                tolerance,
+            );
+            check(
+                move |x: f64| math::exp(-n * x) * (x - 1.0) + math::pow(x, n),
                 0.0,
                 1.0,
                 tolerance,
@@ -206,7 +213,7 @@ fn test_families_meet_the_bound() {
                 tolerance,
             );
             check(
-                move |x: f64| x.powf(1.0 / n) - n.powf(1.0 / n),
+                move |x: f64| math::pow(x, 1.0 / n) - math::pow(n, 1.0 / n),
                 1.0,
                 100.0,
                 tolerance,
@@ -217,7 +224,7 @@ fn test_families_meet_the_bound() {
                 if x == 0.0 {
                     0.0
                 } else {
-                    x * math::exp(-x.powi(-2))
+                    x * math::exp(-math::powi(x, -2))
                 }
             },
             -1.0,
@@ -232,11 +239,11 @@ fn multiple_roots_and_flat_functions() {
     let tolerance = 1e-10;
     for (f, root) in [
         (
-            (|x: f64| (x - 1.0 / 3.0).powi(3)) as fn(f64) -> f64,
+            (|x: f64| math::powi(x - 1.0 / 3.0, 3)) as fn(f64) -> f64,
             1.0 / 3.0,
         ),
-        (|x: f64| x.powi(9), 0.0),
-        (|x: f64| x.powi(19), 0.0),
+        (|x: f64| math::powi(x, 9), 0.0),
+        (|x: f64| math::powi(x, 19), 0.0),
     ] {
         let found = solve(f, -1.0, 2.0, tolerance);
         // The double nearest 1/3 is half an ulp from it, far below the
@@ -253,7 +260,7 @@ fn multiple_roots_and_flat_functions() {
         if x == 0.0 {
             0.0
         } else {
-            x.signum() * math::exp(-x.powi(-2))
+            x.signum() * math::exp(-math::powi(x, -2))
         }
     };
     let found = solve(flat, -1.0, 2.0, tolerance);
@@ -361,13 +368,13 @@ fn invalid_input_is_refused() {
 #[test]
 fn an_iteration_limit_below_the_bound_ends_unconverged() {
     let limited = Itp::new().tolerance(1e-12).max_iterations(2);
-    let found = itp(|x| x.cos() - x, 0.0, 1.0, &limited).unwrap();
+    let found = itp(|x| math::cos(x) - x, 0.0, 1.0, &limited).unwrap();
     assert_eq!(
         (found.iterations, found.evaluations, found.converged()),
         (2, 5, false)
     );
     // By default a search stopped at its limit is refused, with the root.
-    let refused = limited.solve(|x| x.cos() - x, 0.0, 1.0).unwrap_err();
+    let refused = limited.solve(|x| math::cos(x) - x, 0.0, 1.0).unwrap_err();
     assert_eq!(refused.fit().map(|root| root.iterations), Some(2));
     assert_eq!(refused.code(), Concept::NotConverged);
 }
@@ -379,7 +386,7 @@ fn smooth_simple_roots_take_far_fewer_steps_than_bisection() {
     let tolerance = 1e-12;
     for f in [
         (|x: f64| x * x - 2.0) as fn(f64) -> f64,
-        |x: f64| x.cos() - x,
+        |x: f64| math::cos(x) - x,
         |x: f64| math::exp(x) - 2.0,
     ] {
         let found = solve(f, 0.0, 2.0, tolerance);

@@ -60,17 +60,23 @@ type Case = (&'static str, fn(f64) -> f64, f64, f64, f64);
 #[test]
 fn smooth_minima_in_fewer_evaluations_than_golden_section() {
     let cases: [Case; 3] = [
-        ("parabola", |x| (x - 1.0 / 3.0).powi(2), 0.0, 1.0, 1.0 / 3.0),
+        (
+            "parabola",
+            |x| (x - 1.0 / 3.0) * (x - 1.0 / 3.0),
+            0.0,
+            1.0,
+            1.0 / 3.0,
+        ),
         (
             "cos",
-            f64::cos,
+            math::cos,
             0.0,
             2.0 * std::f64::consts::PI,
             std::f64::consts::PI,
         ),
         (
             "shifted quartic",
-            |x| (x - 2.0).powi(2) * (1.0 + x * x),
+            |x| ((x - 2.0) * (x - 2.0)) * (1.0 + x * x),
             0.5,
             4.0,
             2.0,
@@ -98,8 +104,8 @@ fn flat_and_kinked_minima() {
     // x^4 is flat to rounding within |x| < eps^(1/4) of 0, so only the width
     // of the final interval bounds the point.
     let tolerance = 1e-8;
-    let m = run(|x| x.powi(4), -1.0, 2.0, tolerance);
-    assert!(m.x.abs() <= 2.0 * tol1(0.0, tolerance) + f64::EPSILON.powf(0.25));
+    let m = run(|x| math::powi(x, 4), -1.0, 2.0, tolerance);
+    assert!(m.x.abs() <= 2.0 * tol1(0.0, tolerance) + math::pow(f64::EPSILON, 0.25));
     // |x - 0.3| has no parabola to follow; the search falls back to golden
     // section and still brackets the kink.
     let m = run(|x| (x - 0.3).abs(), -1.0, 3.0, tolerance);
@@ -129,7 +135,7 @@ fn plus_infinity_is_worse_than_any_finite_value() {
             if x < cut {
                 f64::INFINITY
             } else {
-                (x - 0.8).powi(2)
+                (x - 0.8) * (x - 0.8)
             }
         };
         let m = run(f, 0.0, 1.0, tolerance);
@@ -145,7 +151,7 @@ fn plus_infinity_is_worse_than_any_finite_value() {
             if x > 0.6 {
                 f64::INFINITY
             } else {
-                (x - 0.2).powi(2)
+                (x - 0.2) * (x - 0.2)
             }
         },
         0.0,
@@ -227,11 +233,11 @@ fn invalid_input_is_refused() {
 #[test]
 fn the_iteration_limit_ends_the_search_unconverged() {
     let options = Brent::new().tolerance(1e-10).max_iterations(3);
-    let m = minimize::<Error>(|x| Ok((x - 0.3).powi(2)), 0.0, 1.0, &options).unwrap();
+    let m = minimize::<Error>(|x| Ok((x - 0.3) * (x - 0.3)), 0.0, 1.0, &options).unwrap();
     assert_eq!((m.iterations, m.evaluations, m.converged()), (3, 4, false));
     // By default a search stopped at its limit is refused, with the minimum.
     let refused = options
-        .minimise(|x| Ok::<_, Error>((x - 0.3).powi(2)), 0.0, 1.0)
+        .minimise(|x| Ok::<_, Error>((x - 0.3) * (x - 0.3)), 0.0, 1.0)
         .unwrap_err();
     assert_eq!(refused.fit().map(|m| m.iterations), Some(3));
     assert_eq!(refused.code(), Concept::NotConverged);

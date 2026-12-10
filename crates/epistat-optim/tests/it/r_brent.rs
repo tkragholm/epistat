@@ -174,10 +174,10 @@ const CASES: &[Case] = &[
 
 fn function(name: &str, x: f64) -> f64 {
     match name {
-        "parabola" => (x - 1.0 / 3.0).powi(2),
-        "sine" => x.sin(),
+        "parabola" => (x - 1.0 / 3.0) * (x - 1.0 / 3.0),
+        "sine" => math::sin(x),
         "kink" => (x - 0.7).abs(),
-        "quartic" => x.powf(4.0) - 3.0 * x.powf(3.0) + 2.0,
+        "quartic" => math::pow(x, 4.0) - 3.0 * math::pow(x, 3.0) + 2.0,
         "flat edge" => math::exp(x),
         other => panic!("unknown case {other}"),
     }

@@ -229,6 +229,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use epistat_core::{Acceptances, Diagnostics, FitError, InputError, Solver, check};
+use epistat_kernels::math;
 
 use crate::Error;
 use crate::bounded_simplex::{BoundedSimplex, DualBound, Snapshot};
@@ -533,7 +534,7 @@ fn shape(program: &MixedBinaryProgram<'_>) -> Shape {
         .collect();
     let whole: Vec<bool> = (0..n).map(|j| program.binary[j] || general[j]).collect();
     // Integers up to 2^53 are exact in a double, and so is their divisor.
-    let exact = 2.0_f64.powi(53);
+    let exact = math::powi(2.0_f64, 53);
     let mut divisor: u64 = 0;
     let mut lattice = true;
     for j in 0..n {
