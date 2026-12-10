@@ -9,7 +9,7 @@
 //! than 1 over a basis of at most six columns; `1e-12` is many times that.
 
 use epistat_epi::Counts2x2;
-use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumWeights, ate_bounds};
+use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumShares, ate_bounds};
 use epistat_optim::Error as LpError;
 use epistat_optim::simplex::DenseSimplex;
 
@@ -151,11 +151,7 @@ fn ate_bounds_are_those_of_the_linear_programme() {
                     response,
                     selection,
                 };
-                let options = BoundsOptions {
-                    assumptions,
-                    weights: given.map_or(StratumWeights::Shares, StratumWeights::Given),
-                    ..Default::default()
-                };
+                let options = BoundsOptions::new().assumptions(assumptions).shares(given.map_or(StratumShares::Observed, StratumShares::Given));
                 let got = ate_bounds(&strata, &options).unwrap();
                 let n: Vec<f64> = strata
                     .iter()
@@ -181,7 +177,7 @@ fn ate_bounds_are_those_of_the_linear_programme() {
                 match (got, want) {
                     (None, None) => {}
                     (Some(got), Some(want)) => {
-                        let e = got.bounds.effect;
+                        let e = got.bounds().effect();
                         for (g, w) in [(e.lower.value, want[0]), (e.upper.value, want[1])] {
                             assert!((g - w).abs() <= TOLERANCE, "{label}: {g} against {w}");
                             worst = worst.max((g - w).abs() / TOLERANCE);
@@ -214,30 +210,24 @@ const TIED: Counts2x2 = Counts2x2 {
 fn a_tie_between_the_two_risks_has_no_standard_error() {
     // A decreasing response with an increasing selection puts m1 below the
     // smaller of r0 and r1; at r0 = r1 the upper end is a kink.
-    let options = BoundsOptions {
-        assumptions: Assumptions {
+    let options = BoundsOptions::new().assumptions(Assumptions {
             response: Some(Monotone::Decreasing),
             selection: Some(Monotone::Increasing),
-        },
-        ..Default::default()
-    };
-    let got = ate_bounds(&[TIED], &options).unwrap().unwrap().bounds;
-    assert_eq!(got.effect.upper.value, 0.0);
-    assert!(got.effect.upper.se.is_none());
-    assert!(got.effect.lower.se.is_some());
+        });
+    let got = *ate_bounds(&[TIED], &options).unwrap().unwrap().bounds();
+    assert_eq!(got.effect().upper.value, 0.0);
+    assert!(got.effect().upper.se.is_none());
+    assert!(got.effect().lower.se.is_some());
     // Both increasing meet at r0 = r1 without a kink: the interval of m1 is
     // the point r0 and each end is one candidate.
-    let options = BoundsOptions {
-        assumptions: Assumptions {
+    let options = BoundsOptions::new().assumptions(Assumptions {
             response: Some(Monotone::Increasing),
             selection: Some(Monotone::Increasing),
-        },
-        ..Default::default()
-    };
-    let got = ate_bounds(&[TIED], &options).unwrap().unwrap().bounds;
-    assert_eq!([got.effect.lower.value, got.effect.upper.value], [0.0, 0.0]);
-    assert_eq!(got.effect.lower.se, Some(0.0));
-    assert!(got.effect.upper.se.is_some());
+        });
+    let got = *ate_bounds(&[TIED], &options).unwrap().unwrap().bounds();
+    assert_eq!([got.effect().lower.value, got.effect().upper.value], [0.0, 0.0]);
+    assert_eq!(got.effect().lower.se, Some(0.0));
+    assert!(got.effect().upper.se.is_some());
 }
 
 #[test]
@@ -253,68 +243,56 @@ fn a_stratum_with_one_arm_is_listed_and_selection_restricts_nothing_there() {
         unexposed_noncases: 0.0,
         ..untreated
     };
-    let selection = BoundsOptions {
-        assumptions: Assumptions {
+    let selection = BoundsOptions::new().assumptions(Assumptions {
             response: None,
             selection: Some(Monotone::Increasing),
-        },
-        ..Default::default()
-    };
+        });
     let got = ate_bounds(&[TABLE, untreated, empty], &selection)
         .unwrap()
         .unwrap();
-    assert_eq!(got.one_arm, vec![1]);
+    assert_eq!(got.one_arm(), vec![1]);
     let alone = ate_bounds(&[untreated], &selection).unwrap().unwrap();
     let manski = ate_bounds(&[untreated], &BoundsOptions::default())
         .unwrap()
         .unwrap();
-    assert_eq!(alone.bounds, manski.bounds);
+    assert_eq!(alone.bounds(), manski.bounds());
     // A stratum of weight 0 leaves the bounds.
-    let options = BoundsOptions {
-        weights: StratumWeights::Given(&[1.0, 0.0]),
-        ..BoundsOptions::default()
-    };
+    let options = BoundsOptions::new().shares(StratumShares::Given(&[1.0, 0.0]));
     let weighted = ate_bounds(&[TABLE, untreated], &options).unwrap().unwrap();
     let single = ate_bounds(&[TABLE], &BoundsOptions::default())
         .unwrap()
         .unwrap();
-    assert_eq!(weighted.bounds.effect, single.bounds.effect);
-    assert_eq!(weighted.one_arm, Vec::<usize>::new());
+    assert_eq!(weighted.bounds().effect(), single.bounds().effect());
+    assert_eq!(weighted.one_arm(), Vec::<usize>::new());
 }
 
 #[test]
 fn weights_and_tables_are_checked() {
-    use epistat_core::Classify;
+    use epistat_core::{Classify, Concept};
     let bad = |weights: &[f64]| {
-        let options = BoundsOptions {
-            weights: StratumWeights::Given(weights),
-            ..BoundsOptions::default()
-        };
+        let options = BoundsOptions::new().shares(StratumShares::Given(weights));
         ate_bounds(&[TABLE, TIED], &options).unwrap_err()
     };
-    assert_eq!(bad(&[1.0]).code(), "input.length");
-    assert_eq!(bad(&[1.0, -1.0]).code(), "input.domain");
-    assert_eq!(bad(&[1.0, f64::NAN]).code(), "input.not_finite");
-    assert_eq!(bad(&[0.0, 0.0]).code(), "epi.invalid");
+    assert_eq!(bad(&[1.0]).code(), Concept::Length);
+    assert_eq!(bad(&[1.0, -1.0]).code(), Concept::Domain);
+    assert_eq!(bad(&[1.0, f64::NAN]).code(), Concept::NotFinite);
+    assert_eq!(bad(&[0.0, 0.0]).code(), Concept::Domain);
     let empty = Counts2x2 {
         exposed_cases: 0.0,
         exposed_noncases: 0.0,
         unexposed_cases: 0.0,
         unexposed_noncases: 0.0,
     };
-    let options = BoundsOptions {
-        weights: StratumWeights::Given(&[1.0, 1.0]),
-        ..BoundsOptions::default()
-    };
+    let options = BoundsOptions::new().shares(StratumShares::Given(&[1.0, 1.0]));
     assert_eq!(
         ate_bounds(&[TABLE, empty], &options).unwrap_err().code(),
-        "input.domain"
+        Concept::Domain
     );
     let options = BoundsOptions::default();
-    assert_eq!(ate_bounds(&[], &options).unwrap_err().code(), "input.empty");
+    assert_eq!(ate_bounds(&[], &options).unwrap_err().code(), Concept::Empty);
     assert_eq!(
         ate_bounds(&[empty], &options).unwrap_err().code(),
-        "epi.invalid"
+        Concept::Domain
     );
     let negative = Counts2x2 {
         exposed_cases: -1.0,
@@ -322,7 +300,7 @@ fn weights_and_tables_are_checked() {
     };
     assert_eq!(
         ate_bounds(&[negative], &options).unwrap_err().code(),
-        "input.domain"
+        Concept::Domain
     );
     let nan = Counts2x2 {
         unexposed_noncases: f64::NAN,
@@ -330,7 +308,7 @@ fn weights_and_tables_are_checked() {
     };
     assert_eq!(
         ate_bounds(&[nan], &options).unwrap_err().code(),
-        "input.not_finite"
+        Concept::NotFinite
     );
 }
 
@@ -406,7 +384,7 @@ pub(crate) fn iv_tables(count: usize) -> Vec<[Counts2x2; 2]> {
 
 #[test]
 fn iv_sharp_bounds_are_those_of_the_linear_programme() {
-    use epistat_epi::bounds::instrument::{IvOptions, iv_bounds};
+    use epistat_epi::bounds::instrument::{Defiers, iv_bounds};
     let mut tables: Vec<[Counts2x2; 2]> = crate::r_bounds_iv::cases()
         .iter()
         .map(crate::r_bounds_iv::Case::tables)
@@ -415,15 +393,16 @@ fn iv_sharp_bounds_are_those_of_the_linear_programme() {
     let (mut worst, mut refuted) = (0.0_f64, [0; 2]);
     for t in &tables {
         for no_defiers in [false, true] {
-            let options = IvOptions {
-                no_defiers,
-                ..IvOptions::default()
-            };
-            let got = iv_bounds(t, &options).unwrap();
-            let holds = if no_defiers {
-                got.monotonicity_inequalities
+            let options = if no_defiers {
+                Defiers::Excluded
             } else {
-                got.instrumental_inequalities
+                Defiers::Allowed
+            };
+            let got = iv_bounds(t, options).unwrap();
+            let holds = if no_defiers {
+                got.monotonicity_inequalities()
+            } else {
+                got.instrumental_inequalities()
             };
             let want = iv_programme(t, no_defiers);
             assert_eq!(
@@ -431,12 +410,12 @@ fn iv_sharp_bounds_are_those_of_the_linear_programme() {
                 want.is_some(),
                 "{t:?} {no_defiers}: the inequalities"
             );
-            assert_eq!(got.sharp.is_some(), want.is_some());
-            let (Some(got), Some(want)) = (got.sharp, want) else {
+            assert_eq!(got.sharp().is_some(), want.is_some());
+            let (Some(got), Some(want)) = (got.sharp(), want) else {
                 refuted[usize::from(no_defiers)] += 1;
                 continue;
             };
-            for (ends, w) in [got.effect, got.risk1, got.risk0].iter().zip(want) {
+            for (ends, w) in [got.effect(), got.risk1(), got.risk0()].iter().zip(want) {
                 for (g, w) in [(ends.lower.value, w[0]), (ends.upper.value, w[1])] {
                     assert!(
                         (g - w).abs() <= TOLERANCE,
@@ -458,34 +437,34 @@ fn iv_sharp_bounds_are_those_of_the_linear_programme() {
 
 #[test]
 fn iv_bounds_refuse_an_instrument_level_without_persons() {
-    use epistat_core::Classify;
-    use epistat_epi::bounds::instrument::{IvOptions, iv_bounds};
+    use epistat_core::{Classify, Concept};
+    use epistat_epi::bounds::instrument::{Defiers, iv_bounds};
     let empty = Counts2x2 {
         exposed_cases: 0.0,
         exposed_noncases: 0.0,
         unexposed_cases: 0.0,
         unexposed_noncases: 0.0,
     };
-    let options = IvOptions::default();
+    let options = Defiers::Allowed;
     assert_eq!(
-        iv_bounds(&[TABLE, empty], &options).unwrap_err().code(),
-        "epi.invalid"
+        iv_bounds(&[TABLE, empty], options).unwrap_err().code(),
+        Concept::Domain
     );
     let negative = Counts2x2 {
         exposed_noncases: -2.0,
         ..TABLE
     };
     assert_eq!(
-        iv_bounds(&[TABLE, negative], &options).unwrap_err().code(),
-        "input.domain"
+        iv_bounds(&[TABLE, negative], options).unwrap_err().code(),
+        Concept::Domain
     );
     let infinite = Counts2x2 {
         unexposed_cases: f64::INFINITY,
         ..TABLE
     };
     assert_eq!(
-        iv_bounds(&[infinite, TABLE], &options).unwrap_err().code(),
-        "input.not_finite"
+        iv_bounds(&[infinite, TABLE], options).unwrap_err().code(),
+        Concept::NotFinite
     );
 }
 
@@ -495,24 +474,21 @@ fn sensitivity_runs_from_the_standardised_difference_to_manski() {
     for (strata, weights) in reference_tables() {
         let weights = weights
             .as_deref()
-            .map_or(StratumWeights::Shares, StratumWeights::Given);
-        let options = BoundsOptions {
-            weights,
-            ..BoundsOptions::default()
-        };
+            .map_or(StratumShares::Observed, StratumShares::Given);
+        let options = BoundsOptions::new().shares(weights);
         let manski = ate_bounds(&strata, &options).unwrap().unwrap();
         for delta in [1.0, 2.5] {
             let got = sensitivity_bounds(&strata, delta, weights).unwrap();
             for (g, w) in [
-                (got.effect.lower.value, manski.bounds.effect.lower.value),
-                (got.effect.upper.value, manski.bounds.effect.upper.value),
+                (got.effect().lower.value, manski.bounds().effect().lower.value),
+                (got.effect().upper.value, manski.bounds().effect().upper.value),
             ] {
                 assert!((g - w).abs() <= 1e-15, "delta {delta}: {g} against {w}");
             }
         }
         // At 0 the ends meet where every stratum with weight has both arms.
-        if manski.one_arm.is_empty() {
-            let point = sensitivity_bounds(&strata, 0.0, weights).unwrap().effect;
+        if manski.one_arm().is_empty() {
+            let point = *sensitivity_bounds(&strata, 0.0, weights).unwrap().effect();
             assert!((point.lower.value - point.upper.value).abs() <= 1e-15);
         }
     }
@@ -523,24 +499,24 @@ fn sensitivity_has_no_standard_error_at_a_clipped_risk() {
     use epistat_epi::bounds::sensitivity::sensitivity_bounds;
     // r1 = 0.3: at delta = 0.3 the lower end of m1 is max(0, r1 - delta),
     // a kink.
-    let got = sensitivity_bounds(&[TABLE], 0.3, StratumWeights::Shares).unwrap();
-    assert!(got.effect.lower.se.is_none());
-    assert!(got.risk1.lower.se.is_none());
-    assert!(got.effect.upper.se.is_some());
-    let near = sensitivity_bounds(&[TABLE], 0.299, StratumWeights::Shares).unwrap();
-    assert!(near.effect.lower.se.is_some());
+    let got = sensitivity_bounds(&[TABLE], 0.3, StratumShares::Observed).unwrap();
+    assert!(got.effect().lower.se.is_none());
+    assert!(got.risk1().lower.se.is_none());
+    assert!(got.effect().upper.se.is_some());
+    let near = sensitivity_bounds(&[TABLE], 0.299, StratumShares::Observed).unwrap();
+    assert!(near.effect().lower.se.is_some());
 }
 
 #[test]
 fn sensitivity_refuses_a_bad_delta() {
-    use epistat_core::Classify;
+    use epistat_core::{Classify, Concept};
     use epistat_epi::bounds::sensitivity::sensitivity_bounds;
     let code = |delta: f64| {
-        sensitivity_bounds(&[TABLE], delta, StratumWeights::Shares)
+        sensitivity_bounds(&[TABLE], delta, StratumShares::Observed)
             .unwrap_err()
             .code()
     };
-    assert_eq!(code(-0.1), "input.domain");
-    assert_eq!(code(f64::NAN), "input.not_finite");
-    assert_eq!(code(f64::INFINITY), "input.not_finite");
+    assert_eq!(code(-0.1), Concept::Domain);
+    assert_eq!(code(f64::NAN), Concept::NotFinite);
+    assert_eq!(code(f64::INFINITY), Concept::NotFinite);
 }

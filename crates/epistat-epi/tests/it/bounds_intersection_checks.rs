@@ -4,13 +4,13 @@
 //! selection, independence of the thread count, the bias of the plug-in end
 //! that the estimate removes, and the refusal of bad input.
 
-use epistat_core::{Classify, Level, Matrix, Seed};
+use epistat_core::{Classify, Concept, Level, Matrix, Seed};
 use epistat_epi::Counts2x2;
 use epistat_epi::bounds::intersection::{
-    BoundingFunctions, ClrBounds, ClrOptions, IntersectionBounds, IvModel, Normals,
+    BoundingFunctions, ClrBounds, ClrOptions, FunctionSelection, IntersectionBounds, IvModel, Normals,
     ate_intersection, intersection_bounds, iv_intersection,
 };
-use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumWeights};
+use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumShares};
 use epistat_rng::Stream;
 
 const TABLE: Counts2x2 = Counts2x2 {
@@ -21,13 +21,10 @@ const TABLE: Counts2x2 = Counts2x2 {
 };
 
 fn mixed() -> BoundsOptions<'static> {
-    BoundsOptions {
-        assumptions: Assumptions {
+    BoundsOptions::new().assumptions(Assumptions {
             response: Some(Monotone::Increasing),
             selection: Some(Monotone::Decreasing),
-        },
-        ..BoundsOptions::default()
-    }
+        })
 }
 
 fn identity(k: usize) -> Matrix {
@@ -36,13 +33,13 @@ fn identity(k: usize) -> Matrix {
 
 /// Every number of `b`, NaN for an absent one.
 fn flatten(b: &IntersectionBounds, out: &mut Vec<f64>) {
-    for end in [&b.lower, &b.upper] {
+    for end in [b.lower(), b.upper()] {
         match end {
             Some(e) => out.extend([e.analog, e.estimate, e.limit]),
             None => out.extend([f64::NAN; 3]),
         }
     }
-    for interval in [b.interval, b.set_interval] {
+    for interval in [b.interval(), b.set_interval()] {
         out.extend(interval.map_or([f64::NAN; 2], |i| {
             [i.lower.unwrap_or(f64::NAN), i.upper.unwrap_or(f64::NAN)]
         }));
@@ -51,7 +48,7 @@ fn flatten(b: &IntersectionBounds, out: &mut Vec<f64>) {
 
 pub(crate) fn flatten_all(b: &ClrBounds) -> Vec<f64> {
     let mut out = Vec::new();
-    for part in [&b.effect, &b.risk1, &b.risk0] {
+    for part in [&b.effect(), &b.risk1(), &b.risk0()] {
         flatten(part, &mut out);
     }
     out
@@ -62,7 +59,7 @@ fn a_seed_gives_its_stream_one_vector_at_a_time() {
     let draws = 500;
     // A stratum has four coordinates; an odd count would show a fill of
     // the whole matrix at once to differ.
-    let mut stream = Stream::seeded(41);
+    let mut stream = Stream::seeded(Seed(41));
     let mut values = Vec::new();
     for _ in 0..draws {
         let mut row = [0.0; 4];
@@ -70,17 +67,11 @@ fn a_seed_gives_its_stream_one_vector_at_a_time() {
         values.extend(row);
     }
     let given = Matrix::new(draws, 4, values).unwrap();
-    let seeded = ClrOptions {
-        normals: Normals::Seeded {
+    let seeded = ClrOptions::new(Seed(0)).normals(Normals::Seeded {
             draws,
             seed: Seed(41),
-        },
-        ..ClrOptions::new(Seed(0))
-    };
-    let from_matrix = ClrOptions {
-        normals: Normals::Given(&given),
-        ..seeded
-    };
+        });
+    let from_matrix = seeded.normals(Normals::Given(&given));
     let a = ate_intersection(&[TABLE], &mixed(), &seeded).unwrap();
     let b = ate_intersection(&[TABLE], &mixed(), &from_matrix).unwrap();
     assert_eq!(a, b);
@@ -93,11 +84,7 @@ fn the_critical_value_is_an_order_statistic() {
     let z: Vec<f64> = (1..=10).map(|r| f64::from(r) - 5.5).collect();
     let normals = Matrix::new(10, 1, z).unwrap();
     let covariance = Matrix::new(1, 1, vec![0.25]).unwrap();
-    let options = ClrOptions {
-        level: Level::P90,
-        normals: Normals::Given(&normals),
-        ..ClrOptions::new(Seed(0))
-    };
+    let options = ClrOptions::new(Seed(0)).level(Level::P90).normals(Normals::Given(&normals));
     let lower = BoundingFunctions {
         lower: &[3.0],
         upper: &[],
@@ -106,14 +93,14 @@ fn the_critical_value_is_an_order_statistic() {
         sample_size: 100.0,
     };
     let got = intersection_bounds(&lower, &options).unwrap();
-    let end = got.lower.unwrap();
+    let end = got.lower().unwrap();
     assert_eq!(end.analog, 3.0);
     assert_eq!(end.estimate, 3.0 - -0.5 * 0.5);
     assert_eq!(end.limit, 3.0 - 3.5 * 0.5);
-    assert!(got.upper.is_none());
-    let interval = got.interval.unwrap();
+    assert!(got.upper().is_none());
+    let interval = *got.interval().unwrap();
     assert_eq!((interval.lower, interval.upper), (Some(end.limit), None));
-    assert_eq!(got.set_interval, Some(interval));
+    assert_eq!(got.set_interval(), Some(&interval));
     // An upper function's standardised error is minus the draw, here the
     // same ten values.
     let upper = BoundingFunctions {
@@ -122,9 +109,8 @@ fn the_critical_value_is_an_order_statistic() {
         ..lower
     };
     let got = intersection_bounds(&upper, &options)
-        .unwrap()
-        .upper
         .unwrap();
+    let got = got.upper().unwrap();
     assert_eq!(got.estimate, 3.0 + -0.5 * 0.5);
     assert_eq!(got.limit, 3.0 + 3.5 * 0.5);
 }
@@ -142,9 +128,8 @@ fn a_function_known_exactly_has_no_draws() {
         sample_size: 500.0,
     };
     let got = intersection_bounds(&functions, &ClrOptions::new(Seed(5)))
-        .unwrap()
-        .lower
         .unwrap();
+    let got = got.lower().unwrap();
     assert_eq!(got.limit, 0.30);
     assert!((got.estimate - 0.31).abs() < 0.002);
     // Without any draws every critical value is 0.
@@ -154,9 +139,8 @@ fn a_function_known_exactly_has_no_draws() {
         ..functions
     };
     let got = intersection_bounds(&known, &ClrOptions::new(Seed(5)))
-        .unwrap()
-        .lower
         .unwrap();
+    let got = got.lower().unwrap();
     assert_eq!([got.analog, got.estimate, got.limit], [0.31; 3]);
 }
 
@@ -193,31 +177,22 @@ fn the_limits_widen_with_the_level_and_without_the_selection() {
                 iv_intersection(&iv, IvModel::Natural, options).unwrap(),
                 iv_intersection(&iv, IvModel::BalkePearl, options).unwrap(),
             ] {
-                out.extend([got.effect, got.risk1, got.risk0]);
+                out.extend([got.effect(), got.risk1(), got.risk0()].map(Clone::clone));
             }
             out
         }
     };
     let run = cases();
     let base = ClrOptions::new(Seed(19));
-    let narrow = run(&ClrOptions {
-        level: Level::P90,
-        ..base
-    });
-    let wide = run(&ClrOptions {
-        level: Level::P99,
-        ..base
-    });
-    let plain = run(&ClrOptions {
-        adaptive: false,
-        ..base
-    });
+    let narrow = run(&base.level(Level::P90));
+    let wide = run(&base.level(Level::P99));
+    let plain = run(&base.selection(FunctionSelection::All));
     let adaptive = run(&base);
     for (((n, w), p), a) in narrow.iter().zip(&wide).zip(&plain).zip(&adaptive) {
-        let (n, w) = (n.interval.unwrap(), w.interval.unwrap());
+        let (n, w) = (n.interval().unwrap(), w.interval().unwrap());
         assert!(w.lower.unwrap() <= n.lower.unwrap() && w.upper.unwrap() >= n.upper.unwrap());
-        let (al, pl) = (a.lower.as_ref().unwrap(), p.lower.as_ref().unwrap());
-        let (au, pu) = (a.upper.as_ref().unwrap(), p.upper.as_ref().unwrap());
+        let (al, pl) = (a.lower().unwrap(), p.lower().unwrap());
+        let (au, pu) = (a.upper().unwrap(), p.upper().unwrap());
         assert!(al.limit >= pl.limit && au.limit <= pu.limit);
         assert!(al.estimate >= pl.estimate && au.estimate <= pu.estimate);
         assert!(al.limit <= al.estimate && au.limit >= au.estimate);
@@ -247,7 +222,7 @@ fn the_estimate_removes_the_bias_of_the_maximum() {
     let se = 0.02;
     let covariance = Matrix::new(2, 2, vec![se * se, 0.0, 0.0, se * se]).unwrap();
     let gradients = identity(2);
-    let mut stream = Stream::seeded(2_026);
+    let mut stream = Stream::seeded(Seed(2_026));
     let mut above = [0_u32; 3];
     for r in 0..REPS {
         let mut e = [0.0; 2];
@@ -260,17 +235,13 @@ fn the_estimate_removes_the_bias_of_the_maximum() {
             covariance: &covariance,
             sample_size: 1_000.0,
         };
-        let options = ClrOptions {
-            normals: Normals::Seeded {
+        let options = ClrOptions::new(Seed(0)).normals(Normals::Seeded {
                 draws: 2_000,
                 seed: Seed(r),
-            },
-            ..ClrOptions::new(Seed(0))
-        };
+            });
         let got = intersection_bounds(&functions, &options)
-            .unwrap()
-            .lower
             .unwrap();
+    let got = got.lower().unwrap();
         for (count, value) in above.iter_mut().zip([got.analog, got.estimate, got.limit]) {
             *count += u32::from(value > 0.5);
         }
@@ -295,13 +266,10 @@ fn ate_intersection_refuses_more_than_256_functions_for_an_end() {
     assert!(ate_intersection(&four, &mixed(), &ClrOptions::new(Seed(1))).is_ok());
     let five = [TABLE; 5];
     let error = ate_intersection(&five, &mixed(), &ClrOptions::new(Seed(1))).unwrap_err();
-    assert_eq!(error.code(), "epi.invalid");
+    assert_eq!(error.code(), Concept::Domain);
     // Strata of weight 0 do not count.
     let weights = [1.0, 1.0, 1.0, 1.0, 0.0];
-    let options = BoundsOptions {
-        weights: StratumWeights::Given(&weights),
-        ..mixed()
-    };
+    let options = mixed().shares(StratumShares::Given(&weights));
     assert!(ate_intersection(&five, &options, &ClrOptions::new(Seed(1))).is_ok());
 }
 
@@ -326,77 +294,68 @@ fn intersection_bounds_refuses_bad_input() {
         upper: &[],
         ..good
     };
-    assert_eq!(code(&none, &options), "input.empty");
+    assert_eq!(code(&none, &options), Concept::Empty);
     let nan = BoundingFunctions {
         lower: &[f64::NAN],
         ..good
     };
-    assert_eq!(code(&nan, &options), "input.not_finite");
+    assert_eq!(code(&nan, &options), Concept::NotFinite);
     let extra = BoundingFunctions {
         lower: &[0.1, 0.2],
         ..good
     };
-    assert_eq!(code(&extra, &options), "input.length");
+    assert_eq!(code(&extra, &options), Concept::Length);
     let wide = identity(3);
     let wrong = BoundingFunctions {
         gradients: &wide,
         ..good
     };
-    assert_eq!(code(&wrong, &options), "input.length");
+    assert_eq!(code(&wrong, &options), Concept::Length);
     let rectangle = Matrix::new(2, 3, vec![0.0; 6]).unwrap();
     let not_square = BoundingFunctions {
         covariance: &rectangle,
         ..good
     };
-    assert_eq!(code(&not_square, &options), "input.length");
+    assert_eq!(code(&not_square, &options), Concept::Length);
     let small = BoundingFunctions {
         sample_size: 1.5,
         ..good
     };
-    assert_eq!(code(&small, &options), "input.domain");
+    assert_eq!(code(&small, &options), Concept::Domain);
     let infinite = BoundingFunctions {
         sample_size: f64::INFINITY,
         ..good
     };
-    assert_eq!(code(&infinite, &options), "input.not_finite");
+    assert_eq!(code(&infinite, &options), Concept::NotFinite);
     let asymmetric = Matrix::new(2, 2, vec![1.0, 0.2, 0.3, 1.0]).unwrap();
     let skew = BoundingFunctions {
         covariance: &asymmetric,
         ..good
     };
-    assert_eq!(code(&skew, &options), "epi.invalid");
+    assert_eq!(code(&skew, &options), Concept::Domain);
     let indefinite = Matrix::new(2, 2, vec![1.0, 2.0, 2.0, 1.0]).unwrap();
     let negative = BoundingFunctions {
         covariance: &indefinite,
         ..good
     };
-    assert_eq!(code(&negative, &options), "epi.invalid");
-    let half = ClrOptions {
-        level: Level::confidence(0.5).unwrap(),
-        ..options
-    };
-    assert_eq!(code(&good, &half), "input.domain");
-    let no_draws = ClrOptions {
-        normals: Normals::Seeded {
+    assert_eq!(code(&negative, &options), Concept::Domain);
+    let half = options.level(Level::confidence(0.5).unwrap());
+    assert_eq!(code(&good, &half), Concept::Domain);
+    let no_draws = options.normals(Normals::Seeded {
             draws: 0,
             seed: Seed(3),
-        },
-        ..options
-    };
-    assert_eq!(code(&good, &no_draws), "input.empty");
+        });
+    assert_eq!(code(&good, &no_draws), Concept::Empty);
     let narrow = Matrix::new(4, 1, vec![0.0; 4]).unwrap();
-    let given = ClrOptions {
-        normals: Normals::Given(&narrow),
-        ..options
-    };
-    assert_eq!(code(&good, &given), "input.length");
+    let given = options.normals(Normals::Given(&narrow));
+    assert_eq!(code(&good, &given), Concept::Length);
     // The tables are checked as by the bounds themselves.
     let negative = Counts2x2 {
         exposed_cases: -1.0,
         ..TABLE
     };
     let error = ate_intersection(&[negative], &mixed(), &options).unwrap_err();
-    assert_eq!(error.code(), "input.domain");
+    assert_eq!(error.code(), Concept::Domain);
     let empty = Counts2x2 {
         exposed_cases: 0.0,
         exposed_noncases: 0.0,
@@ -404,5 +363,5 @@ fn intersection_bounds_refuses_bad_input() {
         unexposed_noncases: 0.0,
     };
     let error = iv_intersection(&[TABLE, empty], IvModel::Natural, &options).unwrap_err();
-    assert_eq!(error.code(), "epi.invalid");
+    assert_eq!(error.code(), Concept::Domain);
 }

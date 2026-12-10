@@ -73,7 +73,6 @@ fn agrees_with_poisson_test() {
             },
             level,
         )
-        .unwrap()
         .unwrap();
         let limit_bound = if c.e1.max(c.e0) > 1000.0 { 1e-6 } else { 1e-9 };
         if c.lower == 0.0 {
@@ -100,7 +99,7 @@ fn agrees_with_poisson_test() {
 fn undefined_and_invalid_input() {
     let level = Level::default();
     assert_eq!(
-        rate_ratio_exact(
+        crate::common::defined(rate_ratio_exact(
             &PersonTime2 {
                 exposed_events: 0.0,
                 exposed_time: 1.0,
@@ -108,12 +107,11 @@ fn undefined_and_invalid_input() {
                 unexposed_time: 1.0
             },
             level
-        )
-        .unwrap(),
+        )),
         None
     );
     assert_eq!(
-        rate_ratio_exact(
+        crate::common::defined(rate_ratio_exact(
             &PersonTime2 {
                 exposed_events: 1.0,
                 exposed_time: 0.0,
@@ -121,8 +119,7 @@ fn undefined_and_invalid_input() {
                 unexposed_time: 1.0
             },
             level
-        )
-        .unwrap(),
+        )),
         None
     );
     assert!(

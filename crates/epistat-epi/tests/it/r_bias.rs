@@ -7,7 +7,7 @@
 //! standard errors of their difference, estimated from the ten runs on each
 //! side.
 
-use epistat_core::{Bootstrap, Estimate, Level, Seed};
+use epistat_core::{Bootstrap, Estimate, Level, Probability, Seed};
 use epistat_epi::Counts2x2;
 use epistat_epi::bias::{
     ByExposure, ByOutcome, Cells, Confounder, ConfoundingMeasure, Dist, ExposureMisclass,
@@ -64,6 +64,10 @@ fn reference() -> Reference {
         env!("CARGO_MANIFEST_DIR"),
         "/tests/data/episensr_reference.json"
     ))
+}
+
+fn prob(p: f64) -> Probability {
+    Probability::new(p).unwrap()
 }
 
 fn table(c: [f64; 4]) -> Counts2x2 {
@@ -138,10 +142,10 @@ fn deterministic_corrections_agree_to_machine_precision() {
                 let c = correct_selection(
                     &t,
                     &Cells {
-                        exposed_cases: p[0],
-                        unexposed_cases: p[1],
-                        exposed_noncases: p[2],
-                        unexposed_noncases: p[3],
+                        exposed_cases: prob(p[0]),
+                        unexposed_cases: prob(p[1]),
+                        exposed_noncases: prob(p[2]),
+                        unexposed_noncases: prob(p[3]),
                     },
                 )
                 .unwrap();
@@ -158,8 +162,8 @@ fn deterministic_corrections_agree_to_machine_precision() {
                     measure,
                     &Confounder {
                         association: p[0],
-                        prevalence_exposed: p[1],
-                        prevalence_unexposed: p[2],
+                        prevalence_exposed: prob(p[1]),
+                        prevalence_unexposed: prob(p[2]),
                     },
                 )
                 .unwrap();
@@ -261,11 +265,7 @@ fn runs(k: usize, reps: usize, f: impl Fn(&ProbOptions) -> ProbResult) -> Runs {
     Runs {
         results: (0..k)
             .map(|i| {
-                f(&ProbOptions {
-                    random_error: true,
-                    level: Level::alpha(0.05).unwrap(),
-                    ..ProbOptions::new(Bootstrap::new(reps, Seed(4_000 + i as u64)))
-                })
+                f(&ProbOptions::new(Bootstrap::new(reps, Seed(4_000 + i as u64))).random_error(true).level(Level::alpha(0.05).unwrap()))
             })
             .collect(),
     }
@@ -353,23 +353,23 @@ fn check_misclass(label: &str, reference: &[Replicate], fits: &Runs) -> f64 {
     let pick = |f: fn(&Replicate) -> Option<[f64; 3]>| reference.iter().map(f).collect::<Vec<_>>();
     let mut worst = 0.0_f64;
     for (name, r, rust) in [
-        ("rr", pick(|x| x.syst_rr), fits.summaries(|p| p.risk_ratio)),
+        ("rr", pick(|x| x.syst_rr), fits.summaries(|p| p.risk_ratio().copied())),
         (
             "rr total",
             pick(|x| x.tot_rr),
-            fits.summaries(|p| p.risk_ratio_total),
+            fits.summaries(|p| p.risk_ratio_total().copied()),
         ),
-        ("or", pick(|x| x.syst_or), fits.summaries(|p| p.odds_ratio)),
+        ("or", pick(|x| x.syst_or), fits.summaries(|p| p.odds_ratio().copied())),
         (
             "or total",
             pick(|x| x.tot_or),
-            fits.summaries(|p| p.odds_ratio_total),
+            fits.summaries(|p| p.odds_ratio_total().copied()),
         ),
     ] {
         worst = worst.max(compare(&format!("{label} {name}"), &r, &rust));
     }
     for p in &fits.results {
-        assert_eq!(p.n_draws_used + p.n_discarded, 50_000);
+        assert_eq!(p.n_draws_used() + p.n_discarded(), 50_000);
     }
     assert!(worst < Z_MAX, "{label}: {worst}");
     worst
@@ -400,12 +400,12 @@ fn probabilistic_selection_agrees_with_episensr_on_the_systematic_error() {
     let a = compare(
         "selection rr",
         &pick(|x| x.syst_rr),
-        &fits.summaries(|p| p.risk_ratio),
+        &fits.summaries(|p| p.risk_ratio().copied()),
     );
     let b = compare(
         "selection or",
         &pick(|x| x.syst_or),
-        &fits.summaries(|p| p.odds_ratio),
+        &fits.summaries(|p| p.odds_ratio().copied()),
     );
     assert!(a.max(b) < Z_MAX, "{a} {b}");
 }
@@ -435,14 +435,10 @@ fn probabilistic_confounding_agrees_with_a_direct_simulation() {
                 ConfoundingMeasure::RiskRatio,
                 &prevalence,
                 &association,
-                &ProbOptions {
-                    random_error: false,
-                    level: Level::alpha(0.05).unwrap(),
-                    ..ProbOptions::new(Bootstrap::new(r.reps, Seed(9_000 + i as u64)))
-                },
+                &ProbOptions::new(Bootstrap::new(r.reps, Seed(9_000 + i as u64))).random_error(false).level(Level::alpha(0.05).unwrap()),
             )
             .unwrap()
-            .adjusted
+            .adjusted().copied()
             .unwrap()
         })
         .collect();
@@ -461,20 +457,16 @@ fn the_draws_do_not_depend_on_the_thread_pool() {
         let p = probabilistic_misclass(
             &t,
             &Misclassification::Exposure { se, sp },
-            &ProbOptions {
-                random_error: true,
-                level: Level::alpha(0.05).unwrap(),
-                ..ProbOptions::new(Bootstrap::new(3_000, Seed(1)))
-            },
+            &ProbOptions::new(Bootstrap::new(3_000, Seed(1))).random_error(true).level(Level::alpha(0.05).unwrap()),
         )
         .unwrap();
-        let (rr, or) = (p.risk_ratio_total.unwrap(), p.odds_ratio.unwrap());
+        let (rr, or) = (p.risk_ratio_total().copied().unwrap(), p.odds_ratio().copied().unwrap());
         vec![
             rr.estimate,
             rr.lower().unwrap(),
             rr.upper().unwrap(),
             or.estimate,
-            p.n_discarded as f64,
+            p.n_discarded() as f64,
         ]
     });
 }

@@ -11,8 +11,9 @@
 )]
 
 use epistat_epi::Counts2x2;
-use epistat_epi::exact_logistic::{EstimateKind, ExactData, ExactFit, ExactLogistic};
-use epistat_epi::fisher::{FisherOptions, fisher_test};
+use epistat_epi::engine::ExactData;
+use epistat_epi::exact_logistic::{EstimateKind, ExactFit, ExactLogistic};
+use epistat_epi::fisher::Fisher;
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -143,7 +144,7 @@ fn fit(data: &Data) -> ExactFit {
     for (name, values) in nuisance.iter().zip(&data.nuisance) {
         view = view.nuisance(name, values);
     }
-    ExactLogistic::default().fit(&view).unwrap()
+    ExactLogistic::default().fit_data(&view).unwrap()
 }
 
 /// The tolerance on a probability. R adds the exact counts in double
@@ -191,17 +192,17 @@ fn exact_logistic_matches_brute_force() {
     let (mut worst_p, mut worst_beta) = (0.0_f64, 0.0_f64);
     for case in &reference.cases {
         let got = fit(&case.data);
-        assert_eq!(got.support_points, case.support_points, "{}", case.name);
-        assert_eq!(got.terms.len(), case.terms.len());
-        for (term, want) in got.terms.iter().zip(&case.terms) {
-            let tag = format!("{} {}", case.name, term.name);
-            assert_eq!(term.statistic, want.t, "{tag}");
+        assert_eq!(got.support_points(), case.support_points, "{}", case.name);
+        assert_eq!(got.terms().len(), case.terms.len());
+        for (term, want) in got.terms().iter().zip(&case.terms) {
+            let tag = format!("{} {}", case.name, term.name());
+            assert_eq!(term.statistic(), want.t, "{tag}");
             if want.degenerate {
-                assert!(term.estimate.is_none(), "{tag}");
-                assert!(term.sufficient.p_value.is_none(), "{tag}");
+                assert!(term.estimate().is_none(), "{tag}");
+                assert!(term.sufficient().p_value().is_none(), "{tag}");
                 continue;
             }
-            assert_eq!(term.support, (want.lo.unwrap(), want.hi.unwrap()), "{tag}");
+            assert_eq!(term.support(), (want.lo.unwrap(), want.hi.unwrap()), "{tag}");
             let values = want.values.as_ref().unwrap().values();
             let null = want.null.as_ref().unwrap().values();
             // The null distribution, point by point.
@@ -213,22 +214,22 @@ fn exact_logistic_matches_brute_force() {
                 assert!(p_close(p, wp), "{tag} null at {u}: {p} {wp}");
             }
             for (got_p, want_p, what) in [
-                (term.p_less, want.p_less, "p_less"),
-                (term.p_greater, want.p_greater, "p_greater"),
-                (term.sufficient.p_value, want.p_sufficient, "sufficient"),
+                (term.p_less(), want.p_less, "p_less"),
+                (term.p_greater(), want.p_greater, "p_greater"),
+                (term.sufficient().p_value(), want.p_sufficient, "sufficient"),
                 (
-                    term.probability.p_value,
+                    term.probability().p_value(),
                     want.p_probability,
                     "probability test",
                 ),
-                (term.probability.statistic, want.probability, "probability"),
-                (term.score.p_value, want.p_score, "score test"),
+                (term.probability().statistic(), want.probability, "probability"),
+                (term.score().p_value(), want.p_score, "score test"),
             ] {
                 let (got_p, want_p) = (got_p.unwrap(), want_p.unwrap());
                 worst_p = worst_p.max((got_p - want_p).abs() / (P_RELATIVE * want_p + 1e-15));
                 assert!(p_close(got_p, want_p), "{tag} {what}: {got_p} {want_p}");
             }
-            let score = term.score.statistic.unwrap();
+            let score = term.score().statistic().unwrap();
             let want_score = want.score.unwrap();
             assert!(
                 (score - want_score).abs() <= 1e-9 * want_score.max(1.0),
@@ -267,12 +268,12 @@ fn exact_logistic_matches_brute_force() {
                     "{tag} {what}: {got} {want} {tol}"
                 );
             };
-            match (term.conditional_mle, want.cmle) {
+            match (term.conditional_mle(), want.cmle) {
                 (Some(g), Some(w)) => check(g, w, &mean, scale, "cmle"),
                 (None, None) => {}
                 (g, w) => panic!("{tag} cmle {g:?} {w:?}"),
             }
-            let estimate = term.estimate.unwrap();
+            let estimate = term.estimate().unwrap();
             let interval = estimate.interval.unwrap();
             check(
                 interval.lower.unwrap(),
@@ -294,7 +295,7 @@ fn exact_logistic_matches_brute_force() {
             let tail_slope = |beta: f64| {
                 root_tolerance(&upper_tail, beta, 1.0).max(root_tolerance(&lower_tail, beta, 1.0))
             };
-            let got_mue = term.median_unbiased.unwrap();
+            let got_mue = term.median_unbiased().unwrap();
             let tol = 2.0 * tail_slope(mue);
             worst_beta = worst_beta.max((got_mue - mue).abs() / tol);
             assert!((got_mue - mue).abs() <= tol, "{tag} mue {got_mue} {mue}");
@@ -303,22 +304,22 @@ fn exact_logistic_matches_brute_force() {
             } else {
                 EstimateKind::MedianUnbiased
             };
-            assert_eq!(term.kind, Some(kind), "{tag}");
+            assert_eq!(term.kind(), Some(kind), "{tag}");
         }
-        match (&got.joint, &case.joint) {
+        match (&got.joint(), &case.joint) {
             (Some(g), Some(w)) => {
                 assert!(
-                    p_close(g.score.p_value.unwrap(), w.p_score),
+                    p_close(g.score().p_value().unwrap(), w.p_score),
                     "{} joint score",
                     case.name
                 );
                 assert!(
-                    p_close(g.probability.p_value.unwrap(), w.p_probability),
+                    p_close(g.probability().p_value().unwrap(), w.p_probability),
                     "{} joint probability",
                     case.name
                 );
-                assert!(p_close(g.probability.statistic.unwrap(), w.probability));
-                let s = g.score.statistic.unwrap();
+                assert!(p_close(g.probability().statistic().unwrap(), w.probability));
+                let s = g.score().statistic().unwrap();
                 assert!(
                     (s - w.score).abs() <= 1e-9 * w.score.max(1.0),
                     "{}",
@@ -344,7 +345,7 @@ fn one_binary_term_is_fishers_test() {
     let reference = reference();
     let case = reference.cases.iter().find(|c| c.name == "fisher").unwrap();
     let got = fit(&case.data);
-    let term = &got.terms[0];
+    let term = &got.terms()[0];
     let x = &case.data.terms[0];
     let cell = |exposed: f64, event: f64| {
         x.iter()
@@ -358,26 +359,26 @@ fn one_binary_term_is_fishers_test() {
         unexposed_cases: cell(0.0, 1.0),
         unexposed_noncases: cell(0.0, 0.0),
     };
-    let fisher = fisher_test(&table, &FisherOptions::default()).unwrap();
-    let p = term.probability.p_value.unwrap();
-    assert!(p_close(p, fisher.p_value));
+    let fisher = Fisher::new().test(&table).unwrap();
+    let p = term.probability().p_value().unwrap();
+    assert!(p_close(p, fisher.p_value()));
     assert!(p_close(p, reference.fisher.p_value));
-    let estimate = term.estimate.unwrap();
+    let estimate = term.estimate().unwrap();
     let interval = estimate.interval.unwrap();
     for (got, own, r) in [
         (
             estimate.estimate,
-            fisher.odds_ratio.unwrap(),
+            fisher.odds_ratio().unwrap(),
             reference.fisher.estimate,
         ),
         (
             interval.lower.unwrap(),
-            fisher.interval.lower.unwrap(),
+            fisher.interval().lower.unwrap(),
             reference.fisher.lower,
         ),
         (
             interval.upper.unwrap(),
-            fisher.interval.upper.unwrap(),
+            fisher.interval().upper.unwrap(),
             reference.fisher.upper,
         ),
     ] {
@@ -403,7 +404,7 @@ fn one_term_with_strata_is_clogits_estimate() {
         .find(|c| c.name == "schizophrenia")
         .unwrap();
     let got = fit(&case.data);
-    let cmle = got.terms[0].conditional_mle.unwrap();
+    let cmle = got.terms()[0].conditional_mle().unwrap();
     assert!(
         (cmle - reference.clogit_schizophrenia).abs() < 1e-9,
         "{cmle}"
@@ -413,8 +414,8 @@ fn one_term_with_strata_is_clogits_estimate() {
     let data = ExactData::new(&large.events)
         .term("x", &large.x)
         .strata(&large.strata);
-    let fit = ExactLogistic::default().fit(&data).unwrap();
-    let cmle = fit.terms[0].conditional_mle.unwrap();
+    let fit = ExactLogistic::default().fit_data(&data).unwrap();
+    let cmle = fit.terms()[0].conditional_mle().unwrap();
     assert!(
         (cmle - large.clogit).abs() < 1e-9,
         "{cmle} {}",
@@ -439,12 +440,12 @@ fn stata_manual_examples() {
 
     // Example 1: exlogistic hiv cd4 cd8, binomial form, and test(score).
     let hiv = fit(&case("hiv").data);
-    let joint = hiv.joint.unwrap();
-    close(joint.score.statistic.unwrap(), 13.34655, 5);
-    close(joint.score.p_value.unwrap(), 0.0006, 4);
+    let joint = hiv.joint().unwrap();
+    close(joint.score().statistic().unwrap(), 13.34655, 5);
+    close(joint.score().p_value().unwrap(), 0.0006, 4);
     for (term, coef, suff, p, lower, upper, score, p_score) in [
         (
-            &hiv.terms[0],
+            &hiv.terms()[0],
             -2.387632,
             10.0,
             0.0004,
@@ -454,7 +455,7 @@ fn stata_manual_examples() {
             0.0003,
         ),
         (
-            &hiv.terms[1],
+            &hiv.terms()[1],
             1.592366,
             12.0,
             0.0528,
@@ -464,11 +465,11 @@ fn stata_manual_examples() {
             0.0410,
         ),
     ] {
-        let e = term.estimate.unwrap();
+        let e = term.estimate().unwrap();
         let i = e.interval.unwrap();
         close(e.estimate, coef, 6);
-        assert_eq!(term.statistic, suff);
-        close(term.sufficient.p_value.unwrap(), p, 4);
+        assert_eq!(term.statistic(), suff);
+        close(term.sufficient().p_value().unwrap(), p, 4);
         close(
             i.lower.unwrap(),
             lower,
@@ -480,24 +481,24 @@ fn stata_manual_examples() {
             if upper.abs() < 1.0 { 7 } else { 6 },
         );
         close(
-            term.score.statistic.unwrap(),
+            term.score().statistic().unwrap(),
             score,
             if score > 10.0 { 5 } else { 6 },
         );
-        close(term.score.p_value.unwrap(), p_score, 4);
+        close(term.score().p_value().unwrap(), p_score, 4);
     }
 
     // Example 2: indicators of levels 0 and 1 against 2, all median
     // unbiased, as odds ratios, with the probability tests.
     let factors = fit(&case("hiv_factors").data);
     close(
-        factors.joint.unwrap().probability.p_value.unwrap(),
+        factors.joint().unwrap().probability().p_value().unwrap(),
         0.0011,
         4,
     );
     for (term, or, prob, p, lower, upper) in [
         (
-            &factors.terms[0],
+            &factors.terms()[0],
             18.82831,
             0.0072,
             0.0072,
@@ -505,7 +506,7 @@ fn stata_manual_examples() {
             None,
         ),
         (
-            &factors.terms[1],
+            &factors.terms()[1],
             11.53732,
             0.0064,
             0.0105,
@@ -513,7 +514,7 @@ fn stata_manual_examples() {
             None,
         ),
         (
-            &factors.terms[2],
+            &factors.terms()[2],
             0.1056887,
             0.0290,
             0.0290,
@@ -521,7 +522,7 @@ fn stata_manual_examples() {
             Some(1.072531),
         ),
         (
-            &factors.terms[3],
+            &factors.terms()[3],
             0.0983388,
             0.0242,
             0.0242,
@@ -529,8 +530,8 @@ fn stata_manual_examples() {
             Some(0.9837203),
         ),
     ] {
-        assert_eq!(term.kind, Some(EstimateKind::MedianUnbiased));
-        let e = term.estimate.unwrap();
+        assert_eq!(term.kind(), Some(EstimateKind::MedianUnbiased));
+        let e = term.estimate().unwrap();
         let i = e.interval.unwrap();
         let decimals = |v: f64| {
             if v >= 10.0 {
@@ -542,8 +543,8 @@ fn stata_manual_examples() {
             }
         };
         close(e.estimate.exp(), or, decimals(or));
-        close(term.probability.statistic.unwrap(), prob, 4);
-        close(term.probability.p_value.unwrap(), p, 4);
+        close(term.probability().statistic().unwrap(), prob, 4);
+        close(term.probability().p_value().unwrap(), p, 4);
         match lower {
             Some(l) => close(i.lower.unwrap().exp(), l, decimals(l)),
             None => assert_eq!(i.lower, Some(f64::NEG_INFINITY)),
@@ -556,12 +557,12 @@ fn stata_manual_examples() {
 
     // Example 4: families as strata, with the score test.
     let schizo = fit(&case("schizophrenia").data);
-    let term = &schizo.terms[0];
-    let e = term.estimate.unwrap();
+    let term = &schizo.terms()[0];
+    let e = term.estimate().unwrap();
     let i = e.interval.unwrap();
     close(e.estimate, 0.3251178, 7);
-    close(term.score.statistic.unwrap(), 6.328033, 6);
-    close(term.score.p_value.unwrap(), 0.0167, 4);
+    close(term.score().statistic().unwrap(), 6.328033, 6);
+    close(term.score().p_value().unwrap(), 0.0167, 4);
     close(i.lower.unwrap(), 0.0223423, 7);
     close(i.upper.unwrap(), 0.7408832, 7);
 }

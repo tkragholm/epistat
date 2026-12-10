@@ -14,7 +14,7 @@
 
 use epistat_epi::Counts2x2;
 use epistat_epi::bounds::Bounds;
-use epistat_epi::bounds::instrument::{IvOptions, iv_bounds};
+use epistat_epi::bounds::instrument::{Defiers, iv_bounds};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -73,7 +73,7 @@ fn compare(
     };
     let se = se.expect("standard errors with ends");
     let mut worst = [0.0_f64; 2];
-    let ends = [got.effect, got.risk1, got.risk0];
+    let ends = [got.effect(), got.risk1(), got.risk0()];
     for k in 0..6 {
         let end = if k % 2 == 0 {
             ends[k / 2].lower
@@ -103,32 +103,29 @@ fn iv_bounds_match_bpbounds() {
     let mut worst = [0.0_f64; 2];
     for case in cases() {
         let tables = case.tables();
-        let got = iv_bounds(&tables, &IvOptions::default()).unwrap();
+        let got = iv_bounds(&tables, Defiers::Allowed).unwrap();
         let monotone = iv_bounds(
             &tables,
-            &IvOptions {
-                no_defiers: true,
-                ..IvOptions::default()
-            },
+            Defiers::Excluded,
         )
         .unwrap();
         assert_eq!(
-            got.instrumental_inequalities, case.instrumental,
+            got.instrumental_inequalities(), case.instrumental,
             "{}",
             case.name
         );
         assert_eq!(
-            got.monotonicity_inequalities, case.monotonicity,
+            got.monotonicity_inequalities(), case.monotonicity,
             "{}",
             case.name
         );
-        assert_eq!(got.natural, monotone.natural, "{}", case.name);
+        assert_eq!(got.natural(), monotone.natural(), "{}", case.name);
         for (what, g, want, se) in [
-            ("natural", got.natural, case.natural, case.natural_se),
-            ("sharp", got.sharp, case.sharp, case.sharp_se),
-            ("monotone", monotone.sharp, case.monotone, case.monotone_se),
+            ("natural", got.natural(), case.natural, case.natural_se),
+            ("sharp", got.sharp(), case.sharp, case.sharp_se),
+            ("monotone", monotone.sharp(), case.monotone, case.monotone_se),
         ] {
-            let w = compare(&format!("{} {what}", case.name), g.as_ref(), want, se);
+            let w = compare(&format!("{} {what}", case.name), g, want, se);
             worst = [worst[0].max(w[0]), worst[1].max(w[1])];
         }
     }

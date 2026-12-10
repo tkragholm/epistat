@@ -57,14 +57,14 @@ fn imbens_manski_matches_uniroot_in_r() {
                 se: Some(case.se_upper),
             },
         };
-        assert_eq!(ends.imbens_manski(level).unwrap(), Some(got));
+        assert_eq!(ends.imbens_manski(level).unwrap(), got);
     }
     println!("worst {worst:.3} of the tolerance");
 }
 
 #[test]
 fn imbens_manski_needs_standard_errors_and_ordered_ends() {
-    use epistat_core::Classify;
+    use epistat_core::{Classify, Concept};
     let ends = Ends {
         lower: End {
             value: 0.0,
@@ -75,22 +75,25 @@ fn imbens_manski_needs_standard_errors_and_ordered_ends() {
             se: Some(0.03),
         },
     };
-    assert_eq!(ends.imbens_manski(Level::P95).unwrap(), None);
+    assert_eq!(
+        ends.imbens_manski(Level::P95).unwrap_err().code(),
+        Concept::Undefined
+    );
     let code = |lower: f64, upper: f64, se: f64, level: Level| {
         imbens_manski(lower, upper, se, 0.01, level)
             .unwrap_err()
             .code()
     };
-    assert_eq!(code(0.3, 0.2, 0.01, Level::P95), "epi.invalid");
-    assert_eq!(code(0.1, 0.2, -0.01, Level::P95), "input.domain");
-    assert_eq!(code(f64::NAN, 0.2, 0.01, Level::P95), "input.not_finite");
+    assert_eq!(code(0.3, 0.2, 0.01, Level::P95), Concept::Domain);
+    assert_eq!(code(0.1, 0.2, -0.01, Level::P95), Concept::Domain);
+    assert_eq!(code(f64::NAN, 0.2, 0.01, Level::P95), Concept::NotFinite);
     assert_eq!(
         code(0.1, f64::INFINITY, 0.01, Level::P95),
-        "input.not_finite"
+        Concept::NotFinite
     );
-    assert_eq!(code(0.1, 0.2, f64::NAN, Level::P95), "input.not_finite");
+    assert_eq!(code(0.1, 0.2, f64::NAN, Level::P95), Concept::NotFinite);
     assert_eq!(
         code(0.1, 0.2, 0.01, Level::confidence(0.4).unwrap()),
-        "input.domain"
+        Concept::Domain
     );
 }

@@ -26,10 +26,11 @@
 use epistat_core::{Level, Matrix};
 use epistat_epi::Counts2x2;
 use epistat_epi::bounds::intersection::{
+    FunctionSelection,
     BoundingFunctions, ClrBounds, ClrOptions, IntersectionBounds, IvModel, Normals,
     ate_intersection, intersection_bounds, iv_intersection,
 };
-use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumWeights};
+use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumShares};
 use epistat_stats::dist::normal;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -173,8 +174,8 @@ fn compare(label: &str, got: &IntersectionBounds, want: &Want, tolerance: f64) -
         (g, w) => panic!("{label} {what}: {g:?} against {w:?}"),
     };
     for (side, g, w) in [
-        ("lower", &got.lower, &want.lower),
-        ("upper", &got.upper, &want.upper),
+        ("lower", got.lower(), &want.lower),
+        ("upper", got.upper(), &want.upper),
     ] {
         assert_eq!(g.is_some(), w.is_some(), "{label} {side}");
         let (Some(g), Some(w)) = (g, w) else {
@@ -190,8 +191,8 @@ fn compare(label: &str, got: &IntersectionBounds, want: &Want, tolerance: f64) -
         assert_eq!(g.selected, w.selected, "{label} {side} selected");
     }
     for (what, g, w) in [
-        ("set interval", &got.set_interval, &want.set_interval),
-        ("interval", &got.interval, &want.interval),
+        ("set interval", got.set_interval(), &want.set_interval),
+        ("interval", got.interval(), &want.interval),
     ] {
         assert_eq!(g.is_some(), w.is_some(), "{label} {what}");
         if let (Some(g), Some(w)) = (g, w) {
@@ -204,9 +205,9 @@ fn compare(label: &str, got: &IntersectionBounds, want: &Want, tolerance: f64) -
 
 fn compare_all(label: &str, got: &ClrBounds, want: [&Want; 3], tolerance: f64) -> f64 {
     [
-        compare(&format!("{label} effect"), &got.effect, want[0], tolerance),
-        compare(&format!("{label} risk1"), &got.risk1, want[1], tolerance),
-        compare(&format!("{label} risk0"), &got.risk0, want[2], tolerance),
+        compare(&format!("{label} effect"), &got.effect(), want[0], tolerance),
+        compare(&format!("{label} risk1"), &got.risk1(), want[1], tolerance),
+        compare(&format!("{label} risk0"), &got.risk0(), want[2], tolerance),
     ]
     .into_iter()
     .fold(0.0, f64::max)
@@ -219,12 +220,7 @@ fn intersection_bounds_match_r() {
         let gradients = Matrix::from_rows(&case.gradients).unwrap();
         let covariance = Matrix::from_rows(&case.covariance).unwrap();
         let normals = lattice_normals(case.draws, covariance.n_rows());
-        let options = ClrOptions {
-            level: Level::confidence(case.level).unwrap(),
-            normals: Normals::Given(&normals),
-            adaptive: case.adaptive,
-            ..ClrOptions::new(epistat_core::Seed(0))
-        };
+        let options = ClrOptions::new(epistat_core::Seed(0)).level(Level::confidence(case.level).unwrap()).normals(Normals::Given(&normals)).selection(if case.adaptive { FunctionSelection::Adaptive } else { FunctionSelection::All });
         let functions = BoundingFunctions {
             lower: &case.lower,
             upper: &case.upper,
@@ -244,18 +240,11 @@ fn ate_intersection_matches_r() {
     for case in reference().ate {
         let tables = case.tables();
         let normals = lattice_normals(case.draws, 4 * tables.len());
-        let options = ClrOptions {
-            normals: Normals::Given(&normals),
-            ..ClrOptions::new(epistat_core::Seed(0))
-        };
-        let bounds = BoundsOptions {
-            assumptions: case.assumptions(),
-            weights: case
+        let options = ClrOptions::new(epistat_core::Seed(0)).normals(Normals::Given(&normals));
+        let bounds = BoundsOptions::new().assumptions(case.assumptions()).shares(case
                 .weights
                 .as_deref()
-                .map_or(StratumWeights::Shares, StratumWeights::Given),
-            ..BoundsOptions::default()
-        };
+                .map_or(StratumShares::Observed, StratumShares::Given));
         let got = ate_intersection(&tables, &bounds, &options).unwrap();
         let want = [&case.effect, &case.risk1, &case.risk0];
         worst = worst.max(compare_all(&case.name, &got, want, ATE_TOLERANCE));
@@ -268,10 +257,7 @@ fn iv_intersection_matches_r() {
     let mut worst = 0.0_f64;
     for case in reference().iv {
         let normals = lattice_normals(case.draws, 8);
-        let options = ClrOptions {
-            normals: Normals::Given(&normals),
-            ..ClrOptions::new(epistat_core::Seed(0))
-        };
+        let options = ClrOptions::new(epistat_core::Seed(0)).normals(Normals::Given(&normals));
         let got = iv_intersection(&case.tables(), case.model(), &options).unwrap();
         let want = [&case.effect, &case.risk1, &case.risk0];
         worst = worst.max(compare_all(&case.name, &got, want, TOLERANCE));

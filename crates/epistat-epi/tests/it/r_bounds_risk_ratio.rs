@@ -13,9 +13,9 @@
 //! and the sums over strata a few times that. `VERTEX_TOLERANCE` is `1e-11`
 //! relative.
 
-use epistat_epi::bounds::instrument::{IvOptions, iv_bounds};
+use epistat_epi::bounds::instrument::{Defiers, iv_bounds};
 use epistat_epi::bounds::ratio::RiskRatio;
-use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumWeights, ate_bounds};
+use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumShares, ate_bounds};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -109,20 +109,16 @@ fn ate_risk_ratio_matches_the_vertices_in_r() {
     for (case, (strata, weights)) in cases.iter().zip(&tables) {
         let weights = weights
             .as_deref()
-            .map_or(StratumWeights::Shares, StratumWeights::Given);
+            .map_or(StratumShares::Observed, StratumShares::Given);
         for expected in &case.results {
             let label = format!("{} {} {}", case.name, expected.response, expected.selection);
-            let options = BoundsOptions {
-                assumptions: Assumptions {
+            let options = BoundsOptions::new().assumptions(Assumptions {
                     response: direction(&expected.response),
                     selection: direction(&expected.selection),
-                },
-                weights,
-                ..Default::default()
-            };
+                }).shares(weights);
             let got = ate_bounds(strata, &options)
                 .unwrap()
-                .and_then(|b| b.bounds.risk_ratio);
+                .and_then(|b| b.bounds().risk_ratio().copied());
             let d = compare(&label, got, expected.risk_ratio, VERTEX_TOLERANCE);
             worst = worst.max(d);
         }
@@ -136,22 +132,19 @@ fn iv_risk_ratio_matches_bpbounds_and_the_vertices_in_r() {
     for (case, tables) in reference().iv.iter().zip(crate::r_bounds_iv::cases()) {
         assert_eq!(case.name, tables.name);
         let tables = tables.tables();
-        let got = iv_bounds(&tables, &IvOptions::default()).unwrap();
+        let got = iv_bounds(&tables, Defiers::Allowed).unwrap();
         let monotone = iv_bounds(
             &tables,
-            &IvOptions {
-                no_defiers: true,
-                ..IvOptions::default()
-            },
+            Defiers::Excluded,
         )
         .unwrap();
-        let ratio = |b: Option<epistat_epi::bounds::Bounds>| b.and_then(|b| b.risk_ratio);
+        let ratio = |b: Option<&epistat_epi::bounds::Bounds>| b.and_then(|b| b.risk_ratio().copied());
         for (what, g, want, crr) in [
-            ("natural", ratio(got.natural), case.natural, None),
-            ("sharp", ratio(got.sharp), case.sharp, Some(case.sharp_crr)),
+            ("natural", ratio(got.natural()), case.natural, None),
+            ("sharp", ratio(got.sharp()), case.sharp, Some(case.sharp_crr)),
             (
                 "monotone",
-                ratio(monotone.sharp),
+                ratio(monotone.sharp()),
                 case.monotone,
                 Some(case.monotone_crr),
             ),

@@ -9,7 +9,8 @@
 //! the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 //! The method uses no threads and no draws.
 
-use epistat_epi::exact_logistic::{ExactData, ExactLogistic};
+use epistat_epi::engine::ExactData;
+use epistat_epi::exact_logistic::ExactLogistic;
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 
@@ -57,25 +58,25 @@ fn bits_are_unchanged() {
                 data.nuisance(name, values)
             };
         }
-        let fit = ExactLogistic::default().fit(&data).unwrap();
-        for term in &fit.terms {
-            let interval = term.estimate.and_then(|e| e.interval);
+        let fit = ExactLogistic::default().fit_data(&data).unwrap();
+        for term in fit.terms() {
+            let interval = term.estimate().and_then(|e| e.interval);
             v.extend([
-                term.estimate.map_or(f64::NAN, |e| e.estimate),
+                term.estimate().map_or(f64::NAN, |e| e.estimate),
                 interval.and_then(|i| i.lower).unwrap_or(f64::NAN),
                 interval.and_then(|i| i.upper).unwrap_or(f64::NAN),
-                term.median_unbiased.unwrap_or(f64::NAN),
-                term.sufficient.p_value.unwrap_or(f64::NAN),
-                term.probability.p_value.unwrap_or(f64::NAN),
-                term.score.statistic.unwrap_or(f64::NAN),
-                term.score.p_value.unwrap_or(f64::NAN),
+                term.median_unbiased().unwrap_or(f64::NAN),
+                term.sufficient().p_value().unwrap_or(f64::NAN),
+                term.probability().p_value().unwrap_or(f64::NAN),
+                term.score().statistic().unwrap_or(f64::NAN),
+                term.score().p_value().unwrap_or(f64::NAN),
             ]);
         }
-        if let Some(joint) = fit.joint {
+        if let Some(joint) = fit.joint() {
             v.extend([
-                joint.score.statistic.unwrap_or(f64::NAN),
-                joint.score.p_value.unwrap_or(f64::NAN),
-                joint.probability.p_value.unwrap_or(f64::NAN),
+                joint.score().statistic().unwrap_or(f64::NAN),
+                joint.score().p_value().unwrap_or(f64::NAN),
+                joint.probability().p_value().unwrap_or(f64::NAN),
             ]);
         }
     }

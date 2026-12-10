@@ -14,7 +14,7 @@
 //! is constant has a standard error of 0 here and of about `1e-13` in R.
 
 use epistat_epi::Counts2x2;
-use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumWeights, ate_bounds};
+use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumShares, ate_bounds};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -75,24 +75,20 @@ fn ate_bounds_match_the_closed_forms_in_r() {
         let weights = case
             .weights
             .as_deref()
-            .map_or(StratumWeights::Shares, StratumWeights::Given);
+            .map_or(StratumShares::Observed, StratumShares::Given);
         for expected in &case.results {
             let label = format!("{} {} {}", case.name, expected.response, expected.selection);
-            let options = BoundsOptions {
-                assumptions: Assumptions {
+            let options = BoundsOptions::new().assumptions(Assumptions {
                     response: direction(&expected.response),
                     selection: direction(&expected.selection),
-                },
-                weights,
-                ..Default::default()
-            };
+                }).shares(weights);
             let got = ate_bounds(&strata, &options).unwrap();
             let (Some(want), Some(got)) = (expected.ends, got.as_ref()) else {
                 assert_eq!(expected.ends.is_none(), got.is_none(), "{label}: refuted");
                 continue;
             };
-            let b = got.bounds;
-            let ends = [b.effect, b.risk1, b.risk0];
+            let b = got.bounds();
+            let ends = [b.effect(), b.risk1(), b.risk0()];
             let se = expected.se.expect("standard errors with ends");
             for k in 0..6 {
                 let end = if k % 2 == 0 {

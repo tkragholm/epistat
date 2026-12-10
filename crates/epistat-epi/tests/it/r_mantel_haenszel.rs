@@ -21,7 +21,7 @@
 
 use epistat_core::Level;
 use epistat_epi::mantel_haenszel::{
-    breslow_day, cmh_test, odds_ratio, rate_difference, rate_ratio, rate_ratio_test,
+    BreslowDay, Continuity, breslow_day, cmh_test, odds_ratio, rate_difference, rate_ratio, rate_ratio_test,
     risk_difference, risk_ratio,
 };
 use epistat_epi::{Counts2x2, PersonTime2};
@@ -117,8 +117,13 @@ impl Worst {
         }
     }
 
-    fn pooled(&mut self, what: &str, got: &epistat_epi::mantel_haenszel::Pooled, want: &Pooled) {
-        let got = got.estimate;
+    fn pooled(
+        &mut self,
+        what: &str,
+        got: Option<epistat_epi::mantel_haenszel::Pooled>,
+        want: &Pooled,
+    ) {
+        let got = got.map(|p| *p.estimate());
         self.check(
             &format!("{what} estimate"),
             got.map(|e| e.estimate),
@@ -155,36 +160,36 @@ fn table_estimators_and_tests() {
         let name = &case.name;
         worst.pooled(
             &format!("{name} OR"),
-            &odds_ratio(&tables, Level::default()).unwrap(),
+            crate::common::defined(odds_ratio(&tables, Level::default())),
             &case.or,
         );
         worst.pooled(
             &format!("{name} RR"),
-            &risk_ratio(&tables, Level::default()).unwrap(),
+            crate::common::defined(risk_ratio(&tables, Level::default())),
             &case.rr,
         );
         worst.pooled(
             &format!("{name} RD"),
-            &risk_difference(&tables, Level::default()).unwrap(),
+            crate::common::defined(risk_difference(&tables, Level::default())),
             &case.rd,
         );
 
-        let cmh = cmh_test(&tables, false).unwrap();
+        let cmh = crate::common::defined(cmh_test(&tables, Continuity::None));
         worst.check(
             &format!("{name} CMH"),
-            cmh.and_then(|t| t.statistic),
+            cmh.as_ref().and_then(|t| t.statistic()),
             case.test_uncorrected.stat,
             1e-12,
         );
         worst.check(
             &format!("{name} CMH p"),
-            cmh.and_then(|t| t.p_value),
+            cmh.as_ref().and_then(|t| t.p_value()),
             case.test_uncorrected.p,
             1e-8,
         );
         if let Some(hh) = &case.mantelhaen {
-            let or = odds_ratio(&tables, Level::default()).unwrap();
-            if let Some(or) = or.estimate {
+            let or = crate::common::defined(odds_ratio(&tables, Level::default()));
+            if let Some(or) = or.map(|or| *or.estimate()) {
                 worst.check(&format!("{name} mh or"), Some(or.estimate), hh.or, 1e-12);
                 worst.check(&format!("{name} mh lower"), or.lower(), hh.lower, 1e-12);
                 worst.check(&format!("{name} mh upper"), or.upper(), hh.upper, 1e-12);
@@ -195,32 +200,32 @@ fn table_estimators_and_tests() {
             }
             worst.check(
                 &format!("{name} mh stat"),
-                cmh.and_then(|t| t.statistic),
+                cmh.as_ref().and_then(|t| t.statistic()),
                 hh.stat,
                 1e-12,
             );
             worst.check(
                 &format!("{name} mh p"),
-                cmh.and_then(|t| t.p_value),
+                cmh.as_ref().and_then(|t| t.p_value()),
                 hh.p,
                 1e-8,
             );
-            let corrected = cmh_test(&tables, true).unwrap();
+            let corrected = crate::common::defined(cmh_test(&tables, Continuity::Yates));
             worst.check(
                 &format!("{name} cc stat"),
-                corrected.and_then(|t| t.statistic),
+                corrected.as_ref().and_then(|t| t.statistic()),
                 hh.stat_corrected,
                 1e-12,
             );
             worst.check(
                 &format!("{name} cc p"),
-                corrected.and_then(|t| t.p_value),
+                corrected.as_ref().and_then(|t| t.p_value()),
                 hh.p_corrected,
                 1e-8,
             );
         }
 
-        let bd = breslow_day(&tables, false).unwrap();
+        let bd = crate::common::defined(breslow_day(&tables, BreslowDay::Plain));
         if case.bd.k_pos.is_some_and(|k| k < 2) {
             // R reports rounding noise on no degrees of freedom.
             assert_eq!(bd, None, "{name}");
@@ -228,29 +233,29 @@ fn table_estimators_and_tests() {
         }
         worst.check(
             &format!("{name} BD"),
-            bd.and_then(|t| t.statistic),
+            bd.as_ref().and_then(|t| t.statistic()),
             case.bd.stat,
             1e-9,
         );
         worst.check(
             &format!("{name} BD p"),
-            bd.and_then(|t| t.p_value),
+            bd.as_ref().and_then(|t| t.p_value()),
             case.bd.p,
             1e-7,
         );
-        if let (Some(t), Some(k)) = (bd, case.bd.k_pos) {
-            assert_eq!(t.df, Some((k - 1) as f64), "{name} df");
+        if let (Some(t), Some(k)) = (&bd, case.bd.k_pos) {
+            assert_eq!(t.df(), Some((k - 1) as f64), "{name} df");
         }
-        let ta = breslow_day(&tables, true).unwrap();
+        let ta = crate::common::defined(breslow_day(&tables, BreslowDay::Tarone));
         worst.check(
             &format!("{name} TA"),
-            ta.and_then(|t| t.statistic),
+            ta.as_ref().and_then(|t| t.statistic()),
             case.ta.stat,
             1e-9,
         );
         worst.check(
             &format!("{name} TA p"),
-            ta.and_then(|t| t.p_value),
+            ta.as_ref().and_then(|t| t.p_value()),
             case.ta.p,
             1e-7,
         );
@@ -273,33 +278,33 @@ fn rate_estimators_and_tests() {
         let name = &case.name;
         worst.pooled(
             &format!("{name} IRR"),
-            &rate_ratio(&strata, Level::default()).unwrap(),
+            crate::common::defined(rate_ratio(&strata, Level::default())),
             &case.irr,
         );
         worst.pooled(
             &format!("{name} IRD"),
-            &rate_difference(&strata, Level::default()).unwrap(),
+            crate::common::defined(rate_difference(&strata, Level::default())),
             &case.ird,
         );
-        let plain = rate_ratio_test(&strata, false).unwrap();
+        let plain = crate::common::defined(rate_ratio_test(&strata, Continuity::None));
         worst.check(
             &format!("{name} MH"),
-            plain.and_then(|t| t.statistic),
+            plain.as_ref().and_then(|t| t.statistic()),
             case.test_uncorrected.stat,
             1e-12,
         );
         worst.check(
             &format!("{name} MH p"),
-            plain.and_then(|t| t.p_value),
+            plain.as_ref().and_then(|t| t.p_value()),
             case.test_uncorrected.p,
             1e-8,
         );
         // rma.mh subtracts 1/2 without the minimum, so compare where the
         // numerator exceeds 1/2, which every case here does.
-        let corrected = rate_ratio_test(&strata, true).unwrap();
+        let corrected = crate::common::defined(rate_ratio_test(&strata, Continuity::Yates));
         worst.check(
             &format!("{name} MH cc"),
-            corrected.and_then(|t| t.statistic),
+            corrected.as_ref().and_then(|t| t.statistic()),
             case.test_corrected.stat,
             1e-12,
         );
@@ -319,13 +324,9 @@ fn fingerprint_of_the_bcg_data() {
     let or = odds_ratio(&tables, Level::default()).unwrap();
     let rr = risk_ratio(&tables, Level::default()).unwrap();
     let rd = risk_difference(&tables, Level::default()).unwrap();
-    let bd = breslow_day(&tables, true).unwrap().unwrap();
-    let cmh = cmh_test(&tables, true).unwrap().unwrap();
-    let (or, rr, rd) = (
-        or.estimate.unwrap(),
-        rr.estimate.unwrap(),
-        rd.estimate.unwrap(),
-    );
+    let bd = breslow_day(&tables, BreslowDay::Tarone).unwrap();
+    let cmh = cmh_test(&tables, Continuity::Yates).unwrap();
+    let (or, rr, rd) = (*or.estimate(), *rr.estimate(), *rd.estimate());
     let hash = epistat_testkit::Fingerprint::new()
         .option_f64(Some(or.estimate))
         .option_f64(or.se)
@@ -333,8 +334,8 @@ fn fingerprint_of_the_bcg_data() {
         .option_f64(rr.se)
         .option_f64(Some(rd.estimate))
         .option_f64(rd.se)
-        .f64(bd.statistic.unwrap())
-        .f64(cmh.statistic.unwrap())
+        .f64(bd.statistic().unwrap())
+        .f64(cmh.statistic().unwrap())
         .finish();
     eprintln!("mh fingerprint {hash:#018x}");
     epistat_testkit::hash_out("fingerprint_of_the_bcg_data", hash);

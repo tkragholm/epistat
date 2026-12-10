@@ -8,7 +8,7 @@
 //! the hashes and, when `EPISTAT_HASH_OUT` is set, appends them to that file.
 
 use epistat_epi::Counts2x2;
-use epistat_epi::fisher::{FisherOptions, fisher_test};
+use epistat_epi::fisher::Fisher;
 use epistat_testkit::{Fingerprint, load_json};
 use serde::Deserialize;
 
@@ -63,12 +63,12 @@ fn fisher_bits_are_recorded() {
             unexposed_cases: t.cells[2],
             unexposed_noncases: t.cells[3],
         };
-        let got = fisher_test(&table, &FisherOptions::default()).unwrap();
+        let got = Fisher::new().test(&table).unwrap();
         values.extend([
-            got.p_value,
-            got.odds_ratio.unwrap_or(f64::NAN),
-            got.interval.lower.unwrap(),
-            got.interval.upper.unwrap(),
+            got.p_value(),
+            got.odds_ratio().unwrap_or(f64::NAN),
+            got.interval().lower.unwrap(),
+            got.interval().upper.unwrap(),
         ]);
     }
     check("fisher", &values);

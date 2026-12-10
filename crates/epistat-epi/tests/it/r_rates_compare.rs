@@ -23,10 +23,12 @@
 //! there, is checked to `1e-12`. The Breslow-Day statistics are sums written
 //! out in the same order, `1e-12`.
 
-use epistat_core::Level;
+use epistat_core::{Level, Per, TimeUnit};
 use epistat_epi::PersonTime2;
-use epistat_epi::mantel_haenszel::{rate_ratio_breslow_day, rate_ratio_homogeneity};
-use epistat_epi::rates::{RatioInterval, Strata, standardised_difference, standardised_ratio};
+use epistat_epi::mantel_haenszel::{BreslowDay, rate_ratio_breslow_day, rate_ratio_homogeneity};
+use epistat_epi::rates::{
+    RatioInterval, Strata, StrataPair, standardised_difference, standardised_ratio,
+};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -101,8 +103,7 @@ fn ratio_and_difference_of_standardised_rates() {
             (RatioInterval::F, &case.fay),
             (RatioInterval::ModifiedF, &case.tcz),
         ] {
-            let r = standardised_ratio(group, reference, &case.weights, level, interval)
-                .unwrap()
+            let r = standardised_ratio(StrataPair { group: group, reference: reference }, &case.weights, level, interval)
                 .unwrap();
             check(&mut worst, r.estimate, case.ratio, 1e-13);
             if limits[0] == 0.0 {
@@ -113,8 +114,7 @@ fn ratio_and_difference_of_standardised_rates() {
             check(&mut worst, r.upper().unwrap(), limits[1], 1e-12);
             assert_eq!(r.p_value, None);
         }
-        let log = standardised_ratio(group, reference, &case.weights, level, RatioInterval::Log)
-            .unwrap()
+        let log = standardised_ratio(StrataPair { group: group, reference: reference }, &case.weights, level, RatioInterval::Log)
             .unwrap();
         match &case.log_limits {
             Some(l) => {
@@ -124,8 +124,7 @@ fn ratio_and_difference_of_standardised_rates() {
             }
             None => assert_eq!((log.estimate, log.lower()), (0.0, None), "{name}"),
         }
-        let d = standardised_difference(group, reference, &case.weights, level, 1.0)
-            .unwrap()
+        let d = standardised_difference(StrataPair { group: group, reference: reference }, &case.weights, level, Per::new(1.0, TimeUnit::Years), TimeUnit::Years)
             .unwrap();
         // The difference is a difference of two sums: its error is relative to
         // the rates, not to the difference.
@@ -159,38 +158,38 @@ fn tests_of_a_common_rate_ratio() {
                 unexposed_time: case.t0[k],
             })
             .collect();
-        let h = rate_ratio_homogeneity(&strata).unwrap().unwrap();
+        let h = rate_ratio_homogeneity(&strata).unwrap();
         let name = &case.name;
-        assert_eq!(h.likelihood_ratio.df, Some(case.df as f64), "{name}");
-        assert_eq!(h.pearson.df, Some(case.df as f64), "{name}");
+        assert_eq!(h.likelihood_ratio.df(), Some(case.df as f64), "{name}");
+        assert_eq!(h.pearson.df(), Some(case.df as f64), "{name}");
         check(&mut worst, h.ratio, case.ratio, 1e-10);
         check(
             &mut worst,
-            h.likelihood_ratio.statistic.unwrap(),
+            h.likelihood_ratio.statistic().unwrap(),
             case.deviance,
             1e-12,
         );
         check(
             &mut worst,
-            h.likelihood_ratio.statistic.unwrap(),
+            h.likelihood_ratio.statistic().unwrap(),
             case.poisson_lr,
             1e-12,
         );
         check(
             &mut worst,
-            h.pearson.statistic.unwrap(),
+            h.pearson.statistic().unwrap(),
             case.pearson,
             1e-10,
         );
-        let bd = rate_ratio_breslow_day(&strata, false).unwrap().unwrap();
-        let ta = rate_ratio_breslow_day(&strata, true).unwrap().unwrap();
+        let bd = rate_ratio_breslow_day(&strata, BreslowDay::Plain).unwrap();
+        let ta = rate_ratio_breslow_day(&strata, BreslowDay::Tarone).unwrap();
         assert_eq!(
-            (bd.df, ta.df),
+            (bd.df(), ta.df()),
             (Some(case.df as f64), Some(case.df as f64)),
             "{name}"
         );
-        check(&mut worst, bd.statistic.unwrap(), case.breslow_day, 1e-12);
-        check(&mut worst, ta.statistic.unwrap(), case.tarone, 1e-12);
+        check(&mut worst, bd.statistic().unwrap(), case.breslow_day, 1e-12);
+        check(&mut worst, ta.statistic().unwrap(), case.tarone, 1e-12);
     }
     eprintln!("homogeneity: worst deviation {worst:.3} of its bound");
     assert!(worst <= 1.0, "{worst}");
@@ -217,13 +216,12 @@ fn undefined_comparisons() {
         RatioInterval::Log,
     ] {
         let level = Level::default();
-        let r = standardised_ratio(some, none, &weights, level, interval).unwrap();
-        assert_eq!(r, None);
-        let r = standardised_ratio(some, missing, &weights, level, interval).unwrap();
-        assert_eq!(r, None);
+        let r = standardised_ratio(StrataPair { group: some, reference: none }, &weights, level, interval);
+        assert_eq!(crate::common::defined(r), None);
+        let r = standardised_ratio(StrataPair { group: some, reference: missing }, &weights, level, interval);
+        assert_eq!(crate::common::defined(r), None);
     }
-    let d = standardised_difference(none, none, &weights, Level::default(), 1.0)
-        .unwrap()
+    let d = standardised_difference(StrataPair { group: none, reference: none }, &weights, Level::default(), Per::new(1.0, TimeUnit::Years), TimeUnit::Years)
         .unwrap();
     assert_eq!((d.estimate, d.interval), (0.0, None));
     // A common ratio with every event in one arm has no finite estimate.
@@ -241,6 +239,9 @@ fn undefined_comparisons() {
             unexposed_time: 12.0,
         },
     ];
-    assert_eq!(rate_ratio_homogeneity(&strata).unwrap(), None);
-    assert_eq!(rate_ratio_breslow_day(&strata, true).unwrap(), None);
+    assert_eq!(crate::common::defined(rate_ratio_homogeneity(&strata)), None);
+    assert_eq!(
+        crate::common::defined(rate_ratio_breslow_day(&strata, BreslowDay::Tarone)),
+        None
+    );
 }

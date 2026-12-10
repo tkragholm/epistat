@@ -18,9 +18,11 @@
 //! that R sums in row order, with a rounding error below `n eps` for `n` = 400
 //! persons, `1e-13` relative.
 
-use epistat_core::{CaseWeights, Level};
-use epistat_epi::decomposition::{Split, kitagawa, kitagawa_poisson, kitagawa_symmetric, shares};
-use epistat_epi::rates::Strata;
+use epistat_core::{CaseWeights, Level, Per, TimeUnit};
+use epistat_epi::decomposition::{
+    Populations, Split, kitagawa, kitagawa_poisson, kitagawa_symmetric, shares,
+};
+use epistat_epi::rates::{Strata, StrataPair};
 use epistat_epi::standardisation::{standardisation_weights, stratum_counts};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -95,48 +97,59 @@ fn decompositions_and_their_variances() {
             rate(&case.events1, &case.time1),
             rate(&case.events0, &case.time0),
         );
-        let k = kitagawa(&a, &r, &b, &q).unwrap();
-        let s = kitagawa_symmetric(&a, &r, &b, &q).unwrap();
-        check(k.gap, case.gap, 1e-13, scale);
-        check(k.composition, case.reference[0], 1e-13, scale);
-        check(k.rate, case.reference[1], 1e-13, scale);
-        check(s.composition, case.symmetric[0], 1e-13, scale);
-        check(s.rate, case.symmetric[1], 1e-13, scale);
-        check(s.composition, case.dasgupta[0], 1e-12, scale);
-        check(s.rate, case.dasgupta[1], 1e-12, scale);
+        let populations = Populations {
+            shares: &a,
+            rates: &r,
+            reference_shares: &b,
+            reference_rates: &q,
+        };
+        let k = kitagawa(populations).unwrap();
+        let s = kitagawa_symmetric(populations).unwrap();
+        check(k.gap(), case.gap, 1e-13, scale);
+        check(k.composition(), case.reference[0], 1e-13, scale);
+        check(k.rate(), case.reference[1], 1e-13, scale);
+        check(s.composition(), case.symmetric[0], 1e-13, scale);
+        check(s.rate(), case.symmetric[1], 1e-13, scale);
+        check(s.composition(), case.dasgupta[0], 1e-12, scale);
+        check(s.rate(), case.dasgupta[1], 1e-12, scale);
         for (split, want, d) in [
             (Split::Reference, &case.var_reference, k),
             (Split::Symmetric, &case.var_symmetric, s),
         ] {
-            let p = kitagawa_poisson(group, reference, split, Level::default(), case.scale)
-                .unwrap()
-                .unwrap();
-            assert_eq!(p.gap.estimate.to_bits(), d.gap.to_bits(), "{name}");
+            let p = kitagawa_poisson(
+                StrataPair { group, reference },
+                split,
+                Level::default(),
+                Per::new(case.scale, TimeUnit::Years),
+                TimeUnit::Years,
+            )
+            .unwrap();
+            assert_eq!(p.gap().estimate.to_bits(), d.gap().to_bits(), "{name}");
             assert_eq!(
-                p.composition.estimate.to_bits(),
-                d.composition.to_bits(),
+                p.composition().estimate.to_bits(),
+                d.composition().to_bits(),
                 "{name}"
             );
-            assert_eq!(p.rate.estimate.to_bits(), d.rate.to_bits(), "{name}");
+            assert_eq!(p.rate().estimate.to_bits(), d.rate().to_bits(), "{name}");
             let of = want[0] + want[1];
             check(
-                p.gap.se.unwrap() * p.gap.se.unwrap(),
+                p.gap().se.unwrap() * p.gap().se.unwrap(),
                 case.var_gap,
                 1e-13,
                 case.var_gap,
             );
             check(
-                p.composition.se.unwrap() * p.composition.se.unwrap(),
+                p.composition().se.unwrap() * p.composition().se.unwrap(),
                 want[0],
                 1e-13,
                 of,
             );
-            check(p.rate.se.unwrap() * p.rate.se.unwrap(), want[1], 1e-13, of);
-            check(p.covariance, want[2], 1e-13, of);
+            check(p.rate().se.unwrap() * p.rate().se.unwrap(), want[1], 1e-13, of);
+            check(p.covariance(), want[2], 1e-13, of);
             // The gap is the sum of the parts, so its variance is the sum of
             // theirs and twice their covariance.
             let total =
-                p.composition.se.unwrap().powi(2) + p.rate.se.unwrap().powi(2) + 2.0 * p.covariance;
+                p.composition().se.unwrap().powi(2) + p.rate().se.unwrap().powi(2) + 2.0 * p.covariance();
             check(total, case.var_gap, 1e-12, of);
         }
     }

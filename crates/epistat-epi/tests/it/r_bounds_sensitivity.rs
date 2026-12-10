@@ -9,7 +9,7 @@
 //! to the rounding of the ends at the root, a few `ε` over the slope; `1e-13`
 //! is many times that.
 
-use epistat_epi::bounds::StratumWeights;
+use epistat_epi::bounds::StratumShares;
 use epistat_epi::bounds::sensitivity::{sensitivity_bounds, tipping_point};
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -53,7 +53,7 @@ fn sensitivity_bounds_match_the_closed_form_in_r() {
         let weights = case
             .weights
             .as_deref()
-            .map_or(StratumWeights::Shares, StratumWeights::Given);
+            .map_or(StratumShares::Observed, StratumShares::Given);
         let tipping = tipping_point(&strata, weights).unwrap();
         let d = (tipping - case.tipping).abs();
         assert!(
@@ -64,8 +64,8 @@ fn sensitivity_bounds_match_the_closed_form_in_r() {
         );
         worst[2] = worst[2].max(d / TIPPING_TOLERANCE);
         let at = sensitivity_bounds(&strata, tipping, weights)
-            .unwrap()
-            .effect;
+            .unwrap();
+        let at = at.effect();
         let nearest = at.lower.value.abs().min(at.upper.value.abs());
         assert!(
             nearest <= TIPPING_TOLERANCE,
@@ -75,7 +75,7 @@ fn sensitivity_bounds_match_the_closed_form_in_r() {
         for expected in &case.results {
             let label = format!("{} delta {}", case.name, expected.delta);
             let b = sensitivity_bounds(&strata, expected.delta, weights).unwrap();
-            let ends = [b.effect, b.risk1, b.risk0];
+            let ends = [b.effect(), b.risk1(), b.risk0()];
             for k in 0..6 {
                 let end = if k % 2 == 0 {
                     ends[k / 2].lower

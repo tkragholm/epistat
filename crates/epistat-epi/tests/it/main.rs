@@ -2,6 +2,7 @@
 //! binary.
 
 mod bad_input;
+mod common;
 mod bounds_checks;
 mod bounds_intersection_checks;
 mod bounds_ratio_checks;

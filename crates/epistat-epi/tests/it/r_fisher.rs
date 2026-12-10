@@ -11,7 +11,7 @@
 
 use epistat_core::Level;
 use epistat_epi::Counts2x2;
-use epistat_epi::fisher::{Alternative, FisherOptions, fisher_test};
+use epistat_epi::fisher::{Alternative, Fisher};
 use epistat_stats::dist::Hypergeometric;
 use epistat_testkit::load_json;
 use serde::Deserialize;
@@ -74,13 +74,11 @@ fn counts(cells: [f64; 4]) -> Counts2x2 {
     }
 }
 
-fn options(t: &Table, alternative: Alternative) -> FisherOptions {
-    FisherOptions {
-        alternative,
-        level: Level::confidence(t.level).unwrap(),
-        null_odds_ratio: t.or,
-        ..FisherOptions::default()
-    }
+fn options(t: &Table, alternative: Alternative) -> Fisher {
+    Fisher::new()
+        .alternative(alternative)
+        .level(Level::confidence(t.level).unwrap())
+        .null_odds_ratio(t.or)
 }
 
 /// The p-values are sums of the same point probabilities, each within about
@@ -123,19 +121,19 @@ fn fisher_test_matches_r() {
     for t in &tables() {
         let table = counts(t.cells);
         let tag = format!("{:?} level {} or {}", t.cells, t.level, t.or);
-        let two = fisher_test(&table, &options(t, Alternative::TwoSided)).unwrap();
-        let less = fisher_test(&table, &options(t, Alternative::Less)).unwrap();
-        let greater = fisher_test(&table, &options(t, Alternative::Greater)).unwrap();
+        let two = options(t, Alternative::TwoSided).test(&table).unwrap();
+        let less = options(t, Alternative::Less).test(&table).unwrap();
+        let greater = options(t, Alternative::Greater).test(&table).unwrap();
         for (got, want) in [
-            (two.p_value, t.p_two_sided),
-            (less.p_value, t.p_less),
-            (greater.p_value, t.p_greater),
+            (two.p_value(), t.p_two_sided),
+            (less.p_value(), t.p_less),
+            (greater.p_value(), t.p_greater),
         ] {
             worst_p = worst_p.max((got - want).abs() / (1e-12 * want + 4.0 * f64::EPSILON));
         }
-        assert!(p_close(two.p_value, t.p_two_sided), "two-sided {tag}");
-        assert!(p_close(less.p_value, t.p_less), "less {tag}");
-        assert!(p_close(greater.p_value, t.p_greater), "greater {tag}");
+        assert!(p_close(two.p_value(), t.p_two_sided), "two-sided {tag}");
+        assert!(p_close(less.p_value(), t.p_less), "less {tag}");
+        assert!(p_close(greater.p_value(), t.p_greater), "greater {tag}");
 
         let [a, b, c, d] = t.cells.map(|v| v as u64);
         let urn = Hypergeometric::new(a + c, b + d, a + b).unwrap();
@@ -148,7 +146,7 @@ fn fisher_test_matches_r() {
         let at = |theta: f64| central.with_log_odds_ratio(theta).unwrap();
 
         // The estimate, precise and as fisher.test gives it.
-        match (two.odds_ratio, t.estimate) {
+        match (two.odds_ratio(), t.estimate) {
             (Some(got), Some(want)) => {
                 let mean = |theta: f64| at(theta).mean();
                 let tol = theta_tolerance(slope(&mean, want.ln()), urn.support().1);
@@ -172,28 +170,28 @@ fn fisher_test_matches_r() {
         let upper_tail = |theta: f64| at(theta).cdf(x);
         for (got, want, r, tail, a_tail) in [
             (
-                two.interval.lower,
+                two.interval().lower,
                 &t.lower,
                 &t.r_lower,
                 &lower_tail as &dyn Fn(f64) -> f64,
                 alpha / 2.0,
             ),
             (
-                two.interval.upper,
+                two.interval().upper,
                 &t.upper,
                 &t.r_upper,
                 &upper_tail,
                 alpha / 2.0,
             ),
             (
-                less.interval.upper,
+                less.interval().upper,
                 &t.upper,
                 &t.r_less_upper,
                 &upper_tail,
                 alpha,
             ),
             (
-                greater.interval.lower,
+                greater.interval().lower,
                 &t.lower,
                 &t.r_greater_lower,
                 &lower_tail,
@@ -221,8 +219,8 @@ fn fisher_test_matches_r() {
                 }
             }
         }
-        assert_eq!(less.interval.lower, Some(0.0));
-        assert_eq!(greater.interval.upper, Some(f64::INFINITY));
+        assert_eq!(less.interval().lower, Some(0.0));
+        assert_eq!(greater.interval().upper, Some(f64::INFINITY));
     }
     println!(
         "largest p-value deviation {worst_p:.3} and log odds ratio deviation {worst_theta:.3} of their tolerances"
@@ -232,7 +230,7 @@ fn fisher_test_matches_r() {
 #[test]
 fn bad_input_is_refused() {
     let mut table = counts([3.0, 4.0, 5.0, 6.0]);
-    let ok = FisherOptions::default();
+    let ok = Fisher::new();
     for (cell, value) in [(0, -1.0), (1, 2.5), (2, f64::NAN), (3, f64::INFINITY)] {
         let mut t = table;
         match cell {
@@ -241,20 +239,17 @@ fn bad_input_is_refused() {
             2 => t.unexposed_cases = value,
             _ => t.unexposed_noncases = value,
         }
-        assert!(fisher_test(&t, &ok).is_err(), "cell {cell} = {value}");
+        assert!(ok.test(&t).is_err(), "cell {cell} = {value}");
     }
     for psi in [-1.0, f64::NAN] {
-        let options = FisherOptions {
-            null_odds_ratio: psi,
-            ..FisherOptions::default()
-        };
+        let options = Fisher::new().null_odds_ratio(psi);
         assert!(
-            fisher_test(&table, &options).is_err(),
+            options.test(&table).is_err(),
             "null odds ratio {psi}"
         );
     }
     table.exposed_cases = 0.0;
-    let at_zero = fisher_test(&table, &ok).unwrap();
-    assert_eq!(at_zero.odds_ratio, None);
-    assert_eq!(at_zero.interval.lower, Some(0.0));
+    let at_zero = ok.test(&table).unwrap();
+    assert_eq!(at_zero.odds_ratio(), None);
+    assert_eq!(at_zero.interval().lower, Some(0.0));
 }

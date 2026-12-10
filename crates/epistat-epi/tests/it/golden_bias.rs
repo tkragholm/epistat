@@ -5,7 +5,7 @@
 //! Recorded on aarch64 macOS and asserted only there. Elsewhere the tests
 //! compute the hashes and, when `EPISTAT_HASH_OUT` is set, append them to that
 //! file.
-use epistat_core::{Bootstrap, Estimate, Level, Seed};
+use epistat_core::{Bootstrap, Estimate, Level, Probability, Seed};
 use epistat_epi::Counts2x2;
 use epistat_epi::bias::{
     ByExposure, ByOutcome, Cells, ConfoundingMeasure, Dist, Misclassification, Pair, ProbOptions,
@@ -22,11 +22,9 @@ const T: Counts2x2 = Counts2x2 {
 };
 
 fn options(random_error: bool) -> ProbOptions {
-    ProbOptions {
-        random_error,
-        level: Level::alpha(0.05).unwrap(),
-        ..ProbOptions::new(Bootstrap::new(20_000, Seed(2026)))
-    }
+    ProbOptions::new(Bootstrap::new(20_000, Seed(2026)))
+        .random_error(random_error)
+        .level(Level::alpha(0.05).unwrap())
 }
 
 fn summary(fp: Fingerprint, s: Option<Estimate>) -> Fingerprint {
@@ -76,13 +74,13 @@ fn probabilistic_results_are_unchanged() {
     for misclassification in [exposure, outcome] {
         for random_error in [false, true] {
             let r = probabilistic_misclass(&T, &misclassification, &options(random_error)).unwrap();
-            fp = summary(fp, r.risk_ratio);
-            fp = summary(fp, r.odds_ratio);
+            fp = summary(fp, r.risk_ratio().copied());
+            fp = summary(fp, r.odds_ratio().copied());
             if random_error {
-                fp = summary(fp, r.risk_ratio_total);
-                fp = summary(fp, r.odds_ratio_total);
+                fp = summary(fp, r.risk_ratio_total().copied());
+                fp = summary(fp, r.odds_ratio_total().copied());
             }
-            fp = fp.u64(r.n_draws_used as u64).u64(r.n_discarded as u64);
+            fp = fp.u64(r.n_draws_used() as u64).u64(r.n_discarded() as u64);
         }
     }
     let s = Cells {
@@ -92,9 +90,9 @@ fn probabilistic_results_are_unchanged() {
         unexposed_noncases: Dist::Uniform { lo: 0.93, hi: 0.97 },
     };
     let r = probabilistic_selection(&T, &s, &options(true)).unwrap();
-    fp = summary(fp, r.risk_ratio);
-    fp = summary(fp, r.odds_ratio);
-    fp = summary(fp, r.risk_ratio_total);
+    fp = summary(fp, r.risk_ratio().copied());
+    fp = summary(fp, r.odds_ratio().copied());
+    fp = summary(fp, r.risk_ratio_total().copied());
     let prevalence = Pair::Independent(ByExposure {
         exposed: Dist::Beta {
             alpha: 30.0,
@@ -124,9 +122,9 @@ fn probabilistic_results_are_unchanged() {
         };
         let a = probabilistic_confounding(&T, measure, &prevalence, &association, &options(true))
             .unwrap();
-        fp = summary(fp, a.adjusted);
-        fp = summary(fp, a.adjusted_total);
-        fp = fp.u64(a.n_discarded as u64);
+        fp = summary(fp, a.adjusted().copied());
+        fp = summary(fp, a.adjusted_total().copied());
+        fp = fp.u64(a.n_discarded() as u64);
     }
     let hash = fp.finish();
     epistat_testkit::hash_out("probabilistic_results_are_unchanged", hash);
@@ -141,15 +139,15 @@ fn missed_exposure_results_are_unchanged() {
     // discarded.
     let r = probabilistic_missed_exposure(
         &Estimate::point(-0.08).with_se(Some(0.015)),
-        0.35,
+        Probability::new(0.35).unwrap(),
         &[0.3, 0.55, 0.7, 0.75, 0.9, 0.95],
         &options(true),
     )
     .unwrap();
     let mut fp = Fingerprint::new();
-    fp = summary(fp, r.simulated.adjusted);
-    fp = summary(fp, r.simulated.adjusted_total);
-    let hash = fp.u64(r.simulated.n_discarded as u64).finish();
+    fp = summary(fp, r.simulated.adjusted().copied());
+    fp = summary(fp, r.simulated.adjusted_total().copied());
+    let hash = fp.u64(r.simulated.n_discarded() as u64).finish();
     epistat_testkit::hash_out("missed_exposure_results_are_unchanged", hash);
     if epistat_testkit::RECORDED_PLATFORM {
         assert_eq!(hash, 17_073_745_481_934_346_406, "golden hash");

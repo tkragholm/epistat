@@ -20,7 +20,10 @@
 //! which differs from the root by up to `2e-3` for these counts.
 
 use epistat_core::Level;
-use epistat_epi::sir::{SirInterval, excess_absolute_risk, sir, sir_homogeneity, sir_trend};
+use epistat_core::{Per, TimeUnit};
+use epistat_epi::sir::{
+    ObservedExpected, SirInterval, SirStrata, excess_absolute_risk, sir, sir_homogeneity, sir_trend,
+};
 use epistat_testkit::load_json;
 use serde::Deserialize;
 
@@ -101,12 +104,13 @@ fn grid_of_counts() {
     for g in reference().grid {
         let what = format!("o {} e {} level {}", g.o, g.e, g.level);
         let exact = sir(
-            g.o,
-            g.e,
+            ObservedExpected {
+                observed: g.o,
+                expected: g.e,
+            },
             Level::confidence(g.level).unwrap(),
             SirInterval::Exact,
         )
-        .unwrap()
         .unwrap();
         ratio(&mut worst, &what, exact.p_value.unwrap(), g.exact_p, 1e-11);
         ratio(
@@ -128,12 +132,13 @@ fn grid_of_counts() {
             assert_eq!(exact.lower(), Some(0.0));
         }
         let profile = sir(
-            g.o,
-            g.e,
+            ObservedExpected {
+                observed: g.o,
+                expected: g.e,
+            },
             Level::confidence(g.level).unwrap(),
             SirInterval::Profile,
         )
-        .unwrap()
         .unwrap();
         ratio(
             &mut worst,
@@ -154,12 +159,13 @@ fn grid_of_counts() {
             assert_eq!(profile.lower(), Some(0.0));
         }
         let wald = sir(
-            g.o,
-            g.e,
+            ObservedExpected {
+                observed: g.o,
+                expected: g.e,
+            },
             Level::confidence(g.level).unwrap(),
             SirInterval::Wald,
         )
-        .unwrap()
         .unwrap();
         match (g.wald_lower, g.wald_upper) {
             (Some(lo), Some(hi)) => {
@@ -183,8 +189,7 @@ fn popepi_strata() {
         (SirInterval::Profile, &r.popepi.profile, 2e-3),
     ] {
         for g in 0..r.observed.len() {
-            let s = sir(r.observed[g], r.expected[g], Level::default(), kind)
-                .unwrap()
+            let s = sir(ObservedExpected { observed: r.observed[g], expected: r.expected[g] }, Level::default(), kind)
                 .unwrap();
             for (got, want) in [
                 (s.estimate, interval.sir[g]),
@@ -204,85 +209,83 @@ fn popepi_strata() {
 fn homogeneity_and_trend() {
     let r = reference();
     let mut worst = 0.0;
-    let h = sir_homogeneity(&r.strata.observed, &r.strata.expected)
-        .unwrap()
+    let h = sir_homogeneity(SirStrata { observed: &r.strata.observed, expected: &r.strata.expected })
         .unwrap();
     ratio(
         &mut worst,
         "homogeneity",
-        h.statistic.unwrap(),
+        h.statistic().unwrap(),
         r.strata.homogeneity.statistic,
         1e-9,
     );
     ratio(
         &mut worst,
         "homogeneity p",
-        h.p_value.unwrap(),
+        h.p_value().unwrap(),
         r.strata.homogeneity.p,
         1e-7,
     );
-    assert_eq!(h.df, Some(2.0));
-    let t = sir_trend(&r.strata.observed, &r.strata.expected, &r.strata.score)
-        .unwrap()
+    assert_eq!(h.df(), Some(2.0));
+    let t = sir_trend(SirStrata { observed: &r.strata.observed, expected: &r.strata.expected }, &r.strata.score)
         .unwrap();
     ratio(
         &mut worst,
         "trend",
-        t.statistic.unwrap(),
+        t.statistic().unwrap(),
         r.strata.trend.statistic,
         1e-9,
     );
     ratio(
         &mut worst,
         "trend p",
-        t.p_value.unwrap(),
+        t.p_value().unwrap(),
         r.strata.trend.p,
         1e-7,
     );
     let two = sir_trend(
-        &[r.strata.observed[0], r.strata.observed[2]],
-        &[r.strata.expected[0], r.strata.expected[2]],
+        SirStrata {
+            observed: &[r.strata.observed[0], r.strata.observed[2]],
+            expected: &[r.strata.expected[0], r.strata.expected[2]],
+        },
         &[1.0, 4.0],
     )
-    .unwrap()
     .unwrap();
     ratio(
         &mut worst,
         "trend, two strata",
-        two.statistic.unwrap(),
+        two.statistic().unwrap(),
         r.strata.trend_two.statistic,
         1e-9,
     );
     let b = &r.big;
-    let h = sir_homogeneity(&b.observed, &b.expected).unwrap().unwrap();
+    let h = sir_homogeneity(SirStrata { observed: &b.observed, expected: &b.expected }).unwrap();
     ratio(
         &mut worst,
         "big homogeneity",
-        h.statistic.unwrap(),
+        h.statistic().unwrap(),
         b.homogeneity.statistic,
         1e-9,
     );
     ratio(
         &mut worst,
         "big homogeneity p",
-        h.p_value.unwrap(),
+        h.p_value().unwrap(),
         b.homogeneity.p,
         1e-7,
     );
-    let t = sir_trend(&b.observed, &b.expected, &b.score)
-        .unwrap()
+    let t = sir_trend(SirStrata { observed: &b.observed, expected: &b.expected }, &b.score)
         .unwrap();
     ratio(
         &mut worst,
         "big trend",
-        t.statistic.unwrap(),
+        t.statistic().unwrap(),
         b.trend.statistic,
         1e-9,
     );
     ratio(
         &mut worst,
         "big trend p",
-        t.p_value.unwrap(),
+        t.p_value().unwrap(),
         b.trend.p,
         1e-7,
     );
@@ -291,11 +294,21 @@ fn homogeneity_and_trend() {
 
 #[test]
 fn excess_absolute_risk_by_hand() {
+    let per = Per::new(1000.0, TimeUnit::Years);
+    let events = |observed, expected| ObservedExpected { observed, expected };
     assert_eq!(
-        excess_absolute_risk(30.0, 20.0, 5000.0, 1000.0).unwrap(),
-        Some(2.0)
+        excess_absolute_risk(events(30.0, 20.0), 5000.0, TimeUnit::Years, per).unwrap(),
+        2.0
     );
-    assert_eq!(excess_absolute_risk(3.0, 2.0, 0.0, 1000.0).unwrap(), None);
+    assert_eq!(
+        crate::common::defined(excess_absolute_risk(
+            events(3.0, 2.0),
+            0.0,
+            TimeUnit::Years,
+            per
+        )),
+        None
+    );
 }
 
 /// The values go through `ln`, `exp` and `powf`, whose last bits depend on
@@ -315,12 +328,13 @@ fn fingerprint_of_the_strata() {
     ] {
         for g in 0..r.strata.observed.len() {
             let s = sir(
-                r.strata.observed[g],
-                r.strata.expected[g],
+                ObservedExpected {
+                    observed: r.strata.observed[g],
+                    expected: r.strata.expected[g],
+                },
                 Level::default(),
                 kind,
             )
-            .unwrap()
             .unwrap();
             hash = hash
                 .option_f64(Some(s.estimate))
@@ -329,15 +343,13 @@ fn fingerprint_of_the_strata() {
                 .option_f64(s.p_value);
         }
     }
-    let h = sir_homogeneity(&r.big.observed, &r.big.expected)
-        .unwrap()
+    let h = sir_homogeneity(SirStrata { observed: &r.big.observed, expected: &r.big.expected })
         .unwrap();
-    let t = sir_trend(&r.big.observed, &r.big.expected, &r.big.score)
-        .unwrap()
+    let t = sir_trend(SirStrata { observed: &r.big.observed, expected: &r.big.expected }, &r.big.score)
         .unwrap();
     let hash = hash
-        .f64(h.statistic.unwrap())
-        .f64(t.statistic.unwrap())
+        .f64(h.statistic().unwrap())
+        .f64(t.statistic().unwrap())
         .finish();
     eprintln!("sir fingerprint {hash:#018x}");
     epistat_testkit::hash_out("fingerprint_of_the_strata", hash);

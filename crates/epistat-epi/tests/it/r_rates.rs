@@ -17,7 +17,7 @@
 //! bound is `1e-11`. The checks print the largest deviation in units of its
 //! bound.
 
-use epistat_core::Level;
+use epistat_core::{Level, Per, TimeUnit};
 use epistat_epi::rates::{
     Strata, crude_rate, direct_standardised, rate_difference, rate_ratio, rate_ratio_exact_test,
 };
@@ -113,9 +113,8 @@ fn crude_rates_and_byar() {
                 time: c.time,
             },
             level,
-            c.scale,
+            Per::new(c.scale, TimeUnit::Years), TimeUnit::Years,
         )
-        .unwrap()
         .unwrap();
         ratio(&mut worst, r.estimate, c.rate, 1e-13);
         ratio(&mut worst, r.upper().unwrap(), c.upper, 1e-12);
@@ -148,9 +147,8 @@ fn standardised_rates() {
             },
             &s.weights,
             level,
-            1.0,
+            Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
         )
-        .unwrap()
         .unwrap();
         let name = &s.name;
         let rate = got.rate;
@@ -182,9 +180,8 @@ fn ratios_and_differences() {
                     unexposed_time: p.t0,
                 },
                 level,
-                1.0,
+                Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
             )
-            .unwrap()
             .unwrap();
             for (got, want) in [Some(d.estimate), d.lower(), d.upper(), d.p_value]
                 .into_iter()
@@ -200,8 +197,8 @@ fn ratios_and_differences() {
                     unexposed_time: p.t0,
                 },
                 level,
-            )
-            .unwrap();
+            );
+            let r = crate::common::defined(r);
             match rr {
                 Some(rr) => {
                     let r = r.unwrap();
@@ -225,7 +222,6 @@ fn ratios_and_differences() {
                 },
                 Level::default(),
             )
-            .unwrap()
             .unwrap();
             assert!(
                 Tolerance::exact()
@@ -239,7 +235,6 @@ fn ratios_and_differences() {
             unexposed_events: p.e0,
             unexposed_time: p.t0,
         })
-        .unwrap()
         .unwrap();
         ratio(&mut worst, got, p.exact_p, 1e-11);
     }
@@ -257,7 +252,6 @@ fn exact_test_grid() {
             unexposed_events: e.e0,
             unexposed_time: e.t0,
         })
-        .unwrap()
         .unwrap();
         ratio(&mut worst, got, e.p, 1e-11);
     }
@@ -281,9 +275,8 @@ fn fingerprint_of_a_fixed_table() {
         },
         &s.weights,
         level,
-        1.0,
+        Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
     )
-    .unwrap()
     .unwrap();
     let c = crude_rate(
         PersonTime {
@@ -291,9 +284,8 @@ fn fingerprint_of_a_fixed_table() {
             time: 12.5,
         },
         level,
-        1000.0,
+        Per::new(1000.0, TimeUnit::Years), TimeUnit::Years,
     )
-    .unwrap()
     .unwrap();
     let r = rate_ratio(
         &PersonTime2 {
@@ -304,7 +296,6 @@ fn fingerprint_of_a_fixed_table() {
         },
         level,
     )
-    .unwrap()
     .unwrap();
     let p = rate_ratio_exact_test(&PersonTime2 {
         exposed_events: 5.0,
@@ -322,7 +313,7 @@ fn fingerprint_of_a_fixed_table() {
         .option_f64(c.upper())
         .option_f64(r.lower())
         .option_f64(r.upper())
-        .option_f64(p)
+        .option_f64(Some(p))
         .finish();
     eprintln!("rates fingerprint {hash:#018x}");
     epistat_testkit::hash_out("fingerprint_of_a_fixed_table", hash);

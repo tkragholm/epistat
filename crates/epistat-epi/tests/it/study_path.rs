@@ -118,7 +118,13 @@ fn cases() -> Vec<(&'static str, u64)> {
         let shares: Vec<f64> = shares.iter().map(|s| s / total).collect();
         let total: f64 = ref_shares.iter().sum();
         let ref_shares: Vec<f64> = ref_shares.iter().map(|s| s / total).collect();
-        let parts = decomposition::kitagawa_parts(&shares, &excess, &ref_shares, &ref_excess);
+        let parts = decomposition::kitagawa_parts(decomposition::Populations {
+            shares: &shares,
+            rates: &excess,
+            reference_shares: &ref_shares,
+            reference_rates: &ref_excess,
+        })
+        .unwrap();
         h.o(parts.gap);
         h.o(parts.composition);
         h.o(parts.rate);

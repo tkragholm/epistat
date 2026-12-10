@@ -20,9 +20,9 @@
 //! columns.
 
 use epistat_epi::Counts2x2;
-use epistat_epi::bounds::instrument::{IvOptions, iv_bounds};
+use epistat_epi::bounds::instrument::{Defiers, iv_bounds};
 use epistat_epi::bounds::ratio::RiskRatio;
-use epistat_epi::bounds::{Assumptions, BoundsOptions, StratumWeights, ate_bounds};
+use epistat_epi::bounds::{Assumptions, BoundsOptions, StratumShares, ate_bounds};
 use epistat_optim::Error as LpError;
 use epistat_optim::simplex::DenseSimplex;
 
@@ -126,11 +126,7 @@ fn ate_risk_ratio_is_that_of_the_fractional_programme() {
                     response,
                     selection,
                 };
-                let options = BoundsOptions {
-                    assumptions,
-                    weights: given.map_or(StratumWeights::Shares, StratumWeights::Given),
-                    ..Default::default()
-                };
+                let options = BoundsOptions::new().assumptions(assumptions).shares(given.map_or(StratumShares::Observed, StratumShares::Given));
                 let Some(got) = ate_bounds(&strata, &options).unwrap() else {
                     continue;
                 };
@@ -142,7 +138,7 @@ fn ate_risk_ratio_is_that_of_the_fractional_programme() {
                     .collect();
                 let want = fractional(&blocks);
                 let label = format!("{response:?} {selection:?}");
-                worst = worst.max(close(&label, got.bounds.risk_ratio, want));
+                worst = worst.max(close(&label, got.bounds().risk_ratio().copied(), want));
                 unbounded += usize::from(want.is_some_and(|r| r.upper.is_none()));
             }
         }
@@ -161,16 +157,17 @@ fn iv_risk_ratio_is_that_of_the_fractional_programme() {
     let mut compared = 0;
     for t in &tables {
         for no_defiers in [false, true] {
-            let options = IvOptions {
-                no_defiers,
-                ..IvOptions::default()
+            let options = if no_defiers {
+                Defiers::Excluded
+            } else {
+                Defiers::Allowed
             };
-            let Some(got) = iv_bounds(t, &options).unwrap().sharp else {
+            let Some(got) = iv_bounds(t, options).unwrap().sharp().copied() else {
                 continue;
             };
             let want = fractional(&[(1.0, iv_types(t, no_defiers))]);
             let label = format!("{t:?} {no_defiers}");
-            worst = worst.max(close(&label, got.risk_ratio, want));
+            worst = worst.max(close(&label, got.risk_ratio().copied(), want));
             compared += 1;
         }
     }

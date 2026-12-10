@@ -6,11 +6,13 @@
 //! set emptied of its units has fewer than the two units a set needs, which
 //! is the crate's own rule and code.
 
-use epistat_core::{Bootstrap, Classify, Estimate, Interval, Level, Scale, Seed};
+use epistat_core::{
+    Bootstrap, Classify, Concept, Estimate, Interval, Level, Per, Probability, Scale, Seed, TimeUnit,
+};
 use epistat_epi::bias::{Dist, Misclassification, Pair, ProbOptions, record_level_misclass};
 use epistat_epi::decomposition::{Split, kitagawa_poisson};
 use epistat_epi::rates::{
-    Strata, crude_rate, direct_standardised, rate_difference, rate_ratio, rate_ratio_exact,
+    Strata, StrataPair, crude_rate, direct_standardised, rate_difference, rate_ratio, rate_ratio_exact,
     standardised_difference, standardised_ratio,
 };
 use epistat_epi::rosenbaum::{
@@ -19,6 +21,8 @@ use epistat_epi::rosenbaum::{
     wilcoxon_bounds, wilcoxon_sensitivity_value,
 };
 use epistat_epi::sir::{sir, sir_homogeneity, sir_trend};
+use epistat_epi::mantel_haenszel::{BreslowDay, Continuity};
+use epistat_epi::sir::{ObservedExpected, SirStrata};
 use epistat_epi::{Counts2x2, PersonTime, PersonTime2, bias, evalue, mantel_haenszel, signed_rank};
 use epistat_testkit::{BadInput, assert_input_error_code, assert_rejects_bad_input_with_codes};
 
@@ -31,15 +35,15 @@ const DIFFERENCES: [f64; 5] = [0.4, -0.1, 1.3, 0.7, 2.2];
 
 /// The code of a bad column among several: an empty column differs in length
 /// from the others, so it is a length error.
-fn several(bad: BadInput) -> &'static str {
+fn several(bad: BadInput) -> Concept {
     match bad {
-        BadInput::Empty => "input.length",
+        BadInput::Empty => Concept::Length,
         other => other.code(),
     }
 }
 
 /// The code of a bad column or number that stands alone.
-fn single(bad: BadInput) -> &'static str {
+fn single(bad: BadInput) -> Concept {
     bad.code()
 }
 
@@ -99,7 +103,7 @@ fn rates_refuse_bad_columns() {
                 },
                 &WEIGHTS,
                 level,
-                1.0,
+                Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
             ),
             _ => direct_standardised(
                 Strata {
@@ -108,7 +112,7 @@ fn rates_refuse_bad_columns() {
                 },
                 &WEIGHTS,
                 level,
-                1.0,
+                Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
             ),
         })
     });
@@ -121,7 +125,7 @@ fn rates_refuse_bad_columns() {
                 },
                 &bad.column(&WEIGHTS),
                 level,
-                1.0,
+                Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
             )
         })
     });
@@ -137,8 +141,7 @@ fn rates_refuse_bad_columns() {
                 time: &TIME,
             };
             standardised_ratio(
-                group,
-                reference,
+                StrataPair { group, reference },
                 &WEIGHTS,
                 level,
                 epistat_epi::rates::RatioInterval::F,
@@ -156,7 +159,7 @@ fn rates_refuse_bad_columns() {
                 events: &EVENTS,
                 time: &TIME,
             };
-            standardised_difference(group, reference, &WEIGHTS, level, 1.0)
+            standardised_difference(StrataPair { group, reference }, &WEIGHTS, level, Per::new(1.0, TimeUnit::Years), TimeUnit::Years)
         })
     });
 }
@@ -165,9 +168,9 @@ fn rates_refuse_bad_columns() {
 fn rates_refuse_bad_numbers() {
     let level = Level::default();
     assert_rejects_bad_input_with_codes("crude_rate", single, |bad| {
-        number(bad, 7.0).map(|events| crude_rate(PersonTime { events, time: 12.5 }, level, 1000.0))
+        number(bad, 7.0).map(|events| crude_rate(PersonTime { events, time: 12.5 }, level, Per::new(1000.0, TimeUnit::Years), TimeUnit::Years))
     });
-    assert_rejects_bad_input_with_codes("crude_rate scale", single, |bad| {
+    assert_rejects_bad_input_with_codes("crude_rate per", |_| Concept::Domain, |bad| {
         number(bad, 1000.0).map(|scale| {
             crude_rate(
                 PersonTime {
@@ -175,7 +178,7 @@ fn rates_refuse_bad_numbers() {
                     time: 12.5,
                 },
                 level,
-                scale,
+                Per::new(scale, TimeUnit::Years), TimeUnit::Years,
             )
         })
     });
@@ -202,7 +205,7 @@ fn rates_refuse_bad_numbers() {
                     unexposed_time: 120.0,
                 },
                 level,
-                1.0,
+                Per::new(1.0, TimeUnit::Years), TimeUnit::Years,
             )
         })
     });
@@ -235,10 +238,10 @@ fn mantel_haenszel_refuses_bad_strata() {
         one(bad).then(|| mantel_haenszel::risk_difference(&tables(&bad.column(&cases)), level))
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::cmh_test", single, |bad| {
-        one(bad).then(|| mantel_haenszel::cmh_test(&tables(&bad.column(&cases)), true))
+        one(bad).then(|| mantel_haenszel::cmh_test(&tables(&bad.column(&cases)), Continuity::Yates))
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::breslow_day", single, |bad| {
-        one(bad).then(|| mantel_haenszel::breslow_day(&tables(&bad.column(&cases)), true))
+        one(bad).then(|| mantel_haenszel::breslow_day(&tables(&bad.column(&cases)), BreslowDay::Tarone))
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::rate_ratio", single, |bad| {
         one(bad).then(|| mantel_haenszel::rate_ratio(&strata(&bad.column(&EVENTS)), level))
@@ -247,11 +250,11 @@ fn mantel_haenszel_refuses_bad_strata() {
         one(bad).then(|| mantel_haenszel::rate_difference(&strata(&bad.column(&EVENTS)), level))
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::rate_ratio_test", single, |bad| {
-        one(bad).then(|| mantel_haenszel::rate_ratio_test(&strata(&bad.column(&EVENTS)), false))
+        one(bad).then(|| mantel_haenszel::rate_ratio_test(&strata(&bad.column(&EVENTS)), Continuity::None))
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::rate_ratio_breslow_day", single, |bad| {
         one(bad)
-            .then(|| mantel_haenszel::rate_ratio_breslow_day(&strata(&bad.column(&EVENTS)), true))
+            .then(|| mantel_haenszel::rate_ratio_breslow_day(&strata(&bad.column(&EVENTS)), BreslowDay::Tarone))
     });
     assert_rejects_bad_input_with_codes("mantel_haenszel::rate_ratio_homogeneity", single, |bad| {
         one(bad).then(|| mantel_haenszel::rate_ratio_homogeneity(&strata(&bad.column(&EVENTS))))
@@ -263,17 +266,36 @@ fn sir_refuses_bad_input() {
     let level = Level::default();
     let exact = epistat_epi::sir::SirInterval::Exact;
     assert_rejects_bad_input_with_codes("sir", single, |bad| {
-        number(bad, 12.0).map(|observed| sir(observed, 9.5, level, exact))
+        number(bad, 12.0).map(|observed| sir(
+                ObservedExpected {
+                    observed,
+                    expected: 9.5,
+                },
+                level,
+                exact,
+            ))
     });
     assert_rejects_bad_input_with_codes("sir_homogeneity", several, |bad| {
         columns(bad).then(|| match bad {
-            BadInput::Mismatched => sir_homogeneity(&EVENTS, &bad.column(&EVENTS0)),
-            _ => sir_homogeneity(&bad.column(&EVENTS), &EVENTS0),
+            BadInput::Mismatched => sir_homogeneity(SirStrata {
+                observed: &EVENTS,
+                expected: &bad.column(&EVENTS0),
+            }),
+            _ => sir_homogeneity(SirStrata {
+                observed: &bad.column(&EVENTS),
+                expected: &EVENTS0,
+            }),
         })
     });
     let score = [1.0, 2.0, 3.0, 4.0];
     assert_rejects_bad_input_with_codes("sir_trend", several, |bad| {
-        columns(bad).then(|| sir_trend(&EVENTS, &EVENTS0, &bad.column(&score)))
+        columns(bad).then(|| sir_trend(
+                SirStrata {
+                    observed: &EVENTS,
+                    expected: &EVENTS0,
+                },
+                &bad.column(&score),
+            ))
     });
 }
 
@@ -291,7 +313,7 @@ fn kitagawa_poisson_refuses_bad_columns() {
                 events: &events,
                 time: &TIME,
             };
-            kitagawa_poisson(group, reference, Split::Reference, level, 1000.0)
+            kitagawa_poisson(StrataPair { group, reference }, Split::Reference, level, Per::new(1000.0, TimeUnit::Years), TimeUnit::Years)
         })
     });
     assert_rejects_bad_input_with_codes("kitagawa_poisson person-time", several, |bad| {
@@ -305,7 +327,7 @@ fn kitagawa_poisson_refuses_bad_columns() {
                 events: &EVENTS,
                 time: &TIME,
             };
-            kitagawa_poisson(group, reference, Split::Symmetric, level, 1000.0)
+            kitagawa_poisson(StrataPair { group, reference }, Split::Symmetric, level, Per::new(1000.0, TimeUnit::Years), TimeUnit::Years)
         })
     });
 }
@@ -325,7 +347,7 @@ fn rosenbaum_and_signed_rank_refuse_bad_columns() {
     assert_rejects_bad_input_with_codes(
         "m_scores",
         |bad| match bad {
-            BadInput::Empty => "epi.invalid",
+            BadInput::Empty => Concept::Domain,
             other => other.code(),
         },
         |bad| {
@@ -386,7 +408,12 @@ fn evalue_and_bias_refuse_bad_numbers() {
         one(bad).then(|| {
             let sensitivities = bad.column(&[0.8, 0.7, 0.9]);
             let observed = Estimate::point(-0.1);
-            bias::probabilistic_missed_exposure(&observed, 0.2, &sensitivities, &opts)
+            bias::probabilistic_missed_exposure(
+                &observed,
+                Probability::new(0.2).unwrap(),
+                &sensitivities,
+                &opts,
+            )
         })
     });
 }
@@ -434,7 +461,7 @@ fn the_sensitivity_values_and_set_bounds_refuse_bad_columns() {
     // negative, which has the crate's code.
     assert_rejects_bad_input_with_codes(
         "signed_rank::exact_upper_tail",
-        |_| "epi.invalid",
+        |_| Concept::Domain,
         |bad| {
             matches!(bad, BadInput::Nan | BadInput::Infinite)
                 .then(|| signed_rank::exact_upper_tail(&bad.column(&[1.0, 2.0, 3.0]), 2.0, 0.5))
@@ -444,12 +471,12 @@ fn the_sensitivity_values_and_set_bounds_refuse_bad_columns() {
 
 #[test]
 fn the_record_tables_refuse_columns_of_another_length() {
-    let stratum = [0_usize, 0, 1, 1, 1];
+    let stratum = [0_u32, 0, 1, 1, 1];
     let exposed = [true, false, true, true, false];
     let case = [true, true, false, true, false];
     assert_rejects_bad_input_with_codes(
         "tables_from_records",
-        |_| "input.length",
+        |_| Concept::Length,
         |bad| {
             matches!(bad, BadInput::Empty | BadInput::Mismatched).then(|| {
                 let short = if bad == BadInput::Empty {
@@ -478,7 +505,7 @@ fn record_level_misclass_refuses_bad_records_and_parameters() {
     // error of the method's own table rule. Records with no rows have no
     // table to correct.
     let lengths = |bad: BadInput| match bad {
-        BadInput::Empty | BadInput::Mismatched => Some("epi.invalid"),
+        BadInput::Empty | BadInput::Mismatched => Some(Concept::Domain),
         _ => None,
     };
     for bad in BadInput::ALL {
@@ -495,10 +522,10 @@ fn record_level_misclass_refuses_bad_records_and_parameters() {
             record_level_misclass(short, &case, &misclassification(0.9), &options(10), fit)
         });
     }
-    assert_input_error_code("both columns empty", "epi.invalid", || {
+    assert_input_error_code("both columns empty", Concept::Domain, || {
         record_level_misclass(&[], &[], &misclassification(0.9), &options(10), fit)
     });
-    assert_input_error_code("zero draws", "epi.invalid", || {
+    assert_input_error_code("zero draws", Concept::Domain, || {
         record_level_misclass(&exposed, &case, &misclassification(0.9), &options(0), fit)
     });
     for (label, dist) in [
@@ -525,7 +552,7 @@ fn record_level_misclass_refuses_bad_records_and_parameters() {
             se: Pair::Same(dist),
             sp: Pair::Same(Dist::Constant(0.95)),
         };
-        assert_input_error_code(label, "epi.invalid", || {
+        assert_input_error_code(label, Concept::Domain, || {
             record_level_misclass(&exposed, &case, &invalid, &options(10), fit)
         });
     }
@@ -533,5 +560,6 @@ fn record_level_misclass_refuses_bad_records_and_parameters() {
     // draw is discarded, which is a numerical failure and not bad input.
     let error = record_level_misclass(&exposed, &case, &misclassification(1.5), &options(10), fit)
         .expect_err("every draw is discarded");
-    assert_eq!(error.code(), "epi.no_valid_draws");
+    assert_eq!(error, epistat_epi::Error::NoValidDraws { discarded: 10 });
+    assert_eq!(error.code(), Concept::Undefined);
 }
