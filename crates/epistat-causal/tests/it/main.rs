@@ -15,7 +15,7 @@ mod sim;
 mod weighting_run;
 
 //TODO mod bad_input;
-//TODO mod balance_checks;
+mod balance_checks;
 //TODO mod checks;
 //TODO mod empty_input;
 //TODO mod gformula_checks;

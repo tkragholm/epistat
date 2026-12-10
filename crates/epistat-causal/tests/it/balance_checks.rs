@@ -7,11 +7,12 @@ use crate::balance_sim;
 use epistat_causal::CaseWeights;
 use epistat_causal::Error;
 use epistat_causal::Estimand;
+use epistat_causal::FitError;
 use epistat_causal::balancing::OutcomeOptions;
 use epistat_causal::balancing::{
-    CbpsInput, CbpsOptions, EntropyInput, EntropyOptions, Identification, WeightVariance,
-    balance_columns, cbps, entropy_balance,
+    Cbps, EntropyBalance, Identification, TwoStepStart, WeightVariance, balance_columns,
 };
+use epistat_causal::engine::{CbpsInput, EntropyInput};
 use epistat_core::{Classify, ErrorKind};
 use epistat_linalg::Mat;
 
@@ -26,21 +27,16 @@ fn entropy_balancing_matches_the_target_moments_exactly() {
     let cols = balance_columns(sim.c.as_ref(), 2, true).unwrap();
     assert_eq!(cols.ncols(), 3 + 2 + 3);
     for target in [Estimand::Att, Estimand::Atc, Estimand::Ate] {
-        let r = entropy_balance(
-            &EntropyInput {
+        let r = EntropyBalance::new(target)
+            .fit_data(&EntropyInput {
                 treatment: &sim.a,
                 covariates: cols.as_ref(),
                 sample_weight: Some(CaseWeights::new(&sim.s).expect("weights")),
                 base_weight: Some(&sim.q),
-            },
-            &EntropyOptions {
-                estimand: target,
-                ..EntropyOptions::default()
-            },
-        )
-        .unwrap();
-        assert!(r.max_imbalance <= 1e-10, "{target:?} {}", r.max_imbalance);
-        let w = &r.weights.weights();
+            })
+            .unwrap();
+        assert!(r.max_imbalance() <= 1e-10, "{target:?} {}", r.max_imbalance());
+        let w = &r.balance().weights();
         let all: Vec<usize> = (0..sim.a.len()).collect();
         let tr: Vec<usize> = all.iter().copied().filter(|&i| sim.a[i]).collect();
         let co: Vec<usize> = all.iter().copied().filter(|&i| !sim.a[i]).collect();
@@ -69,9 +65,9 @@ fn entropy_balancing_matches_the_target_moments_exactly() {
             }
         }
         let size: f64 = tgt.iter().map(|&i| sim.s[i]).sum();
-        for (g, summary) in [(false, r.weights.controls()), (true, r.weights.treated())] {
-            if summary.weighted {
-                assert!((summary.sum - size).abs() <= 1e-9 * size, "{g}");
+        for (g, summary) in [(false, r.balance().controls()), (true, r.balance().treated())] {
+            if summary.weighted() {
+                assert!((summary.sum() - size).abs() <= 1e-9 * size, "{g}");
             }
         }
     }
@@ -108,14 +104,10 @@ fn entropy_balancing_refuses_an_unreachable_target() {
         covariates: c.as_ref(),
         ..base(&sim)
     };
-    let err = entropy_balance(
-        &input,
-        &EntropyOptions {
-            estimand: Estimand::Att,
-            ..EntropyOptions::default()
-        },
-    )
-    .unwrap_err();
+    let err = EntropyBalance::new(Estimand::Att)
+        .fit_data(&input)
+        .unwrap_err()
+        .into_error();
     assert!(matches!(err, Error::Infeasible { .. }), "{err}");
 }
 
@@ -136,19 +128,15 @@ fn entropy_balancing_refuses_a_hull_problem_without_a_marginal_cause() {
             if j == 0 { p.0 } else { p.1 }
         }
     });
-    let err = entropy_balance(
-        &EntropyInput {
+    let err = EntropyBalance::new(Estimand::Att)
+        .fit_data(&EntropyInput {
             treatment: &a,
             covariates: c.as_ref(),
             sample_weight: None,
             base_weight: None,
-        },
-        &EntropyOptions {
-            estimand: Estimand::Att,
-            ..EntropyOptions::default()
-        },
-    )
-    .unwrap_err();
+        })
+        .unwrap_err()
+        .into_error();
     assert!(matches!(err, Error::Infeasible { .. }), "{err}");
 }
 
@@ -156,13 +144,13 @@ fn entropy_balancing_refuses_a_hull_problem_without_a_marginal_cause() {
 fn entropy_balancing_refuses_constant_and_collinear_columns() {
     let sim = balance_sim::simulate(300);
     let constant = Mat::from_fn(300, 2, |i, j| if j == 0 { sim.c[(i, 0)] } else { 3.0 });
-    let r = entropy_balance(
+    let r = EntropyBalance::new(Estimand::Ate).fit_data(
         &EntropyInput {
             covariates: constant.as_ref(),
             ..base(&sim)
         },
-        &EntropyOptions::default(),
-    );
+    )
+    .map_err(FitError::into_error);
     assert!(
         matches!(r, Err(Error::Invalid { index: Some(1), .. })),
         "{r:?}"
@@ -170,13 +158,13 @@ fn entropy_balancing_refuses_constant_and_collinear_columns() {
     let collinear = Mat::from_fn(300, 2, |i, j| {
         sim.c[(i, 0)] * (1.0 + f64::from(u8::try_from(j).unwrap()))
     });
-    let r = entropy_balance(
+    let r = EntropyBalance::new(Estimand::Ate).fit_data(
         &EntropyInput {
             covariates: collinear.as_ref(),
             ..base(&sim)
         },
-        &EntropyOptions::default(),
-    );
+    )
+    .map_err(FitError::into_error);
     assert!(matches!(r, Err(Error::Aliased { column: 1, .. })), "{r:?}");
 }
 
@@ -186,36 +174,33 @@ fn entropy_balancing_refuses_bad_inputs() {
     let short = vec![1.0; 99];
     // A column of the wrong length is refused by the estimator; the values
     // themselves are checked when the weights are built.
-    let r = entropy_balance(
+    let r = EntropyBalance::new(Estimand::Ate).fit_data(
         &EntropyInput {
             sample_weight: Some(CaseWeights::new(&short).expect("weights")),
             ..base(&sim)
         },
-        &EntropyOptions::default(),
     );
     assert!(
         matches!(r, Err(ref e) if e.kind() == ErrorKind::Input),
         "{r:?}"
     );
     let neg: Vec<f64> = (0..100).map(|i| if i == 3 { -1.0 } else { 1.0 }).collect();
-    let r = entropy_balance(
+    let r = EntropyBalance::new(Estimand::Ate).fit_data(
         &EntropyInput {
             base_weight: Some(&neg),
             ..base(&sim)
         },
-        &EntropyOptions::default(),
     );
     assert!(
         matches!(r, Err(ref e) if e.kind() == ErrorKind::Input),
         "{r:?}"
     );
     let all_treated = vec![true; 100];
-    let r = entropy_balance(
+    let r = EntropyBalance::new(Estimand::Ate).fit_data(
         &EntropyInput {
             treatment: &all_treated,
             ..base(&sim)
         },
-        &EntropyOptions::default(),
     );
     assert!(r.is_err());
 }
@@ -233,37 +218,30 @@ fn a_case_weight_of_two_is_a_repeated_row() {
     let a2: Vec<bool> = rows.iter().map(|&i| sim.a[i]).collect();
     let y2: Vec<f64> = rows.iter().map(|&i| sim.y[i]).collect();
     for target in [Estimand::Att, Estimand::Ate] {
-        let opts = EntropyOptions {
-            estimand: target,
-            ..EntropyOptions::default()
-        };
-        let one = entropy_balance(
-            &EntropyInput {
+        let spec = EntropyBalance::new(target);
+        let one = spec
+            .fit_data(&EntropyInput {
                 sample_weight: Some(CaseWeights::new(&s).expect("weights")),
                 ..base(&sim)
-            },
-            &opts,
-        )
-        .unwrap();
-        let two = entropy_balance(
-            &EntropyInput {
+            })
+            .unwrap();
+        let two = spec
+            .fit_data(&EntropyInput {
                 treatment: &a2,
                 covariates: c2.as_ref(),
                 sample_weight: None,
                 base_weight: None,
-            },
-            &opts,
-        )
-        .unwrap();
+            })
+            .unwrap();
         for (k, &i) in rows.iter().enumerate() {
             assert!(
-                (one.weights.weights()[i] - two.weights.weights()[k]).abs() <= 1e-9,
+                (one.weights()[i] - two.weights()[k]).abs() <= 1e-9,
                 "{target:?}"
             );
         }
         let d1 = one
-            .weights
-            .mean_difference(
+            .balance()
+            .mean_difference_with(
                 &sim.y,
                 None,
                 &OutcomeOptions {
@@ -273,8 +251,8 @@ fn a_case_weight_of_two_is_a_repeated_row() {
             )
             .unwrap();
         let d2 = two
-            .weights
-            .mean_difference(
+            .balance()
+            .mean_difference_with(
                 &y2,
                 None,
                 &OutcomeOptions {
@@ -283,7 +261,7 @@ fn a_case_weight_of_two_is_a_repeated_row() {
                 },
             )
             .unwrap();
-        assert!((d1.contrast.difference.estimate - d2.contrast.difference.estimate).abs() <= 1e-9);
+        assert!((d1.contrast().difference.estimate - d2.contrast().difference.estimate).abs() <= 1e-9);
     }
     // CBPS, over identified.
     let x2 = Mat::from_fn(
@@ -291,28 +269,24 @@ fn a_case_weight_of_two_is_a_repeated_row() {
         4,
         |i, j| if j == 0 { 1.0 } else { sim.c[(rows[i], j - 1)] },
     );
-    let opts = CbpsOptions::default();
-    let one = cbps(
-        &CbpsInput {
+    let spec = Cbps::new(Estimand::Ate);
+    let one = spec
+        .fit_data(&CbpsInput {
             treatment: &sim.a,
             design: sim.x.as_ref(),
             sample_weight: Some(CaseWeights::new(&s).expect("weights")),
-        },
-        &opts,
-    )
-    .unwrap();
-    let two = cbps(
-        &CbpsInput {
+        })
+        .unwrap();
+    let two = spec
+        .fit_data(&CbpsInput {
             treatment: &a2,
             design: x2.as_ref(),
             sample_weight: None,
-        },
-        &opts,
-    )
-    .unwrap();
+        })
+        .unwrap();
     for j in 0..4 {
         assert!(
-            (one.coefficients[j] - two.coefficients[j]).abs() <= 1e-8,
+            (one.estimates()[j] - two.estimates()[j]).abs() <= 1e-8,
             "coefficient {j}"
         );
     }
@@ -322,77 +296,59 @@ fn a_case_weight_of_two_is_a_repeated_row() {
 fn cbps_balances_the_weighted_groups_and_flips_for_the_controls() {
     let sim = balance_sim::simulate(1200);
     for target in [Estimand::Ate, Estimand::Att, Estimand::Atc] {
-        let r = cbps(
-            &CbpsInput {
+        let r = Cbps::new(target)
+            .identification(Identification::Exact)
+            .fit_data(&CbpsInput {
                 treatment: &sim.a,
                 design: sim.x.as_ref(),
                 sample_weight: Some(CaseWeights::new(&sim.s).expect("weights")),
-            },
-            &CbpsOptions {
-                estimand: target,
-                identification: Identification::Exact,
-                ..CbpsOptions::default()
-            },
-        )
-        .unwrap();
-        assert!(r.max_imbalance <= 1e-8, "{target:?} {}", r.max_imbalance);
-        assert!(r.objective.is_none() && r.start.is_none());
-        for g in [r.weights.controls(), r.weights.treated()] {
-            assert!((g.sum - 1.0).abs() <= 1e-12);
+            })
+            .unwrap();
+        assert!(r.max_imbalance() <= 1e-8, "{target:?} {}", r.max_imbalance());
+        assert!(r.objective().is_none() && r.start().is_none());
+        for g in [r.balance().controls(), r.balance().treated()] {
+            assert!((g.sum() - 1.0).abs() <= 1e-12);
         }
     }
     let flipped: Vec<bool> = sim.a.iter().map(|&a| !a).collect();
-    let opts = |target| CbpsOptions {
-        estimand: target,
-        identification: Identification::Exact,
-        ..CbpsOptions::default()
-    };
-    let atc = cbps(
-        &CbpsInput {
+    let spec = |target| Cbps::new(target).identification(Identification::Exact);
+    let atc = spec(Estimand::Atc)
+        .fit_data(&CbpsInput {
             treatment: &sim.a,
             design: sim.x.as_ref(),
             sample_weight: None,
-        },
-        &opts(Estimand::Atc),
-    )
-    .unwrap();
-    let att_flipped = cbps(
-        &CbpsInput {
+        })
+        .unwrap();
+    let att_flipped = spec(Estimand::Att)
+        .fit_data(&CbpsInput {
             treatment: &flipped,
             design: sim.x.as_ref(),
             sample_weight: None,
-        },
-        &opts(Estimand::Att),
-    )
-    .unwrap();
+        })
+        .unwrap();
     for j in 0..4 {
-        assert!((atc.coefficients[j] + att_flipped.coefficients[j]).abs() <= 1e-9);
+        assert!((atc.estimates()[j] + att_flipped.estimates()[j]).abs() <= 1e-9);
     }
     for i in 0..1200 {
-        assert!((atc.weights.weights()[i] - att_flipped.weights.weights()[i]).abs() <= 1e-12);
+        assert!((atc.weights()[i] - att_flipped.weights()[i]).abs() <= 1e-12);
     }
 }
 
 #[test]
 fn over_identified_cbps_does_not_do_worse_than_its_starts() {
     let sim = balance_sim::simulate(800);
-    for two_step in [true, false] {
-        let r = cbps(
-            &CbpsInput {
+    for start in [TwoStepStart::Package, TwoStepStart::Updated] {
+        let r = Cbps::new(Estimand::Att)
+            .start(start)
+            .fit_data(&CbpsInput {
                 treatment: &sim.a,
                 design: sim.x.as_ref(),
                 sample_weight: None,
-            },
-            &CbpsOptions {
-                estimand: Estimand::Att,
-                two_step,
-                ..CbpsOptions::default()
-            },
-        )
-        .unwrap();
-        let (j, jl) = (r.objective.unwrap(), r.objective_logistic.unwrap());
-        assert!(j <= jl * (1.0 + 1e-12), "{two_step}: {j} > {jl}");
-        assert!(r.start.is_some());
+            })
+            .unwrap();
+        let (j, jl) = (r.objective().unwrap(), r.objective_logistic().unwrap());
+        assert!(j <= jl * (1.0 + 1e-12), "{start:?}: {j} > {jl}");
+        assert!(r.start().is_some());
     }
 }
 
@@ -404,52 +360,46 @@ fn cbps_refuses_what_it_cannot_fit() {
         5,
         |i, j| if j == 4 { sim.x[(i, 1)] } else { sim.x[(i, j)] },
     );
-    let r = cbps(
-        &CbpsInput {
+    let r = Cbps::new(Estimand::Ate)
+        .fit_data(&CbpsInput {
             treatment: &sim.a,
             design: dup.as_ref(),
             sample_weight: None,
-        },
-        &CbpsOptions::default(),
-    );
+        })
+        .map_err(FitError::into_error);
     assert!(matches!(r, Err(Error::Aliased { .. })), "{r:?}");
     let all = vec![true; 200];
-    let r = cbps(
-        &CbpsInput {
-            treatment: &all,
-            design: sim.x.as_ref(),
-            sample_weight: None,
-        },
-        &CbpsOptions::default(),
-    );
+    let r = Cbps::new(Estimand::Ate).fit_data(&CbpsInput {
+        treatment: &all,
+        design: sim.x.as_ref(),
+        sample_weight: None,
+    });
     assert!(
         matches!(r, Err(ref e) if e.kind() == ErrorKind::Input),
         "{r:?}"
     );
     // Perfect separation: no solution of the balance conditions.
     let sep: Vec<bool> = (0..200).map(|i| sim.x[(i, 1)] > 0.0).collect();
-    let r = cbps(
-        &CbpsInput {
+    let r = Cbps::new(Estimand::Ate)
+        .identification(Identification::Exact)
+        .fit_data(&CbpsInput {
             treatment: &sep,
             design: sim.x.as_ref(),
             sample_weight: None,
-        },
-        &CbpsOptions {
-            identification: Identification::Exact,
-            ..CbpsOptions::default()
-        },
-    );
+        });
     assert!(r.is_err(), "separation is refused");
 }
 
 #[test]
 fn the_outcome_stage_agrees_with_group_means_and_refuses_aliased_designs() {
     let sim = balance_sim::simulate(500);
-    let r = entropy_balance(&base(&sim), &EntropyOptions::default())
+    let r = EntropyBalance::new(Estimand::Ate)
+        .fit_data(&base(&sim))
         .unwrap()
-        .weights;
+        .balance()
+        .clone();
     let md = r
-        .mean_difference(
+        .mean_difference_with(
             &sim.y,
             None,
             &OutcomeOptions {
@@ -462,12 +412,12 @@ fn the_outcome_stage_agrees_with_group_means_and_refuses_aliased_designs() {
         let rows: Vec<usize> = (0..500).filter(|&i| sim.a[i] == arm).collect();
         weighted_mean(|i| sim.y[i], &rows, &vec![1.0; 500], r.weights())
     };
-    assert!((md.contrast.mean1.estimate - mean(true)).abs() <= 1e-12);
-    assert!((md.contrast.mean0.estimate - mean(false)).abs() <= 1e-12);
-    let d = md.contrast.difference;
+    assert!((md.contrast().mean1.estimate - mean(true)).abs() <= 1e-12);
+    assert!((md.contrast().mean0.estimate - mean(false)).abs() <= 1e-12);
+    let d = md.contrast().difference;
     assert!(d.se.unwrap() > 0.0 && d.lower().unwrap() < d.upper().unwrap());
     let fixed = r
-        .mean_difference(
+        .mean_difference_with(
             &sim.y,
             None,
             &OutcomeOptions {
@@ -476,7 +426,7 @@ fn the_outcome_stage_agrees_with_group_means_and_refuses_aliased_designs() {
             },
         )
         .unwrap();
-    assert!((fixed.contrast.difference.se.unwrap() - d.se.unwrap()).abs() > 1e-6);
+    assert!((fixed.contrast().difference.se.unwrap() - d.se.unwrap()).abs() > 1e-6);
     let bad = Mat::from_fn(500, 3, |i, j| {
         if j == 2 {
             2.0 * sim.x[(i, 1)]
@@ -494,13 +444,13 @@ fn the_outcome_stage_agrees_with_group_means_and_refuses_aliased_designs() {
         .unwrap();
     let k = sim.x.ncols();
     assert!((0..k).all(|j| reg.se(j).is_some()) && reg.se(k).is_none());
-    assert_eq!(reg.covariance.dim(), k);
+    assert_eq!(reg.covariance().dim(), k);
     let one_cluster = vec![0_u32; 500];
     // One cluster has no variance: the standard errors are undefined.
     let one = r
-        .mean_difference(&sim.y, Some(&one_cluster), &OutcomeOptions::default())
+        .mean_difference_with(&sim.y, Some(&one_cluster), &OutcomeOptions::default())
         .unwrap();
-    assert!(one.contrast.difference.se.is_none());
+    assert!(one.contrast().difference.se.is_none());
 }
 
 #[test]
@@ -508,17 +458,15 @@ fn a_repeated_call_gives_the_same_bits() {
     let sim = balance_sim::simulate(700);
     let cols = balance_columns(sim.c.as_ref(), 2, false).unwrap();
     let run = || {
-        let r = entropy_balance(
-            &EntropyInput {
+        let r = EntropyBalance::new(Estimand::Ate)
+            .fit_data(&EntropyInput {
                 treatment: &sim.a,
                 covariates: cols.as_ref(),
                 sample_weight: Some(CaseWeights::new(&sim.s).expect("weights")),
                 base_weight: None,
-            },
-            &EntropyOptions::default(),
-        )
-        .unwrap();
-        balance_sim::flatten(&r.weights, &sim)
+            })
+            .unwrap();
+        balance_sim::flatten(r.balance(), &sim)
     };
     let (a, b) = (run(), run());
     assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
