@@ -506,6 +506,8 @@ pub fn observation_end(study_end: Day, exits: Exits) -> (Day, EndReason) {
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::test_days::*;
     use super::*;
     use Direction::{In, Out};
 
@@ -516,14 +518,20 @@ mod tests {
             return true;
         }
         let from = &spells.from[range.clone()];
-        let started = from.partition_point(|f| f.is_none_or(|f| f <= d));
-        started > 0 && spells.to[range.start + started - 1].is_none_or(|to| d <= to)
+        let started = from.partition_point(|f| f.is_none_or(|f| f <= uday(d)));
+        started > 0 && spells.to[range.start + started - 1].is_none_or(|to| uday(d) <= to)
     }
 
     /// The scan `first_departure_on_or_after` had before it called `asof`.
-    fn departure_by_scan(e: &Events<'_>, same_day: SameDay, p: usize, d: i64) -> Option<i64> {
+    fn departure_by_scan(
+        e: &Events<'_>,
+        days: &[i64],
+        same_day: SameDay,
+        p: usize,
+        d: i64,
+    ) -> Option<i64> {
         let mut events = Vec::new();
-        alternating(e, p, same_day, &mut events);
+        alternating(e, days, p, same_day, &mut events);
         events
             .iter()
             .find(|&&(day, direction)| direction == Out && day >= d)
@@ -551,18 +559,18 @@ mod tests {
         }
         let e = Events {
             person_offsets: &offsets,
-            day: &day,
+            day: ucol(&day),
             direction: &direction,
         };
         for same_day in [SameDay::Cancel, SameDay::KeepOut, SameDay::KeepIn] {
             let spells = residence_spells(&e, same_day).unwrap();
             let person: Vec<u32> = (0..3_000_u32).flat_map(|p| [p; 4]).collect();
             let query: Vec<i64> = person.iter().map(|_| below(45) - 2).collect();
-            let resident = resident_on(&spells, &person, &query).unwrap();
-            let departure = first_departure_on_or_after(&e, same_day, &person, &query).unwrap();
+            let resident = resident_on(&spells, &person, &ucol(&query)).unwrap();
+            let departure = first_departure_on_or_after(&e, same_day, &person, &ucol(&query)).unwrap();
             for (i, (&p, &d)) in person.iter().zip(&query).enumerate() {
                 assert_eq!(resident[i], resident_by_partition(&spells, p as usize, d));
-                assert_eq!(departure[i], departure_by_scan(&e, same_day, p as usize, d));
+                assert_eq!(departure[i], departure_by_scan(&e, &day, same_day, p as usize, d).map(uday));
             }
         }
     }
@@ -577,23 +585,23 @@ mod tests {
         let direction = [Out, In, In];
         let e = Events {
             person_offsets: &[0, 2, 2, 3],
-            day: &day,
+            day: ucol(&day),
             direction: &direction,
         };
         let spells = residence_spells(&e, SameDay::Cancel).unwrap();
-        let set = spells.span_set(&[0; 3], &[30; 3]).unwrap();
+        let set = spells.span_set(&ucol(&[0; 3]), &ucol(&[30; 3])).unwrap();
         assert_eq!(set.key_offsets, [0, 2, 3, 3]);
-        assert_eq!(set.start, [0, 20, 0]);
-        assert_eq!(set.end, [10, 30, 30]);
+        assert_eq!(set.start, udays(&[0, 20, 0]));
+        assert_eq!(set.end, udays(&[10, 30, 30]));
         // Every day in the window agrees with resident_on.
         for p in 0..3_u32 {
             for d in 0..30 {
                 let rows = set.key_offsets[p as usize]..set.key_offsets[p as usize + 1];
-                let in_set = rows.clone().any(|r| set.start[r] <= d && d < set.end[r]);
-                assert_eq!(in_set, resident_on(&spells, &[p], &[d]).unwrap()[0]);
+                let in_set = rows.clone().any(|r| set.start[r] <= uday(d) && uday(d) < set.end[r]);
+                assert_eq!(in_set, resident_on(&spells, &[p], &ucol(&[d])).unwrap()[0]);
             }
         }
-        assert!(spells.span_set(&[0; 2], &[30; 2]).is_err());
+        assert!(spells.span_set(&ucol(&[0; 2]), &ucol(&[30; 2])).is_err());
     }
 
     fn run(events: &[&[(i64, Direction)]], same_day: SameDay) -> Vec<Vec<Spell>> {
@@ -608,14 +616,14 @@ mod tests {
         }
         let e = Events {
             person_offsets: &offsets,
-            day: &day,
+            day: ucol(&day),
             direction: &direction,
         };
         let s = residence_spells(&e, same_day).unwrap();
         (0..events.len())
             .map(|p| {
                 (s.person_offsets[p]..s.person_offsets[p + 1])
-                    .map(|i| (s.from[i], s.to[i]))
+                    .map(|i| (s.from[i].map(Day::unix_days), s.to[i].map(Day::unix_days)))
                     .collect()
             })
             .collect()
@@ -669,26 +677,35 @@ mod tests {
         }
         let e = Events {
             person_offsets: &offsets,
-            day: &day,
+            day: ucol(&day),
             direction: &direction,
         };
         let s = residence_spells(&e, SameDay::Cancel).unwrap();
         let q: Vec<u32> = vec![0; 8];
         let d = [-100, 10, 11, 19, 20, 30, 31, 1000];
         assert_eq!(
-            resident_on(&s, &q, &d).unwrap(),
+            resident_on(&s, &q, &ucol(&d)).unwrap(),
             [true, true, false, false, true, true, false, false]
         );
-        assert_eq!(resident_on(&s, &[1, 1], &[-5, 5]).unwrap(), [true, true]);
-        assert_eq!(resident_on(&s, &[2, 2], &[4, 5]).unwrap(), [false, true]);
-        assert!(resident_on(&s, &[3], &[0]).is_err());
-        let f = first_departure_on_or_after(&e, SameDay::Cancel, &[0, 0, 0, 1], &[0, 11, 31, 0])
+        assert_eq!(resident_on(&s, &[1, 1], &ucol(&[-5, 5])).unwrap(), [true, true]);
+        assert_eq!(resident_on(&s, &[2, 2], &ucol(&[4, 5])).unwrap(), [false, true]);
+        assert!(resident_on(&s, &[3], &ucol(&[0])).is_err());
+        let f = first_departure_on_or_after(&e, SameDay::Cancel, &[0, 0, 0, 1], &ucol(&[0, 11, 31, 0]))
             .unwrap();
-        assert_eq!(f, [Some(10), Some(30), None, None]);
+        assert_eq!(f, [Some(uday(10)), Some(uday(30)), None, None]);
     }
 
     #[test]
     fn observation_end_ties_follow_the_precedence() {
+        let observation_end = |study_end, death: Option<i64>, emigration: Option<i64>, data_cut: Option<i64>| {
+            let exits = Exits {
+                death: death.map(uday),
+                emigration: emigration.map(uday),
+                data_cut: data_cut.map(uday),
+            };
+            let (day, reason) = observation_end(uday(study_end), exits);
+            (day.unix_days(), reason)
+        };
         assert_eq!(
             observation_end(100, Some(50), Some(50), Some(50)),
             (50, EndReason::Death)
@@ -711,13 +728,13 @@ mod tests {
     fn refusals() {
         let bad = Events {
             person_offsets: &[0, 2],
-            day: &[5, 3],
+            day: ucol(&[5, 3]),
             direction: &[Out, In],
         };
         assert!(residence_spells(&bad, SameDay::Cancel).is_err());
         let bad = Events {
             person_offsets: &[0, 1],
-            day: &[5, 3],
+            day: ucol(&[5, 3]),
             direction: &[Out, In],
         };
         assert!(residence_spells(&bad, SameDay::Cancel).is_err());
@@ -726,12 +743,12 @@ mod tests {
     #[test]
     fn spells_from_columns_must_be_sorted_and_disjoint() {
         let spells = |from: &[Option<i64>], to: &[Option<i64>]| {
-            Spells::new(vec![0, from.len()], from.to_vec(), to.to_vec())
+            Spells::new(vec![0, from.len()], uodays(from), uodays(to))
         };
         // What residence_spells gives: an unknown start first, an open end last.
         let ok = spells(&[None, Some(20)], &[Some(10), None]).unwrap();
         assert_eq!(
-            resident_on(&ok, &[0, 0, 0], &[10, 15, 20]).unwrap(),
+            resident_on(&ok, &[0, 0, 0], &ucol(&[10, 15, 20])).unwrap(),
             [true, false, true]
         );
         // Spells that touch on consecutive days are disjoint.
@@ -760,12 +777,12 @@ mod tests {
         assert!(
             Spells::new(
                 vec![0, 1, 2],
-                vec![Some(5), Some(1)],
-                vec![Some(9), Some(2)]
+                vec![Some(uday(5)), Some(uday(1))],
+                vec![Some(uday(9)), Some(uday(2))]
             )
             .is_ok()
         );
-        assert!(Spells::new(vec![0, 2], vec![Some(1)], vec![Some(2)]).is_err());
-        assert!(Spells::new(vec![0, 1], vec![Some(1)], vec![]).is_err());
+        assert!(Spells::new(vec![0, 2], vec![Some(uday(1))], vec![Some(uday(2))]).is_err());
+        assert!(Spells::new(vec![0, 1], vec![Some(uday(1))], vec![]).is_err());
     }
 }
