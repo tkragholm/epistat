@@ -47,8 +47,10 @@
 //! as they are.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::aipw::{Aipw, AipwInput, AipwOptions, GlmInput, Variance, aipw, aipw_glm};
-use epistat_causal::{Estimand, ProbabilityBounds};
+use epistat_causal::aipw::{Aipw, AipwFit, Variance};
+use epistat_causal::engine::{AipwInput, ArmPredictions, GlmInput};
+use epistat_causal::{Estimand, PropensityRule};
+use epistat_core::OpenProbability;
 use epistat_glm::Family;
 use epistat_linalg::Mat;
 use epistat_testkit::load_json;
@@ -155,21 +157,19 @@ fn family(name: &str) -> Family {
     }
 }
 
-fn options(s: &Scenario) -> AipwOptions {
-    AipwOptions {
-        truncation: s
-            .trunc
-            .as_ref()
-            .map(|t| ProbabilityBounds::new(t[0], t[1]).unwrap()),
-        ..AipwOptions::default()
-    }
+fn spec(s: &Scenario, family: Family) -> Aipw {
+    let rule = s.trunc.as_ref().map_or(PropensityRule::None, |t| PropensityRule::Truncate {
+        lower: OpenProbability::new(t[0]).unwrap(),
+        upper: OpenProbability::new(t[1]).unwrap(),
+    });
+    Aipw::new(target(&s.target), family).propensity_rule(rule)
 }
 
 /// The deviation of the point estimates and standard errors of `got` from the
 /// reference, in units of their tolerances.
 fn compare(
     name: &str,
-    got: &Aipw,
+    got: &AipwFit,
     want: &Summary,
     point_tol: [f64; 2],
     se_tol: impl Fn(usize, f64) -> f64,
@@ -184,15 +184,15 @@ fn compare(
         worst = worst.max(d);
     };
     let [t1, t0] = point_tol;
-    check("mean1", got.contrast.mean1.estimate, want.mean1, t1);
-    check("mean0", got.contrast.mean0.estimate, want.mean0, t0);
+    check("mean1", got.contrast().mean1.estimate, want.mean1, t1);
+    check("mean0", got.contrast().mean0.estimate, want.mean0, t0);
     check(
         "difference",
-        got.contrast.difference.estimate,
+        got.contrast().difference.estimate,
         want.diff,
         t1 + t0,
     );
-    let r = got.contrast.ratio.unwrap();
+    let r = got.contrast().ratio.unwrap();
     check(
         "ratio",
         r.estimate,
@@ -200,11 +200,11 @@ fn compare(
         (t1 + want.ratio.abs() * t0) / want.mean0.abs(),
     );
     for (k, (what, g, w)) in [
-        ("se mean1", got.contrast.mean1.se.unwrap(), want.se_mean1),
-        ("se mean0", got.contrast.mean0.se.unwrap(), want.se_mean0),
+        ("se mean1", got.contrast().mean1.se.unwrap(), want.se_mean1),
+        ("se mean0", got.contrast().mean0.se.unwrap(), want.se_mean0),
         (
             "se difference",
-            got.contrast.difference.se.unwrap(),
+            got.contrast().difference.se.unwrap(),
             want.se_diff,
         ),
         ("se ratio", r.se.unwrap(), want.se_ratio),
@@ -231,24 +231,19 @@ fn core_matches_the_hand_written_estimator() {
         let input = AipwInput {
             outcome: &s.y,
             treatment: &treatment,
-            mu1: &s.mu1,
-            mu0: &s.mu0,
+            predictions: ArmPredictions {
+                treated: &s.mu1,
+                control: &s.mu0,
+            },
             propensity: &s.propensity,
             weight: s
                 .weighted
                 .then(|| CaseWeights::new(&s.weights).expect("weights")),
             cluster: s.cluster.as_deref(),
         };
-        let got = aipw(
-            &input,
-            &AipwOptions {
-                estimand: target(&s.target),
-                ..options(s)
-            },
-        )
-        .unwrap();
-        assert_eq!(got.variance, Variance::Efficient);
-        assert_eq!(got.n_trimmed, s.n_clipped, "{}", s.name);
+        let got = spec(s, Family::Gaussian).fit_predictions(&input).unwrap();
+        assert_eq!(got.variance(), Variance::Efficient);
+        assert_eq!(got.n_truncated(), s.n_clipped, "{}", s.name);
         // The predictions are R's own, so only the rounding of the sums differs.
         let theta = [s.efficient.mean1, s.efficient.mean0];
         let point = [0, 1].map(|m| 16.0 * n as f64 * EPS * theta[m].abs().max(1.0));
@@ -279,17 +274,9 @@ fn glm_wrapper_matches_the_jackknife_of_refits() {
                 .then(|| CaseWeights::new(&s.weights).expect("weights")),
             cluster: s.cluster.as_deref(),
         };
-        let got = aipw_glm(
-            &input,
-            family(&s.outcome),
-            &AipwOptions {
-                estimand: target(&s.target),
-                ..options(s)
-            },
-        )
-        .unwrap();
-        assert_eq!(got.variance, Variance::Stacked);
-        assert_eq!(got.n_trimmed, s.n_clipped, "{}", s.name);
+        let got = spec(s, family(&s.outcome)).fit_data(&input).unwrap();
+        assert_eq!(got.variance(), Variance::Stacked);
+        assert_eq!(got.n_truncated(), s.n_clipped, "{}", s.name);
         let theta = [s.stacked.mean1, s.stacked.mean0];
         let point = point_tolerances(s, n, theta);
         let bound = 8.0 * s.kappa * EPS;
@@ -315,7 +302,7 @@ fn glm_wrapper_matches_the_jackknife_of_refits() {
         });
         // Accounting for the estimation of the models changes the standard error.
         assert!(
-            (got.contrast.difference.se.unwrap() - s.efficient.se_diff).abs()
+            (got.contrast().difference.se.unwrap() - s.efficient.se_diff).abs()
                 > 1e-6 * s.efficient.se_diff,
             "{}: the stacked and the efficient standard errors are the same",
             s.name
@@ -336,20 +323,17 @@ fn core_matches_riskregression_ate() {
     let input = AipwInput {
         outcome: &rr.y,
         treatment: &treatment,
-        mu1: &rr.mu1,
-        mu0: &rr.mu0,
+        predictions: ArmPredictions {
+            treated: &rr.mu1,
+            control: &rr.mu0,
+        },
         propensity: &rr.propensity,
         weight: None,
         cluster: None,
     };
-    let got = aipw(
-        &input,
-        &AipwOptions {
-            estimand: Estimand::Ate,
-            ..AipwOptions::default()
-        },
-    )
-    .unwrap();
+    let got = Aipw::new(Estimand::Ate, Family::Binomial)
+        .fit_predictions(&input)
+        .unwrap();
     // `ate` takes the glm predictions as they are, so the two sides differ by the
     // rounding of the sums only. Its standard errors are those of the influence
     // functions with the nuisance models taken as known, `sqrt(sum IF^2)`, the
@@ -358,20 +342,20 @@ fn core_matches_riskregression_ate() {
     let tol = 64.0 * n as f64 * EPS;
     let mut worst = 0.0f64;
     for (what, g, w) in [
-        ("mean1", got.contrast.mean1.estimate, k.mean1),
-        ("mean0", got.contrast.mean0.estimate, k.mean0),
-        ("difference", got.contrast.difference.estimate, k.diff),
-        ("ratio", got.contrast.ratio.unwrap().estimate, k.ratio),
-        ("se mean1", got.contrast.mean1.se.unwrap(), k.se_mean1),
-        ("se mean0", got.contrast.mean0.se.unwrap(), k.se_mean0),
+        ("mean1", got.contrast().mean1.estimate, k.mean1),
+        ("mean0", got.contrast().mean0.estimate, k.mean0),
+        ("difference", got.contrast().difference.estimate, k.diff),
+        ("ratio", got.contrast().ratio.unwrap().estimate, k.ratio),
+        ("se mean1", got.contrast().mean1.se.unwrap(), k.se_mean1),
+        ("se mean0", got.contrast().mean0.se.unwrap(), k.se_mean0),
         (
             "se difference",
-            got.contrast.difference.se.unwrap(),
+            got.contrast().difference.se.unwrap(),
             k.se_diff,
         ),
         (
             "se ratio",
-            got.contrast.ratio.unwrap().se.unwrap(),
+            got.contrast().ratio.unwrap().se.unwrap(),
             k.se_ratio,
         ),
     ] {

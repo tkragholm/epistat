@@ -12,8 +12,10 @@
 use crate::sim;
 
 use epistat_causal::CaseWeights;
-use epistat_causal::aipw::{AipwInput, AipwOptions, aipw, aipw_glm};
-use epistat_causal::{Estimand, ProbabilityBounds};
+use epistat_causal::aipw::Aipw;
+use epistat_causal::engine::{AipwInput, ArmPredictions};
+use epistat_causal::{Estimand, PropensityRule};
+use epistat_core::OpenProbability;
 use epistat_glm::Family;
 use epistat_testkit::Fingerprint;
 
@@ -33,37 +35,29 @@ fn outputs() -> Vec<(String, Vec<f64>)> {
         ("att", Estimand::Att),
         ("atc", Estimand::Atc),
     ] {
-        let r = aipw_glm(
-            &s.input(),
-            Family::Binomial,
-            &AipwOptions {
-                estimand: target,
-                ..AipwOptions::default()
-            },
-        )
-        .unwrap();
+        let r = Aipw::new(target, Family::Binomial)
+            .fit_data(&s.input())
+            .unwrap();
         out.push((format!("glm {name}"), sim::flatten(&r)));
     }
     let m = s.models();
-    let r = aipw(
-        &AipwInput {
+    let r = Aipw::new(Estimand::Ate, Family::Binomial)
+        .propensity_rule(PropensityRule::Truncate {
+            lower: OpenProbability::new(0.05).unwrap(),
+            upper: OpenProbability::new(0.95).unwrap(),
+        })
+        .fit_predictions(&AipwInput {
             outcome: &s.y,
             treatment: &s.a,
-            mu1: &m.0,
-            mu0: &m.1,
+            predictions: ArmPredictions {
+                treated: &m.0,
+                control: &m.1,
+            },
             propensity: &m.2,
             weight: Some(CaseWeights::new(&s.weight).expect("weights")),
             cluster: Some(&s.cluster),
-        },
-        &AipwOptions {
-            estimand: Estimand::Ate,
-            ..AipwOptions {
-                truncation: Some(ProbabilityBounds::new(0.05, 0.95).unwrap()),
-                ..AipwOptions::default()
-            }
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     out.push(("core truncated".to_string(), sim::flatten(&r)));
     out
 }

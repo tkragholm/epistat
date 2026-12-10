@@ -1,8 +1,9 @@
 //! The simulated data of the thread and golden tests.
 
 use epistat_causal::CaseWeights;
-use epistat_causal::Estimate;
-use epistat_causal::aipw::{Aipw, GlmInput};
+use epistat_causal::{Estimate, Seed};
+use epistat_causal::aipw::AipwFit;
+use epistat_causal::engine::GlmInput;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -16,7 +17,7 @@ pub struct Simulated {
 
 pub fn simulate() -> Simulated {
     let n = 3000;
-    let mut rng = Stream::seeded(24);
+    let mut rng = Stream::seeded(Seed(24));
     let (mut y, mut a, mut weight, mut cluster) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut cols = [Vec::new(), Vec::new()];
     for i in 0..n {
@@ -68,15 +69,16 @@ impl Simulated {
     }
 }
 
-pub fn flatten(r: &Aipw) -> Vec<f64> {
-    let mut out = vec![r.n_trimmed as f64, r.min_propensity, r.max_propensity];
-    let c = &r.contrast;
+pub fn flatten(r: &AipwFit) -> Vec<f64> {
+    let (min_propensity, max_propensity) = r.propensity_range();
+    let mut out = vec![r.n_truncated() as f64, min_propensity, max_propensity];
+    let c = r.contrast();
     for e in [c.mean1, c.mean0, c.difference].into_iter().chain(c.ratio) {
         push_estimate(&mut out, &e);
     }
-    out.extend(r.influence.combine(&[1.0, -1.0]).unwrap().column(0));
-    out.extend(r.influence.column(0));
-    out.extend(r.influence.column(1));
+    out.extend(r.influence().combine(&[1.0, -1.0]).unwrap().column(0));
+    out.extend(r.influence().column(0));
+    out.extend(r.influence().column(1));
     out
 }
 
