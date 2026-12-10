@@ -12,7 +12,7 @@ mod common;
 
 use common::{Lines, Rng, Table, Writer};
 use epistat_epi::Counts2x2;
-use epistat_epi::fisher::{FisherOptions, fisher_test};
+use epistat_epi::fisher::Fisher;
 
 const SEED: u64 = 20_261_204;
 
@@ -33,7 +33,7 @@ fn main() {
     assert_eq!(method, "fisher", "unknown method {method}");
     let t = Table::read(&common::data_path("fish", n));
     let (a, b, c, d) = (t.col("a"), t.col("b"), t.col("c"), t.col("d"));
-    let options = FisherOptions::default();
+    let fisher = Fisher::new();
     let (times, sums) = common::timed(common::reps(), || {
         let (mut p, mut lower) = (0.0, 0.0);
         for i in 0..n {
@@ -43,9 +43,9 @@ fn main() {
                 unexposed_cases: c[i],
                 unexposed_noncases: d[i],
             };
-            let test = fisher_test(&table, &options).expect("test");
-            p += test.p_value;
-            lower += test.interval.lower.unwrap_or(0.0);
+            let test = fisher.test(&table).expect("test");
+            p += test.p_value();
+            lower += test.interval().lower.unwrap_or(0.0);
         }
         (p, lower)
     });

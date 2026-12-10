@@ -11,7 +11,8 @@
 mod common;
 
 use common::{Lines, Rng, Table, Writer};
-use epistat_epi::exact_logistic::{ExactData, ExactLogistic};
+use epistat_epi::engine::ExactData;
+use epistat_epi::exact_logistic::ExactLogistic;
 
 const SEED: u64 = 20_261_204;
 const SET: usize = 5;
@@ -52,16 +53,16 @@ fn main() {
     let (x, y) = (t.col("x"), t.col("y"));
     let (times, fit) = common::timed(common::reps(), || {
         let data = ExactData::new(y).term("x", x).strata(&set);
-        ExactLogistic::default().fit(&data).expect("fit")
+        ExactLogistic::default().fit_data(&data).expect("fit")
     });
-    let term = &fit.terms[0];
+    let term = &fit.terms()[0];
     let mut lines = Lines::default();
-    lines.push("estimate", term.estimate.map_or(f64::NAN, |e| e.estimate));
-    lines.push("p_sufficient", term.sufficient.p_value.unwrap_or(f64::NAN));
+    lines.push("estimate", term.estimate().map_or(f64::NAN, |e| e.estimate));
+    lines.push("p_sufficient", term.sufficient().p_value().unwrap_or(f64::NAN));
     #[expect(
         clippy::cast_precision_loss,
         reason = "a count reported to a few digits"
     )]
-    lines.push("work", fit.work as f64);
+    lines.push("work", fit.work() as f64);
     common::finish(&method, n, &times, &lines);
 }

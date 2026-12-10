@@ -52,7 +52,7 @@ fn generate_mhr(n: usize) {
 }
 
 fn pooled(lines: &mut Lines, name: &str, p: &Pooled) {
-    estimate(lines, name, p.estimate);
+    estimate(lines, name, Some(*p.estimate()));
 }
 
 fn estimate(lines: &mut Lines, name: &str, e: Option<Estimate>) {
@@ -73,7 +73,7 @@ fn main() {
     let times = match method.as_str() {
         "mh_or" => {
             let t = Table::read(&common::data_path("mh", n));
-            let stratum: Vec<usize> = t.ints("stratum");
+            let stratum: Vec<u32> = t.ints("stratum");
             let (exposed, case) = (t.flags("exposed"), t.flags("case"));
             let (times, results) = common::timed(common::reps(), || {
                 let tables = tables_from_records(&stratum, &exposed, &case).expect("tables");

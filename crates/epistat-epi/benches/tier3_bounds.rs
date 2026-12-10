@@ -20,7 +20,7 @@ use epistat_core::{Level, Seed};
 use epistat_epi::Counts2x2;
 use epistat_epi::bounds::intersection::{ClrOptions, Normals, ate_intersection};
 use epistat_epi::bounds::sensitivity::{sensitivity_bounds, tipping_point};
-use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumWeights, ate_bounds};
+use epistat_epi::bounds::{Assumptions, BoundsOptions, Monotone, StratumShares, ate_bounds};
 
 const SEED: u64 = 20_261_205;
 
@@ -62,25 +62,18 @@ fn main() {
     let mut lines = Lines::default();
     match method.as_str() {
         "bounds_strata" => {
-            let options = BoundsOptions {
-                assumptions: Assumptions {
-                    response: None,
-                    selection: Some(Monotone::Increasing),
-                },
-                ..BoundsOptions::default()
-            };
+            let options = BoundsOptions::new().assumptions(Assumptions {
+                response: None,
+                selection: Some(Monotone::Increasing),
+            });
             let (times, got) = common::timed(common::reps(), || {
                 let got = ate_bounds(&strata, &options)
                     .expect("bounds")
                     .expect("consistent");
-                let interval = got
-                    .bounds
-                    .effect
-                    .imbens_manski(Level::P95)
-                    .expect("a level");
+                let interval = got.bounds().effect().imbens_manski(Level::P95).ok();
                 (got, interval)
             });
-            let effect = got.0.bounds.effect;
+            let effect = *got.0.bounds().effect();
             lines.push("lower", effect.lower.value);
             lines.push("upper", effect.upper.value);
             lines.push_opt("se_lower", effect.lower.se);
@@ -91,40 +84,34 @@ fn main() {
         }
         "bounds_tipping" => {
             let (times, got) = common::timed(common::reps(), || {
-                let delta = tipping_point(&strata, StratumWeights::Shares).expect("tipping point");
+                let delta = tipping_point(&strata, StratumShares::Observed).expect("tipping point");
                 let at =
-                    sensitivity_bounds(&strata, delta, StratumWeights::Shares).expect("bounds");
+                    sensitivity_bounds(&strata, delta, StratumShares::Observed).expect("bounds");
                 (delta, at)
             });
             lines.push("tipping_point", got.0);
-            lines.push("lower", got.1.effect.lower.value);
-            lines.push("upper", got.1.effect.upper.value);
+            lines.push("lower", got.1.effect().lower.value);
+            lines.push("upper", got.1.effect().upper.value);
             common::finish(&method, n, &times, &lines);
         }
         "bounds_clr" => {
             let strata = &strata[..n.min(4)];
-            let bounds = BoundsOptions {
-                assumptions: Assumptions {
-                    response: None,
-                    selection: Some(Monotone::Increasing),
-                },
-                ..BoundsOptions::default()
-            };
-            let options = ClrOptions {
-                normals: Normals::Seeded {
-                    draws: 2_000,
-                    seed: Seed(SEED),
-                },
-                ..ClrOptions::new(Seed(SEED))
-            };
+            let bounds = BoundsOptions::new().assumptions(Assumptions {
+                response: None,
+                selection: Some(Monotone::Increasing),
+            });
+            let options = ClrOptions::new(Seed(SEED)).normals(Normals::Seeded {
+                draws: 2_000,
+                seed: Seed(SEED),
+            });
             let (times, got) = common::timed(common::reps(), || {
                 ate_intersection(strata, &bounds, &options).expect("intersection bounds")
             });
-            let effect = got.effect;
-            lines.push_opt("estimate_lower", effect.lower.as_ref().map(|e| e.estimate));
-            lines.push_opt("estimate_upper", effect.upper.as_ref().map(|e| e.estimate));
-            lines.push_opt("interval_lower", effect.interval.and_then(|i| i.lower));
-            lines.push_opt("interval_upper", effect.interval.and_then(|i| i.upper));
+            let effect = got.effect();
+            lines.push_opt("estimate_lower", effect.lower().map(|e| e.estimate));
+            lines.push_opt("estimate_upper", effect.upper().map(|e| e.estimate));
+            lines.push_opt("interval_lower", effect.interval().and_then(|i| i.lower));
+            lines.push_opt("interval_upper", effect.interval().and_then(|i| i.upper));
             common::finish(&method, n, &times, &lines);
         }
         other => panic!("unknown method {other}"),

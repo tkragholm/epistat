@@ -33,11 +33,9 @@ fn push(lines: &mut Lines, name: &str, s: Option<Estimate>) {
 fn main() {
     let (method, n) = (common::method(), common::size());
     let mut lines = Lines::default();
-    let opts = ProbOptions {
-        random_error: true,
-        level: Level::alpha(0.05).expect("a level"),
-        ..ProbOptions::new(Bootstrap::new(n, Seed(20_261_223)))
-    };
+    let opts = ProbOptions::new(Bootstrap::new(n, Seed(20_261_223)))
+        .random_error(true)
+        .level(Level::alpha(0.05).expect("a level"));
     let misclassification = match method.as_str() {
         "bias_exposure" => Misclassification::Exposure {
             se: Pair::Same(Dist::Trapezoidal {
@@ -66,10 +64,10 @@ fn main() {
     let (times, result) = common::timed(common::reps(), || {
         probabilistic_misclass(&TABLE, &misclassification, &opts).expect("bias analysis")
     });
-    push(&mut lines, "rr", result.risk_ratio);
-    push(&mut lines, "or", result.odds_ratio);
-    push(&mut lines, "rr_total", result.risk_ratio_total);
-    push(&mut lines, "or_total", result.odds_ratio_total);
-    lines.push("info_discarded", result.n_discarded as f64);
+    push(&mut lines, "rr", result.risk_ratio().copied());
+    push(&mut lines, "or", result.odds_ratio().copied());
+    push(&mut lines, "rr_total", result.risk_ratio_total().copied());
+    push(&mut lines, "or_total", result.odds_ratio_total().copied());
+    lines.push("info_discarded", result.n_discarded() as f64);
     common::finish(&method, n, &times, &lines);
 }

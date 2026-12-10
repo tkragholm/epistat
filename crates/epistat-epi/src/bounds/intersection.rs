@@ -475,13 +475,10 @@ pub fn intersection_bounds(
 ///     unexposed_cases: 50.0,
 ///     unexposed_noncases: 150.0,
 /// };
-/// let bounds = BoundsOptions {
-///     assumptions: Assumptions {
-///         response: Some(Monotone::Increasing),
-///         selection: Some(Monotone::Decreasing),
-///     },
-///     ..BoundsOptions::default()
-/// };
+/// let bounds = BoundsOptions::new().assumptions(Assumptions {
+///     response: Some(Monotone::Increasing),
+///     selection: Some(Monotone::Decreasing),
+/// });
 /// let got = ate_intersection(&[table], &bounds, &ClrOptions::new(Seed(11)))?;
 /// let lower = got.risk1().lower().expect("a lower end");
 /// assert!(lower.estimate < lower.analog);
