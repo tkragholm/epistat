@@ -711,7 +711,8 @@ fn largest_wrapped_errors(n: usize) -> Vec<(&'static str, f64, f64)> {
         .collect()
 }
 
-/// The largest errors in ulps of `pow`, `hypot` and `atan2` over `n`
+/// The largest errors in ulps of `pow` (this crate's own), `hypot` and
+/// `atan2` over `n`
 /// arguments of each kind, with the arguments where they occur.
 fn largest_wrapped_errors2(n: usize) -> [(&'static str, f64, f64, f64); 4] {
     let mut bits = Bits(0x90a7);
@@ -757,7 +758,8 @@ fn largest_wrapped_errors2(n: usize) -> [(&'static str, f64, f64, f64); 4] {
             let got = pow(x, y);
             note(0, if odd { -got } else { got }, reference::pow(x, y), x, y);
         }
-        // fdlibm's path for |y| above 2^31, where x is close to 1.
+        // |y| above 2^31 with x close to 1, where a short series for log x,
+        // as in fdlibm, loses hundreds of ulps.
         let (x, y) = (1.0 + bits.log_uniform(-60, -20), bits.log_uniform(31, 64));
         note(3, pow(x, y), reference::pow(x, y), x, y);
         let a = bits.log_uniform(-1074, 1024);
@@ -796,7 +798,7 @@ const WRAPPED_BOUNDS: [(&str, f64); 17] = [
     ("pow", 1.0),
     ("hypot", 1.1),
     ("atan2", 1.5),
-    ("pow, |y| above 2^31", 1_000.0),
+    ("pow, |y| above 2^31", 1.0),
 ];
 
 fn wrapped_bound(name: &str) -> f64 {
@@ -907,4 +909,61 @@ fn powi_multiplies_in_the_stated_order() {
     assert_eq!(powi(-0.0, -1), f64::NEG_INFINITY);
     assert_eq!(powi(2.0, i32::MIN), 0.0);
     assert_eq!(powi(-2.0, 3), -8.0);
+}
+
+#[test]
+fn pow_gives_the_same_bits_at_every_level_and_in_the_scalar_form() {
+    let mut x = Vec::new();
+    let mut y = Vec::new();
+    for &a in &SPECIAL2 {
+        for &b in &SPECIAL2 {
+            x.push(a);
+            y.push(b);
+        }
+    }
+    let mut bits = Bits(0x9a12);
+    for _ in 0..2_000 {
+        x.push(bits.log_uniform(-1074, 1024));
+        y.push(bits.uniform(-60.0, 60.0));
+        x.push(bits.uniform(-4.0, 4.0));
+        y.push(bits.log_uniform(-60, 40));
+    }
+    for n in [0, 1, 3, 7, 8, 9, 63, x.len()] {
+        let (x, y) = (&x[..n], &y[..n]);
+        let want: Vec<u64> = x
+            .iter()
+            .zip(y)
+            .map(|(&a, &b)| pow(a, b).to_bits())
+            .collect();
+        let got = same_at_every_level(|level| {
+            let mut out = vec![0.0; n];
+            pow_into_at(level, x, y, &mut out);
+            out.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        });
+        assert_eq!(got, want, "n = {n}");
+    }
+}
+
+#[test]
+fn pow_is_exact_where_the_power_is_an_f64() {
+    let mut bits = Bits(0xe8ac);
+    for _ in 0..20_000 {
+        let x = bits.log_uniform(-1074, 1024);
+        assert_eq!(pow(x, 1.0).to_bits(), x.to_bits(), "{x:e}");
+        // A mantissa of 26 bits squares exactly.
+        let short = f64::from_bits(x.to_bits() & !((1 << 27) - 1));
+        if short.abs() < 1e150 && short.abs() > 1e-150 {
+            assert_eq!(pow(short, 2.0), short * short, "{short:e}");
+        }
+    }
+    for k in -1074..1024 {
+        let x = if k < -1022 {
+            f64::from_bits(1 << (k + 1074))
+        } else {
+            f64::from_bits(u64::try_from(k + 1023).expect("normal") << 52)
+        };
+        assert_eq!(pow(x, 0.5), x.sqrt(), "sqrt 2^{k}");
+    }
+    assert_eq!(pow(-3.0, 3.0), -27.0);
+    assert_eq!(pow(-2.0, -1.0), -0.5);
 }

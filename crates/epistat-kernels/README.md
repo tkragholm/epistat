@@ -5,10 +5,10 @@ CPU, instruction set and thread count, vectorised where that pays: sums and
 dot products over eight fixed lanes, searches for the first value that fails
 a test, sign-flip sums for the multiplier bootstrap, the inner steps of a
 tiled Cholesky factorisation, rank-one updates of a lower triangle over a
-run of rows, and `exp`, `ln`, `ln_1p`, `exp_m1`, `log1p_exp`, `expit` and
-the sine and cosine of an angle in turns, on one value or over a slice. The
-other elementary functions, such as `pow`, `sin` and `atan`, come one value
-at a time from the `libm` crate, pinned to one version.
+run of rows, and `exp`, `ln`, `ln_1p`, `exp_m1`, `log1p_exp`, `expit`,
+`pow` and the sine and cosine of an angle in turns, on one value or over a
+slice. The other elementary functions, such as `sin` and `atan`, come one
+value at a time from the `libm` crate, pinned to one version.
 
 The platform's maths library differs between systems in the last bits of
 `exp` and `ln`. The functions here are written in plain IEEE operations and
