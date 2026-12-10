@@ -157,6 +157,13 @@ impl EventDependentFit {
     pub fn n_strata_by_level(&self) -> &[usize] {
         &self.n_strata_by_level
     }
+
+    /// The convergence of the outer iteration: its iterations, and whether
+    /// it met its tolerance within the limit with an estimate.
+    #[must_use]
+    pub const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
 }
 
 /// One piece of a case.
