@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use epistat_core::{Col, CodeOrder, Column, ColumnKind, InputError, Label, Labels, Role, Table};
+use epistat_core::{CodeOrder, Col, Column, ColumnKind, InputError, Label, Labels, Role, Table};
 
 use crate::data::{Column as Variable, Incomplete};
 use crate::error::Result;
@@ -132,7 +132,11 @@ impl Impute {
             VariableKind::Continuous => {
                 let col = role.numeric(data)?;
                 let flags = nulls(col.len(), |row| col.is_valid(row));
-                (Variable::Continuous(col.values().to_vec()), flags, Form::Number)
+                (
+                    Variable::Continuous(col.values().to_vec()),
+                    flags,
+                    Form::Number,
+                )
             }
             VariableKind::Binary => {
                 let col = role.binary(data)?;
@@ -142,10 +146,10 @@ impl Impute {
             }
             kind @ (VariableKind::Nominal | VariableKind::Ordered) => {
                 let coded = role.code(data, CodeOrder::Natural)?;
-                let codes = coded.codes();
-                let flags = nulls(codes.len(), |row| codes.is_valid(row));
+                let column = coded.codes();
+                let flags = nulls(column.len(), |row| column.is_valid(row));
                 let levels = coded.n_codes();
-                let values = codes.values().to_vec();
+                let values = column.values().to_vec();
                 let variable = if kind == VariableKind::Nominal {
                     Variable::Nominal {
                         codes: values,
@@ -187,7 +191,10 @@ impl Imputed {
             let name: Arc<str> = data
                 .name(j)
                 .map_or_else(|| format!("x{j}").into(), Into::into);
-            let form = self.forms.as_deref().map_or(&Form::Number, |forms| &forms[j]);
+            let form = self
+                .forms
+                .as_deref()
+                .map_or(&Form::Number, |forms| &forms[j]);
             builder = builder.col(name, written(values, form));
         }
         Ok(builder.build()?)
@@ -202,10 +209,13 @@ impl Imputed {
 )]
 fn written(values: Vec<f64>, form: &Form) -> Column<'static> {
     match form {
-        Form::Number | Form::Binary(ColumnKind::F64) => Column::F64(Col::from_vec(values)),
-        Form::Binary(ColumnKind::Bool) => {
-            Column::Bool(values.iter().map(|&v| v != 0.0).collect::<Vec<bool>>().into())
-        }
+        Form::Binary(ColumnKind::Bool) => Column::Bool(
+            values
+                .iter()
+                .map(|&v| v != 0.0)
+                .collect::<Vec<bool>>()
+                .into(),
+        ),
         Form::Binary(ColumnKind::I32) => {
             Column::I32(Col::from_vec(values.iter().map(|&v| v as i32).collect()))
         }
@@ -218,7 +228,7 @@ fn written(values: Vec<f64>, form: &Form) -> Column<'static> {
         Form::Binary(ColumnKind::U64) => {
             Column::U64(Col::from_vec(values.iter().map(|&v| v as u64).collect()))
         }
-        Form::Binary(_) => Column::F64(Col::from_vec(values)),
+        Form::Number | Form::Binary(_) => Column::F64(Col::from_vec(values)),
         Form::Coded(labels) => {
             let label = |v: f64| labels.get(v as u32);
             match labels {
@@ -227,7 +237,7 @@ fn written(values: Vec<f64>, form: &Form) -> Column<'static> {
                         .iter()
                         .map(|&v| match label(v) {
                             Some(Label::Text(text)) => text.to_owned(),
-                            other => other.map(|l| l.to_string()).unwrap_or_default(),
+                            other => other.map_or_default(|l| l.to_string()),
                         })
                         .collect::<Vec<String>>()
                         .into(),

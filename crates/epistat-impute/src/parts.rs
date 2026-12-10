@@ -126,8 +126,12 @@ pub fn linear_fit(x: MatRef<'_, f64>, y: &[f64], column: usize) -> Result<Linear
         column,
     )?;
     let active: Vec<bool> = fit.estimates().iter().map(Option::is_some).collect();
-    let covariance =
-        unscaled_covariance(fit.covariance().as_slice(), &active, fit.dispersion(), column)?;
+    let covariance = unscaled_covariance(
+        fit.covariance().as_slice(),
+        &active,
+        fit.dispersion(),
+        column,
+    )?;
     Ok(LinearFit {
         coefficients: fit.estimates().iter().map(|c| c.unwrap_or(0.0)).collect(),
         active,
@@ -140,7 +144,10 @@ pub fn linear_fit(x: MatRef<'_, f64>, y: &[f64], column: usize) -> Result<Linear
 /// The fit of a regression, with a refused fit, one that did not converge,
 /// as [`Error::Refused`] of `column` with its refusal.
 fn converged(
-    result: std::result::Result<epistat_glm::GlmFit, FitError<epistat_glm::GlmFit, epistat_glm::Error>>,
+    result: std::result::Result<
+        epistat_glm::GlmFit,
+        FitError<epistat_glm::GlmFit, epistat_glm::Error>,
+    >,
     column: usize,
 ) -> Result<epistat_glm::GlmFit> {
     match result {

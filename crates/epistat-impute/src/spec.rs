@@ -196,7 +196,12 @@ impl ImputeModels {
     /// [`Error::UnknownColumn`] when `data` has no column called `name`, and
     /// [`Error::Input`] with [`InputError::Length`](epistat_core::InputError::Length)
     /// when the spec does not have one method per column of `data`.
-    pub fn set_method(&mut self, data: &Incomplete, name: &str, method: ImputeMethod) -> Result<()> {
+    pub fn set_method(
+        &mut self,
+        data: &Incomplete,
+        name: &str,
+        method: ImputeMethod,
+    ) -> Result<()> {
         let column = data.column(name)?;
         length("methods", data.n_columns(), self.methods.len())?;
         self.methods[column] = Some(method);
@@ -314,8 +319,10 @@ impl Impute {
         name: impl Into<String>,
         predictors: impl IntoIterator<Item = S>,
     ) -> Self {
-        self.predictors
-            .push((name.into(), predictors.into_iter().map(Into::into).collect()));
+        self.predictors.push((
+            name.into(),
+            predictors.into_iter().map(Into::into).collect(),
+        ));
         self
     }
 

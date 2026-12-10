@@ -223,7 +223,6 @@ impl Classify for Error {
             Self::Fit { error, .. } => error.code(),
             Self::Coefficient(error) => error.code(),
             Self::Refused { refusal, .. } => refusal.code(),
-            Self::Variance { .. } => Concept::UnsupportedOption,
             Self::Value { .. }
             | Self::Levels { .. }
             | Self::EmptyLevel { .. }
@@ -232,7 +231,7 @@ impl Classify for Error {
             | Self::VisitOrder
             | Self::Passive { .. } => Concept::Domain,
             Self::MethodOnComplete { .. } => Concept::UnsupportedCombination,
-            Self::NoMethod { .. } => Concept::UnsupportedOption,
+            Self::NoMethod { .. } | Self::Variance { .. } => Concept::UnsupportedOption,
             Self::WrongType { .. } => Concept::ColumnKind,
             Self::NothingObserved { .. } => Concept::Empty,
             Self::UnknownColumn { .. } => Concept::NoColumn,
@@ -325,56 +324,96 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codes_are_distinct_and_kinds_follow_the_variant() {
+    fn each_variant_has_its_concept_and_origin() {
         let column = 1;
-        let own = [
-            Error::Value { column, row: 2 },
-            Error::Levels { column, levels: 1 },
-            Error::EmptyLevel { column, level: 0 },
-            Error::MethodOnComplete { column },
-            Error::NoMethod { column },
-            Error::NoDonors { column },
-            Error::WrongType { column },
-            Error::NothingObserved { column },
-            Error::Predictor {
-                column,
-                predictor: 1,
-            },
-            Error::UnknownColumn { name: "age".into() },
-            Error::DuplicateName { name: "age".into() },
-            Error::VisitOrder,
-            Error::TooFewObserved {
-                column,
-                observed: 2,
-                parameters: 3,
-            },
-            Error::Passive { column },
-            Error::Covariance { column },
-            Error::NotConverged { column },
-            Error::NotFinite { column },
-            Error::Analysis {
-                set: 0,
-                source: "failed".into(),
-            },
-            Error::UndefinedCovariance { set: 1 },
+        let own: Vec<(Error, Concept)> = vec![
+            (Error::Value { column, row: 2 }, Concept::Domain),
+            (Error::Levels { column, levels: 1 }, Concept::Domain),
+            (Error::EmptyLevel { column, level: 0 }, Concept::Domain),
+            (
+                Error::MethodOnComplete { column },
+                Concept::UnsupportedCombination,
+            ),
+            (Error::NoMethod { column }, Concept::UnsupportedOption),
+            (Error::NoDonors { column }, Concept::Domain),
+            (Error::WrongType { column }, Concept::ColumnKind),
+            (Error::NothingObserved { column }, Concept::Empty),
+            (
+                Error::Predictor {
+                    column,
+                    predictor: 1,
+                },
+                Concept::Domain,
+            ),
+            (
+                Error::UnknownColumn { name: "age".into() },
+                Concept::NoColumn,
+            ),
+            (
+                Error::DuplicateName { name: "age".into() },
+                Concept::Duplicate,
+            ),
+            (Error::VisitOrder, Concept::Domain),
+            (
+                Error::TooFewObserved {
+                    column,
+                    observed: 2,
+                    parameters: 3,
+                },
+                Concept::Singular,
+            ),
+            (Error::Passive { column }, Concept::Domain),
+            (Error::Covariance { column }, Concept::Numerical),
+            (Error::NotFinite { column }, Concept::Numerical),
+            (
+                Error::Analysis {
+                    set: 0,
+                    source: "failed".into(),
+                },
+                Concept::Numerical,
+            ),
+            (Error::UndefinedCovariance { set: 1 }, Concept::Undefined),
+            (Error::Terms { set: 1 }, Concept::NotConstant),
+            (
+                Error::Variance {
+                    asked: VarianceKind::Robust,
+                    pooled: VarianceKind::ModelBased,
+                },
+                Concept::UnsupportedOption,
+            ),
         ];
-        epistat_testkit::assert_codes_unique("impute", &own);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
-        for error in &own[..14] {
-            assert_eq!(error.kind(), ErrorKind::Input, "{error:?}");
+        for (error, concept) in &own {
+            assert_eq!(error.code(), *concept, "{error:?}");
+            assert_eq!(error.origin(), ORIGIN, "{error:?}");
         }
-        for error in &own[14..] {
-            assert_eq!(error.kind(), ErrorKind::Numerical, "{error:?}");
-        }
+        let errors: Vec<Error> = own.into_iter().map(|(error, _)| error).collect();
+        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &errors);
         assert_eq!(
             Error::from(InputError::Empty { what: "columns" }).code(),
-            "input.empty"
+            Concept::Empty
         );
-        assert_eq!(Error::Multinom(GlmError::Singular).code(), "glm.singular");
+        let multinom = Error::Multinom(GlmError::Singular);
+        assert_eq!(multinom.code(), Concept::Singular);
+        assert_eq!(multinom.origin(), "epistat-glm");
+        let refused = Error::Refused {
+            column,
+            refusal: Refusal::new(
+                epistat_core::Concern::NonConvergence,
+                "epistat-glm",
+                epistat_core::Diagnostics::new(epistat_core::Acceptances::none())
+                    .with_convergence(false, 25),
+            ),
+        };
+        assert_eq!(refused.code(), Concept::NotConverged);
+        assert_eq!(refused.origin(), "epistat-glm");
+        assert_eq!(refused.column(), Some(column));
         assert_eq!(
             at_least_one("m", 0).map_err(|e| e.code()),
-            Err("input.domain")
+            Err(Concept::Domain)
         );
-        assert_eq!(length("z", 2, 3).map_err(|e| e.code()), Err("input.length"));
+        assert_eq!(
+            length("z", 2, 3).map_err(|e| e.code()),
+            Err(Concept::Length)
+        );
     }
 }

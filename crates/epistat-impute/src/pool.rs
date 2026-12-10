@@ -4,9 +4,7 @@ use epistat_core::{
     Acceptances, Coefficients, Col, Covariance, Diagnostics, EffectScale, Estimate, Estimator,
     Fitted, Glance, InputError, Level, Refusal, Scale, Table, Term, TermGroup, Tidy, VarianceKind,
 };
-use epistat_inference::pooling::{
-    Dfcom, Pooled, PooledVector, rubin, rubin_values, rubin_vector,
-};
+use epistat_inference::pooling::{Dfcom, Pooled, PooledVector, rubin, rubin_values, rubin_vector};
 use epistat_linalg::convert::covariance_to_mat;
 use epistat_linalg::{Mat, MatRef};
 
@@ -191,7 +189,7 @@ impl Imputed {
     ///     let ss = x.iter().map(|v| (v - mean).powi(2)).sum::<f64>();
     ///     Ok::<_, InputError>(Analysis::with_variance(mean, ss / (n - 1.0) / n))
     /// })?;
-    /// assert_eq!(pooled.m, 5);
+    /// assert_eq!(pooled.m(), 5);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -327,7 +325,7 @@ impl Imputed {
                 return Err(Error::Terms { set });
             }
             for (k, term) in terms.iter().enumerate() {
-                let estimate = term.estimate.clone().ok_or_else(|| InputError::Missing {
+                let estimate = term.estimate.ok_or_else(|| InputError::Missing {
                     role: "coefficient",
                     name: term.name.clone(),
                     row: set,
@@ -424,7 +422,9 @@ impl PooledFit {
     /// The number of imputed data sets pooled.
     #[must_use]
     pub fn m(&self) -> usize {
-        self.pooled.first().map_or(0, |p| p.m())
+        self.pooled
+            .first()
+            .map_or(0, epistat_inference::pooling::Pooled::m)
     }
 }
 
@@ -503,7 +503,11 @@ impl Fitted for PooledFit {
         if table.n_rows() != self.pooled.len() {
             return table;
         }
-        let fmi: Vec<Option<f64>> = self.pooled.iter().map(|p| p.fmi()).collect();
+        let fmi: Vec<Option<f64>> = self
+            .pooled
+            .iter()
+            .map(epistat_inference::pooling::Pooled::fmi)
+            .collect();
         table
             .with_column("fmi", Col::from_options(&fmi))
             .expect("a column of the table's length and a new name")

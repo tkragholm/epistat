@@ -11,7 +11,7 @@ use crate::parts::{
     SortedDonors, augmentation_of, class_from_uniform, class_probabilities, design_matrix,
     draw_coefficients, draw_linear, linear_fit, logistic_fit, multinomial_fit,
 };
-use crate::spec::{ImputeOptions, ImputeModels, MatchType, ImputeMethod};
+use crate::spec::{ImputeMethod, ImputeModels, ImputeOptions, MatchType};
 
 /// The imputed values of every incomplete column, the diagnostics of the
 /// chains and what the imputation had to repair.
