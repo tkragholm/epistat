@@ -36,7 +36,7 @@ mod golden_weighting;
 //TODO mod mediation_efficient_checks;
 //TODO mod mediation_marginal_checks;
 //TODO mod msm_checks;
-//TODO mod point_checks;
+mod point_checks;
 mod r_aipw;
 mod r_balance;
 //TODO mod r_crossfit;

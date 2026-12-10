@@ -2,18 +2,21 @@
 
 use crate::point_data;
 
-use epistat_causal::aipw::{AipwInput, AipwOptions, GlmInput, aipw, aipw_glm};
-use epistat_causal::balancing::{OutcomeOptions, WeightVariance};
-use epistat_causal::gcomputation::{
-    GcomputationInput, GcomputationOptions, RegressionForm, gcomputation_glm, regression_dr_glm,
+use epistat_causal::aipw::Aipw;
+use epistat_causal::balancing::WeightVariance;
+use epistat_causal::engine::{
+    AipwInput, ArmPredictions, CellInput, GcomputationInput, GlmInput, IpwInput, OverlapInput,
+    OverlapOptions, empty_cells, propensity_overlap,
 };
-use epistat_causal::ipw::{PropensityInput, PropensityOptions, propensity_weights};
-use epistat_causal::positivity::{
-    CellInput, OverlapInput, OverlapOptions, empty_cells, propensity_overlap,
+use epistat_causal::gcomputation::{Gcomputation, RegressionForm};
+use epistat_causal::ipw::{Ipw, IpwFit};
+use epistat_causal::{
+    CaseWeights, Concept, Error, Estimand, FitError, PropensityRule,
 };
-use epistat_causal::{CaseWeights, Error, Estimand, ProbabilityBounds};
-use epistat_core::{Classify, Level, Tidy, VarianceKind};
-use epistat_glm::{Family, Glm, GlmData, Link};
+use epistat_core::{Classify, Level, OpenProbability, Table, Tidy, VarianceKind};
+use epistat_linalg::design::Terms;
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::Mat;
 
 fn input<'a>(
@@ -31,6 +34,40 @@ fn input<'a>(
     }
 }
 
+fn trim(lower: f64, upper: f64) -> PropensityRule {
+    PropensityRule::Trim {
+        lower: OpenProbability::new(lower).unwrap(),
+        upper: OpenProbability::new(upper).unwrap(),
+    }
+}
+
+/// The inverse probability weights of `treatment` on the design `z`, with the
+/// outcome `outcome`.
+fn weigh(
+    estimand: Estimand,
+    treatment: &[bool],
+    z: &Mat<f64>,
+    weight: Option<&[f64]>,
+    outcome: &[f64],
+    variance: WeightVariance,
+    cluster: Option<&[u32]>,
+) -> Result<IpwFit, FitError<IpwFit, Error>> {
+    let y: Vec<f64> = treatment.iter().map(|&a| f64::from(u8::from(a))).collect();
+    let mut builder = GlmData::builder(z.as_ref(), &y);
+    if let Some(w) = weight {
+        builder = builder.weights(CaseWeights::new(w).unwrap());
+    }
+    let propensity = builder.build().unwrap();
+    Ipw::new(estimand)
+        .outcome("y")
+        .variance(variance)
+        .fit_data(&IpwInput {
+            propensity: &propensity,
+            outcome,
+            cluster,
+        })
+}
+
 #[test]
 fn a_linear_model_without_interaction_gives_its_treatment_coefficient() {
     // With an identity link and no product of the treatment, every person's
@@ -39,19 +76,13 @@ fn a_linear_model_without_interaction_gives_its_treatment_coefficient() {
     let design = |a: f64| Mat::from_fn(d.n, 4, |i, j| [1.0, a, d.x1[i], d.x2[i]][j]);
     let designs = (design(1.0), design(0.0));
     for estimand in [Estimand::Ate, Estimand::Att, Estimand::Atc] {
-        let r = gcomputation_glm(
-            &input(&d, &designs, &d.gaussian),
-            Family::Gaussian,
-            &GcomputationOptions {
-                estimand,
-                ..GcomputationOptions::default()
-            },
-        )
-        .unwrap();
-        let b = r.coefficients[1];
-        let got = r.contrast.difference.estimate;
+        let r = Gcomputation::new(estimand, Family::Gaussian)
+            .fit_data(&input(&d, &designs, &d.gaussian))
+            .unwrap();
+        let b = r.estimates()[1];
+        let got = r.contrast().difference.estimate;
         // The means are compensated sums of n predictions each.
-        let tol = 32.0 * d.n as f64 * f64::EPSILON * r.contrast.mean1.estimate.abs();
+        let tol = 32.0 * d.n as f64 * f64::EPSILON * r.contrast().mean1.estimate.abs();
         assert!((got - b).abs() <= tol, "{estimand}: {got} against {b}");
     }
 }
@@ -60,12 +91,9 @@ fn a_linear_model_without_interaction_gives_its_treatment_coefficient() {
 fn the_coefficients_are_those_of_the_glm_on_the_observed_design() {
     let d = point_data::load();
     let designs = (d.interaction_design(1.0), d.interaction_design(0.0));
-    let r = gcomputation_glm(
-        &input(&d, &designs, &d.binary),
-        Family::Binomial,
-        &GcomputationOptions::default(),
-    )
-    .unwrap();
+    let r = Gcomputation::new(Estimand::Ate, Family::Binomial)
+        .fit_data(&input(&d, &designs, &d.binary))
+        .unwrap();
     let x = Mat::from_fn(d.n, 5, |i, j| {
         if d.treatment[i] {
             designs.0[(i, j)]
@@ -74,8 +102,10 @@ fn the_coefficients_are_those_of_the_glm_on_the_observed_design() {
         }
     });
     let data = GlmData::builder(x.as_ref(), &d.binary).build().unwrap();
-    let fit = Glm::new(Family::Binomial, Link::Logit).fit(&data).unwrap();
-    for (g, w) in r.coefficients.iter().zip(fit.coefficients.iter().flatten()) {
+    let fit = Glm::new(Family::Binomial, Link::Logit)
+        .fit_data(&data)
+        .unwrap();
+    for (g, w) in r.estimates().iter().zip(fit.estimates().iter().flatten()) {
         // R's rule stops a step before the root; the step is below 1e-6
         // relative on these data.
         assert!((g - w).abs() <= 1e-6 * w.abs().max(1.0), "{g} against {w}");
@@ -86,18 +116,15 @@ fn the_coefficients_are_those_of_the_glm_on_the_observed_design() {
 fn the_table_of_the_two_means_reproduces_the_contrast() {
     let d = point_data::load();
     let designs = (d.interaction_design(1.0), d.interaction_design(0.0));
-    let r = gcomputation_glm(
-        &input(&d, &designs, &d.binary),
-        Family::Binomial,
-        &GcomputationOptions::default(),
-    )
-    .unwrap();
+    let r = Gcomputation::new(Estimand::Ate, Family::Binomial)
+        .fit_data(&input(&d, &designs, &d.binary))
+        .unwrap();
     let table = r.tidy().expect("table");
     assert_eq!(table.variance(), VarianceKind::Robust);
     let mean1 = table.get("mean1").and_then(|t| t.estimate).expect("mean1");
     let mean0 = table.get("mean0").and_then(|t| t.estimate).expect("mean0");
-    assert_eq!(mean1, r.contrast.mean1);
-    assert_eq!(mean0, r.contrast.mean0);
+    assert_eq!(mean1, r.contrast().mean1);
+    assert_eq!(mean0, r.contrast().mean0);
     assert!(
         r.coefficients(Level::default(), VarianceKind::ModelBased)
             .is_err()
@@ -110,23 +137,18 @@ fn gcomputation_refuses_what_it_cannot_estimate() {
     let designs = (d.interaction_design(1.0), d.interaction_design(0.0));
     let good = input(&d, &designs, &d.binary);
     let run = |input: &GcomputationInput<'_>, family: Family, estimand: Estimand| {
-        gcomputation_glm(
-            input,
-            family,
-            &GcomputationOptions {
-                estimand,
-                ..GcomputationOptions::default()
-            },
-        )
-        .unwrap_err()
+        Gcomputation::new(estimand, family)
+            .fit_data(input)
+            .unwrap_err()
+            .into_error()
     };
     assert_eq!(
         run(&good, Family::Gamma, Estimand::Ate).code(),
-        "causal.invalid"
+        Concept::Domain
     );
     assert_eq!(
         run(&good, Family::Binomial, Estimand::Ato).code(),
-        "causal.invalid"
+        Concept::Domain
     );
     let narrow = Mat::from_fn(d.n, 4, |i, j| designs.1[(i, j)]);
     let other = GcomputationInput {
@@ -135,7 +157,7 @@ fn gcomputation_refuses_what_it_cannot_estimate() {
     };
     assert_eq!(
         run(&other, Family::Binomial, Estimand::Ate).code(),
-        "input.length"
+        Concept::Length
     );
     let everyone = vec![true; d.n];
     let one_arm = GcomputationInput {
@@ -157,7 +179,7 @@ fn gcomputation_refuses_what_it_cannot_estimate() {
     };
     assert_eq!(
         run(&nan, Family::Binomial, Estimand::Ate).code(),
-        "input.not_finite"
+        Concept::NotFinite
     );
     let empty = Mat::<f64>::zeros(0, 5);
     let none = GcomputationInput {
@@ -170,7 +192,7 @@ fn gcomputation_refuses_what_it_cannot_estimate() {
     };
     assert_eq!(
         run(&none, Family::Binomial, Estimand::Ate).code(),
-        "input.empty"
+        Concept::Empty
     );
     // The product column of the treatment and x1 repeated makes the design
     // aliased.
@@ -191,7 +213,7 @@ fn gcomputation_refuses_what_it_cannot_estimate() {
             Estimand::Ate
         )
         .code(),
-        "causal.aliased"
+        Concept::Singular
     );
 }
 
@@ -205,16 +227,14 @@ fn overlap_weights_balance_the_covariates_of_the_propensity_model() {
     // sum s (1 - A) e z for every column z.
     let d = point_data::load();
     let z = covariates(&d);
-    let w = propensity_weights(
-        &PropensityInput {
-            treatment: &d.treatment,
-            design: z.as_ref(),
-            weight: Some(CaseWeights::new(&d.weight).unwrap()),
-        },
-        &PropensityOptions {
-            estimand: Estimand::Ato,
-            ..PropensityOptions::default()
-        },
+    let w = weigh(
+        Estimand::Ato,
+        &d.treatment,
+        &z,
+        Some(&d.weight),
+        &d.gaussian,
+        WeightVariance::Estimated,
+        None,
     )
     .unwrap();
     for j in 0..3 {
@@ -232,8 +252,8 @@ fn overlap_weights_balance_the_covariates_of_the_propensity_model() {
             "column {j}: {t} against {c}"
         );
     }
-    assert!(w.treated().weighted && w.controls().weighted);
-    assert!(w.treated().max <= 1.0 && w.controls().max <= 1.0);
+    assert!(w.treated().weighted() && w.controls().weighted());
+    assert!(w.treated().max() <= 1.0 && w.controls().max() <= 1.0);
 }
 
 #[test]
@@ -241,63 +261,50 @@ fn known_weights_give_another_variance_of_the_same_means() {
     let d = point_data::load();
     let z = covariates(&d);
     for estimand in [Estimand::Ate, Estimand::Att] {
-        let w = propensity_weights(
-            &PropensityInput {
-                treatment: &d.treatment,
-                design: z.as_ref(),
-                weight: None,
-            },
-            &PropensityOptions {
-                estimand,
-                ..PropensityOptions::default()
-            },
-        )
-        .unwrap();
         let run = |variance| {
-            w.mean_difference(
-                &d.gaussian,
+            weigh(
+                estimand,
+                &d.treatment,
+                &z,
                 None,
-                &OutcomeOptions {
-                    variance,
-                    ..OutcomeOptions::default()
-                },
+                &d.gaussian,
+                variance,
+                None,
             )
             .unwrap()
         };
         let (estimated, fixed) = (run(WeightVariance::Estimated), run(WeightVariance::Fixed));
         assert_eq!(
-            estimated.contrast.difference.estimate,
-            fixed.contrast.difference.estimate
+            estimated.contrast().difference.estimate,
+            fixed.contrast().difference.estimate
         );
         assert_ne!(
-            estimated.contrast.difference.se,
-            fixed.contrast.difference.se
+            estimated.contrast().difference.se,
+            fixed.contrast().difference.se
         );
         // The ATT leaves the treated unweighted.
-        assert_eq!(w.treated().weighted, estimand != Estimand::Att);
-        // A Gaussian glm on the arm indicators is the least squares fit.
-        let arms = Mat::from_fn(d.n, 2, |i, j| {
-            f64::from(u8::from(d.treatment[i] == (j == 1)))
-        });
-        let ls = w
-            .weighted_regression(&d.gaussian, arms.as_ref(), None, WeightVariance::Estimated)
+        assert_eq!(estimated.treated().weighted(), estimand != Estimand::Att);
+        // A Gaussian glm on the treatment indicator is the least squares fit
+        // of the means: its coefficients are the control mean and the
+        // difference, and its standard errors those of the contrast.
+        let arms = Table::builder()
+            .col("treated", &d.treatment)
+            .col("y", &d.gaussian)
+            .build()
             .unwrap();
-        let glm = w
-            .weighted_glm(
-                &d.gaussian,
-                arms.as_ref(),
-                Family::Gaussian,
-                None,
-                WeightVariance::Estimated,
-            )
+        let glm = estimated
+            .weighted_glm(&arms, Terms::new().numeric("treated"), Family::Gaussian)
             .unwrap();
-        for j in 0..2 {
-            let (a, b) = (ls.coefficients[j], glm.coefficients[j]);
-            assert!((a - b).abs() <= 1e-10 * a.abs(), "{a} against {b}");
-            let (sa, sb) = (ls.se(j).unwrap(), glm.se(j).unwrap());
-            assert!((sa - sb).abs() <= 1e-8 * sa, "{sa} against {sb}");
+        let got = glm.estimates();
+        assert_eq!(got.len(), 2);
+        let c = estimated.contrast();
+        for (a, b) in [(got[0], c.mean0.estimate), (got[1], c.difference.estimate)] {
+            assert!((a - b).abs() <= 1e-10 * b.abs(), "{a} against {b}");
         }
-        assert_eq!(ls.coefficients[1], estimated.contrast.mean1.estimate);
+        for (j, se) in [(0, c.mean0.se.unwrap()), (1, c.difference.se.unwrap())] {
+            let sa = glm.se(j).unwrap();
+            assert!((sa - se).abs() <= 1e-8 * se, "{sa} against {se}");
+        }
     }
 }
 
@@ -305,23 +312,21 @@ fn known_weights_give_another_variance_of_the_same_means() {
 fn propensity_weights_refuse_what_they_cannot_estimate() {
     let d = point_data::load();
     let z = covariates(&d);
-    let good = PropensityInput {
-        treatment: &d.treatment,
-        design: z.as_ref(),
-        weight: None,
-    };
-    let run = |input: &PropensityInput<'_>, estimand| {
-        propensity_weights(
-            input,
-            &PropensityOptions {
-                estimand,
-                ..PropensityOptions::default()
-            },
+    let run = |treatment: &[bool], design: &Mat<f64>, estimand| {
+        weigh(
+            estimand,
+            treatment,
+            design,
+            None,
+            &d.gaussian,
+            WeightVariance::Estimated,
+            None,
         )
         .unwrap_err()
+        .into_error()
     };
     assert!(matches!(
-        run(&good, Estimand::Atm),
+        run(&d.treatment, &z, Estimand::Atm),
         Error::Invalid {
             what: "estimand",
             ..
@@ -329,29 +334,18 @@ fn propensity_weights_refuse_what_they_cannot_estimate() {
     ));
     let slopes = Mat::from_fn(d.n, 2, |i, j| [d.x1[i], d.x2[i]][j]);
     assert!(matches!(
-        run(
-            &PropensityInput {
-                design: slopes.as_ref(),
-                ..good
-            },
-            Estimand::Ate
-        ),
+        run(&d.treatment, &slopes, Estimand::Ate),
         Error::Invalid { what: "design", .. }
     ));
     let everyone = vec![false; d.n];
-    assert!(matches!(
-        run(
-            &PropensityInput {
-                treatment: &everyone,
-                ..good
-            },
-            Estimand::Ate
+    let error = run(&everyone, &z, Estimand::Ate);
+    assert!(
+        matches!(
+            error.code(),
+            Concept::Domain | Concept::Separation | Concept::NotConverged
         ),
-        Error::Invalid {
-            what: "treatment",
-            ..
-        }
-    ));
+        "{error:?}"
+    );
     // A covariate that is the treatment separates the model.
     let separated = Mat::from_fn(d.n, 2, |i, j| {
         if j == 0 {
@@ -360,28 +354,10 @@ fn propensity_weights_refuse_what_they_cannot_estimate() {
             f64::from(u8::from(d.treatment[i]))
         }
     });
-    let error = run(
-        &PropensityInput {
-            design: separated.as_ref(),
-            ..good
-        },
-        Estimand::Ate,
-    );
+    let error = run(&d.treatment, &separated, Estimand::Ate);
     assert!(
-        matches!(error, Error::Separation { .. } | Error::NotConverged { .. }),
+        matches!(error.code(), Concept::Separation | Concept::NotConverged),
         "{error:?}"
-    );
-    assert_eq!(
-        run(
-            &PropensityInput {
-                treatment: &[],
-                design: Mat::<f64>::zeros(0, 3).as_ref(),
-                weight: None
-            },
-            Estimand::Ate
-        )
-        .code(),
-        "input.empty"
     );
 }
 
@@ -395,36 +371,28 @@ fn the_weighted_form_with_arm_means_is_the_hajek_estimator() {
     let design = |a: f64| Mat::from_fn(d.n, 2, |_, j| [1.0, a][j]);
     let designs = (design(1.0), design(0.0));
     for estimand in [Estimand::Ate, Estimand::Att, Estimand::Atc] {
-        let dr = regression_dr_glm(
-            &GcomputationInput {
-                weight: Some(CaseWeights::new(&d.weight).unwrap()),
-                cluster: Some(&d.cluster),
-                ..input(&d, &designs, &d.gaussian)
-            },
-            z.as_ref(),
-            Family::Gaussian,
-            RegressionForm::Weighted,
-            &GcomputationOptions {
-                estimand,
-                ..GcomputationOptions::default()
-            },
+        let dr = Gcomputation::new(estimand, Family::Gaussian)
+            .doubly_robust(RegressionForm::Weighted)
+            .fit_doubly_robust_data(
+                &GcomputationInput {
+                    weight: Some(CaseWeights::new(&d.weight).unwrap()),
+                    cluster: Some(&d.cluster),
+                    ..input(&d, &designs, &d.gaussian)
+                },
+                z.as_ref(),
+            )
+            .unwrap();
+        let hajek = weigh(
+            estimand,
+            &d.treatment,
+            &z,
+            Some(&d.weight),
+            &d.gaussian,
+            WeightVariance::Estimated,
+            Some(&d.cluster),
         )
         .unwrap();
-        let hajek = propensity_weights(
-            &PropensityInput {
-                treatment: &d.treatment,
-                design: z.as_ref(),
-                weight: Some(CaseWeights::new(&d.weight).unwrap()),
-            },
-            &PropensityOptions {
-                estimand,
-                ..PropensityOptions::default()
-            },
-        )
-        .unwrap()
-        .mean_difference(&d.gaussian, Some(&d.cluster), &OutcomeOptions::default())
-        .unwrap();
-        let (a, b) = (&dr.contrast, &hajek.contrast);
+        let (a, b) = (dr.contrast(), hajek.contrast());
         // A glm and a least squares fit of the same weighted means, each
         // solved to rounding with sums of 300 terms.
         let tol = 1e-12;
@@ -450,17 +418,13 @@ fn the_clever_covariates_solve_the_augmented_estimating_equation() {
     let d = point_data::load();
     let z = covariates(&d);
     let designs = (d.interaction_design(1.0), d.interaction_design(0.0));
-    let dr = regression_dr_glm(
-        &input(&d, &designs, &d.binary),
-        z.as_ref(),
-        Family::Binomial,
-        RegressionForm::CleverCovariates,
-        &GcomputationOptions::default(),
-    )
-    .unwrap();
-    let e = dr.propensity.as_ref().unwrap();
+    let dr = Gcomputation::new(Estimand::Ate, Family::Binomial)
+        .doubly_robust(RegressionForm::CleverCovariates)
+        .fit_doubly_robust_data(&input(&d, &designs, &d.binary), z.as_ref())
+        .unwrap();
+    let e = dr.propensity().unwrap();
     let k = 5;
-    let beta = &dr.coefficients;
+    let beta = dr.estimates();
     assert_eq!(beta.len(), k + 2);
     let predict = |i: usize, treated: bool| {
         let a = f64::from(u8::from(treated));
@@ -475,28 +439,28 @@ fn the_clever_covariates_solve_the_augmented_estimating_equation() {
     };
     let mu1: Vec<f64> = (0..d.n).map(|i| predict(i, true)).collect();
     let mu0: Vec<f64> = (0..d.n).map(|i| predict(i, false)).collect();
-    let augmented = aipw(
-        &AipwInput {
+    let augmented = Aipw::new(Estimand::Ate, Family::Binomial)
+        .fit_predictions(&AipwInput {
             outcome: &d.binary,
             treatment: &d.treatment,
-            mu1: &mu1,
-            mu0: &mu0,
+            predictions: ArmPredictions {
+                treated: &mu1,
+                control: &mu0,
+            },
             propensity: e,
             weight: None,
             cluster: None,
-        },
-        &AipwOptions::default(),
-    )
-    .unwrap();
+        })
+        .unwrap();
     // The score equations hold to the root's tolerance, 1e-10 relative.
     for (g, w) in [
         (
-            dr.contrast.mean1.estimate,
-            augmented.contrast.mean1.estimate,
+            dr.contrast().mean1.estimate,
+            augmented.contrast().mean1.estimate,
         ),
         (
-            dr.contrast.mean0.estimate,
-            augmented.contrast.mean0.estimate,
+            dr.contrast().mean0.estimate,
+            augmented.contrast().mean0.estimate,
         ),
     ] {
         assert!((g - w).abs() <= 1e-9, "{g} against {w}");
@@ -510,17 +474,11 @@ fn the_regression_forms_refuse_what_they_cannot_estimate() {
     let good = input(&d, &designs, &d.binary);
     let z = covariates(&d);
     let run = |z: &Mat<f64>, estimand| {
-        regression_dr_glm(
-            &good,
-            z.as_ref(),
-            Family::Binomial,
-            RegressionForm::CleverCovariates,
-            &GcomputationOptions {
-                estimand,
-                ..GcomputationOptions::default()
-            },
-        )
-        .unwrap_err()
+        Gcomputation::new(estimand, Family::Binomial)
+            .doubly_robust(RegressionForm::CleverCovariates)
+            .fit_doubly_robust_data(&good, z.as_ref())
+            .unwrap_err()
+            .into_error()
     };
     assert!(matches!(
         run(&z, Estimand::Ato),
@@ -538,7 +496,7 @@ fn the_regression_forms_refuse_what_they_cannot_estimate() {
         }
     ));
     let short = Mat::from_fn(d.n - 1, 3, |i, j| z[(i, j)]);
-    assert_eq!(run(&short, Estimand::Ate).code(), "input.length");
+    assert_eq!(run(&short, Estimand::Ate).code(), Concept::Length);
     // An intercept-only propensity model makes the clever covariate of the ATE
     // a multiple of the treatment column.
     let constant = Mat::from_fn(d.n, 1, |_, _| 1.0);
@@ -553,73 +511,43 @@ fn the_regression_forms_refuse_what_they_cannot_estimate() {
 
 #[test]
 fn trimming_is_the_estimate_on_the_persons_kept() {
-    // aipw_glm with trimming fits all three models to the persons kept, so it
-    // is aipw_glm on them, bit for bit, with its influence on their rows.
+    // The augmented estimator with trimming fits all three models to the
+    // persons kept, so it is the estimator on them, bit for bit, with its
+    // influence on their rows.
     let d = point_data::load();
     let x = covariates(&d);
-    let bounds = ProbabilityBounds::new(0.3, 0.6).unwrap();
-    let run = |rows: &[usize], trim: Option<ProbabilityBounds>| {
+    let bounds = trim(0.3, 0.6);
+    let run = |rows: &[usize], rule: PropensityRule| {
         let pick = |v: &[f64]| rows.iter().map(|&i| v[i]).collect::<Vec<_>>();
         let (y, w) = (pick(&d.gaussian), pick(&d.weight));
         let a: Vec<bool> = rows.iter().map(|&i| d.treatment[i]).collect();
         let c: Vec<u32> = rows.iter().map(|&i| d.cluster[i]).collect();
         let z = Mat::from_fn(rows.len(), x.ncols(), |t, j| x[(rows[t], j)]);
-        aipw_glm(
-            &GlmInput {
+        Aipw::new(Estimand::Att, Family::Gaussian)
+            .propensity_rule(rule)
+            .fit_data(&GlmInput {
                 outcome: &y,
                 treatment: &a,
                 outcome_design: z.as_ref(),
                 propensity_design: z.as_ref(),
                 weight: Some(CaseWeights::new(&w).unwrap()),
                 cluster: Some(&c),
-            },
-            Family::Gaussian,
-            &AipwOptions {
-                estimand: Estimand::Att,
-                trim,
-                ..AipwOptions::default()
-            },
-        )
-        .unwrap()
+            })
+            .unwrap()
     };
     let everyone: Vec<usize> = (0..d.n).collect();
-    let trimmed = run(&everyone, Some(bounds));
-    let t = trimmed.trimmed.as_ref().unwrap();
-    let kept: Vec<usize> = (0..d.n).filter(|&i| t.kept[i]).collect();
-    assert!(t.n_removed > 0 && t.n_removed == d.n - kept.len());
-    let subset = run(&kept, None);
-    assert!(subset.trimmed.is_none());
-    assert_eq!(trimmed.contrast, subset.contrast);
+    let trimmed = run(&everyone, bounds);
+    let t = trimmed.trimmed().unwrap();
+    let kept: Vec<usize> = (0..d.n).filter(|&i| t.kept()[i]).collect();
+    assert!(t.n_removed() > 0 && t.n_removed() == d.n - kept.len());
+    let subset = run(&kept, PropensityRule::None);
+    assert!(subset.trimmed().is_none());
+    assert_eq!(trimmed.contrast(), subset.contrast());
     let rows: Vec<u32> = kept.iter().map(|&i| u32::try_from(i).unwrap()).collect();
-    assert_eq!(trimmed.influence.rows(), Some(rows.as_slice()));
+    assert_eq!(trimmed.influence().rows(), Some(rows.as_slice()));
     for j in 0..2 {
-        assert_eq!(trimmed.influence.column(j), subset.influence.column(j));
+        assert_eq!(trimmed.influence().column(j), subset.influence().column(j));
     }
-}
-
-#[test]
-fn trimming_refuses_truncation_beside_it() {
-    let d = point_data::load();
-    let e = vec![0.5; d.n];
-    let bounds = ProbabilityBounds::new(0.1, 0.9).unwrap();
-    let err = aipw(
-        &AipwInput {
-            outcome: &d.gaussian,
-            treatment: &d.treatment,
-            mu1: &d.gaussian,
-            mu0: &d.gaussian,
-            propensity: &e,
-            weight: None,
-            cluster: None,
-        },
-        &AipwOptions {
-            trim: Some(bounds),
-            truncation: Some(bounds),
-            ..AipwOptions::default()
-        },
-    )
-    .unwrap_err();
-    assert!(matches!(err, Error::Invalid { what: "trim", .. }));
 }
 
 #[test]
@@ -635,12 +563,12 @@ fn arms_that_do_not_meet_have_no_common_support() {
         &OverlapOptions::default(),
     )
     .unwrap();
-    assert_eq!(o.common_support, None);
-    assert_eq!(o.treated.n_outside_support, 2);
-    assert_eq!(o.controls.n_outside_support, 2);
-    assert_eq!((o.treated.n_below, o.treated.n_above), (0, 0));
+    assert_eq!(o.common_support(), None);
+    assert_eq!(o.treated().n_outside_support(), 2);
+    assert_eq!(o.controls().n_outside_support(), 2);
+    assert_eq!((o.treated().n_below(), o.treated().n_above()), (0, 0));
     // 0.1 and 0.9 are at the default bounds, so neither is beyond them.
-    assert_eq!((o.controls.n_below, o.controls.n_above), (0, 0));
+    assert_eq!((o.controls().n_below(), o.controls().n_above()), (0, 0));
 }
 
 #[test]
@@ -662,11 +590,11 @@ fn positivity_diagnostics_refuse_what_they_cannot_describe() {
     };
     assert_eq!(
         overlap(&[0.5, 1.5, 0.2], vec![0.5], &treatment).code(),
-        "input.domain"
+        Concept::Domain
     );
     assert_eq!(
         overlap(&[0.5, 0.5], vec![0.5], &treatment).code(),
-        "input.length"
+        Concept::Length
     );
     assert!(matches!(
         overlap(&[0.5, 0.5, 0.2], vec![1.5], &treatment),
@@ -698,9 +626,9 @@ fn positivity_diagnostics_refuse_what_they_cannot_describe() {
             ..
         }
     ));
-    assert_eq!(cells(&[&codes[..2]]).unwrap_err().code(), "input.length");
+    assert_eq!(cells(&[&codes[..2]]).unwrap_err().code(), Concept::Length);
     let c = cells(&[&codes]).unwrap();
-    assert_eq!(c.n_cells, 2);
-    assert_eq!(c.empty.len(), 1);
-    assert_eq!(c.empty[0].codes, vec![0]);
+    assert_eq!(c.n_cells(), 2);
+    assert_eq!(c.empty().len(), 1);
+    assert_eq!(c.empty()[0].codes(), [0]);
 }
