@@ -156,7 +156,7 @@ pub enum Error {
     Glm(#[from] epistat_glm::Error),
     /// An influence function could not be formed.
     #[error(transparent)]
-    Inference(#[from] epistat_inference::Error),
+    Inference(Box<epistat_inference::Error>),
     /// A coefficient table could not be formed.
     #[error(transparent)]
     Stats(#[from] epistat_stats::Error),
@@ -212,7 +212,7 @@ pub enum Error {
     },
     /// A solver refused its problem, as the Frank-Wolfe steps of synthdid.
     #[error(transparent)]
-    Optim(#[from] epistat_optim::Error),
+    Optim(Box<epistat_optim::Error>),
     /// Covariates that cannot be written as a design matrix.
     #[error(transparent)]
     Design(#[from] epistat_linalg::Error),
@@ -323,11 +323,29 @@ pub enum Error {
     /// with failed cells or a nuisance model that did not converge; the
     /// [`FitError`] the call returned holds it.
     #[error(transparent)]
-    Refused(#[from] Refusal),
+    Refused(Box<Refusal>),
     /// A coefficient asked for by name that the table does not have or
     /// cannot give.
     #[error(transparent)]
     Coefficient(#[from] CoefficientError),
+}
+
+impl From<epistat_inference::Error> for Error {
+    fn from(error: epistat_inference::Error) -> Self {
+        Self::Inference(Box::new(error))
+    }
+}
+
+impl From<epistat_optim::Error> for Error {
+    fn from(error: epistat_optim::Error) -> Self {
+        Self::Optim(Box::new(error))
+    }
+}
+
+impl From<Refusal> for Error {
+    fn from(error: Refusal) -> Self {
+        Self::Refused(Box::new(error))
+    }
 }
 
 fn kind_name(kind: WeightKind) -> &'static str {
@@ -457,91 +475,139 @@ impl std::error::Error for InternalDidError {}
 mod tests {
     use super::*;
 
+    /// Results that carry the error stay small enough to pass by value:
+    /// the large payloads are boxed.
     #[test]
-    fn codes_are_unique_and_kinds_follow_the_cause() {
-        let errors = [
-            Error::NoTreatment,
-            Error::NoNeverTreated,
-            Error::Periods,
-            Error::Bins,
-            Error::Horizon(-1),
-            Error::Pretrend(0),
-            Error::Reference(1),
-            Error::TargetOnUntreated { column: 0, row: 3 },
-            Error::Unbalanced,
-            Error::Groups,
-            Error::Unsupported { what: "weights" },
-            Error::NoEstimableCells,
-            Error::SmallNeverTreatedGroup {
-                per_period: 1.0,
-                required: 6,
-            },
-            Error::CellFailed {
-                group: 2,
-                time: 3,
-                base: 1,
-                reason: SkipReason::NoTreated,
-            },
-            Error::NoPrePeriods { group: 2 },
-            Error::NoPostPeriods { group: 2 },
-            Error::NoInfluence,
-            Error::NoPostTreatmentCells,
-            Error::NoPreTreatmentCells,
-            Error::Singular,
-            Error::NotFinite,
-            Error::NoEffect,
-            Error::EmptyPeriod,
-            Error::Controls {
-                baseline: 0.0,
-                reason: "collinear",
-            },
-            Error::Collinear { what: "covariates" },
-            Error::NoiseLevel,
-            Error::PlaceboControls,
-            Error::Draw { replicate: 1 },
-            Error::Adoption { unit: 2 },
-            Error::NoTreated,
-            Error::NoComparison,
-            Error::EmptyCell {
-                treated: true,
-                post: false,
-            },
-            Error::CrossFitCell {
-                folds: 2,
-                treated: false,
-                post: true,
-            },
-            Error::DegenerateVariance,
-            Error::PropensityFit { fold: Some(1) },
-            Error::NoObservedPre { treated: true },
-            Error::ConstantCovariate { column: None },
-            Error::NestedRegression,
-            Error::PropensityRange {
-                unit: 0,
-                value: 1.0,
-                ceiling: 1.0,
-            },
-            Error::MissingnessRange {
-                unit: 0,
-                value: 0.0,
-                floor: 0.0,
-            },
-            Error::NuisanceFit {
-                model: "propensity",
-                reason: "separation",
-            },
+    fn the_error_is_small() {
+        assert!(
+            std::mem::size_of::<Error>() <= 80,
+            "{}",
+            std::mem::size_of::<Error>()
+        );
+    }
+
+    #[test]
+    fn each_variant_has_its_concept_and_origin() {
+        let own = [
+            (Error::NoTreatment, Concept::Empty),
+            (Error::NoNeverTreated, Concept::Empty),
+            (Error::Periods, Concept::Domain),
+            (Error::Bins, Concept::Domain),
+            (Error::Horizon(-1), Concept::Domain),
+            (Error::Pretrend(0), Concept::Domain),
+            (Error::Reference(1), Concept::Domain),
+            (
+                Error::TargetOnUntreated { column: 0, row: 3 },
+                Concept::Domain,
+            ),
+            (Error::Unbalanced, Concept::Domain),
+            (Error::Groups, Concept::Domain),
+            (
+                Error::Unsupported { what: "weights" },
+                Concept::UnsupportedOption,
+            ),
+            (Error::NoEstimableCells, Concept::Undefined),
+            (
+                Error::SmallNeverTreatedGroup {
+                    per_period: 1.0,
+                    required: 6,
+                },
+                Concept::Domain,
+            ),
+            (
+                Error::CellFailed {
+                    group: 2,
+                    time: 3,
+                    base: 1,
+                    reason: SkipReason::NoTreated,
+                },
+                Concept::CellsFailed,
+            ),
+            (Error::NoPrePeriods { group: 2 }, Concept::Empty),
+            (Error::NoPostPeriods { group: 2 }, Concept::Empty),
+            (Error::NoInfluence, Concept::UnsupportedCombination),
+            (Error::NoPostTreatmentCells, Concept::Empty),
+            (Error::NoPreTreatmentCells, Concept::Empty),
+            (Error::Singular, Concept::Singular),
+            (Error::NotFinite, Concept::Numerical),
+            (Error::NoEffect, Concept::Undefined),
+            (Error::EmptyPeriod, Concept::Empty),
+            (
+                Error::Controls {
+                    baseline: 0.0,
+                    reason: "collinear",
+                },
+                Concept::Domain,
+            ),
+            (Error::Collinear { what: "covariates" }, Concept::Singular),
+            (Error::NoiseLevel, Concept::Domain),
+            (Error::PlaceboControls, Concept::Domain),
+            (Error::Draw { replicate: 1 }, Concept::Domain),
+            (Error::Adoption { unit: 2 }, Concept::Domain),
+            (Error::NoTreated, Concept::Empty),
+            (Error::NoComparison, Concept::Empty),
+            (
+                Error::EmptyCell {
+                    treated: true,
+                    post: false,
+                },
+                Concept::Empty,
+            ),
+            (
+                Error::CrossFitCell {
+                    folds: 2,
+                    treated: false,
+                    post: true,
+                },
+                Concept::Domain,
+            ),
+            (Error::DegenerateVariance, Concept::Undefined),
+            (Error::PropensityFit { fold: Some(1) }, Concept::Numerical),
+            (Error::NoObservedPre { treated: true }, Concept::Empty),
+            (Error::ConstantCovariate { column: None }, Concept::Domain),
+            (Error::NestedRegression, Concept::UnsupportedCombination),
+            (
+                Error::PropensityRange {
+                    unit: 0,
+                    value: 1.0,
+                },
+                Concept::Numerical,
+            ),
+            (
+                Error::MissingnessRange {
+                    unit: 0,
+                    value: 0.0,
+                    floor: 0.0,
+                },
+                Concept::Numerical,
+            ),
+            (
+                Error::NuisanceFit {
+                    model: "propensity",
+                    reason: "separation",
+                },
+                Concept::Numerical,
+            ),
         ];
-        epistat_testkit::assert_codes_unique("did", &errors);
+        for (error, concept) in &own {
+            assert_eq!(error.code(), *concept, "{error:?}");
+            assert_eq!(error.origin(), ORIGIN, "{error:?}");
+        }
+        let errors: Vec<Error> = own.into_iter().map(|(error, _)| error).collect();
         epistat_testkit::assert_codes_documented(include_str!("error.rs"), &errors);
-        assert_eq!(Error::Bins.kind(), ErrorKind::Input);
+        assert_eq!(Error::Bins.kind(), epistat_core::ErrorKind::Input);
         assert_eq!(
             Error::Unsupported { what: "weights" }.kind(),
-            ErrorKind::Unsupported
+            epistat_core::ErrorKind::Unsupported
         );
         let glm = Error::from(epistat_glm::Error::Singular);
         assert_eq!(
-            (glm.kind(), glm.code()),
-            (ErrorKind::Numerical, "glm.singular")
+            (glm.kind(), glm.code(), glm.origin()),
+            (
+                epistat_core::ErrorKind::Numerical,
+                Concept::Singular,
+                epistat_glm::Error::Singular.origin()
+            )
         );
     }
 }
