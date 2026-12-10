@@ -28,7 +28,19 @@
 //! The other variants are failures of the computation on accepted input, an
 //! option the method does not offer, a fit refused for a concern its
 //! specification does not accept, and the errors of the crates survival
-//! builds on, kept with their source and origin.
+//! builds on, kept with their source and origin. Those of survival's own
+//! are:
+//!
+//! | variant | concept |
+//! |---|---|
+//! | [`Error::Unsupported`] | `unsupported.option` |
+//! | [`Error::IterationFailed`] | `fit.numerical` |
+//! | [`Error::Aliased`] | `fit.singular` |
+//! | [`Error::Singular`] | `fit.singular` |
+//! | [`Error::Undefined`] | `fit.numerical` |
+//! | [`Error::NotPositiveDefinite`] | `fit.numerical` |
+//! | [`Error::NotIdentified`] | `fit.undefined` |
+//! | [`Error::Internal`] | `fit.numerical` |
 
 use epistat_core::{
     Classify, CoefficientError, Concept, CurveError, FitError, InputError, Refusal,
@@ -410,7 +422,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn own_codes_are_unique() {
+    fn own_errors_name_their_concept() {
         let own = [
             Error::mismatch("x"),
             Error::out_of_range("x"),
@@ -431,8 +443,46 @@ mod tests {
             Error::not_positive_definite("x", "x"),
             Error::not_identified("x", "x"),
         ];
-        epistat_testkit::assert_codes_unique("survival", &own);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
+        let want = [
+            Concept::Length,
+            Concept::Domain,
+            Concept::Role,
+            Concept::Domain,
+            Concept::Domain,
+            Concept::Unsorted,
+            Concept::NotConstant,
+            Concept::Undefined,
+            Concept::Domain,
+            Concept::Domain,
+            Concept::Numerical,
+            Concept::UnsupportedOption,
+            Concept::Numerical,
+            Concept::Singular,
+            Concept::Singular,
+            Concept::Numerical,
+            Concept::Numerical,
+            Concept::Undefined,
+        ];
+        assert_eq!(own.len(), want.len());
+        for (error, concept) in own.iter().zip(want) {
+            assert_eq!(error.code(), concept, "{error:?}");
+        }
+        // The codes are written in the documentation, of the module or the
+        // variant.
+        let table: Vec<&str> = include_str!("error.rs")
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim_start();
+                line.strip_prefix("//!").or_else(|| line.strip_prefix("///"))
+            })
+            .collect();
+        for error in &own {
+            let quoted = format!("`{}`", error.code());
+            assert!(
+                table.iter().any(|line| line.contains(&quoted)),
+                "{quoted} is not in the documentation"
+            );
+        }
     }
 
     #[test]
