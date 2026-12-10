@@ -750,6 +750,7 @@ name = "epistat-kernels"
 version = "0.5.0"
 dependencies = [
  "fearless_simd",
+ "libm",
 ]
 
 [[package]]

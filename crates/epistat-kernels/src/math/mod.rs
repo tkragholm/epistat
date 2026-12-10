@@ -1,6 +1,7 @@
 //! `exp`, `ln`, `ln_1p`, `exp_m1`, `log1p_exp`, `expit` and the sine and
 //! cosine of an angle in turns with the same bits on every CPU, over a slice
-//! eight values at a time or one value at a time.
+//! eight values at a time or one value at a time; the other elementary
+//! functions, one value at a time, from a pinned `libm`.
 //!
 //! The C library's `exp` and `log` differ between platforms in the last bit,
 //! and a loop that calls them once per value cannot use the vector registers.
@@ -108,6 +109,35 @@
 //! turns on, keeps the sign of a zero in the sine, and gives exact 0 and
 //! $\pm 1$ at the quarter turns.
 //!
+//! # The functions from `libm`
+//!
+//! `pow`, `sin`, `cos`, `tan`, `atan`, `atan2`, `asin`, `acos`, `hypot`,
+//! `log2`, `log10`, `sinh`, `cosh`, `tanh` and `atanh` take one value and
+//! call the `libm` crate, Rust's port of musl's maths library, whose
+//! algorithms are mostly fdlibm's. Its only platform-specific code is for
+//! operations that IEEE 754 rounds exactly and for x87 without SSE, and it is
+//! built without its `arch` feature, so these functions give the same bits
+//! on every CPU. They are used where a value is needed now and then, not in
+//! the hot loops, so they have no vector forms. The version of `libm` is
+//! pinned exactly, because its bits are part of epistat's results: an update
+//! is a numerical change.
+//!
+//! Against the double-double reference, over two to four million arguments
+//! of each spread over its range, the largest errors were between 0.70 and
+//! 0.90 ulp for `sin`, `cos`, `tan`, `atan`, `asin`, `acos`, `log2` and
+//! `log10`, 0.83 for `pow`, 1.02 for `hypot`, 1.48 for `atan2`, 1.25 for
+//! `cosh`, 1.57 for `atanh`, 1.75 for `sinh` and 2.16 for `tanh`. `pow` loses
+//! precision where $\lvert y \rvert \gt 2^{31}$ and $x$ is within $2^{-20}$
+//! of 1, where fdlibm's algorithm takes a short series for $\log x$: errors
+//! up to 680 ulp were measured there. `log2` and `log10` are exact at the powers of
+//! their base, and the reduction of `sin`, `cos` and `tan` is exact at any
+//! size. The special values are those of the C library.
+//!
+//! `powi(x, n)` is this crate's own: repeated squaring in the order of
+//! LLVM's `__powidf2`, the squares $x^{2^j}$ multiplied into the result from
+//! $j = 0$ up where bit $j$ of $\lvert n \rvert$ is set, and
+//! $1/x^{\lvert n \rvert}$ for a negative $n$.
+//!
 //! # Slices
 //!
 //! `exp_into(x, out)` writes `exp(x[i])` to `out[i]`, and `exp_in_place`
@@ -123,6 +153,9 @@
 mod reference;
 #[cfg(test)]
 mod tests;
+mod wrapped;
+
+pub use wrapped::*;
 
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
