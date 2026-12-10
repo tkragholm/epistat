@@ -79,5 +79,5 @@ mod threads_point;
 mod threads_superlearner;
 mod threads_tmle;
 mod threads_weighting;
-//TODO mod tmle_checks;
+mod tmle_checks;
 mod weighting_checks;

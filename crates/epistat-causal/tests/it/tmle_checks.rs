@@ -2,19 +2,13 @@
 //! they solve, the range of their estimates, their approach to the augmented
 //! estimator as the sample grows, and their refusals.
 
-#![expect(
-    deprecated,
-    reason = "the fits take their data as separate arguments, the epistat-glm 0.2 form"
-)]
-
-use epistat_causal::Estimand;
-use epistat_causal::ProbabilityBounds;
-use epistat_causal::aipw::{AipwInput, AipwOptions, GlmInput, aipw, aipw_glm};
-use epistat_causal::tmle::{
-    OutcomeModel, OutcomeRange, PropensityBound, Targeting, TmleGlmOptions, TmleOptions, tmle,
-    tmle_glm,
-};
-use epistat_glm::Family;
+use epistat_causal::aipw::{Aipw, ArmPredictions};
+use epistat_causal::engine::{AipwInput, GlmInput};
+use epistat_causal::tmle::{OutcomeModel, OutcomeRange, Targeting, Tmle, default_propensity_bound};
+use epistat_causal::{Estimand, FitError, OpenProbability, PropensityRule, Support};
+use epistat_core::FitPolicy;
+use epistat_glm::engine::GlmData;
+use epistat_glm::{Family, Glm, GlmFit, Link};
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
 
@@ -36,7 +30,7 @@ fn simulate(seed: u64, n: usize) -> Data {
 /// by `strength` and the intercept and coefficient of `x1` in the outcome
 /// model given.
 fn simulate_with(seed: u64, n: usize, strength: f64, outcome: [f64; 2]) -> Data {
-    let mut rng = Stream::seeded(seed);
+    let mut rng = Stream::seeded(epistat_causal::Seed(seed));
     let (mut y, mut a, mut u, mut v) = (vec![], vec![], vec![], vec![]);
     for _ in 0..n {
         let (x1, x2) = (rng.normal(), f64::from(u8::from(rng.uniform() < 0.4)));
@@ -64,6 +58,23 @@ impl Data {
     }
 }
 
+/// `tmle`'s default bound of the propensity for `n` persons.
+fn tmle_bound(n: usize) -> PropensityRule {
+    PropensityRule::truncate_symmetric(default_propensity_bound(n).unwrap())
+}
+
+/// A logistic fit that accepts a search that does not converge.
+fn logistic(x: &Mat<f64>, y: &[f64], offset: Option<&[f64]>) -> GlmFit {
+    let mut data = GlmData::builder(x.as_ref(), y);
+    if let Some(offset) = offset {
+        data = data.offset(offset);
+    }
+    Glm::new(Family::Binomial, Link::Logit)
+        .policy(FitPolicy::strict().accept_non_convergence())
+        .fit_data(&data.build().unwrap())
+        .unwrap()
+}
+
 fn binomial_deviance(y: f64, q: f64) -> f64 {
     let term = |a: f64, b: f64| if a > 0.0 { a * (a / b).ln() } else { 0.0 };
     2.0 * (term(y, q) + term(1.0 - y, 1.0 - q))
@@ -79,34 +90,22 @@ fn binomial_deviance(y: f64, q: f64) -> f64 {
 fn fluctuation_solves_its_score_equations() {
     let d = simulate(31, 2000);
     let n = d.y.len() as f64;
-    let opts = TmleOptions {
-        propensity_bound: PropensityBound::Tmle,
-        ..TmleOptions::default()
-    };
-    let r = tmle_glm(
-        &d.input(),
-        Family::Binomial,
-        &TmleGlmOptions {
-            tmle: TmleOptions {
-                estimand: Estimand::Ate,
-                ..opts
-            },
-            outcome_model: OutcomeModel::Pooled,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let Targeting::Fluctuation { epsilon, .. } = r.targeting else {
+    let r = Tmle::new(Estimand::Ate, Family::Binomial)
+        .propensity_rule(tmle_bound(d.y.len()))
+        .outcome_model(OutcomeModel::Pooled)
+        .fit_data(&d.input())
+        .unwrap();
+    let &Targeting::Fluctuation { epsilon, .. } = r.targeting() else {
         panic!("targeting");
     };
-    let b = r.propensity_bound.map_or(0.0, ProbabilityBounds::lower);
+    let b = r.propensity_bound().map_or(0.0, |b| b.lower());
     let g = propensity(&d);
     let (mut u, mut info, mut deviance) = ([0.0f64; 2], [0.0f64; 2], 0.0);
     for (i, &gi) in g.iter().enumerate() {
         let (q, cov) = if d.a[i] {
-            (r.targeted1[i].unwrap(), 1.0 / gi.max(b))
+            (r.targeted1()[i].unwrap(), 1.0 / gi.max(b))
         } else {
-            (r.targeted0[i].unwrap(), 1.0 / (1.0 - gi).max(b))
+            (r.targeted0()[i].unwrap(), 1.0 / (1.0 - gi).max(b))
         };
         let k = usize::from(d.a[i]);
         u[k] += cov * (d.y[i] - q);
@@ -117,12 +116,12 @@ fn fluctuation_solves_its_score_equations() {
     for (k, score) in u.iter().enumerate() {
         assert!(score.abs() <= limit(k), "score {k}: {score} > {}", limit(k));
     }
-    assert!(r.score.abs() <= (limit(0) + limit(1)) / n);
+    assert!(r.score().abs() <= (limit(0) + limit(1)) / n);
     assert!(epsilon.iter().all(|e| e.is_finite()));
     println!(
         "scores {u:?}, limits {:?}, score {:e}",
         [limit(0), limit(1)],
-        r.score
+        r.score()
     );
 }
 
@@ -142,9 +141,8 @@ fn fluctuation_solves_its_score_equations() {
 /// arm's score is at most `rho` plus the slope times ITP's width.
 #[test]
 fn poor_overlap_fluctuation_is_the_root_of_its_score() {
-    use epistat_optim::root::{Bisection, bisect};
-    let logistic = || epistat_glm::Glm::new(Family::Binomial, epistat_glm::Link::Logit);
-    let delta = TmleOptions::default().outcome_bound;
+    use epistat_optim::root::Bisection;
+    let delta = *Tmle::new(Estimand::Ate, Family::Binomial).get_outcome_bound();
     for (seed, converged) in [(12, true), (19, false)] {
         let d = simulate_with(seed, 2000, 6.0, [-2.0, 2.0]);
         let n = d.y.len();
@@ -156,11 +154,7 @@ fn poor_overlap_fluctuation_is_the_root_of_its_score() {
                 f64::from(u8::from(d.a[i]))
             }
         });
-        let beta = logistic()
-            .fit_slices(pooled.as_ref(), &d.y, None, None, None)
-            .unwrap()
-            .full_rank()
-            .unwrap();
+        let beta = logistic(&pooled, &d.y, None).full_rank().unwrap();
         let predict = |arm: f64| -> Vec<f64> {
             (0..n)
                 .map(|i| {
@@ -170,20 +164,20 @@ fn poor_overlap_fluctuation_is_the_root_of_its_score() {
                 .collect()
         };
         let (q1, q0) = (predict(1.0), predict(0.0));
-        let r = tmle(
-            &AipwInput {
+        let r = Tmle::new(Estimand::Ate, Family::Binomial)
+            .fit_predictions(&AipwInput {
                 outcome: &d.y,
                 treatment: &d.a,
-                mu1: &q1,
-                mu0: &q0,
+                predictions: ArmPredictions {
+                    treated: &q1,
+                    control: &q0,
+                },
                 propensity: &g,
                 weight: None,
                 cluster: None,
-            },
-            &TmleOptions::default(),
-        )
-        .unwrap();
-        let Targeting::Fluctuation { epsilon, .. } = r.targeting else {
+            })
+            .unwrap();
+        let &Targeting::Fluctuation { epsilon, .. } = r.targeting() else {
             panic!("targeting");
         };
         // The fluctuation as one logistic fit, which is what fails.
@@ -199,9 +193,7 @@ fn poor_overlap_fluctuation_is_the_root_of_its_score() {
         let offset: Vec<f64> = (0..n)
             .map(|i| logit(if d.a[i] { q1[i] } else { q0[i] }))
             .collect();
-        let fit = logistic()
-            .fit_slices(design.as_ref(), &d.y, None, Some(&offset), None)
-            .unwrap();
+        let fit = logistic(&design, &d.y, Some(&offset));
         let controls: Vec<usize> = (0..n).filter(|&i| !d.a[i]).collect();
         let score = |e: f64| -> f64 {
             controls
@@ -212,26 +204,22 @@ fn poor_overlap_fluctuation_is_the_root_of_its_score() {
                 })
                 .sum()
         };
-        assert_eq!(fit.converged, converged, "seed {seed}");
+        assert_eq!(fit.converged(), converged, "seed {seed}");
         if converged {
-            let fitted = fit.coefficients[0].unwrap();
+            let fitted = fit.estimates()[0].unwrap();
             assert!(fitted < -1e10, "{fitted}");
             assert!(score(fitted).abs() > 100.0, "{}", score(fitted));
         }
-        assert!(r.fluctuation_root[0], "seed {seed}");
-        assert!(r.contrast.mean0.estimate > 0.05);
+        assert!(r.fluctuation_root()[0], "seed {seed}");
+        assert!(r.contrast().mean0.estimate > 0.05);
         // Bisection to adjacent doubles on a bracket wide enough for both.
-        let bisected = bisect(score, -1.0, 1.0, &Bisection::default())
-            .unwrap()
-            .require_converged()
-            .unwrap()
-            .x;
+        let bisected = Bisection::new().solve(score, -1.0, 1.0).unwrap().x;
         let max_h = controls.iter().map(|&i| clever(i)[0]).fold(0.0, f64::max);
         let width = 2.0 * f64::EPSILON / max_h;
         let spacing = 2.0 * f64::EPSILON * bisected.abs();
         let (mut value, mut magnitude, mut slope) = (0.0, 0.0, 0.0);
         for &i in &controls {
-            let (h, q) = (clever(i)[0], r.targeted0[i].unwrap());
+            let (h, q) = (clever(i)[0], r.targeted0()[i].unwrap());
             value += h * (d.y[i] - q);
             magnitude += (h * (d.y[i] - q)).abs();
             slope += h * h * q * (1.0 - q);
@@ -250,10 +238,7 @@ fn poor_overlap_fluctuation_is_the_root_of_its_score() {
 /// The propensities of the propensity model, bounded as the estimator bounds them.
 fn propensity(d: &Data) -> Vec<f64> {
     let z: Vec<f64> = d.a.iter().map(|&t| f64::from(u8::from(t))).collect();
-    let fit = epistat_glm::Glm::new(Family::Binomial, epistat_glm::Link::Logit)
-        .fit_slices(d.x.as_ref(), &z, None, None, None)
-        .unwrap();
-    fit.fitted
+    logistic(&d.x, &z, None).fitted().to_vec()
 }
 
 /// The one-step path stops within one step `h` of the minimum of the loss along
@@ -271,38 +256,27 @@ fn one_step_score_converges_with_the_step() {
         let runs: Vec<_> = steps
             .iter()
             .map(|&step| {
-                let opts = TmleOptions {
-                    step,
-                    ..TmleOptions::default()
-                };
-                tmle_glm(
-                    &d.input(),
-                    Family::Binomial,
-                    &TmleGlmOptions {
-                        tmle: TmleOptions {
-                            estimand: target,
-                            ..opts
-                        },
-                        outcome_model: OutcomeModel::Pooled,
-                        ..Default::default()
-                    },
-                )
-                .unwrap()
+                Tmle::new(target, Family::Binomial)
+                    .step(step)
+                    .outcome_model(OutcomeModel::Pooled)
+                    .fit_data(&d.input())
+                    .unwrap()
             })
             .collect();
         let last = runs.last().unwrap();
-        let curvature = 2.0 * last.n_used as f64 * last.contrast.difference.se.unwrap().powi(2);
+        let curvature =
+            2.0 * last.n_used() as f64 * last.contrast().difference.se.unwrap().powi(2);
         for (r, &h) in runs.iter().zip(&steps) {
-            let Targeting::OneStep { steps: k, .. } = r.targeting else {
+            let &Targeting::OneStep { steps: k, .. } = r.targeting() else {
                 panic!("targeting");
             };
-            println!("{target:?} step {h:e}: {k} steps, score {:e}", r.score);
+            println!("{target:?} step {h:e}: {k} steps, score {:e}", r.score());
             let bound = curvature * (h + steps[2]);
             assert!(
-                (r.score - last.score).abs() <= bound,
+                (r.score() - last.score()).abs() <= bound,
                 "{target:?} {h}: {} against {} (bound {bound:e})",
-                r.score,
-                last.score
+                r.score(),
+                last.score()
             );
         }
     }
@@ -324,36 +298,28 @@ fn estimates_stay_in_the_range_of_the_outcome() {
     let input = AipwInput {
         outcome: &y,
         treatment: &a,
-        mu1: &m1,
-        mu0: &m0,
+        predictions: ArmPredictions {
+            treated: &m1,
+            control: &m0,
+        },
         propensity: &e,
         weight: None,
         cluster: None,
     };
-    let augmented = aipw(
-        &input,
-        &AipwOptions {
-            estimand: Estimand::Ate,
-            ..AipwOptions::default()
-        },
-    )
-    .unwrap();
+    let augmented = Aipw::new(Estimand::Ate, Family::Binomial)
+        .fit_predictions(&input)
+        .unwrap();
     assert!(
-        !(0.0..=1.0).contains(&augmented.contrast.mean1.estimate),
+        !(0.0..=1.0).contains(&augmented.contrast().mean1.estimate),
         "{}",
-        augmented.contrast.mean1.estimate
+        augmented.contrast().mean1.estimate
     );
-    let targeted = tmle(
-        &input,
-        &TmleOptions {
-            estimand: Estimand::Ate,
-            ..TmleOptions::default()
-        },
-    )
-    .unwrap();
+    let targeted = Tmle::new(Estimand::Ate, Family::Binomial)
+        .fit_predictions(&input)
+        .unwrap();
     for m in [
-        targeted.contrast.mean1.estimate,
-        targeted.contrast.mean0.estimate,
+        targeted.contrast().mean1.estimate,
+        targeted.contrast().mean0.estimate,
     ] {
         assert!(m > 0.0 && m < 1.0, "{m}");
     }
@@ -369,36 +335,20 @@ fn targeted_estimate_approaches_the_augmented_one() {
     let mut ratios = Vec::new();
     for (seed, n) in [(41, 1000), (42, 8000), (43, 64000)] {
         let d = simulate(seed, n);
-        let opts = TmleOptions::default();
-        let t = tmle_glm(
-            &d.input(),
-            Family::Binomial,
-            &TmleGlmOptions {
-                tmle: TmleOptions {
-                    estimand: Estimand::Ate,
-                    ..opts
-                },
-                outcome_model: OutcomeModel::ByArm,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let s = aipw_glm(
-            &d.input(),
-            Family::Binomial,
-            &AipwOptions {
-                estimand: Estimand::Ate,
-                ..AipwOptions::default()
-            },
-        )
-        .unwrap();
-        let ratio = (t.contrast.difference.estimate - s.contrast.difference.estimate).abs()
-            / t.contrast.difference.se.unwrap();
+        let t = Tmle::new(Estimand::Ate, Family::Binomial)
+            .outcome_model(OutcomeModel::ByArm)
+            .fit_data(&d.input())
+            .unwrap();
+        let s = Aipw::new(Estimand::Ate, Family::Binomial)
+            .fit_data(&d.input())
+            .unwrap();
+        let ratio = (t.contrast().difference.estimate - s.contrast().difference.estimate).abs()
+            / t.contrast().difference.se.unwrap();
         println!(
             "n {n}: tmle {} aipw {} se {} ratio {ratio:e}",
-            t.contrast.difference.estimate,
-            s.contrast.difference.estimate,
-            t.contrast.difference.se.unwrap()
+            t.contrast().difference.estimate,
+            s.contrast().difference.estimate,
+            t.contrast().difference.se.unwrap()
         );
         ratios.push(ratio);
     }
@@ -412,68 +362,31 @@ fn targeted_estimate_approaches_the_augmented_one() {
 #[test]
 fn options_that_change_nothing_change_no_bits() {
     let d = simulate(33, 500);
-    let base = TmleOptions::default();
     let lo = d.y.iter().copied().fold(f64::INFINITY, f64::min);
     let hi = d.y.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let known = TmleOptions {
-        range: OutcomeRange::Known {
-            lower: lo,
-            upper: hi,
-        },
-        ..base
-    };
     for target in [Estimand::Ate, Estimand::Att, Estimand::Atc] {
-        let r1 = tmle_glm(
-            &d.input(),
-            Family::Binomial,
-            &TmleGlmOptions {
-                tmle: TmleOptions {
-                    estimand: target,
-                    ..base
-                },
-                outcome_model: OutcomeModel::Pooled,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let r2 = tmle_glm(
-            &d.input(),
-            Family::Binomial,
-            &TmleGlmOptions {
-                tmle: TmleOptions {
-                    estimand: target,
-                    ..known
-                },
-                outcome_model: OutcomeModel::Pooled,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(r1.influence, r2.influence);
+        let base = Tmle::new(target, Family::Binomial).outcome_model(OutcomeModel::Pooled);
+        let r1 = base.clone().fit_data(&d.input()).unwrap();
+        let r2 = base
+            .range(OutcomeRange::Known {
+                lower: lo,
+                upper: hi,
+            })
+            .fit_data(&d.input())
+            .unwrap();
+        assert_eq!(r1.influence(), r2.influence());
         assert_eq!(
-            r1.contrast.difference.estimate.to_bits(),
-            r2.contrast.difference.estimate.to_bits()
+            r1.contrast().difference.estimate.to_bits(),
+            r2.contrast().difference.estimate.to_bits()
         );
     }
-    let open = TmleOptions {
-        restrict_support: false,
-        ..base
-    };
-    let r = tmle_glm(
-        &d.input(),
-        Family::Binomial,
-        &TmleGlmOptions {
-            tmle: TmleOptions {
-                estimand: Estimand::Att,
-                ..open
-            },
-            outcome_model: OutcomeModel::Pooled,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(r.n_used, d.y.len());
-    assert!(r.targeted1.iter().all(Option::is_some));
+    let r = Tmle::new(Estimand::Att, Family::Binomial)
+        .support(Support::All)
+        .outcome_model(OutcomeModel::Pooled)
+        .fit_data(&d.input())
+        .unwrap();
+    assert_eq!(r.n_used(), d.y.len());
+    assert!(r.targeted1().iter().all(Option::is_some));
 }
 
 #[test]
@@ -485,21 +398,18 @@ fn refusals() {
         let input = AipwInput {
             outcome: &d.y,
             treatment: &d.a,
-            mu1: &m,
-            mu0: &m,
+            predictions: ArmPredictions {
+                treated: &m,
+                control: &m,
+            },
             propensity: e,
             weight: None,
             cluster: None,
         };
-        tmle(
-            &input,
-            &TmleOptions {
-                estimand: Estimand::Ate,
-                ..TmleOptions::default()
-            },
-        )
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        Tmle::new(Estimand::Ate, Family::Binomial)
+            .fit_predictions(&input)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     };
     assert!(input(&e).is_ok());
     let mut bad = e.clone();
@@ -508,84 +418,55 @@ fn refusals() {
     bad[3] = 1.0;
     assert!(input(&bad).is_err());
     assert!(input(&e[1..]).is_err());
-    let run = |opts: TmleOptions| {
-        tmle_glm(
-            &d.input(),
-            Family::Binomial,
-            &TmleGlmOptions {
-                tmle: TmleOptions { ..opts },
-                outcome_model: OutcomeModel::Pooled,
-                ..Default::default()
-            },
-        )
-    };
-    let base = TmleOptions::default();
-    for opts in [
-        TmleOptions {
-            range: OutcomeRange::Known {
+    let base = Tmle::new(Estimand::Ate, Family::Binomial).outcome_model(OutcomeModel::Pooled);
+    let half = OpenProbability::new(0.5).unwrap();
+    let tenth = OpenProbability::new(0.1).unwrap();
+    for (name, spec) in [
+        (
+            "range excluding the outcome",
+            base.clone().range(OutcomeRange::Known {
                 lower: 0.0,
                 upper: 0.5,
-            },
-            ..base
-        },
-        TmleOptions {
-            range: OutcomeRange::Known {
+            }),
+        ),
+        (
+            "range upside down",
+            base.clone().range(OutcomeRange::Known {
                 lower: 1.0,
                 upper: 0.0,
-            },
-            ..base
-        },
-        TmleOptions {
-            propensity_bound: PropensityBound::At(ProbabilityBounds::new(0.5, 0.5).unwrap()),
-            ..base
-        },
-        TmleOptions {
-            outcome_bound: 0.0,
-            ..base
-        },
-        TmleOptions { step: 0.0, ..base },
-        TmleOptions {
-            estimand: Estimand::Atm,
-            ..base
-        },
+            }),
+        ),
+        (
+            "bounds that meet",
+            base.clone().propensity_rule(PropensityRule::Truncate {
+                lower: half,
+                upper: half,
+            }),
+        ),
+        (
+            "trimming",
+            base.clone()
+                .propensity_rule(PropensityRule::trim_symmetric(tenth)),
+        ),
+        ("outcome bound 0", base.clone().outcome_bound(0.0)),
+        ("step 0", base.clone().step(0.0)),
+        (
+            "ATM",
+            Tmle::new(Estimand::Atm, Family::Binomial).outcome_model(OutcomeModel::Pooled),
+        ),
+        (
+            "Poisson",
+            Tmle::new(Estimand::Ate, Family::Poisson).outcome_model(OutcomeModel::Pooled),
+        ),
     ] {
-        assert!(run(opts).is_err(), "{opts:?}");
+        assert!(spec.fit_data(&d.input()).is_err(), "{name}");
     }
-    assert!(
-        tmle_glm(
-            &d.input(),
-            Family::Poisson,
-            &TmleGlmOptions {
-                tmle: TmleOptions {
-                    estimand: Estimand::Ate,
-                    ..base
-                },
-                outcome_model: OutcomeModel::Pooled,
-                ..Default::default()
-            }
-        )
-        .is_err()
-    );
     let constant = vec![1.0; 300];
     let flat = GlmInput {
         outcome: &constant,
         ..d.input()
     };
-    assert!(
-        tmle_glm(
-            &flat,
-            Family::Binomial,
-            &TmleGlmOptions {
-                tmle: TmleOptions {
-                    estimand: Estimand::Ate,
-                    ..base
-                },
-                outcome_model: OutcomeModel::Pooled,
-                ..Default::default()
-            }
-        )
-        .is_err()
-    );
+    assert!(base.fit_data(&flat).is_err());
 }
 
 /// With one interval and no censoring the risk is a binary outcome, and the
@@ -600,49 +481,41 @@ fn refusals() {
 /// `expit(logit q + e / g_a)` in `e`.
 #[test]
 fn survival_with_one_interval_is_the_binary_estimator() {
-    use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
+    use epistat_causal::engine::SurvivalInput;
+    use epistat_causal::tmle::survival::TmleSurvival;
     let d = simulate(35, 2000);
     let n = d.y.len();
     let z: Vec<f64> = d.a.iter().map(|&t| f64::from(u8::from(t))).collect();
-    let logistic = epistat_glm::Glm::new(Family::Binomial, epistat_glm::Link::Logit);
-    let g = logistic
-        .fit_slices(d.x.as_ref(), &z, None, None, None)
-        .unwrap()
-        .fitted;
+    let g = logistic(&d.x, &z, None).fitted().to_vec();
     let q = Mat::from_fn(n, 4, |i, j| if j < 3 { d.x[(i, j)] } else { z[i] });
-    let fit = logistic
-        .fit_slices(q.as_ref(), &d.y, None, None, None)
-        .unwrap();
-    let beta: Vec<f64> = fit.coefficients.iter().map(|c| c.unwrap()).collect();
+    let fit = logistic(&q, &d.y, None);
+    let beta: Vec<f64> = fit.estimates().iter().map(|c| c.unwrap()).collect();
     let pred = |treated: f64| -> Vec<f64> {
         (0..n)
             .map(|i| expit((0..3).map(|j| d.x[(i, j)] * beta[j]).sum::<f64>() + treated * beta[3]))
             .collect()
     };
     let (m1, m0) = (pred(1.0), pred(0.0));
-    let binary = tmle(
-        &AipwInput {
+    let binary = Tmle::new(Estimand::Ate, Family::Binomial)
+        .fit_predictions(&AipwInput {
             outcome: &d.y,
             treatment: &d.a,
-            mu1: &m1,
-            mu0: &m0,
+            predictions: ArmPredictions {
+                treated: &m1,
+                control: &m0,
+            },
             propensity: &g,
             weight: None,
             cluster: None,
-        },
-        &TmleOptions {
-            estimand: Estimand::Ate,
-            ..TmleOptions::default()
-        },
-    )
-    .unwrap();
+        })
+        .unwrap();
     let h1 = Mat::from_fn(n, 1, |i, _| m1[i]);
     let h0 = Mat::from_fn(n, 1, |i, _| m0[i]);
     let none = Mat::<f64>::zeros(n, 0);
     let time = vec![1usize; n];
     let event: Vec<bool> = d.y.iter().map(|&y| y > 0.5).collect();
-    let survival = tmle_survival(
-        &SurvivalInput {
+    let survival = TmleSurvival::new(1)
+        .fit_predictions(&SurvivalInput {
             time: &time,
             event: &event,
             treatment: &d.a,
@@ -653,14 +526,12 @@ fn survival_with_one_interval_is_the_binary_estimator() {
             propensity: &g,
             weight: None,
             cluster: None,
-        },
-        &SurvivalOptions::new(1),
-    )
-    .unwrap();
-    assert_eq!(survival.iterations, [1, 1]);
+        })
+        .unwrap();
+    assert_eq!(*survival.iterations(), [1, 1]);
     for (arm, (risk, mean)) in [
-        (survival.contrast.mean1, binary.contrast.mean1),
-        (survival.contrast.mean0, binary.contrast.mean0),
+        (survival.contrast().mean1, binary.contrast().mean1),
+        (survival.contrast().mean0, binary.contrast().mean0),
     ]
     .into_iter()
     .enumerate()
@@ -672,9 +543,9 @@ fn survival_with_one_interval_is_the_binary_estimator() {
             slope = slope.max(1.0 / ga / 4.0);
             if d.a[i] == treated {
                 let qs = if treated {
-                    binary.targeted1[i].unwrap()
+                    binary.targeted1()[i].unwrap()
                 } else {
-                    binary.targeted0[i].unwrap()
+                    binary.targeted0()[i].unwrap()
                 };
                 deviance += binomial_deviance(d.y[i], qs);
                 info += qs * (1.0 - qs) / (ga * ga);
@@ -700,7 +571,8 @@ fn survival_with_one_interval_is_the_binary_estimator() {
 
 #[test]
 fn survival_refusals() {
-    use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
+    use epistat_causal::engine::SurvivalInput;
+    use epistat_causal::tmle::survival::TmleSurvival;
     let n = 40;
     let time: Vec<usize> = (0..n).map(|i| 1 + i % 3).collect();
     let event: Vec<bool> = (0..n).map(|i| i % 2 == 0).collect();
@@ -709,24 +581,21 @@ fn survival_refusals() {
     let h = Mat::from_fn(n, 3, |_, _| 0.2);
     let c = Mat::from_fn(n, 2, |_, _| 0.1);
     let run = |time: &[usize], h: &Mat<f64>, c: &Mat<f64>, horizon: usize| {
-        tmle_survival(
-            &SurvivalInput {
-                time,
-                event: &event,
-                treatment: &a,
-                hazard1: h.as_ref(),
-                hazard0: h.as_ref(),
-                censoring1: c.as_ref(),
-                censoring0: c.as_ref(),
-                propensity: &g,
-                weight: None,
-                cluster: None,
-            },
-            &SurvivalOptions::new(horizon),
-        )
+        TmleSurvival::new(horizon).fit_predictions(&SurvivalInput {
+            time,
+            event: &event,
+            treatment: &a,
+            hazard1: h.as_ref(),
+            hazard0: h.as_ref(),
+            censoring1: c.as_ref(),
+            censoring0: c.as_ref(),
+            propensity: &g,
+            weight: None,
+            cluster: None,
+        })
     };
     let ok = run(&time, &h, &c, 3).unwrap();
-    for r in [ok.contrast.mean1.estimate, ok.contrast.mean0.estimate] {
+    for r in [ok.contrast().mean1.estimate, ok.contrast().mean0.estimate] {
         assert!(r > 0.0 && r < 1.0);
     }
     assert!(run(&time, &h, &c, 0).is_err());
@@ -752,7 +621,8 @@ fn survival_refusals() {
 #[test]
 fn survival_hazard_of_one_is_refused() {
     use epistat_causal::Error;
-    use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
+    use epistat_causal::engine::SurvivalInput;
+    use epistat_causal::tmle::survival::TmleSurvival;
     let d = simulate_with(1, 2000, 6.0, [-2.0, 1.0]);
     let n = d.y.len();
     let k = 5;
@@ -767,7 +637,7 @@ fn survival_hazard_of_one_is_refused() {
     let g: Vec<f64> = (0..n)
         .map(|i| expit(6.0 * (0.6 * x1(i) - 0.5 * d.x[(i, 2)]) - 0.1))
         .collect();
-    let mut rng = Stream::seeded(5);
+    let mut rng = Stream::seeded(epistat_causal::Seed(5));
     let (mut time, mut event) = (vec![k; n], vec![false; n]);
     for i in 0..n {
         let (h, c) = if d.a[i] { (&h1, &c1) } else { (&h0, &c0) };
@@ -782,9 +652,10 @@ fn survival_hazard_of_one_is_refused() {
             }
         }
     }
-    let run = |bound| {
-        tmle_survival(
-            &SurvivalInput {
+    let run = |rule| {
+        TmleSurvival::new(k)
+            .propensity_rule(rule)
+            .fit_predictions(&SurvivalInput {
                 time: &time,
                 event: &event,
                 treatment: &d.a,
@@ -795,24 +666,21 @@ fn survival_hazard_of_one_is_refused() {
                 propensity: &g,
                 weight: None,
                 cluster: None,
-            },
-            &SurvivalOptions {
-                propensity_bound: bound,
-                ..SurvivalOptions::new(k)
-            },
-        )
+            })
+            .map_err(FitError::into_error)
     };
     assert!(matches!(
-        run(PropensityBound::None),
+        run(PropensityRule::None),
         Err(Error::Infeasible { .. })
     ));
-    let bounded = run(PropensityBound::Tmle).unwrap();
-    assert_eq!(bounded.fluctuation_roots, [0, 0]);
+    let bounded = run(tmle_bound(n)).unwrap();
+    assert_eq!(*bounded.fluctuation_roots(), [0, 0]);
 }
 
 #[test]
 fn survival_with_one_cluster_has_no_standard_errors() {
-    use epistat_causal::tmle::survival::{SurvivalInput, SurvivalOptions, tmle_survival};
+    use epistat_causal::engine::SurvivalInput;
+    use epistat_causal::tmle::survival::TmleSurvival;
     let n = 40;
     let time: Vec<usize> = (0..n).map(|i| 1 + i % 3).collect();
     let event: Vec<bool> = (0..n).map(|i| i % 2 == 0).collect();
@@ -822,8 +690,8 @@ fn survival_with_one_cluster_has_no_standard_errors() {
     let c = Mat::from_fn(n, 2, |_, _| 0.1);
     let one = vec![7_u32; n];
     let run = |cluster: Option<&[u32]>| {
-        tmle_survival(
-            &SurvivalInput {
+        TmleSurvival::new(3)
+            .fit_predictions(&SurvivalInput {
                 time: &time,
                 event: &event,
                 treatment: &a,
@@ -834,24 +702,22 @@ fn survival_with_one_cluster_has_no_standard_errors() {
                 propensity: &g,
                 weight: None,
                 cluster,
-            },
-            &SurvivalOptions::new(3),
-        )
-        .expect("fit")
+            })
+            .expect("fit")
     };
     let clustered = run(Some(&one));
     let plain = run(None);
     // The stopping rule takes each person as a cluster, so the estimates are
     // those without clusters, and only the standard errors are undefined.
     assert_eq!(
-        clustered.contrast.mean1.estimate,
-        plain.contrast.mean1.estimate
+        clustered.contrast().mean1.estimate,
+        plain.contrast().mean1.estimate
     );
     assert_eq!(
-        clustered.contrast.mean0.estimate,
-        plain.contrast.mean0.estimate
+        clustered.contrast().mean0.estimate,
+        plain.contrast().mean0.estimate
     );
-    assert_eq!(clustered.contrast.mean1.se, None);
-    assert_eq!(clustered.contrast.difference.se, None);
-    assert!(plain.contrast.mean1.se.is_some());
+    assert_eq!(clustered.contrast().mean1.se, None);
+    assert_eq!(clustered.contrast().difference.se, None);
+    assert!(plain.contrast().mean1.se.is_some());
 }
