@@ -163,6 +163,31 @@ pub struct YatesLevel<'a> {
 }
 
 impl<'a> YatesLevel<'a> {
+    /// The level whose rows are `population`, with equal weights and no
+    /// base design.
+    #[must_use]
+    pub const fn new(population: Counterfactual<'a>) -> Self {
+        Self {
+            population,
+            base: None,
+            weights: None,
+        }
+    }
+
+    /// The level with the base design of [`Counterfactual::Columns`].
+    #[must_use]
+    pub const fn with_base(mut self, base: epistat_linalg::MatRef<'a, f64>) -> Self {
+        self.base = Some(base);
+        self
+    }
+
+    /// The level with a weight for each row.
+    #[must_use]
+    pub const fn with_weights(mut self, weights: &'a [f64]) -> Self {
+        self.weights = Some(weights);
+        self
+    }
+
     /// The rows: the design matrix itself, or a base design with columns set to
     /// the level.
     #[must_use]

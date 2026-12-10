@@ -302,6 +302,13 @@ pub struct RoystonAdjustment {
 }
 
 impl RoystonAdjustment {
+    /// The correction for a model fitted on `n_events` events with `n_coef`
+    /// coefficients.
+    #[must_use]
+    pub const fn new(n_events: f64, n_coef: usize) -> Self {
+        Self { n_events, n_coef }
+    }
+
     /// The number of events the model was fitted on. It must exceed
     /// `n_coef`.
     #[must_use]
