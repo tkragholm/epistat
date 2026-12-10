@@ -699,22 +699,22 @@ mod tests {
                     mean: 0.0,
                     variance: 0.0
                 }
-            ),
+            ).ok(),
             None
         );
-        assert_eq!(smd_proportion(1.0, 1.0), None);
-        assert_eq!(variance_ratio(1.0, 0.0), None);
-        assert_eq!(ecdf_distance(&[], &[1.0]), None);
-        assert_eq!(eqq_distance(&[f64::NAN], &[1.0]), None);
-        assert_eq!(cramers_v(&[0, 0], &[0, 0]), None);
+        assert_eq!(smd_proportion(1.0, 1.0).ok(), None);
+        assert_eq!(variance_ratio(1.0, 0.0).ok(), None);
+        assert_eq!(ecdf_distance(&[], &[1.0]).ok(), None);
+        assert_eq!(eqq_distance(&[f64::NAN], &[1.0]).ok(), None);
+        assert_eq!(cramers_v(&[0, 0], &[0, 0]).ok(), None);
     }
 
     #[test]
     fn identical_groups_are_balanced() {
         let x = [1.0, 2.0, 2.0, 5.0];
-        assert_eq!(ecdf_distance(&x, &x), Some((0.0, 0.0)));
-        assert_eq!(eqq_distance(&x, &x), Some((0.0, 0.0)));
-        assert_eq!(cramers_v(&[3, 5], &[6, 10]), Some(0.0));
+        assert_eq!(ecdf_distance(&x, &x).ok(), Some((0.0, 0.0)));
+        assert_eq!(eqq_distance(&x, &x).ok(), Some((0.0, 0.0)));
+        assert_eq!(cramers_v(&[3, 5], &[6, 10]).ok(), Some(0.0));
     }
 
     #[test]
@@ -804,12 +804,12 @@ mod tests {
     #[test]
     fn weighted_eqq_is_undefined_without_weight_in_a_group() {
         assert_eq!(
-            eqq_distance_weighted(&[1.0, 2.0], &[0.0, 0.0], &[1.0], &[1.0]),
+            eqq_distance_weighted(&[1.0, 2.0], &[0.0, 0.0], &[1.0], &[1.0]).ok(),
             None
         );
-        assert_eq!(eqq_distance_weighted(&[1.0], &[-1.0], &[1.0], &[1.0]), None);
+        assert_eq!(eqq_distance_weighted(&[1.0], &[-1.0], &[1.0], &[1.0]).ok(), None);
         assert_eq!(
-            eqq_distance_weighted(&[1.0], &[1.0, 1.0], &[1.0], &[1.0]),
+            eqq_distance_weighted(&[1.0], &[1.0, 1.0], &[1.0], &[1.0]).ok(),
             None
         );
     }
@@ -826,8 +826,8 @@ mod tests {
         let counts = cramers_v(&[3, 5, 0], &[6, 2, 0]).unwrap();
         let weights = cramers_v_weighted(&[3.0, 5.0, 0.0], &[6.0, 2.0, 0.0]).unwrap();
         assert_eq!(counts.to_bits(), weights.to_bits());
-        assert_eq!(cramers_v_weighted(&[0.0], &[0.0]), None);
-        assert_eq!(cramers_v_weighted(&[1.0], &[-1.0]), None);
+        assert_eq!(cramers_v_weighted(&[0.0], &[0.0]).ok(), None);
+        assert_eq!(cramers_v_weighted(&[1.0], &[-1.0]).ok(), None);
     }
 
     #[test]
@@ -869,9 +869,9 @@ mod tests {
 
     #[test]
     fn weighted_ecdf_is_undefined_without_mass_in_a_group() {
-        assert_eq!(ecdf_distance_weighted(&[(1.0, true, 1.0)]), None);
+        assert_eq!(ecdf_distance_weighted(&[(1.0, true, 1.0)]).ok(), None);
         assert_eq!(
-            ecdf_distance_weighted(&[(1.0, true, 1.0), (2.0, false, 0.0)]),
+            ecdf_distance_weighted(&[(1.0, true, 1.0), (2.0, false, 0.0)]).ok(),
             None
         );
     }

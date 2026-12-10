@@ -319,31 +319,60 @@ impl From<SensitivityError> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_core::{Diagnostics, ErrorKind};
+    use epistat_core::policy::Concern;
 
     #[test]
-    fn errors_have_kinds_and_codes() {
+    fn errors_name_their_concepts() {
         let level = Error::from(MhError::EmptyStratum);
         assert_eq!(level.kind(), ErrorKind::Input);
-        assert_eq!(level.code(), "epi.invalid");
         assert_eq!(
             level.to_string(),
             "stratum: has no persons or no person-time"
         );
         let gamma = Error::from(SensitivityError::Gamma(0.5));
-        assert_eq!(gamma.code(), "input.domain");
-        assert_eq!(Error::NoInformation.kind(), ErrorKind::Numerical);
+        assert_eq!(gamma.code(), Concept::Domain);
+        assert_eq!(Error::NoInformation.kind(), ErrorKind::Undefined);
         assert_eq!(Error::TooLarge.kind(), ErrorKind::Unsupported);
         let own = [
-            Error::NegativeCell,
-            Error::NoValidDraws { discarded: 1 },
-            Error::NoInformation,
-            Error::ZeroVariance,
-            Error::ZeroScale,
-            Error::ZeroExpected,
-            Error::TooLarge,
-            level,
+            (level, Concept::Domain),
+            (undefined("x", "y"), Concept::Undefined),
+            (Error::NegativeCell, Concept::Undefined),
+            (Error::NoValidDraws { discarded: 1 }, Concept::Undefined),
+            (Error::NoInformation, Concept::Undefined),
+            (Error::ZeroVariance, Concept::Undefined),
+            (Error::ZeroScale, Concept::Undefined),
+            (Error::ZeroExpected, Concept::Undefined),
+            (Error::TooLarge, Concept::UnsupportedOption),
+            (Error::Unsupported { what: "x" }, Concept::UnsupportedOption),
         ];
-        epistat_testkit::assert_codes_unique("epi", &own);
-        epistat_testkit::assert_codes_documented(include_str!("error.rs"), &own);
+        epistat_testkit::assert_concepts(&own);
+        let errors: Vec<Error> = own.into_iter().map(|(error, _)| error).collect();
+        epistat_testkit::assert_concepts_documented(include_str!("error.rs"), &errors);
+        epistat_testkit::assert_origin("epistat-epi", &errors);
+        // Input errors keep core's concept; the input was checked here.
+        let input = Error::from(InputError::Empty { what: "x" });
+        epistat_testkit::assert_concepts(&[(input.clone(), Concept::Empty)]);
+        epistat_testkit::assert_origin("epistat-epi", &[input]);
+    }
+
+    #[test]
+    fn wrapped_errors_keep_their_concept_and_origin() {
+        let design = Error::from(epistat_linalg::Error::Singular);
+        assert_eq!(design.code(), epistat_linalg::Error::Singular.code());
+        assert_eq!(design.origin(), "epistat-linalg");
+        let refusal = Refusal::new(Concern::NonConvergence, "epistat-optim", Diagnostics::default());
+        let refused = Error::from(refusal.clone());
+        assert_eq!(refused.code(), refusal.code());
+        assert_eq!(refused.origin(), "epistat-optim");
+    }
+
+    #[test]
+    fn the_error_is_at_most_eighty_bytes() {
+        assert!(
+            std::mem::size_of::<Error>() <= 80,
+            "{}",
+            std::mem::size_of::<Error>()
+        );
     }
 }

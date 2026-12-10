@@ -1043,7 +1043,7 @@ mod tests {
     /// same draws, so the search visits the same pivots.
     #[test]
     fn the_pivot_stream_is_the_counter_from_gamma() {
-        let mut stream = Stream::seeded(epistat_rng::GAMMA);
+        let mut stream = Stream::seeded(epistat_core::Seed(epistat_rng::GAMMA));
         let mut state = epistat_rng::GAMMA;
         for _ in 0..1000 {
             state = state.wrapping_add(epistat_rng::GAMMA);
@@ -1278,10 +1278,13 @@ mod tests {
     #[test]
     fn amplification_inverts_its_relation() {
         let (gamma, lambda) = (2.0, 3.0);
-        let delta = amplify(gamma, lambda).unwrap().unwrap();
+        let delta = amplify(gamma, lambda).unwrap();
         assert!(((lambda * delta + 1.0) / (lambda + delta) - gamma).abs() < 1e-15);
-        assert_eq!(amplify(gamma, f64::INFINITY).unwrap(), Some(gamma));
-        assert_eq!(amplify(gamma, 1.5).unwrap(), None);
+        assert_eq!(amplify(gamma, f64::INFINITY).unwrap(), gamma);
+        assert_eq!(
+            epistat_core::Classify::code(&amplify(gamma, 1.5).unwrap_err()),
+            epistat_core::Concept::Undefined
+        );
         assert!(amplify(0.5, 3.0).is_err());
         assert!(amplify(2.0, f64::NAN).is_err());
     }

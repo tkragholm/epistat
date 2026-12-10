@@ -527,12 +527,21 @@ pub fn excess_absolute_risk(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_core::{Classify, Concept};
+
+    fn oe(observed: f64, expected: f64) -> ObservedExpected {
+        ObservedExpected { observed, expected }
+    }
+
+    fn strata<'a>(observed: &'a [f64], expected: &'a [f64]) -> SirStrata<'a> {
+        SirStrata { observed, expected }
+    }
 
     #[test]
     fn profile_limits_satisfy_the_deviance_equation() {
         for (o, e) in [(0.0, 3.0), (1.0, 2.0), (7.0, 4.0), (250.0, 200.0)] {
             let level = Level::default();
-            let r = sir(o, e, level, SirInterval::Profile).unwrap().unwrap();
+            let r = sir(oe(o, e), level, SirInterval::Profile).unwrap();
             let c = normal::two_sided_z(level).powi(2);
             for t in [r.lower().unwrap(), r.upper().unwrap()] {
                 let mu = e * t;
@@ -548,13 +557,18 @@ mod tests {
     #[test]
     fn undefined_and_edge_cases() {
         let level = Level::default();
-        assert_eq!(sir(3.0, 0.0, level, SirInterval::Exact).unwrap(), None);
-        let r = sir(0.0, 2.0, level, SirInterval::Exact).unwrap().unwrap();
+        assert_eq!(
+            sir(oe(3.0, 0.0), level, SirInterval::Exact)
+                .unwrap_err()
+                .code(),
+            Concept::Undefined
+        );
+        let r = sir(oe(0.0, 2.0), level, SirInterval::Exact).unwrap();
         assert_eq!((r.estimate, r.lower()), (0.0, Some(0.0)));
-        let r = sir(0.0, 2.0, level, SirInterval::Wald).unwrap().unwrap();
+        let r = sir(oe(0.0, 2.0), level, SirInterval::Wald).unwrap();
         assert_eq!((r.interval, r.se), (None, None));
         assert_eq!(
-            sir(-1.0, 1.0, level, SirInterval::Exact),
+            sir(oe(-1.0, 1.0), level, SirInterval::Exact),
             Err(epistat_core::InputError::Domain {
                 what: "observed",
                 value: -1.0,
@@ -564,7 +578,7 @@ mod tests {
             .into())
         );
         assert_eq!(
-            sir(1.0, f64::NAN, level, SirInterval::Exact),
+            sir(oe(1.0, f64::NAN), level, SirInterval::Exact),
             Err(epistat_core::InputError::NotFinite {
                 what: "expected",
                 row: 0,
@@ -573,29 +587,29 @@ mod tests {
             .into())
         );
         assert_eq!(
-            sir_homogeneity(&[1.0, 2.0], &[1.0, 0.0]),
+            sir_homogeneity(strata(&[1.0, 2.0], &[1.0, 0.0])),
             Err(SirError::ZeroExpected.into())
         );
     }
 
     #[test]
     fn equal_ratios_are_homogeneous() {
-        let h = sir_homogeneity(&[10.0, 20.0, 30.0], &[5.0, 10.0, 15.0])
-            .unwrap()
-            .unwrap();
-        assert!(h.statistic.unwrap().abs() < 1e-12);
-        assert_eq!(h.df, Some(2.0));
-        let t = sir_trend(&[10.0, 20.0, 30.0], &[5.0, 10.0, 15.0], &[1.0, 2.0, 3.0])
-            .unwrap()
-            .unwrap();
-        assert!(t.statistic.unwrap().abs() < 1e-12);
+        let h = sir_homogeneity(strata(&[10.0, 20.0, 30.0], &[5.0, 10.0, 15.0])).unwrap();
+        assert!(h.statistic().unwrap().abs() < 1e-12);
+        assert_eq!(h.df(), Some(2.0));
+        let t = sir_trend(
+            strata(&[10.0, 20.0, 30.0], &[5.0, 10.0, 15.0]),
+            &[1.0, 2.0, 3.0],
+        )
+        .unwrap();
+        assert!(t.statistic().unwrap().abs() < 1e-12);
     }
 
     #[test]
     fn trend_finds_a_slope() {
         let o = [5.0, 9.0, 20.0, 41.0];
         let e = [10.0, 10.0, 10.0, 10.0];
-        let t = sir_trend(&o, &e, &[0.0, 1.0, 2.0, 3.0]).unwrap().unwrap();
-        assert!(t.statistic.unwrap() > 20.0 && t.p_value.unwrap() < 1e-4);
+        let t = sir_trend(strata(&o, &e), &[0.0, 1.0, 2.0, 3.0]).unwrap();
+        assert!(t.statistic().unwrap() > 20.0 && t.p_value().unwrap() < 1e-4);
     }
 }

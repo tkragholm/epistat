@@ -995,6 +995,7 @@ pub fn person_time_from_table(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use epistat_core::{Classify, Concept};
 
     fn tab(a: f64, b: f64, c: f64, d: f64) -> Counts2x2 {
         Counts2x2 {
@@ -1008,16 +1009,16 @@ mod tests {
     #[test]
     fn one_stratum_is_the_cross_product_ratio() {
         let p = odds_ratio(&[tab(10.0, 20.0, 5.0, 40.0)], Level::default()).unwrap();
-        assert!((p.estimate.unwrap().estimate - 4.0).abs() < 1e-14);
+        assert!((p.estimate().estimate - 4.0).abs() < 1e-14);
         let p = risk_ratio(&[tab(10.0, 20.0, 5.0, 40.0)], Level::default()).unwrap();
-        assert!((p.estimate.unwrap().estimate - (10.0 / 30.0) / (5.0 / 45.0)).abs() < 1e-14);
+        assert!((p.estimate().estimate - (10.0 / 30.0) / (5.0 / 45.0)).abs() < 1e-14);
     }
 
     #[test]
-    fn undefined_cases_are_none() {
-        let p = odds_ratio(&[tab(0.0, 5.0, 3.0, 4.0)], Level::default()).unwrap();
-        assert_eq!(p.estimate, None);
-        let p = rate_ratio(
+    fn undefined_cases_are_refused() {
+        let undefined = |error: Error| assert_eq!(error.code(), Concept::Undefined, "{error}");
+        undefined(odds_ratio(&[tab(0.0, 5.0, 3.0, 4.0)], Level::default()).unwrap_err());
+        undefined(rate_ratio(
             &[PersonTime2 {
                 exposed_events: 0.0,
                 exposed_time: 4.0,
@@ -1026,9 +1027,8 @@ mod tests {
             }],
             Level::default(),
         )
-        .unwrap();
-        assert_eq!(p.estimate, None);
-        assert_eq!(cmh_test(&[tab(1.0, 0.0, 2.0, 0.0)], false).unwrap(), None);
+        .unwrap_err());
+        undefined(cmh_test(&[tab(1.0, 0.0, 2.0, 0.0)], Continuity::None).unwrap_err());
     }
 
     #[test]
@@ -1056,10 +1056,10 @@ mod tests {
     #[test]
     fn identical_tables_are_homogeneous() {
         let t = tab(12.0, 30.0, 8.0, 50.0);
-        let bd = breslow_day(&[t, t, t], false).unwrap().unwrap();
-        let statistic = bd.statistic.unwrap();
+        let bd = breslow_day(&[t, t, t], BreslowDay::Plain).unwrap();
+        let statistic = bd.statistic().unwrap();
         assert!(statistic < 1e-20, "{statistic}");
-        assert_eq!(bd.df, Some(2.0));
+        assert_eq!(bd.df(), Some(2.0));
     }
 
     #[test]

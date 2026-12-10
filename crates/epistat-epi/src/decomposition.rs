@@ -1113,27 +1113,45 @@ mod tests {
     const B: [f64; 2] = [0.5, 0.5];
     const Q: [f64; 2] = [4.0, 12.0];
 
+    fn pops<'a>(a: &'a [f64], r: &'a [f64], b: &'a [f64], q: &'a [f64]) -> Populations<'a> {
+        Populations {
+            shares: a,
+            rates: r,
+            reference_shares: b,
+            reference_rates: q,
+        }
+    }
+
+    fn levels<'a>(w: &'a [f64], r: &'a [f64], rw: &'a [f64], q: &'a [f64]) -> LevelRates<'a> {
+        LevelRates {
+            weights: w,
+            rates: r,
+            reference_weights: rw,
+            reference_rates: q,
+        }
+    }
+
     /// With every stratum shared, the split at B's rates is [`kitagawa`]'s,
     /// the split at A's rates is [`kitagawa`]'s with the populations swapped
     /// and the signs turned, and nothing is unmatched.
     #[test]
     fn shared_strata_give_kitagawa_at_either_standard() {
         // Weights in the proportions of A and B.
-        let d = kitagawa_levels(&[3.0, 1.0], &R, &[2.0, 2.0], &Q).unwrap();
-        let at_b = kitagawa(&A, &R, &B, &Q).unwrap();
-        let swapped = kitagawa(&B, &Q, &A, &R).unwrap();
-        assert_eq!(d.gap, at_b.gap);
+        let d = kitagawa_levels(levels(&[3.0, 1.0], &R, &[2.0, 2.0], &Q)).unwrap();
+        let at_b = kitagawa(pops(&A, &R, &B, &Q)).unwrap();
+        let swapped = kitagawa(pops(&B, &Q, &A, &R)).unwrap();
+        assert_eq!(d.gap(), at_b.gap());
         assert_eq!(
-            (d.at_reference_rates.composition, d.at_reference_rates.rate),
-            (at_b.composition, at_b.rate)
+            (d.at_reference_rates().composition, d.at_reference_rates().rate),
+            (at_b.composition(), at_b.rate())
         );
         assert_eq!(
-            (d.at_own_rates.composition, d.at_own_rates.rate),
-            (-swapped.composition, -swapped.rate)
+            (d.at_own_rates().composition, d.at_own_rates().rate),
+            (-swapped.composition(), -swapped.rate())
         );
-        assert_eq!(d.at_reference_rates.unmatched, 0.0);
-        assert_eq!(d.at_own_rates.unmatched, 0.0);
-        assert_eq!((d.shared, d.unmatched), (2, 0));
+        assert_eq!(d.at_reference_rates().unmatched, 0.0);
+        assert_eq!(d.at_own_rates().unmatched, 0.0);
+        assert_eq!((d.shared(), d.unmatched()), (2, 0));
     }
 
     /// A stratum held by one population enters the gap and neither part, and
@@ -1141,56 +1159,56 @@ mod tests {
     #[test]
     fn a_stratum_held_by_one_population_is_the_remainder() {
         // A: shares 1/2, 1/4, 1/4 with rates 8, 16, 4. B: shares 1/2, 1/2, 0.
-        let d = kitagawa_levels(
+        let d = kitagawa_levels(levels(
             &[2.0, 1.0, 1.0],
             &[8.0, 16.0, 4.0],
             &[1.0, 1.0, 0.0],
             &[4.0, 12.0, f64::NAN],
-        )
+        ))
         .unwrap();
         // sum(a r) = 4 + 4 + 1 = 9, sum(b q) = 2 + 6 = 8.
-        assert_eq!(d.gap, 1.0);
+        assert_eq!(d.gap(), 1.0);
         // At B's rates: (0 * 4) + (-1/4 * 12) = -3; 1/2 * 4 + 1/4 * 4 = 3.
-        assert_eq!(d.at_reference_rates.composition, -3.0);
-        assert_eq!(d.at_reference_rates.rate, 3.0);
-        assert_eq!(d.at_reference_rates.unmatched, 1.0);
+        assert_eq!(d.at_reference_rates().composition, -3.0);
+        assert_eq!(d.at_reference_rates().rate, 3.0);
+        assert_eq!(d.at_reference_rates().unmatched, 1.0);
         // At A's rates: -1/4 * 16 = -4; 1/2 * 4 + 1/2 * 4 = 4.
-        assert_eq!(d.at_own_rates.composition, -4.0);
-        assert_eq!(d.at_own_rates.rate, 4.0);
-        assert_eq!(d.at_own_rates.unmatched, 1.0);
-        assert_eq!((d.shared, d.unmatched), (2, 1));
+        assert_eq!(d.at_own_rates().composition, -4.0);
+        assert_eq!(d.at_own_rates().rate, 4.0);
+        assert_eq!(d.at_own_rates().unmatched, 1.0);
+        assert_eq!((d.shared(), d.unmatched()), (2, 1));
     }
 
     #[test]
     fn levels_without_weight_or_with_bad_input_are_refused() {
-        assert!(kitagawa_levels(&[1.0], &[1.0], &[0.0], &[1.0]).is_none());
-        assert!(kitagawa_levels(&[1.0, -1.0], &[1.0, 1.0], &[1.0, 1.0], &[1.0, 1.0]).is_none());
-        assert!(kitagawa_levels(&[1.0], &[f64::NAN], &[1.0], &[1.0]).is_none());
-        assert!(kitagawa_levels(&[1.0], &[1.0], &[1.0, 1.0], &[1.0, 1.0]).is_none());
-        assert!(kitagawa_levels(&[], &[], &[], &[]).is_none());
+        assert!(kitagawa_levels(levels(&[1.0], &[1.0], &[0.0], &[1.0])).is_err());
+        assert!(kitagawa_levels(levels(&[1.0, -1.0], &[1.0, 1.0], &[1.0, 1.0], &[1.0, 1.0])).is_err());
+        assert!(kitagawa_levels(levels(&[1.0], &[f64::NAN], &[1.0], &[1.0])).is_err());
+        assert!(kitagawa_levels(levels(&[1.0], &[1.0], &[1.0, 1.0], &[1.0, 1.0])).is_err());
+        assert!(kitagawa_levels(levels(&[], &[], &[], &[])).is_err());
     }
 
     #[test]
     fn hand_computed_reference_decomposition() {
         // sum(a r) = 10, sum(b q) = 8, composition = 0.25 * 4 - 0.25 * 12,
         // rate = 0.75 * 4 + 0.25 * 4.
-        let d = kitagawa(&A, &R, &B, &Q).unwrap();
-        assert_eq!(d.gap.to_bits(), 2.0_f64.to_bits());
-        assert_eq!(d.composition.to_bits(), (-2.0_f64).to_bits());
-        assert_eq!(d.rate.to_bits(), 4.0_f64.to_bits());
+        let d = kitagawa(pops(&A, &R, &B, &Q)).unwrap();
+        assert_eq!(d.gap().to_bits(), 2.0_f64.to_bits());
+        assert_eq!(d.composition().to_bits(), (-2.0_f64).to_bits());
+        assert_eq!(d.rate().to_bits(), 4.0_f64.to_bits());
     }
 
     #[test]
     fn hand_computed_symmetric_decomposition() {
         // composition = 0.25 * 6 - 0.25 * 14, rate = 4 * 0.625 + 4 * 0.375.
-        let d = kitagawa_symmetric(&A, &R, &B, &Q).unwrap();
-        assert_eq!(d.gap.to_bits(), 2.0_f64.to_bits());
-        assert_eq!(d.composition.to_bits(), (-2.0_f64).to_bits());
-        assert_eq!(d.rate.to_bits(), 4.0_f64.to_bits());
+        let d = kitagawa_symmetric(pops(&A, &R, &B, &Q)).unwrap();
+        assert_eq!(d.gap().to_bits(), 2.0_f64.to_bits());
+        assert_eq!(d.composition().to_bits(), (-2.0_f64).to_bits());
+        assert_eq!(d.rate().to_bits(), 4.0_f64.to_bits());
         // Swapping the populations swaps the signs of the parts.
-        let swapped = kitagawa_symmetric(&B, &Q, &A, &R).unwrap();
-        assert_eq!(swapped.composition.to_bits(), 2.0_f64.to_bits());
-        assert_eq!(swapped.rate.to_bits(), (-4.0_f64).to_bits());
+        let swapped = kitagawa_symmetric(pops(&B, &Q, &A, &R)).unwrap();
+        assert_eq!(swapped.composition().to_bits(), 2.0_f64.to_bits());
+        assert_eq!(swapped.rate().to_bits(), (-4.0_f64).to_bits());
     }
 
     #[test]
@@ -1200,10 +1218,10 @@ mod tests {
         let r = [10.5, 3.25, 8.0, 1.5];
         let q = [9.0, 4.5, 7.25, 2.0];
         for d in [
-            kitagawa(&a, &r, &b, &q).unwrap(),
-            kitagawa_symmetric(&a, &r, &b, &q).unwrap(),
+            kitagawa(pops(&a, &r, &b, &q)).unwrap(),
+            kitagawa_symmetric(pops(&a, &r, &b, &q)).unwrap(),
         ] {
-            assert!((d.composition + d.rate - d.gap).abs() <= 1e-14 * d.gap.abs().max(1.0));
+            assert!((d.composition() + d.rate() - d.gap()).abs() <= 1e-14 * d.gap().abs().max(1.0));
         }
     }
 
@@ -1213,12 +1231,12 @@ mod tests {
         let r = [8.0, 16.0, f64::NAN];
         let b = [0.25, 0.75, 0.0];
         let q = [4.0, 12.0, f64::NAN];
-        let d = kitagawa(&a, &r, &b, &q).unwrap();
+        let d = kitagawa(pops(&a, &r, &b, &q)).unwrap();
         // 0.25 * 4 + (-0.25) * 12 and 0.5 * 4 + 0.5 * 4.
-        assert_eq!(d.composition.to_bits(), (-2.0_f64).to_bits());
-        assert_eq!(d.rate.to_bits(), 4.0_f64.to_bits());
-        assert_eq!(kitagawa(&[0.5, 0.5, 0.1], &r, &b, &q), None);
-        assert_eq!(kitagawa_symmetric(&a, &r, &b, &q), None);
+        assert_eq!(d.composition().to_bits(), (-2.0_f64).to_bits());
+        assert_eq!(d.rate().to_bits(), 4.0_f64.to_bits());
+        assert!(kitagawa(pops(&[0.5, 0.5, 0.1], &r, &b, &q)).is_err());
+        assert!(kitagawa_symmetric(pops(&a, &r, &b, &q)).is_err());
     }
 
     /// The sums a downstream analysis forms for one level against the
@@ -1263,33 +1281,33 @@ mod tests {
         let q = [9.1, 4.5, 7.25, 2.0, f64::NAN];
         // A has no members in stratum 2 and B none in stratum 4, so each has a
         // NaN rate where the other's share is not zero: the product is NaN.
-        assert_eq!(kitagawa(&a, &r, &b, &q), None);
+        assert!(kitagawa(pops(&a, &r, &b, &q)).is_err());
         let a = shares(&[3.0, 5.0, 2.0, 9.0, 2.5]).unwrap();
         let b = shares(&[4.0, 1.0, 7.0, 1.0, 6.1]).unwrap();
         let r = [10.5, 3.3, 8.3, 1.7, 8.1];
         let q = [9.1, 4.5, 7.25, 2.0, 0.3];
-        let d = kitagawa(&a, &r, &b, &q).unwrap();
+        let d = kitagawa(pops(&a, &r, &b, &q)).unwrap();
         let reference = kernel_copy(&a, &r, &b, &q);
-        assert_eq!(d.gap.to_bits(), reference[0].to_bits());
-        assert_eq!(d.composition.to_bits(), reference[1].to_bits());
-        assert_eq!(d.rate.to_bits(), reference[2].to_bits());
+        assert_eq!(d.gap().to_bits(), reference[0].to_bits());
+        assert_eq!(d.composition().to_bits(), reference[1].to_bits());
+        assert_eq!(d.rate().to_bits(), reference[2].to_bits());
     }
 
     #[test]
     fn parts_agree_with_the_whole_and_split_when_undefined() {
-        let d = kitagawa(&A, &R, &B, &Q).unwrap();
-        let p = kitagawa_parts(&A, &R, &B, &Q);
-        assert_eq!(p.gap.unwrap().to_bits(), d.gap.to_bits());
-        assert_eq!(p.composition.unwrap().to_bits(), d.composition.to_bits());
-        assert_eq!(p.rate.unwrap().to_bits(), d.rate.to_bits());
+        let d = kitagawa(pops(&A, &R, &B, &Q)).unwrap();
+        let p = kitagawa_parts(pops(&A, &R, &B, &Q)).unwrap();
+        assert_eq!(p.gap.unwrap().to_bits(), d.gap().to_bits());
+        assert_eq!(p.composition.unwrap().to_bits(), d.composition().to_bits());
+        assert_eq!(p.rate.unwrap().to_bits(), d.rate().to_bits());
         // No comparator weight: every rate is NaN. The reference level has a
         // share gap of exactly 0 in each stratum, so its composition part is 0.
         let nan = [f64::NAN; 2];
-        let p = kitagawa_parts(&B, &nan, &B, &nan);
+        let p = kitagawa_parts(pops(&B, &nan, &B, &nan)).unwrap();
         assert_eq!(p.composition.unwrap().to_bits(), 0.0_f64.to_bits());
         assert_eq!((p.gap, p.rate), (None, None));
         // Another level: the composition part needs the reference rates too.
-        let p = kitagawa_parts(&A, &nan, &B, &nan);
+        let p = kitagawa_parts(pops(&A, &nan, &B, &nan)).unwrap();
         assert_eq!(
             p,
             DecompositionParts {
@@ -1298,17 +1316,16 @@ mod tests {
                 rate: None
             }
         );
-        let p = kitagawa_parts(&A, &R, &B, &Q[..1]);
-        assert_eq!(p.gap, None);
+        assert!(kitagawa_parts(pops(&A, &R, &B, &Q[..1])).is_err());
     }
 
     #[test]
     fn refusals_are_none() {
-        assert_eq!(kitagawa(&A, &R, &B, &Q[..1]), None);
-        assert_eq!(kitagawa(&[], &[], &[], &[]), None);
-        assert_eq!(shares(&[0.0, 0.0]), None);
-        assert_eq!(shares(&[1.0, -1.0]), None);
-        assert_eq!(shares(&[1.0, f64::NAN]), None);
+        assert!(kitagawa(pops(&A, &R, &B, &Q[..1])).is_err());
+        assert!(kitagawa(pops(&[], &[], &[], &[])).is_err());
+        assert!(shares(&[0.0, 0.0]).is_err());
+        assert!(shares(&[1.0, -1.0]).is_err());
+        assert!(shares(&[1.0, f64::NAN]).is_err());
         assert_eq!(shares(&[1.0, 3.0]).unwrap(), [0.25, 0.75]);
     }
 
@@ -1327,9 +1344,9 @@ mod tests {
             reference_weighted_sums: &rsums,
         })
         .unwrap();
-        let direct = kitagawa_levels(&w, &[0.5, 0.0, 2.4 / 3.0], &rw, &[0.5, 0.25, 0.0]).unwrap();
+        let direct = kitagawa_levels(levels(&w, &[0.5, 0.0, 2.4 / 3.0], &rw, &[0.5, 0.25, 0.0])).unwrap();
         assert_eq!(from_totals, direct);
-        assert_eq!((direct.shared, direct.unmatched), (1, 2));
+        assert_eq!((direct.shared(), direct.unmatched()), (1, 2));
     }
 
     #[test]
@@ -1387,7 +1404,7 @@ mod tests {
         };
         let bootstrap = Bootstrap::new(50, epistat_core::Seed(11));
         let out = kitagawa_cluster_bootstrap(point, &clusters, bootstrap).unwrap();
-        assert_eq!(out.point, kitagawa_totals(point));
+        assert_eq!(out.point, kitagawa_totals(point).unwrap());
         assert_eq!(out.replicates.len(), 50);
         let flat: Vec<&[f64]> = columns
             .iter()
@@ -1395,17 +1412,18 @@ mod tests {
             .collect();
         let totals = cluster_totals(&flat, bootstrap).unwrap();
         for (r, replicate) in out.replicates.iter().enumerate() {
-            let t = &totals[8 * r..8 * r + 8];
+            let t = totals.row(r).unwrap();
             let expected = kitagawa_totals(LevelTotals {
                 weights: &[t[0], t[4]],
                 weighted_sums: &[t[1], t[5]],
                 reference_weights: &[t[2], t[6]],
                 reference_weighted_sums: &[t[3], t[7]],
-            });
+            })
+            .ok();
             assert_eq!(*replicate, expected);
         }
-        let gap = out.replicated(|d| d.gap);
-        assert_eq!(gap.point(), out.point.map(|d| d.gap));
+        let gap = out.replicated(|d| d.gap());
+        assert_eq!(gap.point(), Some(out.point.gap()));
         assert_eq!(gap.draws().len(), 50);
     }
 

@@ -2003,6 +2003,38 @@ mod tests {
         unexposed_noncases: 3500.0,
     };
 
+    fn prob(p: f64) -> Probability {
+        Probability::new(p).unwrap()
+    }
+
+    /// [`missed_exposure`] of plain numbers, refused where one is not a
+    /// probability.
+    fn missed(p: f64, se: f64) -> Result<MissedExposure, Error> {
+        missed_exposure(ExposureRecord {
+            prevalence: Probability::new(p)?,
+            sensitivity: Probability::new(se)?,
+        })
+    }
+
+    /// Selection probabilities from plain numbers.
+    fn selection(cells: Cells<f64>) -> Result<Selection, Error> {
+        Ok(Cells {
+            exposed_cases: Probability::new(cells.exposed_cases)?,
+            unexposed_cases: Probability::new(cells.unexposed_cases)?,
+            exposed_noncases: Probability::new(cells.exposed_noncases)?,
+            unexposed_noncases: Probability::new(cells.unexposed_noncases)?,
+        })
+    }
+
+    /// [`confounding_bias_factor`] of plain numbers.
+    fn bias_factor(p1: f64, p0: f64, association: f64) -> Result<f64, Error> {
+        confounding_bias_factor(&Confounder {
+            association,
+            prevalence_exposed: Probability::new(p1)?,
+            prevalence_unexposed: Probability::new(p0)?,
+        })
+    }
+
     /// Agreement to `1e-12`, absolute below 1 and relative above.
     const CLOSE: Tolerance = Tolerance::exact().abs(1e-12).rel(1e-12);
 
@@ -2108,7 +2140,7 @@ mod tests {
             Some(TRUE)
         );
         assert_eq!(
-            correct_selection(&TRUE, &Cells::every(1.0)).unwrap().cells,
+            correct_selection(&TRUE, &Cells::every(prob(1.0))).unwrap().cells,
             Some(TRUE)
         );
     }
@@ -2171,7 +2203,7 @@ mod tests {
                 + observed.unexposed_noncases);
         let rd_observed = observed.risk_difference().unwrap();
         let corrected = correct_exposure(&observed, &m.exposure()).unwrap();
-        let missed = missed_exposure(p, se).unwrap();
+        let missed = missed(p, se).unwrap();
         assert!(CLOSE.accepts(missed.implied_prevalence, pi));
         let by_factor = missed.correct(rd_observed).unwrap();
         assert!(CLOSE.accepts(corrected.risk_difference.unwrap(), by_factor));
@@ -2180,10 +2212,10 @@ mod tests {
 
     #[test]
     fn missed_exposure_has_no_inflation_where_the_implied_share_reaches_one() {
-        let full = missed_exposure(0.3, 1.0).unwrap();
+        let full = missed(0.3, 1.0).unwrap();
         assert_eq!(full.inflation, Some(1.0));
         assert_eq!(full.correct(-0.05), Some(-0.05));
-        let none = missed_exposure(0.5, 0.5).unwrap();
+        let none = missed(0.5, 0.5).unwrap();
         assert_eq!(none.implied_prevalence, 1.0);
         assert_eq!(none.inflation, None);
         assert_eq!(none.correct(0.1), None);
@@ -2194,7 +2226,7 @@ mod tests {
             (1.0, 0.9),
             (-0.1, 0.9),
         ] {
-            assert!(missed_exposure(p, se).is_err(), "{p} {se}");
+            assert!(missed(p, se).is_err(), "{p} {se}");
         }
     }
 
@@ -2209,10 +2241,10 @@ mod tests {
     #[test]
     fn one_sensitivity_without_error_is_the_simple_correction() {
         let (p, se, observed) = (0.3, 0.8, -0.1);
-        let simple = missed_exposure(p, se).unwrap();
+        let simple = missed(p, se).unwrap();
         let r = probabilistic_missed_exposure(
             &Estimate::point(observed).with_se(Some(0.0)),
-            p,
+            prob(p),
             &[se],
             &with_error(50),
         )
@@ -2230,7 +2262,7 @@ mod tests {
         // Without random error the standard error is not needed.
         let opts = ProbOptions::new(Bootstrap::new(50, Seed(11)));
         let bare =
-            probabilistic_missed_exposure(&Estimate::point(observed), p, &[se], &opts).unwrap();
+            probabilistic_missed_exposure(&Estimate::point(observed), prob(p), &[se], &opts).unwrap();
         assert_eq!(bare.simulated.adjusted, r.simulated.adjusted);
         assert_eq!(bare.simulated.adjusted_total, None);
     }
@@ -2246,7 +2278,7 @@ mod tests {
         let n = 200_000;
         let r = probabilistic_missed_exposure(
             &Estimate::point(-0.1).with_se(Some(0.02)),
-            0.3,
+            prob(0.3),
             &[0.6, 0.7, 0.8, 0.9, 1.0],
             &with_error(n),
         )
@@ -2276,13 +2308,13 @@ mod tests {
     fn the_median_of_an_even_number_of_sensitivities_is_between_the_middle_two() {
         let r = probabilistic_missed_exposure(
             &Estimate::point(0.1),
-            0.2,
+            prob(0.2),
             &[1.0, 0.5, 0.75, 0.5],
             &ProbOptions::new(Bootstrap::new(10, Seed(1))),
         )
         .unwrap();
         assert_eq!(r.median_sensitivity, 0.625);
-        assert_eq!(r.at_median, missed_exposure(0.2, 0.625).unwrap());
+        assert_eq!(r.at_median, missed(0.2, 0.625).unwrap());
     }
 
     /// Sensitivities of 0.2 and 0.4 leave no correction at a recorded share
@@ -2293,14 +2325,14 @@ mod tests {
         let observed = Estimate::point(-0.1).with_se(Some(0.02));
         let sensitivities = [0.2, 0.4, 0.8, 0.9];
         let opts = with_error(1000);
-        let r = probabilistic_missed_exposure(&observed, 0.4, &sensitivities, &opts).unwrap();
+        let r = probabilistic_missed_exposure(&observed, prob(0.4), &sensitivities, &opts).unwrap();
         let drawn = &r.simulated.draws;
         assert_eq!(drawn.len(), 1000);
         assert_eq!(drawn.names, ["sensitivity"]);
         let mut discarded = 0;
         for k in 0..drawn.len() {
             let se = drawn.parameters_of(k)[0].unwrap();
-            let simple = missed_exposure(0.4, se).unwrap().correct(-0.1);
+            let simple = missed(0.4, se).unwrap().correct(-0.1);
             assert_eq!(drawn.systematic[k], simple, "{k}");
             assert_eq!(drawn.total[k].is_some(), se > 0.4, "{k}");
             discarded += usize::from(se <= 0.4);
@@ -2310,13 +2342,13 @@ mod tests {
         // A binomial count of 1000 at one half, within four standard errors.
         assert!(discarded.abs_diff(500) < 64, "{discarded}");
 
-        let all = probabilistic_missed_exposure(&observed, 0.1, &sensitivities, &opts).unwrap();
+        let all = probabilistic_missed_exposure(&observed, prob(0.1), &sensitivities, &opts).unwrap();
         assert_eq!(all.simulated.n_discarded, 0);
         for k in 0..drawn.len() {
             assert_eq!(all.simulated.draws.parameters_of(k), drawn.parameters_of(k));
             let se = drawn.parameters_of(k)[0].unwrap();
             let shifted =
-                |total: f64, p: f64| total / missed_exposure(p, se).unwrap().inflation.unwrap();
+                |total: f64, p: f64| total / missed(p, se).unwrap().inflation.unwrap();
             if let (Some(a), Some(b)) = (drawn.total[k], all.simulated.draws.total[k]) {
                 assert!(CLOSE.accepts(shifted(a, 0.4), shifted(b, 0.1)), "{k}");
             }
@@ -2327,7 +2359,7 @@ mod tests {
     fn a_sample_without_a_usable_sensitivity_has_no_valid_draws() {
         let error = probabilistic_missed_exposure(
             &Estimate::point(-0.1).with_se(Some(0.02)),
-            0.5,
+            prob(0.5),
             &[0.3, 0.5],
             &with_error(20),
         )
@@ -2339,7 +2371,9 @@ mod tests {
     fn the_probabilistic_correction_refuses_what_it_cannot_read() {
         let observed = Estimate::point(-0.1).with_se(Some(0.02));
         let run = |observed: &Estimate, p: f64, se: &[f64], draws: usize| {
-            probabilistic_missed_exposure(observed, p, se, &with_error(draws))
+            Probability::new(p).map_err(Error::from).and_then(|p| {
+                probabilistic_missed_exposure(observed, p, se, &with_error(draws))
+            })
         };
         assert!(run(&observed, 0.3, &[0.8], 10).is_ok());
         for (observed, p, se, draws) in [
@@ -2380,7 +2414,7 @@ mod tests {
         epistat_testkit::assert_same_on_threads(|| {
             let r = probabilistic_missed_exposure(
                 &Estimate::point(-0.1).with_se(Some(0.02)),
-                0.4,
+                prob(0.4),
                 &[0.3, 0.6, 0.8, 0.9],
                 &with_error(500),
             )
@@ -2405,12 +2439,13 @@ mod tests {
 
     #[test]
     fn selection_multiplies_the_odds_ratio() {
-        let s = Cells {
+        let s = selection(Cells {
             exposed_cases: 0.9,
             unexposed_cases: 0.7,
             exposed_noncases: 0.8,
             unexposed_noncases: 0.95,
-        };
+        })
+        .unwrap();
         let corrected = correct_selection(&TRUE, &s).unwrap();
         let factor = selection_bias_factor(&s).unwrap();
         assert!(CLOSE.accepts(
@@ -2418,27 +2453,23 @@ mod tests {
             TRUE.odds_ratio().unwrap() * factor
         ));
         assert!(
-            correct_selection(
-                &TRUE,
-                &Cells {
-                    exposed_cases: 0.0,
-                    unexposed_cases: 1.0,
-                    exposed_noncases: 1.0,
-                    unexposed_noncases: 1.0
-                }
-            )
+            selection(Cells {
+                exposed_cases: 0.0,
+                unexposed_cases: 1.0,
+                exposed_noncases: 1.0,
+                unexposed_noncases: 1.0
+            })
+            .and_then(|s| correct_selection(&TRUE, &s))
             .is_err()
         );
         assert!(
-            correct_selection(
-                &TRUE,
-                &Cells {
-                    exposed_cases: 1.5,
-                    unexposed_cases: 1.0,
-                    exposed_noncases: 1.0,
-                    unexposed_noncases: 1.0
-                }
-            )
+            selection(Cells {
+                exposed_cases: 1.5,
+                unexposed_cases: 1.0,
+                exposed_noncases: 1.0,
+                unexposed_noncases: 1.0
+            })
+            .and_then(|s| correct_selection(&TRUE, &s))
             .is_err()
         );
     }
@@ -2447,27 +2478,27 @@ mod tests {
     fn the_bias_factor_is_the_crude_over_the_adjusted_risk_ratio() {
         let c = Confounder {
             association: 2.0,
-            prevalence_exposed: 0.4,
-            prevalence_unexposed: 0.2,
+            prevalence_exposed: prob(0.4),
+            prevalence_unexposed: prob(0.2),
         };
         let adjusted = adjust_confounding(&TRUE, ConfoundingMeasure::RiskRatio, &c).unwrap();
-        let factor = confounding_bias_factor(0.4, 0.2, 2.0).unwrap();
+        let factor = bias_factor(0.4, 0.2, 2.0).unwrap();
         assert!(CLOSE.accepts(factor, 1.4 / 1.2));
         assert!(CLOSE.accepts(adjusted.crude / factor, adjusted.adjusted_mh));
         assert!(CLOSE.accepts(adjusted.adjusted_smr.unwrap(), adjusted.adjusted_mh));
         // A confounder with no association or equal prevalence changes nothing.
-        assert!(CLOSE.accepts(confounding_bias_factor(0.3, 0.3, 5.0).unwrap(), 1.0));
-        assert!(CLOSE.accepts(confounding_bias_factor(0.4, 0.2, 1.0).unwrap(), 1.0));
-        assert!(confounding_bias_factor(1.2, 0.2, 2.0).is_err());
-        assert!(confounding_bias_factor(0.2, 0.2, 0.0).is_err());
+        assert!(CLOSE.accepts(bias_factor(0.3, 0.3, 5.0).unwrap(), 1.0));
+        assert!(CLOSE.accepts(bias_factor(0.4, 0.2, 1.0).unwrap(), 1.0));
+        assert!(bias_factor(1.2, 0.2, 2.0).is_err());
+        assert!(bias_factor(0.2, 0.2, 0.0).is_err());
     }
 
     #[test]
     fn a_confounder_stratum_with_a_negative_cell_is_refused() {
         let c = Confounder {
             association: 100.0,
-            prevalence_exposed: 0.001,
-            prevalence_unexposed: 0.5,
+            prevalence_exposed: prob(0.001),
+            prevalence_unexposed: prob(0.5),
         };
         let t = Counts2x2 {
             exposed_cases: 40.0,
@@ -2554,7 +2585,7 @@ mod tests {
 
     #[test]
     fn binomial_has_the_right_mean_and_variance() {
-        let mut stream = Stream::seeded(7);
+        let mut stream = Stream::seeded(Seed(7));
         for (n, p) in [(7_u64, 0.4), (30, 0.1), (1000, 0.3), (1_000_000, 0.02)] {
             let reps = 20_000_u32;
             let draws: Vec<f64> = (0..reps)
@@ -3043,10 +3074,10 @@ mod tests {
             let second = correct_selection(
                 &first,
                 &Cells {
-                    exposed_cases: p[4],
-                    unexposed_cases: p[5],
-                    exposed_noncases: p[6],
-                    unexposed_noncases: p[7],
+                    exposed_cases: prob(p[4]),
+                    unexposed_cases: prob(p[5]),
+                    exposed_noncases: prob(p[6]),
+                    unexposed_noncases: prob(p[7]),
                 },
             )
             .unwrap()
@@ -3057,8 +3088,8 @@ mod tests {
                 ConfoundingMeasure::RiskRatio,
                 &Confounder {
                     association: p[10],
-                    prevalence_exposed: p[8],
-                    prevalence_unexposed: p[9],
+                    prevalence_exposed: prob(p[8]),
+                    prevalence_unexposed: prob(p[9]),
                 },
             )
             .unwrap();
@@ -3075,7 +3106,7 @@ mod tests {
             ),
             rho: 0.8,
         };
-        let mut stream = Stream::seeded(3);
+        let mut stream = Stream::seeded(Seed(3));
         let n = 20_000_u32;
         let draws: Vec<[f64; 2]> = (0..n).map(|_| pair.draw(&mut stream).unwrap()).collect();
         let mean = |k: usize| draws.iter().map(|d| d[k]).sum::<f64>() / f64::from(n);
