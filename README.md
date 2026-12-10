@@ -46,6 +46,7 @@ Each crate can also be used on its own, as `epistat-survival` and so on.
 | Crate | Feature | Contents | R counterparts |
 |---|---|---|---|
 | [`epistat`](crates/epistat) | | The crates below behind one feature each, and a common prelude | |
+| [`epistat-arrow`](crates/epistat-arrow) | `arrow` | Arrow record batches as tables without copying, and result tables as batches | |
 | [`epistat-causal`](crates/epistat-causal) | `causal` | AIPW, TMLE, entropy balancing, CBPS and the parametric g-formula | `riskRegression::ate`, `tmle`, `WeightIt`, `CBPS`, `gfoRmula` |
 | [`epistat-core`](crates/epistat-core) | always on | The shared types: confidence levels, intervals, estimates, covariances, coefficient tables, codes for labels, the person-period key, civil dates, input checks and error kinds | `broom::tidy` and `glance` for the coefficient tables |
 | [`epistat-did`](crates/epistat-did) | `did` | Staggered ATT(g,t) and its aggregations, doubly robust two-period estimators, fixed-effects, imputation, switching and synthetic estimators | `did`, `DRDID`, `fixest::sunab`, `did2s`, `didimputation`, `DIDmultiplegtDYN`, `synthdid`, `etwfe` |
