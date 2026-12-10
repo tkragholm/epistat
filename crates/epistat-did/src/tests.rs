@@ -83,6 +83,25 @@ fn validate_two_by_two_inputs() {
     );
 }
 
+/// The cell variance is the weighted variance whatever the sign of the cell
+/// mean. By hand: the treated pre cell, outcomes -3 and 0 with weights 2 and
+/// 1, has mean -2, variance 18 / 3 - 4 = 2 and effective size 9 / 5; the
+/// treated post cell, -1, 1 and 3, mean 1 and variance 8 / 3 over 3; the
+/// control pre cell, -5 and -3, mean -4 and variance 1 over 2; the control
+/// post cell is constant at -2. So the ATT is (1 + 2) - (-2 + 4) = 1 and the
+/// variance 10 / 9 + 8 / 9 + 1 / 2 = 5 / 2.
+#[test]
+fn two_by_two_cell_variances_hold_for_negative_means() {
+    let treated = [true, true, true, true, true, false, false, false, false];
+    let post = [false, false, true, true, true, false, false, true, true];
+    let y = [-3.0, 0.0, -1.0, 1.0, 3.0, -5.0, -3.0, -2.0, -2.0];
+    let w = [2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];
+    let result = two_by_two(&treated, &post, &y, Some(&w)).expect("estimate");
+    assert!((result.estimate - 1.0).abs() < 1e-14);
+    let se = result.se.expect("se");
+    assert!((se - 2.5_f64.sqrt()).abs() < 1e-14, "se {se}");
+}
+
 #[test]
 fn summarizes_two_by_two_cells() {
     let rows = [

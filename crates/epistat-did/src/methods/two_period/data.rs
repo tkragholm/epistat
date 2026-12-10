@@ -275,6 +275,47 @@ impl<'a> TwoPeriodDataBuilder<'a> {
     }
 }
 
+
+/// The canonical 2x2 difference in means of a repeated cross-section without
+/// covariates: the change of the treated arm's weighted mean minus the
+/// comparison arm's, with the standard error
+///
+/// $$
+/// \widehat{\mathrm{se}} = \sqrt{\sum_c \frac{v_c}{n_c}}, \qquad
+/// v_c = \max\left(\frac{\sum_{i \in c} w_i y_i^2}{\sum_{i \in c} w_i} - \bar y_c^2, 0\right), \qquad
+/// n_c = \frac{(\sum_{i \in c} w_i)^2}{\sum_{i \in c} w_i^2},
+/// $$
+///
+/// summed over the four cells $c$, with $\bar y_c$ the cell's weighted mean
+/// and $n_c$ its effective size, and the normal interval at `level`. $v_c$ is
+/// the weighted variance with divisor $\sum w$; the floor at zero absorbs
+/// rounding.
+///
+/// # Errors
+///
+/// [`Error::Unsupported`] for a panel or covariates, and [`Error::EmptyCell`]
+/// for an arm and period without rows.
+pub fn two_by_two(
+    data: &TwoPeriodData<'_>,
+    level: epistat_core::Level,
+) -> Result<epistat_core::Estimate, Error> {
+    let Design::RepeatedCrossSection { post, outcome } = data.design() else {
+        return Err(Error::Unsupported {
+            what: "the 2x2 difference in means on a panel",
+        });
+    };
+    if data.covariates().is_some() {
+        return Err(Error::Unsupported {
+            what: "covariates in the 2x2 difference in means",
+        });
+    }
+    let rows = (0..data.len()).map(|i| (data.treated()[i], post[i], outcome[i], data.weight(i)));
+    let summary = crate::methods::standard::summarize_two_by_two(rows)?;
+    let (att, se, ci) =
+        crate::methods::standard::estimate_att_from_summary(summary, level.confidence_value());
+    Ok(crate::inference::estimate_from(att, se, ci, level))
+}
+
 #[cfg(test)]
 mod tests {
     use epistat_linalg::MatRef;
@@ -289,9 +330,9 @@ mod tests {
 
     /// An empty outcome column is shorter than the treatment column, and the
     /// rows of a two-period sample have no order.
-    fn code(bad: BadInput) -> &'static str {
+    fn code(bad: BadInput) -> epistat_core::Concept {
         match bad {
-            BadInput::Empty => "input.length",
+            BadInput::Empty => epistat_core::Concept::Length,
             other => other.code(),
         }
     }
@@ -331,44 +372,4 @@ mod tests {
             })
         });
     }
-}
-
-/// The canonical 2x2 difference in means of a repeated cross-section without
-/// covariates: the change of the treated arm's weighted mean minus the
-/// comparison arm's, with the standard error
-///
-/// $$
-/// \widehat{\mathrm{se}} = \sqrt{\sum_c \frac{v_c}{n_c}}, \qquad
-/// v_c = \frac{\sum_{i \in c} w_i y_i^2}{\sum_{i \in c} w_i} - \bar y_c \max(\bar y_c, 0), \qquad
-/// n_c = \frac{(\sum_{i \in c} w_i)^2}{\sum_{i \in c} w_i^2},
-/// $$
-///
-/// summed over the four cells $c$, with $\bar y_c$ the cell's weighted mean
-/// and $n_c$ its effective size, and the normal interval at `level`. For a
-/// cell mean of zero or more, $v_c$ is the weighted variance with divisor
-/// $\sum w$; for a negative mean it is the weighted mean of $y^2$.
-///
-/// # Errors
-///
-/// [`Error::Unsupported`] for a panel or covariates, and [`Error::EmptyCell`]
-/// for an arm and period without rows.
-pub fn two_by_two(
-    data: &TwoPeriodData<'_>,
-    level: epistat_core::Level,
-) -> Result<epistat_core::Estimate, Error> {
-    let Design::RepeatedCrossSection { post, outcome } = data.design() else {
-        return Err(Error::Unsupported {
-            what: "the 2x2 difference in means on a panel",
-        });
-    };
-    if data.covariates().is_some() {
-        return Err(Error::Unsupported {
-            what: "covariates in the 2x2 difference in means",
-        });
-    }
-    let rows = (0..data.len()).map(|i| (data.treated()[i], post[i], outcome[i], data.weight(i)));
-    let summary = crate::methods::standard::summarize_two_by_two(rows)?;
-    let (att, se, ci) =
-        crate::methods::standard::estimate_att_from_summary(summary, level.confidence_value());
-    Ok(crate::inference::estimate_from(att, se, ci, level))
 }
