@@ -142,6 +142,10 @@ use epistat_stats::sum::{Exact, exact};
 
 use crate::Error;
 
+mod excess;
+
+pub use excess::{Excess, ExcessRows, standardised_excess};
+
 /// The weights of each person, 1 for `None`, after the columns are checked.
 fn checked<'a>(
     stratum: &[u32],

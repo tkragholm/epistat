@@ -10,6 +10,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - `SeSp::new`, `Predictive::new` and `PpvSe::new` build the bias parameters from plain numbers and check them.
 - `ExactLogistic` is an estimator. Fisher's and the Kolmogorov-Smirnov test return core's `Test`.
 - The balance statistics return `Result`, with `fit.undefined` for an empty group or no weight. `rosenbaum::amplify` and `Ends::imbens_manski` are errors where they are undefined, not `None`.
+- `standardisation::standardised_excess` gives the excess of the exposed over comparators standardised to their mix, split by a level of the exposed, with each level's share of the excess and of the cases under a pairs cluster bootstrap.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.1.0] - unreleased
