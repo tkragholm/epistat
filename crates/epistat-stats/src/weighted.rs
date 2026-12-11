@@ -37,21 +37,12 @@
 //!
 //! # Summation order
 //!
-//! [`try_mean`] rounds each term $x_i w_i$ and each $w_i$ to 15 decimals, to the
-//! nearest with ties to even, and adds them as integers, so the result does
-//! not depend on the order of the rows. [`fixed_point_sum`] is that sum for any
-//! number of decimals, and it gives the bits of a polars `Decimal(38, places)`
-//! cast and sum converted to `Float64`. A term, or a total, whose magnitude times
-//! $10^{\text{places}}$ reaches $10^{38}$ is refused. The unweighted mean divides by the
-//! number of rows.
-//!
-//! Each term that is not zero loses at most $0.5 \times 10^{-15}$ to the rounding, so a
-//! sum of $k$ such terms is within $0.5 \thinspace k \times 10^{-15}$ of the exact sum of the
-//! terms. [`try_mean`] refuses a numerator or denominator whose bound exceeds
-//! [`ROUNDING_LIMIT`], $10^{-12}$, times the sum of the magnitudes of its terms:
-//! for values $10^{-9}$ with weights $10^{-7}$ every term rounds to zero and the
-//! mean would be 0. The magnitude, not the sum itself, is the scale, so a mean
-//! near zero from terms of both signs is kept.
+//! [`try_mean`] forms each product $x_i w_i$, rounded once, and divides the
+//! correctly rounded sum of the products by that of the weights
+//! ([`crate::sum::exact`]). Each sum is the exact sum of its terms rounded
+//! once, so the mean does not depend on the order of the rows and keeps its
+//! digits for values and weights of any size. The unweighted mean divides the
+//! correctly rounded sum of the values by the number of rows.
 //!
 //! [`try_variance`] adds $w_i$, $w_i^2$, $w_i x_i$ and the weighted squared
 //! deviations with [`crate::sum::blocked`], the order of the polars float sum
@@ -65,16 +56,14 @@
 //! functions then return an error when the values and weights differ in
 //! length, a value is NaN or infinite, or no row remains and, for
 //! [`try_variance`], when fewer than two rows remain, the divisor is not
-//! positive, or the weights are sampling weights. [`try_mean`] also refuses a mean whose fixed-point sums could
-//! lose more than [`ROUNDING_LIMIT`] of their magnitude to the rounding.
+//! positive, or the weights are sampling weights. [`try_mean`] also refuses a
+//! mean whose sum of products is beyond the range of `f64`.
 //!
 //! # Agreement with other software
 //!
 //! The tests compare [`try_variance`] with R's `cov.wt()` on normalised weights,
-//! which uses the same divisor, to $10^{-14}$ relative, and [`try_mean`] and
-//! [`try_variance`] with
-//! the same computation in polars, a `Decimal(38, 15)` sum for the mean and
-//! the float sum of one chunk for the variance, bit for bit, on fixed data.
+//! which uses the same divisor, to $10^{-14}$ relative, and [`try_variance`]
+//! with the float sum of one chunk in polars, bit for bit, on fixed data.
 //!
 //! # Effective sample size and limits
 //!
@@ -108,23 +97,7 @@
 use epistat_core::{CaseWeights, InputError, Probability, WeightKind};
 
 use crate::Error;
-use crate::sum::blocked;
-use crate::sum::decimal::FixedPoint;
-
-/// The number of decimals each term of the weighted mean is rounded to.
-pub const WEIGHTED_DECIMAL_PLACES: u32 = 15;
-
-pub use crate::sum::decimal::MAX_PLACES;
-
-/// The sum of `values` with each term rounded to `places` decimals, to the
-/// nearest with ties to even, and the terms added exactly as integers, so the
-/// result does not depend on their order: [`FixedPoint::sum`].
-///
-/// `None` when `places` is above 22, a term is NaN or infinite, or a term or
-/// the total has a magnitude of $10^{38 - \text{places}}$ or more. An empty sum is 0.
-pub fn fixed_point_sum(values: impl IntoIterator<Item = f64>, places: u32) -> Option<f64> {
-    FixedPoint::new(places).ok()?.sum(values).ok()
-}
+use crate::sum::{blocked, exact};
 
 /// The rows with a positive weight, as values and weights, or the reason
 /// there are none to use. Without weights every row stays and `weights` is
@@ -175,39 +148,12 @@ fn usable(values: &[f64], weights: Option<&[f64]>) -> Result<(Vec<f64>, Vec<f64>
     Ok((x, w))
 }
 
-/// The share of a fixed-point sum that its rounding may take before
-/// [`try_mean`] refuses it.
-pub const ROUNDING_LIMIT: f64 = 1e-12;
-
-/// `sum` of `terms` by [`fixed_point_sum`] with [`WEIGHTED_DECIMAL_PLACES`],
-/// refused when the rounding of the terms could exceed [`ROUNDING_LIMIT`] of
-/// their magnitude, the same sum of the absolute terms. Each term that is not zero is
-/// rounded by at most half a unit in the last decimal kept.
-fn guarded_sum(terms: &[f64]) -> Result<f64, Error> {
-    let places = WEIGHTED_DECIMAL_PLACES;
-    let fixed = FixedPoint::new(places)?;
-    let total = fixed.sum(terms.iter().copied())?;
-    let magnitude = fixed.sum(terms.iter().map(|t| t.abs()))?;
-    let rounded = terms.iter().filter(|&&t| t != 0.0).count();
-    let bound = rounded as f64 * 0.5 / fixed.scale();
-    if bound > ROUNDING_LIMIT * magnitude {
-        return Err(Error::FixedPointRounding {
-            places,
-            bound,
-            magnitude,
-        });
-    }
-    Ok(total)
-}
-
 /// The weighted mean $\sum_i w_i x_i / \sum_i w_i$, or the mean when
 /// `weights` is `None`, the same for every kind of weights.
 ///
-/// The terms $x_i w_i$ and the weights are each rounded to
-/// [`WEIGHTED_DECIMAL_PLACES`] decimals and added as integers. A sum whose
-/// rounding could reach [`ROUNDING_LIMIT`] of the magnitude of its terms, as
-/// for values or weights near $10^{-12}$ and below, is refused rather than
-/// returned with its digits lost. Rows with a weight of 0 leave the mean.
+/// The correctly rounded sum of the products $x_i w_i$ over that of the
+/// weights, so the mean does not depend on the order of the rows. Rows with a
+/// weight of 0 leave the mean.
 ///
 /// ```
 /// use epistat_core::CaseWeights;
@@ -225,10 +171,9 @@ fn guarded_sum(terms: &[f64]) -> Result<f64, Error> {
 /// # Errors
 ///
 /// [`Error::Input`] when a value is NaN or infinite, the weights differ in
-/// length from the values, or there are no values (`Empty`);
-/// [`Error::FixedPointRounding`] when the rounding bound is too large;
-/// [`Error::FixedPointOverflow`] when a term or a sum is too large for the
-/// fixed-point sum.
+/// length from the values, there are no values (`Empty`), or a product of a
+/// value and its weight, or the sum of the products, is beyond the range of
+/// `f64` (`NotFinite`).
 pub fn try_mean(values: &[f64], weights: Option<CaseWeights<'_>>) -> Result<f64, Error> {
     mean_of(values, weights.as_ref().map(CaseWeights::as_slice))
 }
@@ -281,13 +226,31 @@ fn mean_of(values: &[f64], weights: Option<&[f64]>) -> Result<f64, Error> {
         };
         return Err(InputError::Empty { what }.into());
     }
+    if let Some(weights) = weights
+        && let Some(row) =
+            (0..values.len()).find(|&i| weights[i] > 0.0 && !(values[i] * weights[i]).is_finite())
+    {
+        return Err(InputError::NotFinite {
+            what: "a value times its weight",
+            row,
+            column: None,
+        }
+        .into());
+    }
     let (numerator, denominator) = if weights.is_some() {
-        let products: Vec<f64> = x.iter().zip(&w).map(|(&x, &w)| x * w).collect();
-        (guarded_sum(&products)?, guarded_sum(&w)?)
+        (exact(x.iter().zip(&w).map(|(&x, &w)| x * w)), exact(w))
     } else {
-        let terms: Vec<f64> = x.iter().map(|&x| x * 1.0).collect();
-        (guarded_sum(&terms)?, x.len() as f64)
+        (exact(x.iter().copied()), x.len() as f64)
     };
+    if !numerator.is_finite() {
+        return Err(InputError::Domain {
+            what: "the sum of the values times their weights",
+            value: numerator,
+            domain: "finite",
+            row: None,
+        }
+        .into());
+    }
     if denominator > 0.0 {
         Ok(numerator / denominator)
     } else {
@@ -663,24 +626,6 @@ mod tests {
     }
 
     #[test]
-    fn fixed_point_rounds_each_term_and_adds_exactly() {
-        // 0.35 times 10 is 3.5 in a double, which rounds to 4 with ties to even.
-        assert_eq!(
-            fixed_point_sum([0.35], 1).unwrap().to_bits(),
-            0.4_f64.to_bits()
-        );
-        assert_eq!(
-            fixed_point_sum([0.1; 10], 15).unwrap().to_bits(),
-            1.0_f64.to_bits()
-        );
-        assert_eq!(fixed_point_sum([], 6).unwrap().to_bits(), 0.0_f64.to_bits());
-        assert_eq!(fixed_point_sum([1.0], 23), None);
-        assert_eq!(fixed_point_sum([f64::NAN], 6), None);
-        assert_eq!(fixed_point_sum([1e33], 6), None);
-        assert!(fixed_point_sum([1e31], 6).is_some());
-    }
-
-    #[test]
     fn variance_with_unit_weights_is_the_sample_variance() {
         let x = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0];
         let ones = [1.0; 8];
@@ -785,53 +730,54 @@ mod tests {
     }
 
     #[test]
-    fn terms_lost_to_the_rounding_are_refused() {
-        // Every term x w is below 1e-15 and rounds to zero.
+    fn small_terms_keep_their_digits_and_the_order_does_not_matter() {
+        // Every product x w is near 1e-16, below the last decimal a sum to 15
+        // places keeps.
         let x = [1e-9, 2e-9, 3e-9];
         let w = [1e-7; 3];
-        assert_eq!(mean(&x, Some(&w)), None);
-        assert!(matches!(
-            try_mean(&x, Some(CaseWeights::new(&w).unwrap())),
-            Err(Error::FixedPointRounding { places: 15, .. })
-        ));
-        // Unweighted values are rounded the same way.
-        assert_eq!(mean(&[1e-14, 2e-14], None), None);
-        // Small weights alone round too: the denominator is refused.
-        assert!(matches!(
-            try_mean(&[1.0, 2.0], Some(CaseWeights::new(&[1e-6, 1e-6]).unwrap())),
-            Err(Error::FixedPointRounding { .. })
-        ));
-        // Terms of both signs whose sum is zero are not too small.
+        let m = mean(&x, Some(&w)).unwrap();
+        assert!((m - 2e-9).abs() <= 2e-9 * f64::EPSILON);
+        assert!((mean(&[1e-14, 2e-14], None).unwrap() - 1.5e-14).abs() <= 1.5e-14 * f64::EPSILON);
+        // Terms of both signs whose sum is zero.
         assert_eq!(
             mean(&[-1.0, 1.0], None).unwrap().to_bits(),
             0.0_f64.to_bits()
         );
+        // A naive left-to-right sum gives 0 here; the exact sum gives 1.
+        let x = [1e16, 1.0, -1e16];
+        assert_eq!(mean(&x, None).unwrap().to_bits(), (1.0_f64 / 3.0).to_bits());
+        let reversed = [-1e16, 1.0, 1e16];
         assert_eq!(
-            mean(&[0.0, 0.0], None).unwrap().to_bits(),
-            0.0_f64.to_bits()
-        );
-        // Values of 1e-3 over a thousand rows keep 1e-12 of their sum.
-        let small = vec![1e-3; 1000];
-        assert!((mean(&small, None).unwrap() - 1e-3).abs() <= 1e-18);
-        assert_eq!(
-            try_mean(&[1e30], Some(CaseWeights::new(&[1e10]).unwrap())),
-            Err(Error::FixedPointOverflow { places: 15 })
+            mean(&reversed, None).unwrap().to_bits(),
+            mean(&x, None).unwrap().to_bits()
         );
     }
 
-    /// The values are what `weighted_mean` and `weighted_variance` of the
-    /// a downstream Python package return (polars 1.41.2) for
-    /// $x_i = ((7919 i + 13) \bmod 10007) / 97$ and
-    /// $w_i = 0.25 + ((104729 i) \bmod 1009) / 403$, as the bits of the weighted
-    /// mean, the unweighted mean, the weighted variance and the unweighted
-    /// variance. `_weighted_variance` of `balance.py` gives the same bits.
     #[test]
-    fn the_python_package_gives_the_same_bits() {
+    fn a_product_or_a_sum_beyond_the_range_of_a_double_is_refused() {
+        assert!(matches!(
+            try_mean(&[1.0, 1e300], Some(CaseWeights::new(&[1.0, 1e10]).unwrap())),
+            Err(Error::Input(InputError::NotFinite { row: 1, .. }))
+        ));
+        assert!(matches!(
+            try_mean(&[1e308, 1e308], None),
+            Err(Error::Input(InputError::Domain { .. }))
+        ));
+    }
+
+    /// For $x_i = ((7919 i + 13) \bmod 10007) / 97$ and
+    /// $w_i = 0.25 + ((104729 i) \bmod 1009) / 403$, the bits of the weighted
+    /// mean, the unweighted mean, the weighted variance and the unweighted
+    /// variance. The means are CPython's `math.fsum(x * w) / math.fsum(w)`
+    /// and `math.fsum(x) / n`. The variances are what a polars float sum over
+    /// one chunk gives (polars 1.41.2).
+    #[test]
+    fn the_bits_agree_with_cpython_and_polars() {
         let cases: [(usize, [u64; 4]); 8] = [
             (
                 2,
                 [
-                    0x4052_64E9_4087_BFA0,
+                    0x4052_64E9_4087_BFA1,
                     0x4044_7A0F_D5C5_F02A,
                     0x40AA_08F4_76BC_5570,
                     0x40AA_08F4_76BC_556D,
@@ -840,7 +786,7 @@ mod tests {
             (
                 3,
                 [
-                    0x4051_079F_8408_D396,
+                    0x4051_079F_8408_D395,
                     0x4047_B143_BD24_1198,
                     0x4086_C7D0_0280_9A72,
                     0x409B_F94A_3B83_5098,
@@ -849,7 +795,7 @@ mod tests {
             (
                 127,
                 [
-                    0x404A_9E47_4899_8D87,
+                    0x404A_9E47_4899_8D86,
                     0x4049_E1EE_163C_4E63,
                     0x4085_DA89_7DC2_A0A8,
                     0x408C_4443_FBF1_69C2,
@@ -858,8 +804,8 @@ mod tests {
             (
                 128,
                 [
-                    0x404A_9BD9_177B_E13F,
-                    0x4049_E1FA_B8BE_0548,
+                    0x404A_9BD9_177B_E140,
+                    0x4049_E1FA_B8BE_0547,
                     0x4085_8F9E_F211_A5CD,
                     0x408C_0B49_88F9_D87B,
                 ],
@@ -867,7 +813,7 @@ mod tests {
             (
                 129,
                 [
-                    0x404A_7CAF_D0B7_B110,
+                    0x404A_7CAF_D0B7_B111,
                     0x4049_CCAB_47CA_2714,
                     0x4085_8120_90FF_3F54,
                     0x408B_EFCD_CCFC_6F03,
@@ -876,7 +822,7 @@ mod tests {
             (
                 300,
                 [
-                    0x404A_2CF2_DED2_4659,
+                    0x404A_2CF2_DED2_465A,
                     0x4049_D604_FF30_CEA1,
                     0x408B_C608_BC97_215C,
                     0x408B_E6C6_42F0_F6F0,
@@ -886,7 +832,7 @@ mod tests {
                 1000,
                 [
                     0x4049_E4CE_AB9E_20BB,
-                    0x4049_D334_8D1F_3A0B,
+                    0x4049_D334_8D1F_3A0A,
                     0x408A_EEB3_0650_1F45,
                     0x408B_C500_683B_7D00,
                 ],
@@ -894,8 +840,8 @@ mod tests {
             (
                 5000,
                 [
-                    0x4049_CC0C_FC4B_51E8,
-                    0x4049_CA2A_A853_118D,
+                    0x4049_CC0C_FC4B_51E9,
+                    0x4049_CA2A_A853_118E,
                     0x408B_8E1F_289A_7EED,
                     0x408B_BBB8_8611_2E6F,
                 ],

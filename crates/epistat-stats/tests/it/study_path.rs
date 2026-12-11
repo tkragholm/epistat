@@ -139,7 +139,6 @@ fn cases() -> Vec<(&'static str, u64)> {
         h.o(weighted::try_mean(&data.cost[..1], one).ok());
         h.o(weighted::try_variance(&data.cost[..1], one).ok());
     }
-    h.f(f64::from(weighted::WEIGHTED_DECIMAL_PLACES));
     out.push(("weighted_moments", h.finish()));
 
     // The compensated and the exact float sums.
@@ -159,7 +158,7 @@ const GOLDEN: &[(&str, u64)] = &[
     ("normal_compat", 0x253e_9860_4b4c_27d5),
     ("normal_quantile_chi_square_sf", 0xa89c_4dc1_d5e0_69cc),
     ("rounded_rank", 0x7953_9210_19b0_348f),
-    ("weighted_moments", 0x43b3_eae4_9d1c_c391),
+    ("weighted_moments", 0xcbf2_60e4_71c6_6eff),
     ("sums", 0xd236_98d2_f484_6ab8),
 ];
 

@@ -21,21 +21,6 @@ pub enum Error {
         /// The cluster.
         cluster: usize,
     },
-    /// `input.domain`: the rounding of a fixed-point sum to
-    /// `places` decimals could take more than $10^{-12}$ of the magnitude of its
-    /// terms, which are too small for the decimals kept.
-    #[error(
-        "the terms are too small for a sum to {places} decimals: its rounding of up to {bound:e} \
-         is more than 1e-12 of their magnitude {magnitude:e}"
-    )]
-    FixedPointRounding {
-        /// The decimals each term is rounded to.
-        places: u32,
-        /// The largest error the rounding can make in the sum.
-        bound: f64,
-        /// The sum of the magnitudes of the terms, rounded as they are.
-        magnitude: f64,
-    },
     /// `input.domain`: a term or the total of a fixed-point sum
     /// to `places` decimals has a magnitude of $10^{38 - \text{places}}$ or more.
     #[error("a term or the total is too large for a sum to {places} decimals")]
@@ -97,7 +82,7 @@ impl Classify for Error {
     fn code(&self) -> Concept {
         match self {
             Self::Input(e) => e.code(),
-            Self::FixedPointRounding { .. } | Self::FixedPointOverflow { .. } => Concept::Domain,
+            Self::FixedPointOverflow { .. } => Concept::Domain,
             Self::FixedPointNotFinite { .. } => Concept::NotFinite,
             Self::NonPositiveDivisor { .. } | Self::Constant { .. } => Concept::Undefined,
             Self::EmptyCluster { .. } => Concept::Numerical,
@@ -127,14 +112,6 @@ mod tests {
         assert_eq!(input.to_string(), "points is empty");
         let cases = [
             (Error::EmptyCluster { cluster: 2 }, Concept::Numerical),
-            (
-                Error::FixedPointRounding {
-                    places: 15,
-                    bound: 1.5e-15,
-                    magnitude: 6e-16,
-                },
-                Concept::Domain,
-            ),
             (Error::FixedPointOverflow { places: 15 }, Concept::Domain),
             (
                 Error::FixedPointNotFinite { places: 15 },
@@ -173,7 +150,7 @@ mod tests {
         epistat_testkit::assert_concepts_documented(include_str!("error.rs"), &errors);
         epistat_testkit::assert_origin("epistat-stats", &errors);
         assert_eq!(errors[0].kind(), ErrorKind::Numerical);
-        assert_eq!(errors[4].to_string(), "the divisor is not positive");
+        assert_eq!(errors[3].to_string(), "the divisor is not positive");
     }
 
     /// Crates that wrap this error stay under clippy's 128-byte

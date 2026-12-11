@@ -7,6 +7,7 @@ Distributions and small tests.
 - `TTest` has a table door and returns a result with accessors; its slice forms are under `engine`.
 - Distributions have `try_` forms that tell a bad argument from non-convergence. `wald` is split into `wald` and `wald_from_log`. Failures carry core's `Concept` codes.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
+- `weighted::try_mean` divides the correctly rounded sum of the products $x_i w_i$ by that of the weights. It no longer rounds each term to 15 decimals, so it keeps its digits for small values and weights, and means move by up to one unit in the last place. `weighted::fixed_point_sum`, `WEIGHTED_DECIMAL_PLACES`, `ROUNDING_LIMIT` and `Error::FixedPointRounding` are removed; `sum::decimal::FixedPoint` remains. A product of a value and its weight beyond the range of `f64` is `InputError::NotFinite`, and a sum of products beyond it is `InputError::Domain`.
 
 ## [0.3.0] - unreleased
 
