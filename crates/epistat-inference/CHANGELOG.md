@@ -8,6 +8,8 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 
 - `SandwichType` is the one small-sample sandwich choice; a test's reference distribution is core's `NullDistribution`.
 - `Pooled` and `MultiTest` have private fields and print.
+- `bootstrap::weighted::mean_contrasts` takes no `FixedPoint`: each arm's mean is the quotient of two correctly rounded sums, the computation `exact_mean_contrasts` had, which is removed. Points move by up to one unit in the last place; counts and draws are unchanged.
+- `bootstrap::standardised::mean_differences` takes no `FixedPoint`: each arm's mean in a window is the quotient of two correctly rounded sums, and a pool's share-weighted mean uses correctly rounded sums where it used Neumaier's compensated sum. Points and draws move in the last places. An infinite value or weight, or a product that overflows, in a used row is `InputError::NotFinite`, where it was `Error::Sum`.
 
 ## [0.4.0] - unreleased
 

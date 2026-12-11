@@ -53,7 +53,7 @@
 //! two such estimators over many windows of rows at once: the difference
 //! between two arms in a weighted mean, and in weighted quantiles.
 //! [`standardised::mean_differences`] draws the same weights but sums each
-//! row in fixed point, and averages the differences of several windows with
+//! window's rows exactly, and averages the differences of several windows with
 //! the shares of a reference mix.
 //!
 //! [`unit_counts_of`] gives those counts themselves, one replicate at a time,

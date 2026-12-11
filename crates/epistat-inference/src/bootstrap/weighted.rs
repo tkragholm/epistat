@@ -38,12 +38,10 @@
 //! The point estimate of each statistic is the same computation with every
 //! cluster weight equal to 1.
 //!
-//! [`exact_mean_contrasts`] gives the same draws with a point that does not
-//! depend on the order of the rows: each arm's mean is
-//! $S(w_i y_i) / S(w_i)$ with $S$ the correctly rounded sum of the terms, and
-//! each arm's counts of rows. [`mean_contrasts`] is the same with $S$ a
-//! fixed-point sum, every term rounded to a number of decimals and the terms
-//! added exactly. A weighted share is the mean of an indicator, so shares of
+//! [`mean_contrasts`] gives the same draws with a point that does not depend
+//! on the order of the rows: each arm's mean is $S(w_i y_i) / S(w_i)$ with
+//! $S$ the correctly rounded sum of the terms, and each arm's counts of rows.
+//! A weighted share is the mean of an indicator, so shares of
 //! the levels of a category are the means of one indicator column per level.
 //! [`pooled_contrast`] sums the means of one value over several windows, such
 //! as the expected years in a state over the ages of a band, with the draws
@@ -86,7 +84,6 @@
 use epistat_core::{InputError, Seed, check};
 use epistat_rng::dirichlet_weights;
 use epistat_stats::sum::Exact;
-use epistat_stats::sum::decimal::FixedPoint;
 use rayon::prelude::*;
 
 use super::{ClusterSums, Replicated, mean_difference};
@@ -473,30 +470,31 @@ pub struct MeanContrast {
     /// The exposed arm, then the comparator arm.
     pub arms: [ArmMean; 2],
     /// The exposed mean minus the comparator mean. The point is that of the
-    /// fixed-point means of `arms`; the draws are those of
+    /// means of `arms`; the draws are those of
     /// [`mean_differences`] with the same arguments.
     pub difference: Replicated,
 }
 
-/// The weighted mean of each arm in each window at the point, summed in
-/// fixed point, with the difference of the means and its draws under the
-/// fractional random weight cluster bootstrap.
+/// The weighted mean of each arm in each window at the point, with the
+/// difference of the means and its draws under the fractional random weight
+/// cluster bootstrap.
 ///
 /// Value column $k$ over window $s$ is statistic `k * windows.len() + s`, as
 /// in [`mean_differences`]. The mean at the point of arm $A$ in window $s$ is
+/// the quotient of two correctly rounded sums,
 ///
 /// $$
-/// \frac{F\bigl(\sum_{i \in s \cap A} y_i w_i\bigr)}{F\bigl(\sum_{i \in s \cap A} w_i\bigr)}
+/// S\bigl(\sum_{i \in s \cap A} y_i w_i\bigr) / S\bigl(\sum_{i \in s \cap A} w_i\bigr)
 /// $$
 ///
 /// over the arm's usable rows, those with a value that is not NaN and a
-/// positive weight, where $F$ is the fixed-point sum `sums`: each term rounded
-/// to its decimals and the terms added exactly. The mean does not depend on
-/// the order of the rows, and with 15 decimals it has the bits of
-/// [`epistat_stats::weighted::try_mean`] over the same rows, without that
-/// function's refusal of sums lost to the rounding. Each arm also counts its
-/// observed rows, its usable rows and the observed rows whose value is not
-/// zero, which for an indicator are the rows with the event.
+/// positive weight, where $S$ is [`epistat_stats::sum::exact`] and each
+/// product $y_i w_i$ is rounded once. The mean does not depend on the order
+/// of the rows, and has the bits of [`epistat_stats::weighted::try_mean`]
+/// over the same rows. `total` and `weight` of each [`ArmMean`] are the two
+/// sums. Each arm also counts its observed rows, its usable rows and the
+/// observed rows whose value is not zero, which for an indicator are the
+/// rows with the event.
 ///
 /// The draws are those of [`mean_differences`]: each replicate reads the
 /// per-cluster sums under one draw of cluster weights shared by every
@@ -505,45 +503,16 @@ pub struct MeanContrast {
 ///
 /// # Errors
 ///
-/// As [`mean_differences`], and [`Error::Sum`] when a fixed-point term or
-/// total is out of range, as from an infinite value or weight.
+/// As [`mean_differences`], and [`InputError::NotFinite`] for an infinite
+/// value or weight, or a product of the two that overflows, in a usable row.
 pub fn mean_contrasts(
     rows: &ArmRows<'_>,
     values: &[&[f64]],
     windows: &[&[u32]],
-    sums: FixedPoint,
     seeds: &[Seed],
 ) -> Result<Vec<MeanContrast>, Error> {
     contrasts(rows, values, windows, seeds, |value, window| {
-        arm_means(rows, value, window, sums)
-    })
-}
-
-/// [`mean_contrasts`] with each arm's mean at the point the quotient of two
-/// correctly rounded sums,
-///
-/// $$
-/// S(y_i w_i) / S(w_i)
-/// $$
-///
-/// over the arm's usable rows, where $S$ is
-/// [`epistat_stats::sum::exact`] and each product $y_i w_i$ is rounded once.
-/// The mean does not depend on the order of the rows, and `total` and
-/// `weight` of each [`ArmMean`] are the two sums. The counts and the draws
-/// are those of [`mean_contrasts`].
-///
-/// # Errors
-///
-/// As [`mean_differences`], and [`InputError::NotFinite`] for an infinite
-/// value or weight, or a product of the two that overflows, in a usable row.
-pub fn exact_mean_contrasts(
-    rows: &ArmRows<'_>,
-    values: &[&[f64]],
-    windows: &[&[u32]],
-    seeds: &[Seed],
-) -> Result<Vec<MeanContrast>, Error> {
-    contrasts(rows, values, windows, seeds, |value, window| {
-        exact_arm_means(rows, value, window)
+        arm_means(rows, value, window)
     })
 }
 
@@ -592,11 +561,7 @@ fn contrasts(
 
 /// The two arms of one window of one value column at the point, each sum
 /// correctly rounded.
-fn exact_arm_means(
-    rows: &ArmRows<'_>,
-    value: &[f64],
-    window: &[u32],
-) -> Result<[ArmMean; 2], Error> {
+fn arm_means(rows: &ArmRows<'_>, value: &[f64], window: &[u32]) -> Result<[ArmMean; 2], Error> {
     let mut arms = [ArmMean::default(); 2];
     // [arm][numerator, denominator], the exposed arm first.
     let mut totals: [[Exact; 2]; 2] = Default::default();
@@ -639,7 +604,7 @@ fn exact_arm_means(
 }
 
 /// The sum of the means of one value over several windows of
-/// [`exact_mean_contrasts`] or [`mean_contrasts`], such as the expected
+/// [`mean_contrasts`], such as the expected
 /// years in a state over the ages of a band.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
@@ -712,45 +677,6 @@ pub fn pooled_contrast(windows: &[&MeanContrast]) -> Result<PooledContrast, Erro
         observed,
         difference: Replicated::new(sums[0].zip(sums[1]).map(|(e, c)| e - c), draws),
     })
-}
-
-/// The two arms of one window of one value column at the point.
-fn arm_means(
-    rows: &ArmRows<'_>,
-    value: &[f64],
-    window: &[u32],
-    sums: FixedPoint,
-) -> Result<[ArmMean; 2], Error> {
-    let mut arms = [ArmMean::default(); 2];
-    // [arm][numerator, denominator], the exposed arm first.
-    let mut totals = [[0_i128; 2]; 2];
-    for &row in window {
-        let i = row as usize;
-        let y = value[i];
-        if y.is_nan() {
-            continue;
-        }
-        let at = usize::from(!rows.exposed[i]);
-        let arm = &mut arms[at];
-        arm.observed += 1;
-        if y != 0.0 {
-            arm.nonzero += 1;
-        }
-        // Written as a positive test, so that a NaN weight is left out.
-        let w = rows.weight[i];
-        if w.is_nan() || w <= 0.0 {
-            continue;
-        }
-        arm.usable += 1;
-        sums.add(&mut totals[at][0], y * w).map_err(Error::Sum)?;
-        sums.add(&mut totals[at][1], w).map_err(Error::Sum)?;
-    }
-    for (arm, [numerator, denominator]) in arms.iter_mut().zip(totals) {
-        arm.total = sums.value(numerator).map_err(Error::Sum)?;
-        arm.weight = sums.value(denominator).map_err(Error::Sum)?;
-        arm.mean = (arm.weight > 0.0).then(|| arm.total / arm.weight);
-    }
-    Ok(arms)
 }
 
 #[cfg(test)]
@@ -1058,7 +984,7 @@ mod tests {
     /// the counts are those of the rows, and the draws are those of
     /// `mean_differences`.
     #[test]
-    fn contrasts_carry_fixed_point_means_counts_and_the_same_draws() {
+    fn contrasts_carry_the_means_of_try_mean_counts_and_the_same_draws() {
         use epistat_core::CaseWeights;
         use epistat_stats::weighted::try_mean;
 
@@ -1098,9 +1024,8 @@ mod tests {
         let windows: [&[u32]; 2] = [&all, &part];
         let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
         let seeds = seeds(30, 4);
-        let sums = FixedPoint::new(15).unwrap();
         let columns: [&[f64]; 2] = [&value, &indicator];
-        let contrasts = mean_contrasts(&rows, &columns, &windows, sums, &seeds).unwrap();
+        let contrasts = mean_contrasts(&rows, &columns, &windows, &seeds).unwrap();
         let reference = mean_differences(&rows, &columns, &windows, &seeds).unwrap();
         assert_eq!(contrasts.len(), 4);
         for (statistic, contrast) in contrasts.iter().enumerate() {
@@ -1134,7 +1059,7 @@ mod tests {
             );
             assert_eq!(bits(&contrast.difference), bits(&reference[statistic]));
         }
-        let pointwise = mean_contrasts(&rows, &columns, &windows, sums, &[]).unwrap();
+        let pointwise = mean_contrasts(&rows, &columns, &windows, &[]).unwrap();
         assert_eq!(pointwise[0].difference.draws(), &[]);
         assert_eq!(pointwise[0].arms, contrasts[0].arms);
     }
@@ -1147,19 +1072,17 @@ mod tests {
         let value = [1.0, 1.0, f64::NAN];
         let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
         let window: [&[u32]; 1] = [&[0, 1, 2]];
-        let sums = FixedPoint::new(15).unwrap();
-        let out = mean_contrasts(&rows, &[&value], &window, sums, &[Seed(1), Seed(2)]).unwrap();
+        let out = mean_contrasts(&rows, &[&value], &window, &[Seed(1), Seed(2)]).unwrap();
         let [e, c] = out[0].arms;
         assert_eq!((e.observed, e.usable, e.mean), (1, 1, Some(1.0)));
         assert_eq!((c.observed, c.usable, c.nonzero, c.mean), (1, 0, 1, None));
         assert_eq!(out[0].difference.point(), None);
         assert_eq!(out[0].difference.draws(), &[None, None]);
     }
-    /// The exact point of each arm is the quotient of the correctly rounded
-    /// sums of its usable rows, whatever their order, with the counts and
-    /// draws of `mean_contrasts`.
+    /// The point of each arm is the quotient of the correctly rounded sums of
+    /// its usable rows, whatever their order.
     #[test]
-    fn exact_contrasts_divide_correctly_rounded_sums() {
+    fn contrasts_divide_correctly_rounded_sums() {
         let n = 2_000_usize;
         let cluster: Vec<u32> = (0..n).map(|i| (i % 307) as u32).collect();
         let exposed: Vec<bool> = (0..n).map(|i| i % 4 == 0).collect();
@@ -1186,15 +1109,7 @@ mod tests {
         let windows: [&[u32]; 2] = [&all, &reversed];
         let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
         let seeds = seeds(20, 9);
-        let exact = exact_mean_contrasts(&rows, &[&value], &windows, &seeds).unwrap();
-        let fixed = mean_contrasts(
-            &rows,
-            &[&value],
-            &windows,
-            FixedPoint::new(15).unwrap(),
-            &seeds,
-        )
-        .unwrap();
+        let exact = mean_contrasts(&rows, &[&value], &windows, &seeds).unwrap();
         for (at, arm) in exact[0].arms.iter().enumerate() {
             let usable: Vec<usize> = (0..n)
                 .filter(|&i| exposed[i] == (at == 0) && !value[i].is_nan() && weight[i] > 0.0)
@@ -1203,11 +1118,9 @@ mod tests {
             let sum = epistat_stats::sum::exact(usable.iter().map(|&i| weight[i]));
             assert_eq!(arm.mean.map(f64::to_bits), Some((total / sum).to_bits()));
             assert_eq!(arm.usable, usable.len());
-            assert_eq!(arm.observed, fixed[0].arms[at].observed);
         }
-        // The order of the rows does not move a bit.
+        // The order of the rows does not move a bit of the point.
         assert_eq!(exact[0].arms, exact[1].arms);
-        assert_eq!(bits(&exact[0].difference), bits(&fixed[0].difference));
     }
 
     #[test]
@@ -1215,7 +1128,7 @@ mod tests {
         let weight = [1.0, f64::INFINITY];
         let rows = ArmRows::new(&weight, &[0, 1], &[true, false]).unwrap();
         let window: [&[u32]; 1] = [&[0, 1]];
-        let err = exact_mean_contrasts(&rows, &[&[1.0, 1.0]], &window, &[]).unwrap_err();
+        let err = mean_contrasts(&rows, &[&[1.0, 1.0]], &window, &[]).unwrap_err();
         assert!(matches!(
             err,
             Error::Input(InputError::NotFinite { row: 1, .. })
@@ -1233,7 +1146,7 @@ mod tests {
         let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
         let windows: [&[u32]; 3] = [&[0, 1, 2], &[3, 4, 5], &[0, 3]];
         let seeds = seeds(8, 3);
-        let out = exact_mean_contrasts(&rows, &[&value], &windows, &seeds).unwrap();
+        let out = mean_contrasts(&rows, &[&value], &windows, &seeds).unwrap();
         let pool = pooled_contrast(&[&out[0], &out[1]]).unwrap();
         for arm in 0..2 {
             let expected = out[0].arms[arm].mean.unwrap() + out[1].arms[arm].mean.unwrap();

@@ -1,7 +1,7 @@
 //! Differences between two arms in weighted means, per window of rows and
 //! averaged over windows with the shares of a reference mix, under the
-//! fractional random weight cluster bootstrap, with every row summed in
-//! fixed point.
+//! fractional random weight cluster bootstrap, with every sum correctly
+//! rounded.
 //!
 //! # Algorithm
 //!
@@ -15,13 +15,13 @@
 //! In window $s$ the mean of each arm $A$ is
 //!
 //! $$
-//! m_A(s) = \frac{F\bigl(\sum_{i \in s \cap A} y_i (w_i u_{g(i)})\bigr)}{F\bigl(\sum_{i \in s \cap A} w_i u_{g(i)}\bigr)},
+//! m_A(s) = \frac{S\bigl(\sum_{i \in s \cap A} y_i (w_i u_{g(i)})\bigr)}{S\bigl(\sum_{i \in s \cap A} w_i u_{g(i)}\bigr)},
 //! $$
 //!
-//! where $F$ is a fixed-point sum ([`FixedPoint`]): every term is rounded to a
-//! number of decimals and the terms are added exactly, so a mean does not
-//! depend on the order of the rows. The product is formed as written, the
-//! row's weight first. The window's difference is $D(s) = m_E(s) - m_C(s)$,
+//! where $S$ is the correctly rounded sum of the terms
+//! ([`epistat_stats::sum::exact`]), so a mean does not depend on the order of
+//! the rows. The product is formed as written, the row's weight first, and
+//! rounded once. The window's difference is $D(s) = m_E(s) - m_C(s)$,
 //! undefined where an arm has no positive total weight.
 //!
 //! A [`Mix`] gives each window a share $p_s$ of a reference population, such
@@ -33,8 +33,7 @@
 //! $$
 //!
 //! over the windows $P^{\ast}$ of the pool whose difference is defined at the point
-//! and in the replicate, taken in the order of the pool, each sum by Neumaier's
-//! compensated sum ([`epistat_stats::sum::compensated`]); it is undefined when
+//! and in the replicate, each sum correctly rounded; it is undefined when
 //! the shares of $P^{\ast}$ do not sum to a positive number. A window whose
 //! difference is undefined at the point takes part in no pool, so a pool
 //! averages over the same windows in every replicate in which they are
@@ -50,12 +49,13 @@
 //! # Rows that are not used
 //!
 //! A row whose value is NaN is left out of the window's sums, and so is a row
-//! whose weight is NaN, zero or negative.
+//! whose weight is NaN, zero or negative. A value or weight that is infinite,
+//! or a product of the two that overflows, in a row that is used is refused.
 //!
 //! # Determinism
 //!
-//! The fixed-point sums do not depend on the order of the rows within a
-//! window, and each replicate depends on its seed alone, so the result is the
+//! The sums do not depend on the order of the rows within a window or of the
+//! windows within a pool, and each replicate depends on its seed alone, so the result is the
 //! same on any number of threads.
 //!
 //! # References
@@ -69,8 +69,7 @@
 
 use epistat_core::{InputError, Seed, check};
 use epistat_rng::dirichlet_weights;
-use epistat_stats::sum::compensated;
-use epistat_stats::sum::decimal::FixedPoint;
+use epistat_stats::sum::{Exact, exact};
 use rayon::prelude::*;
 
 use super::Replicated;
@@ -160,21 +159,20 @@ pub struct StandardisedDifferences {
 ///
 /// [`InputError::Length`] when `value` differs in length from the rows or
 /// `mix` from the windows, [`InputError::NotBelow`] when a window holds a row
-/// past the last, and [`Error::Sum`] when a fixed-point term or total is out
-/// of range, as from an infinite value.
+/// past the last, and [`InputError::NotFinite`] for an infinite value or
+/// weight, or a product of the two that overflows, in a row that is used.
 pub fn mean_differences(
     rows: &ArmRows<'_>,
     value: &[f64],
     windows: &[&[u32]],
     mix: &Mix<'_>,
-    sums: FixedPoint,
     seeds: &[Seed],
 ) -> Result<StandardisedDifferences, Error> {
     check_length("value column", rows.len(), value.len())?;
     check_length("shares", windows.len(), mix.shares.len())?;
     rows.check_windows(windows)?;
 
-    let point = arm_means(rows, value, windows, None, sums)?;
+    let point = arm_means(rows, value, windows, None, &mut Sums::default())?;
     let differences = |means: &[[Option<f64>; 2]]| -> Vec<Option<f64>> {
         means.iter().map(|&[e, c]| Some(e? - c?)).collect()
     };
@@ -205,13 +203,16 @@ pub fn mean_differences(
     // Per replicate: the window differences, the pools and the contrasts.
     let replicates: Vec<[Vec<Option<f64>>; 3]> = seeds
         .par_iter()
-        .map_init(Vec::new, |weights, &seed| {
-            dirichlet_weights(rows.clusters, seed, weights);
-            let means = arm_means(rows, value, windows, Some(weights), sums)?;
-            let windows = differences(&means);
-            let (pools, contrasts) = pooled(&windows);
-            Ok([windows, pools, contrasts])
-        })
+        .map_init(
+            || (Vec::new(), Sums::default()),
+            |(weights, sums), &seed| {
+                dirichlet_weights(rows.clusters, seed, weights);
+                let means = arm_means(rows, value, windows, Some(weights), sums)?;
+                let windows = differences(&means);
+                let (pools, contrasts) = pooled(&windows);
+                Ok([windows, pools, contrasts])
+            },
+        )
         .collect::<Result<_, Error>>()?;
 
     let (point_pools, point_contrasts) = pooled(&point_differences);
@@ -234,6 +235,10 @@ pub fn mean_differences(
     })
 }
 
+/// The running sums of one window, `[arm][numerator, denominator]` with the
+/// exposed arm first, kept between windows for their allocations.
+type Sums = [[Exact; 2]; 2];
+
 /// The weighted mean of each arm in each window, the rows weighted by
 /// `cluster_weights` of their clusters when given.
 fn arm_means(
@@ -241,13 +246,12 @@ fn arm_means(
     value: &[f64],
     windows: &[&[u32]],
     cluster_weights: Option<&[f64]>,
-    sums: FixedPoint,
+    sums: &mut Sums,
 ) -> Result<Vec<[Option<f64>; 2]>, Error> {
     windows
         .iter()
         .map(|window| {
-            // [arm][numerator, denominator], the exposed arm first.
-            let mut totals = [[0_i128; 2]; 2];
+            sums.iter_mut().flatten().for_each(Exact::clear);
             for &row in *window {
                 let i = row as usize;
                 // Written as a positive test, so that a NaN weight is left out.
@@ -256,20 +260,24 @@ fn arm_means(
                     continue;
                 }
                 let w = cluster_weights.map_or(w, |u| w * u[rows.cluster[i] as usize]);
+                let term = value[i] * w;
+                if !term.is_finite() || !w.is_finite() {
+                    return Err(InputError::NotFinite {
+                        what: "a value times its weight",
+                        row: i,
+                        column: None,
+                    }
+                    .into());
+                }
                 let arm = usize::from(!rows.exposed[i]);
-                sums.add(&mut totals[arm][0], value[i] * w)
-                    .map_err(Error::Sum)?;
-                sums.add(&mut totals[arm][1], w).map_err(Error::Sum)?;
+                sums[arm][0].add(term);
+                sums[arm][1].add(w);
             }
-            let mean = |[numerator, denominator]: [i128; 2]| -> Result<Option<f64>, Error> {
-                let denominator = sums.value(denominator).map_err(Error::Sum)?;
-                Ok(if denominator > 0.0 {
-                    Some(sums.value(numerator).map_err(Error::Sum)? / denominator)
-                } else {
-                    None
-                })
+            let mean = |[numerator, denominator]: &[Exact; 2]| -> Option<f64> {
+                let denominator = denominator.value();
+                (denominator > 0.0).then(|| numerator.value() / denominator)
             };
-            Ok([mean(totals[0])?, mean(totals[1])?])
+            Ok([mean(&sums[0]), mean(&sums[1])])
         })
         .collect()
 }
@@ -280,21 +288,16 @@ fn standardise(members: &[usize], differences: &[Option<f64>], shares: &[f64]) -
         .iter()
         .filter_map(|&s| Some((shares[s], differences[s]?)))
         .collect();
-    let weight = compensated(usable.iter().map(|&(share, _)| share));
-    (weight > 0.0).then(|| compensated(usable.iter().map(|&(share, d)| share * d)) / weight)
+    let weight = exact(usable.iter().map(|&(share, _)| share));
+    (weight > 0.0).then(|| exact(usable.iter().map(|&(share, d)| share * d)) / weight)
 }
 
 #[cfg(test)]
 mod tests {
     use epistat_core::Seed;
-    use epistat_stats::sum::decimal::FixedPoint;
 
     use super::{Mix, mean_differences};
     use crate::bootstrap::weighted::ArmRows;
-
-    fn places() -> FixedPoint {
-        FixedPoint::new(6).unwrap()
-    }
 
     #[test]
     fn the_point_averages_window_differences_with_the_shares() {
@@ -308,8 +311,7 @@ mod tests {
         let windows: [&[u32]; 2] = [&[0, 1, 4], &[2, 3, 4]];
         let pools: [&[usize]; 2] = [&[0, 1], &[1]];
         let mix = Mix::new(&[0.75, 0.25], &pools, &[(0, 1)]).unwrap();
-        let result =
-            mean_differences(&rows, &value, &windows, &mix, places(), &[Seed(1), Seed(2)]).unwrap();
+        let result = mean_differences(&rows, &value, &windows, &mix, &[Seed(1), Seed(2)]).unwrap();
         assert_eq!(result.windows[0].means, [Some(2.0), Some(1.0)]);
         assert_eq!(result.windows[1].difference.point(), Some(3.0));
         assert_eq!(result.pools[0].point(), Some(0.75 * 1.0 + 0.25 * 3.0));
@@ -328,7 +330,7 @@ mod tests {
         let windows: [&[u32]; 2] = [&[0, 2], &[1]];
         let pools: [&[usize]; 1] = [&[0, 1]];
         let mix = Mix::new(&[0.5, 0.5], &pools, &[]).unwrap();
-        let result = mean_differences(&rows, &value, &windows, &mix, places(), &[Seed(7)]).unwrap();
+        let result = mean_differences(&rows, &value, &windows, &mix, &[Seed(7)]).unwrap();
         assert_eq!(result.windows[1].difference.point(), None);
         assert_eq!(result.pools[0].point(), Some(1.0));
     }
@@ -347,7 +349,7 @@ mod tests {
         let pools: [&[usize]; 1] = [&[0, 1]];
         let mix = Mix::new(&[0.3, 0.7], &pools, &[]).unwrap();
         let seeds: Vec<Seed> = (0..50).map(Seed).collect();
-        let run = || mean_differences(&rows, &value, &windows, &mix, places(), &seeds).unwrap();
+        let run = || mean_differences(&rows, &value, &windows, &mix, &seeds).unwrap();
         let one = rayon::ThreadPoolBuilder::new()
             .num_threads(1)
             .build()
@@ -355,6 +357,19 @@ mod tests {
             .install(run);
         assert_eq!(one, run());
         assert_eq!(one.pools[0].defined().count(), 50);
+    }
+
+    #[test]
+    fn an_infinite_product_is_refused() {
+        let weight = [1.0, f64::INFINITY];
+        let rows = ArmRows::new(&weight, &[0, 1], &[true, false]).unwrap();
+        let windows: [&[u32]; 1] = [&[0, 1]];
+        let mix = Mix::new(&[1.0], &[], &[]).unwrap();
+        let err = mean_differences(&rows, &[1.0, 1.0], &windows, &mix, &[]).unwrap_err();
+        assert!(matches!(
+            err,
+            crate::Error::Input(epistat_core::InputError::NotFinite { row: 1, .. })
+        ));
     }
 
     #[test]
