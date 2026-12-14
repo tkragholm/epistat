@@ -100,6 +100,104 @@ pub(crate) fn center_columns(x: MatRef<'_, f64>, means: &[f64]) -> Mat<f64> {
     Mat::from_fn(x.nrows(), x.ncols(), |i, j| x[(i, j)] - means[j])
 }
 
+/// Working memory of the dense fits: the copies of the design that a fit of
+/// the two-part, Tweedie or log-normal model forms from its data, the
+/// centred design and the positive rows.
+///
+/// [`TwoPart::fit_data_with`](crate::TwoPart::fit_data_with),
+/// [`Tweedie::fit_data_with`](crate::Tweedie::fit_data_with) and
+/// [`LogNormal::fit_data_with`](crate::LogNormal::fit_data_with) form them
+/// here rather than in new allocations, so a caller that fits many times,
+/// such as a bootstrap, allocates them once. A two-part fit forms its centred
+/// design and then its positive rows in the same room, so it holds one copy
+/// of the design at a time.
+///
+/// One scratch serves one fit at a time, so a caller that fits in parallel
+/// keeps one per worker. It keeps the room of the largest fit it served and
+/// carries nothing else from one fit to the next: a result does not depend
+/// on what it held before.
+#[derive(Debug, Default)]
+pub struct DesignScratch {
+    pub(crate) design: DesignBuffer,
+    pub(crate) rows: DesignBuffer,
+}
+
+/// Column-major room for a design that a fit forms from its data, such as the
+/// centred design or the positive rows, kept from one fit to the next so that
+/// a fit allocates it only when it needs more room than any fit before.
+///
+/// The values written are those of [`center_columns`] and [`select_rows`],
+/// and the fits read them through a view of the same shape, so a design held
+/// here gives the bits of the matrix those functions return.
+#[derive(Debug, Default)]
+pub(crate) struct DesignBuffer {
+    values: Vec<f64>,
+    rows: usize,
+    columns: usize,
+}
+
+impl DesignBuffer {
+    /// The first `rows * columns` values, for a design of that shape.
+    fn reshape(&mut self, rows: usize, columns: usize) -> &mut [f64] {
+        let len = rows * columns;
+        if self.values.len() < len {
+            self.values.resize(len, 0.0);
+        }
+        self.rows = rows;
+        self.columns = columns;
+        &mut self.values[..len]
+    }
+
+    /// The design held.
+    pub(crate) fn view(&self) -> MatRef<'_, f64> {
+        let len = self.rows * self.columns;
+        MatRef::from_column_major_slice(&self.values[..len], self.rows, self.columns)
+    }
+
+    /// Holds `x` with each column shifted by `-means[j]`, as [`center_columns`].
+    pub(crate) fn centred(&mut self, x: MatRef<'_, f64>, means: &[f64]) -> MatRef<'_, f64> {
+        let (n, p) = (x.nrows(), x.ncols());
+        let values = self.reshape(n, p);
+        if n > 0 {
+            for (j, column) in values.chunks_exact_mut(n).enumerate() {
+                for (i, value) in column.iter_mut().enumerate() {
+                    *value = x[(i, j)] - means[j];
+                }
+            }
+        }
+        self.view()
+    }
+
+    /// Holds the rows `rows` of `x`, in that order, as [`select_rows`].
+    pub(crate) fn gathered(&mut self, x: MatRef<'_, f64>, rows: &[usize]) -> MatRef<'_, f64> {
+        let (n, p) = (rows.len(), x.ncols());
+        let values = self.reshape(n, p);
+        if n > 0 {
+            for (j, column) in values.chunks_exact_mut(n).enumerate() {
+                for (value, &i) in column.iter_mut().zip(rows) {
+                    *value = x[(i, j)];
+                }
+            }
+        }
+        self.view()
+    }
+
+    /// Shifts each column of the design held by `-means[j]`, as
+    /// [`center_columns`] would shift a copy of it.
+    pub(crate) fn centre_in_place(&mut self, means: &[f64]) -> MatRef<'_, f64> {
+        let n = self.rows;
+        let len = n * self.columns;
+        if n > 0 {
+            for (column, &mean) in self.values[..len].chunks_exact_mut(n).zip(means) {
+                for value in column {
+                    *value -= mean;
+                }
+            }
+        }
+        self.view()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +220,42 @@ mod tests {
             "constant column must not be centered"
         );
         assert!((means[2] - 1.5).abs() < 1e-12, "varying column mean");
+    }
+
+    fn bits(x: MatRef<'_, f64>) -> Vec<u64> {
+        (0..x.ncols())
+            .flat_map(|j| (0..x.nrows()).map(move |i| x[(i, j)].to_bits()))
+            .collect()
+    }
+
+    #[test]
+    fn a_buffer_holds_the_values_of_the_copies() {
+        let x = Mat::from_fn(9, 3, |i, j| {
+            if j == 0 {
+                1.0
+            } else {
+                f64::from(u32::try_from(i * 7 % 5 + j).unwrap()) * 0.3
+            }
+        });
+        let means = [0.0, 1.1, -0.7];
+        let rows = [4, 0, 4, 8, 2];
+        let mut buffer = DesignBuffer::default();
+        for _ in 0..2 {
+            assert_eq!(
+                bits(buffer.centred(x.as_ref(), &means)),
+                bits(center_columns(x.as_ref(), &means).as_ref())
+            );
+            let selected = select_rows_ref(x.as_ref(), &rows);
+            assert_eq!(
+                bits(buffer.gathered(x.as_ref(), &rows)),
+                bits(selected.as_ref())
+            );
+            assert_eq!(
+                bits(buffer.centre_in_place(&means)),
+                bits(center_columns(selected.as_ref(), &means).as_ref())
+            );
+            assert_eq!(buffer.gathered(x.as_ref(), &[]).nrows(), 0);
+        }
     }
 
     #[test]

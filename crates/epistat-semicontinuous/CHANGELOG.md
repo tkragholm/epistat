@@ -10,6 +10,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - A fit made from a table keeps the coding of its design: `Predict::predict` gives the predicted mean of each row of a new table, and `predict_mean_at` its mean over the rows. `CostModel::predict` on a design is `CostModel::predict_design`. `PartFit`, `TweedieFit` and `LogNormalFit` read a coefficient by its column name with `coefficient`.
 - `Variance` is `CostVariance`, `Regularisation` is spelt in British English, and the trait `Model` is `CostModel`.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
+- `TwoPart::fit_data_with`, `Tweedie::fit_data_with` and `LogNormal::fit_data_with` fit as `fit_data` does, with the copies of the design that a fit forms, its centred design and its positive rows, held in an `engine::DesignScratch` that the caller keeps from one fit to the next. A two-part fit forms its centred design and its positive rows in the same room, and centres the positive rows where they are, so it holds one copy of the design where it held three. Every result keeps its bits.
 
 ## [0.1.0] - unreleased
 

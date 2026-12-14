@@ -69,7 +69,7 @@ use epistat_stats::sum::lanes;
 use crate::data::CostData;
 use crate::fit::{AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries};
 use crate::glm_part::{self, Control, GLM_MAX_ITERATIONS, GLM_TOLERANCE, Rows};
-use crate::matrix_ops::select_rows_ref;
+use crate::matrix_ops::DesignScratch;
 use crate::tidy::{TableParts, table};
 use crate::utils::{column_mat, linear_predictor};
 use crate::variance::{CostVariance, Inference, standard_errors};
@@ -385,6 +385,16 @@ pub(crate) fn log_likelihood(
 /// positive; [`Error::Singular`] when the least-squares system cannot be
 /// solved and the strategy does not recover it.
 pub(crate) fn fit(data: &CostData<'_>, options: &LogNormalOptions) -> Result<LogNormalFit, Error> {
+    fit_in(data, options, &mut DesignScratch::default())
+}
+
+/// [`fit`], with the positive rows and their centred design formed in
+/// `scratch`.
+pub(crate) fn fit_in(
+    data: &CostData<'_>,
+    options: &LogNormalOptions,
+    scratch: &mut DesignScratch,
+) -> Result<LogNormalFit, Error> {
     let inference = options.variance.resolve(data)?;
     let mut model = fit_lognormal(
         data.x(),
@@ -393,6 +403,7 @@ pub(crate) fn fit(data: &CostData<'_>, options: &LogNormalOptions) -> Result<Log
         data.clusters(),
         *options,
         inference,
+        scratch,
     )?;
     model.names = crate::two_part::column_names(data);
     Ok(model)
@@ -406,6 +417,7 @@ pub(crate) fn fit_lognormal(
     clusters: Option<&[u32]>,
     options: LogNormalOptions,
     inference: Inference,
+    scratch: &mut DesignScratch,
 ) -> Result<LogNormalFit, Error> {
     let retried = run_with_retries(
         options,
@@ -417,7 +429,7 @@ pub(crate) fn fit_lognormal(
         |current| current.l2_penalty,
         |fit: &LogNormalFit| fit.report.meta.converged,
         |current_options| {
-            fit_lognormal_with_lambda(x, y, weights, clusters, current_options, inference)
+            fit_lognormal_with_lambda(x, y, weights, clusters, current_options, inference, scratch)
         },
     )?;
     let mut model = retried.fit;
@@ -433,6 +445,7 @@ fn fit_lognormal_with_lambda(
     clusters: Option<&[u32]>,
     options: LogNormalOptions,
     inference: Inference,
+    scratch: &mut DesignScratch,
 ) -> Result<LogNormalFit, Error> {
     // A positive row with weight 0 leaves the fit.
     let weight_at = |i: usize| weights.map_or(1.0, |w| w.as_slice()[i]);
@@ -443,7 +456,7 @@ fn fit_lognormal_with_lambda(
         return Err(Error::NoPositiveOutcome);
     }
 
-    let x_pos = select_rows_ref(x, &positive_indices);
+    let x_pos = scratch.rows.gathered(x, &positive_indices);
     let mut y_log: Vec<f64> = positive_indices.iter().map(|&i| y[(i, 0)]).collect();
     math::ln_in_place(&mut y_log);
     let w_pos: Vec<f64> = positive_indices.iter().map(|&i| weight_at(i)).collect();
@@ -456,8 +469,9 @@ fn fit_lognormal_with_lambda(
             .collect::<Vec<_>>()
     });
 
+    let (design, means) = glm_part::centred(x_pos, w_pos.as_slice(), &mut scratch.design);
     let rows = Rows {
-        x: x_pos.as_ref(),
+        x: design,
         y: &y_log,
         weights: w_pos,
     };
@@ -469,10 +483,10 @@ fn fit_lognormal_with_lambda(
         tolerance: GLM_TOLERANCE,
         eta_bound: f64::INFINITY,
     };
-    let fitted = glm_part::fit(rows, control, None)?;
+    let fitted = glm_part::fit(rows, means, control, None)?;
     let beta = &fitted.coefficients;
 
-    let eta = linear_predictor(x_pos.as_ref(), &column_mat(beta));
+    let eta = linear_predictor(x_pos, &column_mat(beta));
     let mut exp_residuals: Vec<f64> = (0..y_log.len()).map(|i| y_log[i] - eta[(i, 0)]).collect();
     math::exp_in_place(&mut exp_residuals);
     let smearing = match weights {

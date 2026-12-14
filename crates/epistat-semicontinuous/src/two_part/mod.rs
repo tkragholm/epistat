@@ -105,7 +105,7 @@ use irls::{GAMMA_LOG_LINK_ETA_CLAMP, PartEstimate, fit_gamma, fit_logit};
 use crate::data::CostData;
 use crate::fit::{AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries};
 use crate::glm_part;
-use crate::matrix_ops::select_rows_ref;
+use crate::matrix_ops::DesignScratch;
 use crate::tidy::{TableParts, table};
 #[cfg(feature = "bench-internals")]
 use crate::utils::weighted_xtz;
@@ -669,6 +669,16 @@ pub(crate) fn fit(
     options: &TwoPartOptions,
     warm: Option<&TwoPartWarmStart>,
 ) -> Result<TwoPartFit, Error> {
+    fit_in(data, options, warm, &mut DesignScratch::default())
+}
+
+/// [`fit`], with the copies of the design formed in `scratch`.
+pub(crate) fn fit_in(
+    data: &CostData<'_>,
+    options: &TwoPartOptions,
+    warm: Option<&TwoPartWarmStart>,
+    scratch: &mut DesignScratch,
+) -> Result<TwoPartFit, Error> {
     let options = *options;
     options.regularisation.check()?;
     let inference = options.variance.resolve(data)?;
@@ -703,6 +713,7 @@ pub(crate) fn fit(
                 current_options,
                 inference,
                 warm,
+                scratch,
             )
         },
     )?;
@@ -724,6 +735,12 @@ pub(crate) fn column_names(data: &CostData<'_>) -> Option<Vec<String>> {
 
 /// The weighted fit of checked columns, with the covariance `inference`
 /// asks for, clustered when `clusters` is given and the sandwich is asked for.
+///
+/// The logit's centred design and then the gamma part's positive rows are
+/// formed in the same room of `scratch`, so the logit's covariance is formed
+/// before the gamma part is fitted. A failure of that covariance is returned
+/// only once the gamma part has been fitted, so that a failure of the gamma
+/// part comes first.
 pub(crate) fn fit_two_part_weighted(
     x: MatRef<'_, f64>,
     y: &[f64],
@@ -732,15 +749,17 @@ pub(crate) fn fit_two_part_weighted(
     options: TwoPartOptions,
     inference: Inference,
     warm: Option<&TwoPartWarmStart>,
+    scratch: &mut DesignScratch,
 ) -> Result<TwoPartFit, Error> {
     let p = x.ncols();
     let is_positive: Vec<f64> = y.iter().map(|&v| f64::from(v > 0.0)).collect();
-    let logit = fit_logit(
+    let (logit, logit_design) = fit_logit(
         x,
         &is_positive,
         weights,
         options,
         warm.map(|w| w.logit.as_slice()),
+        &mut scratch.design,
     )?;
     let logit_intercept_only = match &logit {
         PartEstimate::InterceptOnly { reason, .. } => Some(*reason),
@@ -758,16 +777,39 @@ pub(crate) fn fit_two_part_weighted(
     if positive_indices.is_empty() {
         return Err(Error::NoPositiveOutcome);
     }
-    let x_pos = select_rows_ref(x, &positive_indices);
+
+    let robust = inference.robust();
+    let clusters = clusters.filter(|_| robust);
+    let covariance_of = |estimate: &PartEstimate,
+                         rows: glm_part::Rows<'_>,
+                         clusters: Option<&[u32]>|
+     -> Result<(Option<Covariance>, Option<usize>), Error> {
+        match (estimate, inference.variance) {
+            (PartEstimate::Glm(fitted), Some(kind)) => fitted.covariance(rows, kind, clusters),
+            _ => Ok((None, None)),
+        }
+    };
+    let logit_covariance = covariance_of(
+        &logit,
+        glm_part::Rows {
+            x: logit_design,
+            y: &is_positive,
+            weights,
+        },
+        clusters,
+    );
+
     let y_pos: Vec<f64> = positive_indices.iter().map(|&i| y[i]).collect();
     let w_pos_values: Vec<f64> = positive_indices.iter().map(|&i| w[i]).collect();
     let w_pos = CaseWeights::of_kind(&w_pos_values, weights.kind())?;
-    let gamma = fit_gamma(
-        x_pos.as_ref(),
+    let (gamma, x_pos) = fit_gamma(
+        x,
+        &positive_indices,
         &y_pos,
         w_pos,
         options,
         warm.map(|w| w.gamma.as_slice()),
+        &mut scratch.design,
     )?;
 
     let kind = inference.weight_kind();
@@ -778,7 +820,7 @@ pub(crate) fn fit_two_part_weighted(
     let dispersion_gamma = if let PartEstimate::Glm(fitted) = &gamma {
         fitted.dispersion
     } else {
-        let mut mu = linear_predictor(x_pos.as_ref(), &column_mat(gamma.coefficients()));
+        let mut mu = linear_predictor(x_pos, &column_mat(gamma.coefficients()));
         let mu = mu.col_as_slice_mut(0);
         math::exp_in_place(mu);
         df_gamma
@@ -790,32 +832,13 @@ pub(crate) fn fit_two_part_weighted(
             .filter(|dispersion| dispersion.is_finite())
     };
 
-    let robust = inference.robust();
-    let clusters = clusters.filter(|_| robust);
     let clusters_pos: Option<Vec<u32>> =
         clusters.map(|labels| positive_indices.iter().map(|&i| labels[i]).collect());
-    let covariance_of = |estimate: &PartEstimate,
-                         rows: glm_part::Rows<'_>,
-                         clusters: Option<&[u32]>|
-     -> Result<(Option<Covariance>, Option<usize>), Error> {
-        match (estimate, inference.variance) {
-            (PartEstimate::Glm(fitted), Some(kind)) => fitted.covariance(rows, kind, clusters),
-            _ => Ok((None, None)),
-        }
-    };
-    let (cov_logit, clusters_logit) = covariance_of(
-        &logit,
-        glm_part::Rows {
-            x,
-            y: &is_positive,
-            weights,
-        },
-        clusters,
-    )?;
+    let (cov_logit, clusters_logit) = logit_covariance?;
     let (cov_gamma, _) = covariance_of(
         &gamma,
         glm_part::Rows {
-            x: x_pos.as_ref(),
+            x: x_pos,
             y: &y_pos,
             weights: w_pos,
         },
@@ -1217,12 +1240,15 @@ mod tests {
             .collect();
         let w = vec![1.0; n];
 
-        let estimate = irls::fit_gamma(
+        let rows: Vec<usize> = (0..n).collect();
+        let (estimate, _) = irls::fit_gamma(
             x.as_ref(),
+            &rows,
             &y,
             CaseWeights::new(&w).expect("weights"),
             crate::TwoPart::stable().controls(),
             None,
+            &mut crate::matrix_ops::DesignBuffer::default(),
         )
         .unwrap_or_else(|e| panic!("heavy-tailed gamma fit should converge: {e:?}"));
         assert!(estimate.iterations() >= 1);

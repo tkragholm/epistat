@@ -49,7 +49,7 @@ use epistat_linalg::{Mat, MatRef};
 use epistat_stats::sum::lanes;
 
 use crate::Error;
-use crate::matrix_ops::{center_columns, weighted_column_means};
+use crate::matrix_ops::{DesignBuffer, weighted_column_means};
 use crate::newton::Problem;
 
 /// glm's `maxit` for a model that converges in two iterations, such as least
@@ -111,8 +111,8 @@ pub(crate) struct Fitted {
     /// The Pearson dispersion, 1 for the binomial family.
     pub dispersion: Option<f64>,
     fit: GlmFit,
-    /// The centred design and the means it was centred on, when centred.
-    centred: Option<(Mat<f64>, Vec<f64>)>,
+    /// The means the design was centred on, when centred.
+    means: Option<Vec<f64>>,
 }
 
 /// The rows of a fit: the design, the response and the weights.
@@ -123,12 +123,37 @@ pub(crate) struct Rows<'a> {
     pub weights: CaseWeights<'a>,
 }
 
-fn data<'a>(
+/// The design a fit of `x` under the weights `weights` reads, and the means
+/// it is centred on: `x` centred into `buffer` when its column 0 is a
+/// constant intercept ([`weighted_column_means`]), and `x` itself otherwise.
+pub(crate) fn centred<'a>(
     x: MatRef<'a, f64>,
-    rows: Rows<'a>,
-    start: Option<&'a [f64]>,
-) -> Result<GlmData<'a>, Error> {
-    let builder = GlmData::builder(x, rows.y).weights(rows.weights);
+    weights: &[f64],
+    buffer: &'a mut DesignBuffer,
+) -> (MatRef<'a, f64>, Option<Vec<f64>>) {
+    match weighted_column_means(x, Some(crate::data::column(weights))) {
+        Some(means) => (buffer.centred(x, &means), Some(means)),
+        None => (x, None),
+    }
+}
+
+/// [`centred`] of the rows `rows` of `x`, whose weights are `weights`: the
+/// rows are gathered into `buffer` and centred there.
+pub(crate) fn centred_rows<'a>(
+    x: MatRef<'_, f64>,
+    rows: &[usize],
+    weights: &[f64],
+    buffer: &'a mut DesignBuffer,
+) -> (MatRef<'a, f64>, Option<Vec<f64>>) {
+    let means = weighted_column_means(buffer.gathered(x, rows), Some(crate::data::column(weights)));
+    match means {
+        Some(means) => (buffer.centre_in_place(&means), Some(means)),
+        None => (buffer.view(), None),
+    }
+}
+
+fn data<'a>(rows: Rows<'a>, start: Option<&'a [f64]>) -> Result<GlmData<'a>, Error> {
+    let builder = GlmData::builder(rows.x, rows.y).weights(rows.weights);
     let builder = match start {
         Some(start) => builder.start(start),
         None => builder,
@@ -155,18 +180,19 @@ pub(crate) fn glm_error(error: epistat_glm::Error) -> Error {
 
 /// Fit `control`'s model to `rows`, from the coefficients `start` on the
 /// design as given when they have one value per column.
+///
+/// The design of `rows` is the one the fit reads: the design as given
+/// centred on `means` when they are given, as [`centred`] forms it. The
+/// coefficients of the fit and its covariances are on the design as given.
 pub(crate) fn fit(
     rows: Rows<'_>,
+    means: Option<Vec<f64>>,
     control: Control,
     start: Option<&[f64]>,
 ) -> Result<Fitted, Error> {
-    let (x, p) = (rows.x, rows.x.ncols());
-    let weight_column = crate::data::column(rows.weights.as_slice());
-    let centred = weighted_column_means(x, Some(weight_column))
-        .map(|means| (center_columns(x, &means), means));
-    let design = centred.as_ref().map_or(x, |(cx, _)| cx.as_ref());
-    let start = start.filter(|s| s.len() == p).map(|s| match &centred {
-        Some((_, means)) => centre(s, means),
+    let (design, p) = (rows.x, rows.x.ncols());
+    let start = start.filter(|s| s.len() == p).map(|s| match &means {
+        Some(means) => centre(s, means),
         None => s.to_vec(),
     });
     let convergence = match coefficient_tolerance(control.family, control.tolerance) {
@@ -194,7 +220,7 @@ pub(crate) fn fit(
                 .accept_separation(),
         );
     let mut fit = model
-        .fit_data(&data(design, rows, start.as_deref())?)
+        .fit_data(&data(rows, start.as_deref())?)
         .map_err(|e| glm_error(e.into()))?;
     let mut iterations = fit.iterations();
     if fit.iterations() == control.max_iterations
@@ -219,8 +245,8 @@ pub(crate) fn fit(
     if converged && max_eta >= control.eta_bound {
         return Err(Error::Saturated);
     }
-    let coefficients = match &centred {
-        Some((_, means)) => uncentre(&coefficients, means),
+    let coefficients = match &means {
+        Some(means) => uncentre(&coefficients, means),
         None => coefficients,
     };
     Ok(Fitted {
@@ -229,7 +255,7 @@ pub(crate) fn fit(
         converged,
         dispersion: fit.dispersion(),
         fit,
-        centred,
+        means,
     })
 }
 
@@ -278,7 +304,7 @@ fn finish_by_newton(
         coefficients[j] = b;
     }
     let settled = model
-        .fit_data(&data(x, rows, Some(&coefficients)).ok()?)
+        .fit_data(&data(Rows { x, ..rows }, Some(&coefficients)).ok()?)
         .ok()?;
     settled.converged().then_some((settled, steps))
 }
@@ -287,14 +313,14 @@ impl Fitted {
     /// The covariance of the coefficients on the design as given: the
     /// model-based one (the dispersion times the inverse information, ridge
     /// included) or the sandwich, HC0 or CR0 over `clusters`, with the
-    /// number of clusters. `None` where it is undefined.
+    /// number of clusters. `None` where it is undefined. `rows` are those
+    /// of the fit, with the design it read.
     pub(crate) fn covariance(
         &self,
         rows: Rows<'_>,
         kind: VarianceKind,
         clusters: Option<&[u32]>,
     ) -> Result<(Option<Covariance>, Option<usize>), Error> {
-        let design = self.centred.as_ref().map_or(rows.x, |(cx, _)| cx.as_ref());
         let (covariance, cluster_count) = if kind == VarianceKind::Robust {
             if let Some(labels) = clusters {
                 epistat_core::check::fits_u32("clusters", labels.len())?;
@@ -303,7 +329,7 @@ impl Fitted {
                 Clusters::from_labels_first_seen(labels).expect("at most u32::MAX clusters")
             });
             let sandwich = match self.fit.sandwich_data(
-                &data(design, rows, None)?,
+                &data(rows, None)?,
                 clusters.as_ref(),
                 SandwichType::Unadjusted,
             ) {
@@ -328,7 +354,7 @@ impl Fitted {
                 values.push(v.get(i, j)?);
             }
         }
-        if let Some((_, means)) = &self.centred {
+        if let Some(means) = &self.means {
             values = transform(&values, means);
         }
         let values = values
@@ -394,6 +420,193 @@ mod tests {
         for (got, want) in transform(&v, &means).iter().zip(expected) {
             assert!((got - want).abs() < 1e-12, "{got} against {want}");
         }
+    }
+
+    /// A design of `n` rows: an intercept, an indicator and three continuous
+    /// columns, with a positive outcome, an indicator outcome,
+    /// weights with some zeros, and clusters.
+    struct Sample {
+        x: Mat<f64>,
+        positive: Vec<f64>,
+        indicator: Vec<f64>,
+        w: Vec<f64>,
+        clusters: Vec<u32>,
+    }
+
+    fn sample(n: usize) -> Sample {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut unit = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1_u64 << 53) as f64
+        };
+        let x = Mat::from_fn(n, 5, |_, j| match j {
+            0 => 1.0,
+            1 => f64::from(u8::from(unit() < 0.3)),
+            2 => 4.0 * unit(),
+            3 => 20.0 + 50.0 * unit(),
+            _ => unit() - 0.5,
+        });
+        let positive: Vec<f64> = (0..n)
+            .map(|i| {
+                10.0 * epistat_kernels::math::exp(0.02 * x[(i, 3)] + x[(i, 4)]) * (0.3 + unit())
+            })
+            .collect();
+        let indicator: Vec<f64> = (0..n)
+            .map(|i| f64::from(u8::from(unit() < 0.2 + 0.4 * x[(i, 1)])))
+            .collect();
+        let weights: Vec<f64> = (0..n)
+            .map(|i| if i % 11 == 0 { 0.0 } else { 0.5 + unit() })
+            .collect();
+        let clusters = (0..n).map(|i| u32::try_from(i / 3).unwrap()).collect();
+        Sample {
+            x,
+            positive,
+            indicator,
+            w: weights,
+            clusters,
+        }
+    }
+
+    fn control(family: Family, link: Link) -> Control {
+        Control {
+            family,
+            link,
+            ridge: 0.0,
+            max_iterations: GLM_MAX_ITERATIONS,
+            tolerance: GLM_TOLERANCE,
+            eta_bound: f64::INFINITY,
+        }
+    }
+
+    /// The bits of a fit: coefficients, dispersion, iterations, and both
+    /// covariances, the sandwich over `clusters`.
+    fn bits(fitted: &Fitted, rows: Rows<'_>, clusters: &[u32]) -> Vec<u64> {
+        let mut out: Vec<u64> = fitted.coefficients.iter().map(|b| b.to_bits()).collect();
+        out.push(fitted.dispersion.map_or(u64::MAX, f64::to_bits));
+        out.push(fitted.iterations as u64);
+        for (kind, clusters) in [
+            (VarianceKind::ModelBased, None),
+            (VarianceKind::Robust, None),
+            (VarianceKind::Robust, Some(clusters)),
+        ] {
+            let (covariance, _) = fitted.covariance(rows, kind, clusters).unwrap();
+            let covariance = covariance.expect("a covariance");
+            for i in 0..covariance.dim() {
+                for j in 0..covariance.dim() {
+                    out.push(covariance.get(i, j).map_or(u64::MAX, f64::to_bits));
+                }
+            }
+        }
+        out
+    }
+
+    /// The fit of the design `x` on a centred copy in a matrix of its own,
+    /// as `center_columns` forms it, and on the centred design in a buffer
+    /// that held a larger design first.
+    fn fresh_and_buffered(
+        x: MatRef<'_, f64>,
+        y: &[f64],
+        w: &[f64],
+        clusters: &[u32],
+        control: Control,
+        start: Option<&[f64]>,
+    ) -> (Vec<u64>, Vec<u64>) {
+        let weights = CaseWeights::new(w).unwrap();
+        let means = weighted_column_means(x, Some(crate::data::column(w)));
+        let copy = means
+            .as_ref()
+            .map(|means| crate::matrix_ops::center_columns(x, means));
+        let rows = Rows {
+            x: copy.as_ref().map_or(x, Mat::as_ref),
+            y,
+            weights,
+        };
+        let fresh = bits(&fit(rows, means, control, start).unwrap(), rows, clusters);
+
+        let mut buffer = DesignBuffer::default();
+        let larger = Mat::from_fn(x.nrows() + 7, x.ncols() + 2, |i, j| (i * j) as f64);
+        let _ = buffer.centred(larger.as_ref(), &vec![0.5; x.ncols() + 2]);
+        let (design, means) = centred(x, w, &mut buffer);
+        let rows = Rows {
+            x: design,
+            y,
+            weights,
+        };
+        let buffered = bits(&fit(rows, means, control, start).unwrap(), rows, clusters);
+        (fresh, buffered)
+    }
+
+    #[test]
+    fn a_design_centred_in_a_buffer_gives_the_bits_of_a_centred_copy() {
+        for n in [40, 4_096, 9_001] {
+            let Sample {
+                x,
+                positive,
+                indicator,
+                w,
+                clusters,
+            } = sample(n);
+            for (y, control) in [
+                (&positive, control(Family::Gamma, Link::Log)),
+                (
+                    &positive,
+                    control(Family::Tweedie { power: 1.5 }, Link::Log),
+                ),
+                (&indicator, control(Family::Binomial, Link::Logit)),
+            ] {
+                let start = vec![0.0; x.ncols()];
+                let (fresh, buffered) =
+                    fresh_and_buffered(x.as_ref(), y, &w, &clusters, control, Some(&start));
+                assert_eq!(fresh, buffered, "n {n} {:?}", control.family);
+            }
+            // Without an intercept nothing is centred.
+            let shifted = Mat::from_fn(n, 3, |i, j| {
+                x[(i, j + 2)] + f64::from(u8::from(j == 0)) * x[(i, 4)]
+            });
+            let (fresh, buffered) = fresh_and_buffered(
+                shifted.as_ref(),
+                &positive,
+                &w,
+                &clusters,
+                control(Family::Gamma, Link::Log),
+                None,
+            );
+            assert_eq!(fresh, buffered, "n {n} without an intercept");
+        }
+    }
+
+    #[test]
+    fn rows_centred_in_a_buffer_give_the_bits_of_a_centred_copy_of_them() {
+        let Sample {
+            x,
+            positive,
+            w,
+            clusters,
+            ..
+        } = sample(9_001);
+        let rows: Vec<usize> = (0..x.nrows())
+            .filter(|&i| w[i] > 0.0 && i % 3 != 1)
+            .collect();
+        let w_rows: Vec<f64> = rows.iter().map(|&i| w[i]).collect();
+        let y_rows: Vec<f64> = rows.iter().map(|&i| positive[i]).collect();
+        let c_rows: Vec<u32> = rows.iter().map(|&i| clusters[i]).collect();
+        let gathered = crate::matrix_ops::select_rows_ref(x.as_ref(), &rows);
+        let control = control(Family::Gamma, Link::Log);
+        let (fresh, _) =
+            fresh_and_buffered(gathered.as_ref(), &y_rows, &w_rows, &c_rows, control, None);
+
+        let mut buffer = DesignBuffer::default();
+        let _ = buffer.gathered(x.as_ref(), &(0..x.nrows()).rev().collect::<Vec<_>>());
+        let (design, means) = centred_rows(x.as_ref(), &rows, &w_rows, &mut buffer);
+        let rows = Rows {
+            x: design,
+            y: &y_rows,
+            weights: CaseWeights::new(&w_rows).unwrap(),
+        };
+        let buffered = bits(&fit(rows, means, control, None).unwrap(), rows, &c_rows);
+        assert_eq!(fresh, buffered);
     }
 
     #[test]

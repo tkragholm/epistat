@@ -9,6 +9,7 @@ use super::elastic_net::elastic_net_wls;
 use super::{InterceptOnly, Regularisation, TwoPartOptions};
 use crate::Error;
 use crate::glm_part::{self, Control, Fitted, Rows};
+use crate::matrix_ops::DesignBuffer;
 use crate::utils::{exp_clamped_in_place, linear_predictor};
 use epistat_kernels::math;
 
@@ -141,23 +142,27 @@ pub(crate) fn ridge(regularisation: Regularisation) -> f64 {
 }
 
 /// The logit part on the indicator `y` of a positive outcome, or its
-/// intercept-only model when it has no finite estimate.
-pub(super) fn fit_logit(
-    x: MatRef<'_, f64>,
+/// intercept-only model when it has no finite estimate, with the design it
+/// was fitted on: `x`, or `x` centred into `buffer` for a fit by glm.
+pub(super) fn fit_logit<'a>(
+    x: MatRef<'a, f64>,
     y: &[f64],
     weights: CaseWeights<'_>,
     options: TwoPartOptions,
     warm: Option<&[f64]>,
-) -> Result<PartEstimate, Error> {
+    buffer: &'a mut DesignBuffer,
+) -> Result<(PartEstimate, MatRef<'a, f64>), Error> {
     let p = x.ncols();
     if let Some(reason) = separation(x, y, weights.as_slice(), &options)? {
-        return Ok(PartEstimate::InterceptOnly {
+        let estimate = PartEstimate::InterceptOnly {
             coefficients: prevalence_coefficients(y, weights.as_slice(), p, options.min_prevalence),
             reason,
-        });
+        };
+        return Ok((estimate, x));
     }
     if let Regularisation::ElasticNet { lambda, alpha } = options.regularisation {
-        return elastic_net_logit(x, y, weights.as_slice(), lambda, alpha, options);
+        return elastic_net_logit(x, y, weights.as_slice(), lambda, alpha, options)
+            .map(|estimate| (estimate, x));
     }
     let control = Control {
         family: Family::Binomial,
@@ -167,20 +172,33 @@ pub(super) fn fit_logit(
         tolerance: options.tolerance,
         eta_bound: f64::INFINITY,
     };
-    glm_part::fit(Rows { x, y, weights }, control, warm)
-        .map(|fitted| PartEstimate::Glm(Box::new(fitted)))
+    let (design, means) = glm_part::centred(x, weights.as_slice(), buffer);
+    let rows = Rows {
+        x: design,
+        y,
+        weights,
+    };
+    glm_part::fit(rows, means, control, warm)
+        .map(|fitted| (PartEstimate::Glm(Box::new(fitted)), design))
 }
 
-/// The gamma part with log link on the positive outcomes `y`.
-pub(super) fn fit_gamma(
+/// The gamma part with log link on the rows `rows` of the design `x`, whose
+/// outcomes `y` are positive and whose weights are `weights`, with the design
+/// it was fitted on: those rows gathered into `buffer`, and centred there for
+/// a fit by glm.
+pub(super) fn fit_gamma<'a>(
     x: MatRef<'_, f64>,
+    rows: &[usize],
     y: &[f64],
     weights: CaseWeights<'_>,
     options: TwoPartOptions,
     warm: Option<&[f64]>,
-) -> Result<PartEstimate, Error> {
+    buffer: &'a mut DesignBuffer,
+) -> Result<(PartEstimate, MatRef<'a, f64>), Error> {
     if let Regularisation::ElasticNet { .. } = options.regularisation {
-        return elastic_net_gamma(x, y, weights.as_slice(), options, warm);
+        let x = buffer.gathered(x, rows);
+        return elastic_net_gamma(x, y, weights.as_slice(), options, warm)
+            .map(|estimate| (estimate, x));
     }
     let control = Control {
         family: Family::Gamma,
@@ -202,8 +220,14 @@ pub(super) fn fit_gamma(
             Some(cold.as_slice())
         }
     };
-    glm_part::fit(Rows { x, y, weights }, control, start)
-        .map(|fitted| PartEstimate::Glm(Box::new(fitted)))
+    let (design, means) = glm_part::centred_rows(x, rows, weights.as_slice(), buffer);
+    let rows = Rows {
+        x: design,
+        y,
+        weights,
+    };
+    glm_part::fit(rows, means, control, start)
+        .map(|fitted| (PartEstimate::Glm(Box::new(fitted)), design))
 }
 
 /// The coefficients of the intercept-only log-link model: $\log$ of the

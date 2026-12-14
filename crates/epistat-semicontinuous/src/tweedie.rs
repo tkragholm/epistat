@@ -142,6 +142,7 @@ use crate::covariance::score_meat;
 use crate::data::CostData;
 use crate::fit::{AttemptDiagnostics, CostModel, FitMetadata, Retry, SolverKind, run_with_retries};
 use crate::glm_part::{self, Control, Rows};
+use crate::matrix_ops::{DesignBuffer, DesignScratch};
 use crate::tidy::{TableParts, table};
 use crate::utils::{add_ridge_to_diagonal, col_slice, linear_predictor, weighted_xtx_ref};
 use crate::utils::{column_mat, column_values, exp_clamped_in_place, solve_linear_system};
@@ -436,7 +437,17 @@ pub(crate) fn fit_tweedie(
     options: TweedieOptions,
     inference: Inference,
 ) -> Result<TweedieFit, Error> {
-    fit_tweedie_weighted(x, y, None, None, power, options, inference, None)
+    fit_tweedie_weighted(
+        x,
+        y,
+        None,
+        None,
+        power,
+        options,
+        inference,
+        None,
+        &mut DesignScratch::default(),
+    )
 }
 
 /// The Tweedie fit of checked columns, under the strategy of `options`.
@@ -457,6 +468,7 @@ fn fit_tweedie_weighted(
     // converges in fewer iterations to the same optimum. `None` starts from the
     // intercept-only model.
     warm: Option<&[f64]>,
+    scratch: &mut DesignScratch,
 ) -> Result<TweedieFit, Error> {
     if !(1.0..=2.0).contains(&power) {
         return Err(crate::error::domain("power", power, "[1, 2]"));
@@ -484,6 +496,7 @@ fn fit_tweedie_weighted(
                 },
                 current_options,
                 warm,
+                &mut scratch.design,
             )
         },
     )?;
@@ -495,10 +508,12 @@ fn fit_tweedie_weighted(
 }
 
 /// One attempt: glm's fit at the ridge `request.lambda`, then the covariance.
+/// The centred design is formed in `buffer`.
 fn fit_tweedie_once(
     request: FinalFit<'_>,
     options: TweedieOptions,
     warm: Option<&[f64]>,
+    buffer: &mut DesignBuffer,
 ) -> Result<TweedieFit, Error> {
     let FinalFit {
         x,
@@ -534,12 +549,14 @@ fn fit_tweedie_once(
             cold.as_slice()
         }
     };
+    let (design, means) = glm_part::centred(x, weight_values, buffer);
     let fitted = glm_part::fit(
         Rows {
-            x,
+            x: design,
             y: y_values,
             weights,
         },
+        means,
         control,
         Some(start),
     )?;
@@ -686,6 +703,17 @@ pub(crate) fn fit(
     options: &TweedieOptions,
     warm: Option<&[f64]>,
 ) -> Result<TweedieFit, Error> {
+    fit_in(data, power, options, warm, &mut DesignScratch::default())
+}
+
+/// [`fit`], with the centred design formed in `scratch`.
+pub(crate) fn fit_in(
+    data: &CostData<'_>,
+    power: f64,
+    options: &TweedieOptions,
+    warm: Option<&[f64]>,
+    scratch: &mut DesignScratch,
+) -> Result<TweedieFit, Error> {
     let inference = options.variance.resolve(data)?;
     let mut model = fit_tweedie_weighted(
         data.x(),
@@ -696,6 +724,7 @@ pub(crate) fn fit(
         *options,
         inference,
         warm,
+        scratch,
     )?;
     model.names = crate::two_part::column_names(data);
     Ok(model)

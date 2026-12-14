@@ -9,7 +9,7 @@ use crate::Error;
 use crate::TwoPart;
 use crate::data::CostData;
 use crate::fit::converged;
-use crate::matrix_ops::select_rows_ref;
+use crate::matrix_ops::{DesignBuffer, DesignScratch};
 use crate::utils::usize_to_f64;
 use crate::variance::CostVariance;
 
@@ -87,20 +87,24 @@ pub fn bootstrap(
     let mut logit = Vec::with_capacity(draws.replicates * p);
     let mut gamma = Vec::with_capacity(draws.replicates * p);
     let mut failures = 0;
+    // The resampled design and the copies each fit forms of it are kept from
+    // one replicate to the next.
+    let (mut sample, mut scratch) = (DesignBuffer::default(), DesignScratch::default());
 
     for _ in 0..draws.replicates {
         let indices = (0..n).map(|_| rng.below(n)).collect::<Vec<_>>();
-        let x_sample = select_rows_ref(x, &indices);
+        let x_sample = sample.gathered(x, &indices);
         let y_sample: Vec<f64> = indices.iter().map(|&i| y[i]).collect();
         let w_sample: Vec<f64> = indices.iter().map(|&i| weights[i]).collect();
         match fit_two_part_weighted(
-            x_sample.as_ref(),
+            x_sample,
             &y_sample,
             CaseWeights::of_kind(&w_sample, kind)?,
             None,
             options,
             inference,
             None,
+            &mut scratch,
         )
         .and_then(converged)
         {

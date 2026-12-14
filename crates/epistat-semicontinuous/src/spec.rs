@@ -11,6 +11,7 @@ use crate::data::CostData;
 use crate::error::ORIGIN;
 use crate::fit::Retry;
 use crate::lognormal::{self, LogNormalFit, LogNormalOptions};
+use crate::matrix_ops::DesignScratch;
 use crate::tweedie::{self, TweedieFit, TweedieOptions};
 use crate::two_part::{self, Regularisation, TwoPartFit, TwoPartOptions, TwoPartWarmStart};
 use crate::variance::CostVariance;
@@ -266,11 +267,30 @@ impl TwoPart {
     /// [`FitError::Refused`] with the fit when the logit is separated or a
     /// part has not converged, and the policy does not accept it.
     pub fn fit_data(&self, data: &CostData<'_>) -> Result<TwoPartFit, FitError<TwoPartFit, Error>> {
-        FitError::check(self.fit_unchecked(data)?, ORIGIN)
+        self.fit_data_with(data, &mut DesignScratch::default())
     }
 
-    fn fit_unchecked(&self, data: &CostData<'_>) -> Result<TwoPartFit, Error> {
-        let fit = two_part::fit(data, &self.controls(), self.start.as_ref())?;
+    /// [`fit_data`](Self::fit_data), with the copies of the design that the
+    /// fit forms held in `scratch`, which a caller that fits many times keeps
+    /// from one fit to the next. The result is that of `fit_data`.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit_data`](Self::fit_data).
+    pub fn fit_data_with(
+        &self,
+        data: &CostData<'_>,
+        scratch: &mut DesignScratch,
+    ) -> Result<TwoPartFit, FitError<TwoPartFit, Error>> {
+        FitError::check(self.fit_unchecked(data, scratch)?, ORIGIN)
+    }
+
+    fn fit_unchecked(
+        &self,
+        data: &CostData<'_>,
+        scratch: &mut DesignScratch,
+    ) -> Result<TwoPartFit, Error> {
+        let fit = two_part::fit_in(data, &self.controls(), self.start.as_ref(), scratch)?;
         Ok(fit.with_level(self.level))
     }
 
@@ -284,7 +304,7 @@ impl TwoPart {
         let bound = roles.bind(kept.table(data), kept.counts(counts))?;
         let names = bound.names();
         let mut fit = self
-            .fit_unchecked(&bound.view(&names)?)?
+            .fit_unchecked(&bound.view(&names)?, &mut DesignScratch::default())?
             .with_coding(bound.coding().clone());
         fit.record_dropped(&kept);
         FitError::check(fit, ORIGIN)
@@ -345,11 +365,36 @@ impl Tweedie {
     /// [`FitError::Failed`]. [`FitError::Refused`] with the fit when it has
     /// not converged and the policy does not accept it.
     pub fn fit_data(&self, data: &CostData<'_>) -> Result<TweedieFit, FitError<TweedieFit, Error>> {
-        FitError::check(self.fit_unchecked(data)?, ORIGIN)
+        self.fit_data_with(data, &mut DesignScratch::default())
     }
 
-    fn fit_unchecked(&self, data: &CostData<'_>) -> Result<TweedieFit, Error> {
-        let fit = tweedie::fit(data, self.power, &self.controls(), self.start.as_deref())?;
+    /// [`fit_data`](Self::fit_data), with the centred design held in
+    /// `scratch`, which a caller that fits many times keeps from one fit to
+    /// the next. The result is that of `fit_data`.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit_data`](Self::fit_data).
+    pub fn fit_data_with(
+        &self,
+        data: &CostData<'_>,
+        scratch: &mut DesignScratch,
+    ) -> Result<TweedieFit, FitError<TweedieFit, Error>> {
+        FitError::check(self.fit_unchecked(data, scratch)?, ORIGIN)
+    }
+
+    fn fit_unchecked(
+        &self,
+        data: &CostData<'_>,
+        scratch: &mut DesignScratch,
+    ) -> Result<TweedieFit, Error> {
+        let fit = tweedie::fit_in(
+            data,
+            self.power,
+            &self.controls(),
+            self.start.as_deref(),
+            scratch,
+        )?;
         Ok(fit.with_level(self.level))
     }
 
@@ -363,7 +408,7 @@ impl Tweedie {
         let bound = roles.bind(kept.table(data), kept.counts(counts))?;
         let names = bound.names();
         let mut fit = self
-            .fit_unchecked(&bound.view(&names)?)?
+            .fit_unchecked(&bound.view(&names)?, &mut DesignScratch::default())?
             .with_coding(bound.coding().clone());
         fit.record_dropped(&kept);
         FitError::check(fit, ORIGIN)
@@ -431,11 +476,30 @@ impl LogNormal {
         &self,
         data: &CostData<'_>,
     ) -> Result<LogNormalFit, FitError<LogNormalFit, Error>> {
-        FitError::check(self.fit_unchecked(data)?, ORIGIN)
+        self.fit_data_with(data, &mut DesignScratch::default())
     }
 
-    fn fit_unchecked(&self, data: &CostData<'_>) -> Result<LogNormalFit, Error> {
-        let fit = lognormal::fit(data, &self.controls())?;
+    /// [`fit_data`](Self::fit_data), with the positive rows and their
+    /// centred design held in `scratch`, which a caller that fits many times
+    /// keeps from one fit to the next. The result is that of `fit_data`.
+    ///
+    /// # Errors
+    ///
+    /// As [`fit_data`](Self::fit_data).
+    pub fn fit_data_with(
+        &self,
+        data: &CostData<'_>,
+        scratch: &mut DesignScratch,
+    ) -> Result<LogNormalFit, FitError<LogNormalFit, Error>> {
+        FitError::check(self.fit_unchecked(data, scratch)?, ORIGIN)
+    }
+
+    fn fit_unchecked(
+        &self,
+        data: &CostData<'_>,
+        scratch: &mut DesignScratch,
+    ) -> Result<LogNormalFit, Error> {
+        let fit = lognormal::fit_in(data, &self.controls(), scratch)?;
         Ok(fit.with_level(self.level))
     }
 
@@ -449,7 +513,7 @@ impl LogNormal {
         let bound = roles.bind(kept.table(data), kept.counts(counts))?;
         let names = bound.names();
         let mut fit = self
-            .fit_unchecked(&bound.view(&names)?)?
+            .fit_unchecked(&bound.view(&names)?, &mut DesignScratch::default())?
             .with_coding(bound.coding().clone());
         fit.record_dropped(&kept);
         FitError::check(fit, ORIGIN)

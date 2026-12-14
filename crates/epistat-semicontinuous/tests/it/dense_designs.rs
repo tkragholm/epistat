@@ -12,7 +12,9 @@ use epistat_linalg::Mat;
 use epistat_semicontinuous::engine::CostData;
 use epistat_semicontinuous::lognormal::LogNormalFit;
 use epistat_semicontinuous::tweedie::TweedieFit;
-use epistat_semicontinuous::two_part::{self, PartFit, Regularisation, TwoPartFit, TwoPartWarmStart};
+use epistat_semicontinuous::two_part::{
+    self, PartFit, Regularisation, TwoPartFit, TwoPartWarmStart,
+};
 use epistat_semicontinuous::{CostVariance, LogNormal, Tweedie, TwoPart};
 use epistat_testkit::{Fingerprint, SplitMix64};
 
@@ -196,7 +198,10 @@ pub fn cases() -> Vec<(&'static str, u64)> {
         h.two_part(&model);
         (h, TwoPartWarmStart::from(&model))
     };
-    let (h, warm) = two_part_case(TwoPart::new().variance(CostVariance::ModelBased), &full.data());
+    let (h, warm) = two_part_case(
+        TwoPart::new().variance(CostVariance::ModelBased),
+        &full.data(),
+    );
     push("two_part/model", h);
     push(
         "two_part/sandwich",
@@ -254,7 +259,10 @@ pub fn cases() -> Vec<(&'static str, u64)> {
             &full.data(),
         ),
     );
-    push("tweedie/sandwich", tweedie_case(Tweedie::new(1.5), &full.data()));
+    push(
+        "tweedie/sandwich",
+        tweedie_case(Tweedie::new(1.5), &full.data()),
+    );
     push(
         "tweedie/ridge",
         tweedie_case(Tweedie::new(1.3).ridge(0.5), &full.data()),
@@ -291,7 +299,10 @@ pub fn cases() -> Vec<(&'static str, u64)> {
             &full.data(),
         ),
     );
-    push("lognormal/sandwich", lognormal_case(LogNormal::new(), &full.data()));
+    push(
+        "lognormal/sandwich",
+        lognormal_case(LogNormal::new(), &full.data()),
+    );
     push(
         "lognormal/ridge",
         lognormal_case(LogNormal::stable(), &full.data()),
@@ -323,4 +334,58 @@ fn dense_fits_write_their_hashes() {
     for (name, hash) in cases() {
         epistat_testkit::hash_out(name, hash);
     }
+}
+
+/// A fit through a scratch that earlier fits of other shapes and models have
+/// used gives the bits of a fit with a fresh one, or the same error.
+#[test]
+fn a_reused_scratch_gives_the_bits_of_a_fresh_one() {
+    use epistat_semicontinuous::engine::DesignScratch;
+
+    fn hashed<T, E: std::fmt::Debug>(
+        fit: Result<T, E>,
+        hash: impl Fn(&mut Hasher, &T),
+    ) -> Result<u64, String> {
+        let fit = fit.map_err(|e| format!("{e:?}"))?;
+        let mut h = Hasher::new();
+        hash(&mut h, &fit);
+        Ok(h.finish())
+    }
+
+    let source = fixture(6_000, 0x5c4a);
+    let small = fixture(1_500, 0x5c4b);
+    let designs = [
+        source.columns(&[0, 1, 2, 3, 4, 6, 7]),
+        small.columns(&[0, 1, 2, 3, 4, 5, 6, 7, 6]),
+        source.columns(&[7, 1, 2, 3, 4, 6]),
+        small.columns(&[0, 6, 7]),
+    ];
+    let newton = FitPolicy::strict().accept_non_convergence();
+    let mut scratch = DesignScratch::default();
+    let mut fitted = 0;
+    for _ in 0..2 {
+        for input in &designs {
+            let data = input.data();
+            for spec in [
+                TwoPart::new(),
+                TwoPart::new().max_iterations(4).policy(newton),
+            ] {
+                let fresh = hashed(spec.fit_data(&data), Hasher::two_part);
+                let reused = hashed(spec.fit_data_with(&data, &mut scratch), Hasher::two_part);
+                fitted += usize::from(fresh.is_ok());
+                assert_eq!(fresh, reused);
+            }
+            let spec = Tweedie::new(1.5);
+            let fresh = hashed(spec.fit_data(&data), Hasher::tweedie);
+            let reused = hashed(spec.fit_data_with(&data, &mut scratch), Hasher::tweedie);
+            fitted += usize::from(fresh.is_ok());
+            assert_eq!(fresh, reused);
+            let spec = LogNormal::new();
+            let fresh = hashed(spec.fit_data(&data), Hasher::lognormal);
+            let reused = hashed(spec.fit_data_with(&data, &mut scratch), Hasher::lognormal);
+            fitted += usize::from(fresh.is_ok());
+            assert_eq!(fresh, reused);
+        }
+    }
+    assert!(fitted >= 24, "only {fitted} of 32 fits succeeded");
 }

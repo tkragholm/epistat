@@ -165,7 +165,8 @@ pub use spec::{LogNormal, Tweedie, TwoPart};
 pub use variance::CostVariance;
 
 /// The data given as numbers, which the specifications' `fit_data` takes,
-/// and the compact designs a bootstrap refits under many weight columns.
+/// the working memory a caller keeps for many such fits, and the compact
+/// designs a bootstrap refits under many weight columns.
 ///
 /// [`CostData`](engine::CostData) and
 /// [`LongitudinalData`](engine::LongitudinalData) check their columns once;
@@ -176,6 +177,7 @@ pub use variance::CostVariance;
 /// at a time. They have no promise beyond that of the crate's version.
 pub mod engine {
     pub use crate::data::{CostData, CostDataBuilder, LongitudinalData, LongitudinalDataBuilder};
+    pub use crate::matrix_ops::DesignScratch;
     pub use crate::prepared::{
         BATCH, MAX_COLUMNS, PreparedGammaDesign, PreparedGammaFit, PreparedPredictionDesign,
         PreparedScratch, PreparedTwoPartDesign, PreparedTwoPartFit,
