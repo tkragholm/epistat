@@ -78,8 +78,9 @@
 //! | `mean`, `mean_positive`, `prob_positive` | predictions of $\mathbb{E}\lbrack y \rbrack$, $\mathbb{E}[y \mid y > 0]$ and $\Pr(y > 0)$ |
 //!
 //! No computation uses fused multiply-add, and results are the same on any
-//! number of threads. Between platforms the last bits can differ, through the
-//! system's mathematical library and the vector instructions faer selects at
+//! number of threads, and inside [`engine::serial`]`::run`, which keeps the loops
+//! over rows to the calling thread. Between platforms the last bits can differ,
+//! through the system's mathematical library and the vector instructions faer selects at
 //! run time.
 //!
 //! # Settings of the earlier releases
@@ -182,6 +183,12 @@ pub mod engine {
         BATCH, MAX_COLUMNS, PreparedGammaDesign, PreparedGammaFit, PreparedPredictionDesign,
         PreparedScratch, PreparedTwoPartDesign, PreparedTwoPartFit,
     };
+    /// The loops over rows of a fit on the calling thread: a fit of the
+    /// two-part, Tweedie or log-normal model inside
+    /// [`serial::run`](epistat_linalg::serial::run) keeps its row blocks to
+    /// the thread that runs it, with the same bits, as a bootstrap that
+    /// fits its replicates in parallel wants.
+    pub use epistat_linalg::serial;
 }
 
 // Types of other crates that the public signatures name, so that a caller

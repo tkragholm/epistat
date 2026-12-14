@@ -82,7 +82,8 @@ pub(crate) fn rows_at(family: Family, link: Link, inputs: Inputs<'_>, out: Outpu
 }
 
 /// [`rows_at`] over vectors with one value per row, with the deviance terms,
-/// in chunks of [`CHUNK`] rows that run in parallel when there are several.
+/// in chunks of [`CHUNK`] rows that run in parallel when there are several,
+/// one after another inside `epistat_linalg::serial::run`.
 pub(crate) fn every_row_at(
     family: Family,
     link: Link,
@@ -112,14 +113,23 @@ pub(crate) fn every_row_at(
     if n <= CHUNK {
         return chunk(0, mu, terms, w2, wz);
     }
-    let summaries: Vec<Summary> = mu
-        .par_chunks_mut(CHUNK)
-        .zip(terms.par_chunks_mut(CHUNK))
-        .zip(w2.par_chunks_mut(CHUNK))
-        .zip(wz.par_chunks_mut(CHUNK))
-        .enumerate()
-        .map(|(c, (((mu, terms), w2), wz))| chunk(c * CHUNK, mu, terms, w2, wz))
-        .collect();
+    let summaries: Vec<Summary> = if crate::columns::rows::serial() {
+        mu.chunks_mut(CHUNK)
+            .zip(terms.chunks_mut(CHUNK))
+            .zip(w2.chunks_mut(CHUNK))
+            .zip(wz.chunks_mut(CHUNK))
+            .enumerate()
+            .map(|(c, (((mu, terms), w2), wz))| chunk(c * CHUNK, mu, terms, w2, wz))
+            .collect()
+    } else {
+        mu.par_chunks_mut(CHUNK)
+            .zip(terms.par_chunks_mut(CHUNK))
+            .zip(w2.par_chunks_mut(CHUNK))
+            .zip(wz.par_chunks_mut(CHUNK))
+            .enumerate()
+            .map(|(c, (((mu, terms), w2), wz))| chunk(c * CHUNK, mu, terms, w2, wz))
+            .collect()
+    };
     summaries.into_iter().enumerate().fold(
         Summary {
             valid: true,

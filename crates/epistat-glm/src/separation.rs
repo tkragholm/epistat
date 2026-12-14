@@ -936,11 +936,14 @@ fn certificate(fit: &GlmFit, data: &GlmData<'_>, rows: Rows) -> Option<bool> {
         }
     }
     // X' v over the kept columns, each column's sum in row order.
+    let serial = crate::columns::rows::serial();
     let transposed = |v: &[f64]| -> Vec<f64> {
-        columns
-            .par_iter()
-            .map(|column| column.iter().zip(v).map(|(x, v)| x * v).sum())
-            .collect()
+        let sum = |column: &&[f64]| column.iter().zip(v).map(|(x, v)| x * v).sum();
+        if serial {
+            columns.iter().map(sum).collect()
+        } else {
+            columns.par_iter().map(sum).collect()
+        }
     };
     let difference: Vec<f64> = plus.iter().zip(&minus).map(|(a, b)| a - b).collect();
     let step = times(&transposed(&difference));
@@ -965,16 +968,19 @@ fn certificate(fit: &GlmFit, data: &GlmData<'_>, rows: Rows) -> Option<bool> {
     // The rounding of `residual`: each entry is a sum of `signed` terms.
     let unit = f64::EPSILON / 2.0;
     let gamma = signed as f64 * unit / (1.0 - signed as f64 * unit);
-    let rounding: f64 = columns
-        .par_iter()
-        .map(|column| {
-            column
-                .iter()
-                .zip(plus.iter().zip(&minus))
-                .map(|(x, (a, b))| x.abs() * (a + b))
-                .sum::<f64>()
-        })
-        .collect::<Vec<f64>>()
+    let size = |column: &&[f64]| {
+        column
+            .iter()
+            .zip(plus.iter().zip(&minus))
+            .map(|(x, (a, b))| x.abs() * (a + b))
+            .sum::<f64>()
+    };
+    let sizes: Vec<f64> = if serial {
+        columns.iter().map(size).collect()
+    } else {
+        columns.par_iter().map(size).collect()
+    };
+    let rounding: f64 = sizes
         .iter()
         .enumerate()
         .map(|(a, size)| gamma * size * inverse[a * k + a].max(0.0).sqrt())

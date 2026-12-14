@@ -14,7 +14,8 @@
 //! $$
 //!
 //! The partials are computed in parallel, one task per block, each with
-//! sequential faer kernels. They are then added to a zero matrix in block
+//! sequential faer kernels, or one after another on the calling thread inside
+//! [`crate::serial::run`]. They are then added to a zero matrix in block
 //! order on the calling thread. A system of at most one block is computed
 //! directly, which is the same sum.
 //!
@@ -341,13 +342,18 @@ pub fn matvec_into(out: &mut [f64], x: MatRef<'_, f64>, beta: MatRef<'_, f64>) {
         );
     };
     #[cfg(feature = "parallel")]
-    out.par_chunks_mut(ROW_BLOCK).enumerate().for_each(product);
+    if crate::serial::active() {
+        out.chunks_mut(ROW_BLOCK).enumerate().for_each(product);
+    } else {
+        out.par_chunks_mut(ROW_BLOCK).enumerate().for_each(product);
+    }
     #[cfg(not(feature = "parallel"))]
     out.chunks_mut(ROW_BLOCK).enumerate().for_each(product);
 }
 
 /// The sum over blocks of `n` rows of the partials of `rows` by `cols` that
-/// `block_term` writes, added in block order. Blocks run in parallel with the `parallel` feature.
+/// `block_term` writes, added in block order. Blocks run in parallel with the
+/// `parallel` feature, outside [`crate::serial::run`].
 fn sum_over_row_blocks<F>(n: usize, rows: usize, cols: usize, block_term: F) -> Mat<f64>
 where
     F: Fn(Range<usize>, MatMut<'_, f64>) + Sync,
@@ -367,7 +373,11 @@ where
     };
     let blocks = 0..n.div_ceil(ROW_BLOCK);
     #[cfg(feature = "parallel")]
-    let partials: Vec<Mat<f64>> = blocks.into_par_iter().map(term).collect();
+    let partials: Vec<Mat<f64>> = if crate::serial::active() {
+        blocks.map(term).collect()
+    } else {
+        blocks.into_par_iter().map(term).collect()
+    };
     #[cfg(not(feature = "parallel"))]
     let partials: Vec<Mat<f64>> = blocks.map(term).collect();
     for partial in &partials {
@@ -457,6 +467,50 @@ mod tests {
             out.extend(eta);
             out
         });
+    }
+
+    /// Inside `serial::run` the products, and the tiled Cholesky factor of
+    /// their Gram matrix, have the bits they have on the pool, also when the
+    /// call is one task of a parallel loop.
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn products_on_the_calling_thread_have_the_bits_of_the_pooled_ones() {
+        // More columns than a tile of the Cholesky factor, so that its panels
+        // run on the pool too.
+        let (n, p) = (3 * ROW_BLOCK + 17, 200);
+        let x = design(n, p);
+        let w: Vec<f64> = (0..n)
+            .map(|i| 0.25 + f64::from(u32::try_from(i % 5).unwrap()))
+            .collect();
+        let everything = || {
+            let gram = weighted_gram(x.as_ref(), &w).unwrap();
+            let mut out = flat(&gram);
+            out.extend(flat(&weighted_xtz(x.as_ref(), &w, &w).unwrap()));
+            out.extend(flat(&row_scaled_gram(x.as_ref(), |i| w[i])));
+            let mut eta = vec![0.0; n];
+            matvec_into(
+                &mut eta,
+                x.as_ref(),
+                Mat::from_fn(p, 1, |j, _| 0.1 * j as f64).as_ref(),
+            );
+            out.extend(eta);
+            let mut factor: Vec<f64> = (0..p * p).map(|k| gram[(k / p, k % p)]).collect();
+            crate::cholesky::cholesky_lower_in_place(
+                &mut factor,
+                p,
+                crate::cholesky::Pivot::Strict,
+            )
+            .unwrap();
+            out.extend(factor);
+            epistat_testkit::bits(&out)
+        };
+        let pooled = everything();
+        assert_eq!(crate::serial::run(everything), pooled);
+        let nested: Vec<Vec<u64>> = (0..4)
+            .into_par_iter()
+            .map(|_| crate::serial::run(everything))
+            .collect();
+        assert!(nested.iter().all(|bits| *bits == pooled));
     }
 
     /// The products over a design formed block by block, each block copied

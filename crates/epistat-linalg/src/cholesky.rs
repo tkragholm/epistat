@@ -41,8 +41,9 @@
 //! copies of the tile's columns laid out for it. Neither changes the order of
 //! any entry's operations, so the factor has the same bits at every level.
 //! With the `parallel` feature, steps 2 and 3 run on the rayon pool in fixed
-//! blocks of rows; each entry is computed by one thread in the same order
-//! whatever the number of threads, so the bits do not depend on it.
+//! blocks of rows, or on the calling thread inside [`crate::serial::run`]. Each
+//! entry is computed by one thread in the same order whatever the number of
+//! threads, so the bits do not depend on it.
 //!
 //! # References
 //!
@@ -153,10 +154,17 @@ pub fn cholesky_lower_in_place(matrix: &mut [f64], dimension: usize, pivot: Pivo
                 solve_panel(rows, n, tile, k0, kb, zero_unless_above, pack);
             };
             #[cfg(feature = "parallel")]
-            bottom
-                .par_chunks_mut(TILE * n)
-                .zip(packed.par_chunks_mut(TILE * kb))
-                .for_each(panel);
+            if crate::serial::active() {
+                bottom
+                    .chunks_mut(TILE * n)
+                    .zip(packed.chunks_mut(TILE * kb))
+                    .for_each(panel);
+            } else {
+                bottom
+                    .par_chunks_mut(TILE * n)
+                    .zip(packed.par_chunks_mut(TILE * kb))
+                    .for_each(panel);
+            }
             #[cfg(not(feature = "parallel"))]
             bottom
                 .chunks_mut(TILE * n)
@@ -167,7 +175,11 @@ pub fn cholesky_lower_in_place(matrix: &mut [f64], dimension: usize, pivot: Pivo
                 update_trailing(rows, n, t * TILE, r0, kb, packed);
             };
             #[cfg(feature = "parallel")]
-            bottom.par_chunks_mut(TILE * n).enumerate().for_each(update);
+            if crate::serial::active() {
+                bottom.chunks_mut(TILE * n).enumerate().for_each(update);
+            } else {
+                bottom.par_chunks_mut(TILE * n).enumerate().for_each(update);
+            }
             #[cfg(not(feature = "parallel"))]
             bottom.chunks_mut(TILE * n).enumerate().for_each(update);
         }

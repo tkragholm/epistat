@@ -245,27 +245,31 @@ pub(crate) fn finite(what: &'static str, values: &[f64]) -> Result<(), Error> {
 /// row that holds an entry that is not.
 ///
 /// Each column is read in blocks of rows, the blocks of all columns in
-/// parallel, and the first row is the least of the rows the blocks find.
+/// parallel, or in turn inside `epistat_linalg::serial::run`, and the first
+/// row is the least of the rows the blocks find.
 pub(crate) fn finite_matrix(what: &'static str, x: MatRef<'_, f64>) -> Result<(), Error> {
     const BLOCK: usize = 1 << 16;
     let n = x.nrows();
     let blocks = n.div_ceil(BLOCK);
-    let first = (0..x.ncols() * blocks)
-        .into_par_iter()
-        .filter_map(|task| {
-            let (j, block) = (task / blocks, task % blocks);
-            let rows = block * BLOCK..((block + 1) * BLOCK).min(n);
-            let column = x.col(j).subrows(rows.start, rows.len());
-            let found = match column.try_as_col_major() {
-                Some(column) => match check::finite(what, column.as_slice()) {
-                    Err(InputError::NotFinite { row, .. }) => Some(row),
-                    _ => None,
-                },
-                None => (0..rows.len()).find(|&i| !column[i].is_finite()),
-            };
-            found.map(|row| rows.start + row)
-        })
-        .min();
+    let first_in = |task: usize| {
+        let (j, block) = (task / blocks, task % blocks);
+        let rows = block * BLOCK..((block + 1) * BLOCK).min(n);
+        let column = x.col(j).subrows(rows.start, rows.len());
+        let found = match column.try_as_col_major() {
+            Some(column) => match check::finite(what, column.as_slice()) {
+                Err(InputError::NotFinite { row, .. }) => Some(row),
+                _ => None,
+            },
+            None => (0..rows.len()).find(|&i| !column[i].is_finite()),
+        };
+        found.map(|row| rows.start + row)
+    };
+    let tasks = 0..x.ncols() * blocks;
+    let first = if crate::columns::rows::serial() {
+        tasks.filter_map(first_in).min()
+    } else {
+        tasks.into_par_iter().filter_map(first_in).min()
+    };
     first.map_or(Ok(()), |row| {
         Err(InputError::NotFinite {
             what,

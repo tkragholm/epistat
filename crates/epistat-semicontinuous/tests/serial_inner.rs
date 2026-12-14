@@ -255,6 +255,37 @@ fn serial_fits_do_not_depend_on_rayon_num_threads() {
     assert_eq!(in_process, reference, "child and parent differ");
 }
 
+/// Inside `engine::serial::run` the fits run their row blocks on the calling
+/// thread and give the bits they give on the pool, also when each is one task
+/// of a parallel loop of fits, as the replicates of a bootstrap are.
+#[test]
+fn fits_on_the_calling_thread_have_the_bits_of_the_pooled_ones() {
+    use epistat_semicontinuous::engine::serial;
+    use rayon::prelude::*;
+
+    let reference = hash(&collect());
+    assert_eq!(serial::run(|| hash(&collect())), reference);
+    let replicates: Vec<Vec<(&str, u64)>> = (0..3)
+        .into_par_iter()
+        .map(|_| serial::run(|| hash(&collect())))
+        .collect();
+    for hashes in replicates {
+        assert_eq!(hashes, reference);
+    }
+    let runs = on_threads(&THREAD_COUNTS, || {
+        (0..2)
+            .into_par_iter()
+            .map(|_| serial::run(|| hash(&collect())))
+            .collect::<Vec<_>>()
+    });
+    for (hashes, threads) in runs.iter().zip(THREAD_COUNTS) {
+        assert!(
+            hashes.iter().all(|h| *h == reference),
+            "{threads} threads differs"
+        );
+    }
+}
+
 #[test]
 fn serial_fits_match_the_recorded_bit_patterns() {
     const GOLDEN: &[(&str, u64)] = &[

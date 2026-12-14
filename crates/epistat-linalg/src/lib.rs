@@ -78,6 +78,8 @@
 //!   the types results hold.
 //! - [`eigen`] holds a Jacobi eigendecomposition of a small symmetric matrix and
 //!   the generalised inverse and its quadratic form.
+//! - [`serial`] runs the loops over rows on the calling thread, for a caller
+//!   that is itself one task of a parallel loop, with the same bits.
 //!
 //! # Which solve to use
 //!
@@ -106,7 +108,8 @@
 //! parallelism argument run inside a rayon pool of one thread that the crate
 //! builds on first use; a binding sees it as an extra thread named
 //! `epistat-linalg`. The products over the rows of a design run in parallel in
-//! fixed blocks, added in block order.
+//! fixed blocks, added in block order, and on the calling thread inside
+//! [`serial::run`], with the same bits.
 //!
 //! The pool is built once, by the first solve that needs it, and kept for the
 //! life of the program. If the operating system refuses to start its thread,
@@ -134,6 +137,7 @@ pub mod design;
 pub mod eigen;
 mod error;
 mod factor;
+pub mod serial;
 pub mod small;
 pub mod solve;
 

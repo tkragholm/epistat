@@ -164,6 +164,11 @@
 //! same bits and the crate builds for WebAssembly, where rayon, which the
 //! crate's own loops use, runs on the calling thread.
 //!
+//! A fit of [`Glm`], its sandwich and the test for separation run their loops
+//! over rows on the calling thread inside `epistat_linalg::serial::run`, with
+//! the same bits, so that a caller that runs many fits in parallel, such as a
+//! bootstrap, can keep each fit to its own worker.
+//!
 //! ## From R
 //!
 //! | R | epistat |

@@ -1750,14 +1750,21 @@ pub(crate) fn exact_independent_columns(columns: &[&[f64]], w2: &[f64], epsilon:
     let p = columns.len();
     // Each column scaled, its norm, and the projection last summed on it
     // whose update is not yet made: the coefficient and the kept column.
-    let mut pending: Vec<(Vec<f64>, Deferred)> = columns
-        .par_iter()
-        .map(|column| {
-            let u = column.iter().zip(w2).map(|(x, w)| w.sqrt() * x).collect();
-            (u, None)
-        })
-        .collect();
-    let original: Vec<f64> = pending.par_iter().map(|(u, _)| norm(u)).collect();
+    let serial = crate::columns::rows::serial();
+    let scaled = |column: &&[f64]| -> (Vec<f64>, Deferred) {
+        let u = column.iter().zip(w2).map(|(x, w)| w.sqrt() * x).collect();
+        (u, None)
+    };
+    let mut pending: Vec<(Vec<f64>, Deferred)> = if serial {
+        columns.iter().map(scaled).collect()
+    } else {
+        columns.par_iter().map(scaled).collect()
+    };
+    let original: Vec<f64> = if serial {
+        pending.iter().map(|(u, _)| norm(u)).collect()
+    } else {
+        pending.par_iter().map(|(u, _)| norm(u)).collect()
+    };
     let mut basis: Vec<Vec<f64>> = Vec::new();
     let mut keep = vec![false; p];
     for j in 0..p {
@@ -1777,13 +1784,15 @@ pub(crate) fn exact_independent_columns(columns: &[&[f64]], w2: &[f64], epsilon:
             *v /= left;
         }
         let k = basis.len();
-        pending[j + 1..]
-            .par_iter_mut()
-            .for_each(|(later, deferred)| {
-                let dot =
-                    update_and_dot(later, deferred.map(|(d, m)| (d, &basis[m][..])), Some(&u));
-                *deferred = Some((dot, k));
-            });
+        let project = |(later, deferred): &mut (Vec<f64>, Deferred)| {
+            let dot = update_and_dot(later, deferred.map(|(d, m)| (d, &basis[m][..])), Some(&u));
+            *deferred = Some((dot, k));
+        };
+        if serial {
+            pending[j + 1..].iter_mut().for_each(project);
+        } else {
+            pending[j + 1..].par_iter_mut().for_each(project);
+        }
         basis.push(u);
     }
     keep
@@ -2416,5 +2425,72 @@ mod tests {
         assert_eq!(kept, [true, true, false, true, false]);
         let fitted: Vec<bool> = fit.coefficients.iter().map(Option::is_some).collect();
         assert_eq!(kept, fitted);
+    }
+
+    /// Inside `epistat_linalg::serial::run` a fit, its sandwich and the test
+    /// for separation run their row loops on the calling thread, over rows
+    /// enough for several chunks, and give the bits they give on the pool,
+    /// also as tasks of a parallel loop.
+    #[test]
+    fn a_fit_on_the_calling_thread_has_the_bits_of_the_pooled_one() {
+        use rayon::prelude::*;
+
+        let n = 3 * crate::columns::rows::CHUNK + 11;
+        let base = design(n, 4, 17);
+        // The last column repeats the second, so the aliased columns are
+        // decided by Gram-Schmidt.
+        let x = Mat::from_fn(n, 5, |i, j| base[(i, j.min(3) - usize::from(j == 4) * 2)]);
+        let y: Vec<f64> = (0..n)
+            .map(|i| f64::from(u8::from(base[(i, 1)] + 0.5 * base[(i, 2)] > 0.3)))
+            .collect();
+        let mut noisy = y.clone();
+        for (i, v) in noisy.iter_mut().enumerate() {
+            if i % 7 == 0 {
+                *v = 1.0 - *v;
+            }
+        }
+        let w = weights(n);
+        let labels: Vec<u32> = (0..n).map(|i| u32::try_from(i / 4).unwrap()).collect();
+        let clusters = epistat_inference::Clusters::from_labels_first_seen(&labels).unwrap();
+        let everything = || {
+            let data = GlmData::builder(x.as_ref(), &noisy)
+                .weights(epistat_core::CaseWeights::new(&w).unwrap())
+                .build()
+                .unwrap();
+            let fit = Glm::new(Family::Binomial, Link::Logit)
+                .fit_data(&data)
+                .unwrap();
+            let mut out: Vec<u64> = fit
+                .estimates()
+                .iter()
+                .map(|b| b.map_or(u64::MAX, f64::to_bits))
+                .collect();
+            let sandwich = fit
+                .sandwich_data(&data, Some(&clusters), crate::SandwichType::Unadjusted)
+                .unwrap();
+            for i in 0..5 {
+                for j in 0..5 {
+                    for v in [fit.covariance().get(i, j), sandwich.get(i, j)] {
+                        out.push(v.map_or(u64::MAX, f64::to_bits));
+                    }
+                }
+            }
+            let separable = GlmData::builder(x.as_ref(), &y).build().unwrap();
+            out.push(u64::from(
+                crate::separation::check(&separable).unwrap().separated(),
+            ));
+            out.push(u64::from(
+                crate::separation::check(&data).unwrap().separated(),
+            ));
+            out
+        };
+        let pooled = everything();
+        assert_eq!(pooled[4], u64::MAX, "the repeated column is aliased");
+        assert_eq!(epistat_linalg::serial::run(everything), pooled);
+        let tasks: Vec<Vec<u64>> = (0..3)
+            .into_par_iter()
+            .map(|_| epistat_linalg::serial::run(everything))
+            .collect();
+        assert!(tasks.iter().all(|bits| *bits == pooled));
     }
 }

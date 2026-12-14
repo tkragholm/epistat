@@ -3,6 +3,8 @@
 //!
 //! Every loop here computes each row's values from that row's inputs alone,
 //! so splitting the rows into chunks for threads changes no bit of a result.
+//! Inside `epistat_linalg::serial::run` the chunks run one after another on
+//! the calling thread.
 //! Sums over rows are not formed here: a caller that needs one writes its
 //! terms with these loops and adds them in row order itself.
 
@@ -95,17 +97,31 @@ pub(crate) fn linear_predictor_into(
 }
 
 /// Loops over the rows of vectors with one value per row, in chunks of
-/// [`rows::CHUNK`] rows that run in parallel when there are several.
+/// [`rows::CHUNK`] rows that run in parallel when there are several, unless
+/// [`rows::serial`] holds.
 pub(crate) mod rows {
     use rayon::prelude::*;
 
     /// The rows of one task, a multiple of the tile of the linear predictor.
     pub(crate) const CHUNK: usize = 16 * super::TILE;
 
+    /// Whether the calling thread runs its row loops itself, inside
+    /// `epistat_linalg::serial::run`: the chunks of a loop then run one
+    /// after another on it, the same chunks as on the pool.
+    pub(crate) fn serial() -> bool {
+        epistat_linalg::serial::active()
+    }
+
     /// Calls `f(first row, chunk)` on consecutive chunks of `out`.
     pub(crate) fn chunks<T: Send>(out: &mut [T], f: impl Fn(usize, &mut [T]) + Sync) {
         if out.len() <= CHUNK {
             f(0, out);
+            return;
+        }
+        if serial() {
+            out.chunks_mut(CHUNK)
+                .enumerate()
+                .for_each(|(c, chunk)| f(c * CHUNK, chunk));
             return;
         }
         out.par_chunks_mut(CHUNK)
@@ -139,6 +155,13 @@ pub(crate) mod rows {
             run(0, a, b);
             return;
         }
+        if serial() {
+            a.chunks_mut(CHUNK)
+                .zip(b.chunks_mut(CHUNK))
+                .enumerate()
+                .for_each(|(c, (a, b))| run(c * CHUNK, a, b));
+            return;
+        }
         a.par_chunks_mut(CHUNK)
             .zip(b.par_chunks_mut(CHUNK))
             .enumerate()
@@ -163,6 +186,15 @@ pub(crate) mod rows {
             f(0, a, b, c, d);
             return;
         }
+        if serial() {
+            a.chunks_mut(CHUNK)
+                .zip(b.chunks_mut(CHUNK))
+                .zip(c.chunks_mut(CHUNK))
+                .zip(d.chunks_mut(CHUNK))
+                .enumerate()
+                .for_each(|(k, (((a, b), c), d))| f(k * CHUNK, a, b, c, d));
+            return;
+        }
         a.par_chunks_mut(CHUNK)
             .zip(b.par_chunks_mut(CHUNK))
             .zip(c.par_chunks_mut(CHUNK))
@@ -176,7 +208,7 @@ pub(crate) mod rows {
     pub(crate) fn same_bits(a: &[f64], b: &[f64]) -> bool {
         assert_eq!(a.len(), b.len(), "one value per row");
         let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
-        if a.len() <= CHUNK {
+        if a.len() <= CHUNK || serial() {
             return same(a, b);
         }
         a.par_chunks(CHUNK)
