@@ -5,6 +5,7 @@
 Designs and the solves under every model.
 
 - `Terms`, `Factor`, `Spline` and `Knots` build model matrices from typed terms; a column name, a list of names, a factor or a spline converts into `Terms`.
+- `serial::run` keeps the row loops of the products and of the Cholesky factor to the calling thread, with the same bits, for a caller that is one task of a parallel loop.
 - `SolveOptions` names its limit `tolerance`, R's `tol`. Failures carry core's `Concept` codes.
 - The prelude holds core's prelude and the design terms. faer's `Col` is no longer re-exported, so `Col` is core's.
 
