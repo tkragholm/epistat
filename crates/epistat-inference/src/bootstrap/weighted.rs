@@ -94,6 +94,51 @@ use crate::{Error, check_length};
 /// numerator and denominator.
 const ARM_SUMS: usize = 4;
 
+/// The value columns of a set of statistics: the value of a row in a column,
+/// NaN where the row has none.
+trait Columns: Sync {
+    /// The number of columns.
+    fn count(&self) -> usize;
+    /// The length of each column.
+    fn lengths(&self) -> Vec<usize>;
+    /// The value of row `i` in column `k`.
+    fn at(&self, k: usize, i: usize) -> f64;
+}
+
+impl Columns for [&[f64]] {
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn lengths(&self) -> Vec<usize> {
+        self.iter().map(|value| value.len()).collect()
+    }
+    #[inline]
+    fn at(&self, k: usize, i: usize) -> f64 {
+        self[k][i]
+    }
+}
+
+/// One indicator column per level of a category: column $k$ is 1 in the rows
+/// whose code is $k$, 0 in the other rows with a code, and NaN in a row with
+/// none.
+struct Levels<'a> {
+    codes: &'a [Option<u32>],
+    levels: usize,
+}
+
+impl Columns for Levels<'_> {
+    fn count(&self) -> usize {
+        self.levels
+    }
+    fn lengths(&self) -> Vec<usize> {
+        vec![self.codes.len(); self.levels]
+    }
+    #[inline]
+    fn at(&self, k: usize, i: usize) -> f64 {
+        self.codes[i].map_or(f64::NAN, |code| f64::from(u8::from(code as usize == k)))
+    }
+}
+
 /// The rows of a comparison of two arms: a weight, a cluster code and an arm
 /// for each row.
 #[derive(Clone, Copy, Debug)]
@@ -161,13 +206,20 @@ impl<'a> ArmRows<'a> {
     /// Add one statistic's rows to its [`ARM_SUMS`] per-cluster columns,
     /// which `columns` holds one after the other. A cluster absent from the
     /// window adds nothing.
-    fn accumulate(&self, columns: &mut [f64], rows: &[u32], value: &[f64]) {
+    fn accumulate<V: Columns + ?Sized>(
+        &self,
+        columns: &mut [f64],
+        rows: &[u32],
+        values: &V,
+        k: usize,
+    ) {
         let (exposed_numerator, rest) = columns.split_at_mut(self.clusters);
         let (exposed_denominator, rest) = rest.split_at_mut(self.clusters);
         let (comparator_numerator, comparator_denominator) = rest.split_at_mut(self.clusters);
         for &row in rows {
             let i = row as usize;
-            if value[i].is_nan() {
+            let y = values.at(k, i);
+            if y.is_nan() {
                 continue;
             }
             // Written as a positive test, so that a NaN weight is left out.
@@ -182,7 +234,7 @@ impl<'a> ArmRows<'a> {
                 (&mut *comparator_numerator, &mut *comparator_denominator)
             };
             // Two roundings, not `mul_add`: the product and then the sum.
-            numerator[g] += value[i] * w;
+            numerator[g] += y * w;
             denominator[g] += w;
         }
     }
@@ -213,12 +265,22 @@ pub fn mean_differences(
     windows: &[&[u32]],
     seeds: &[Seed],
 ) -> Result<Vec<Replicated>, Error> {
-    for value in values {
-        check_length("value column", rows.len(), value.len())?;
+    differences_of(rows, values, windows, seeds)
+}
+
+/// [`mean_differences`] over any [`Columns`].
+fn differences_of<V: Columns + ?Sized>(
+    rows: &ArmRows<'_>,
+    values: &V,
+    windows: &[&[u32]],
+    seeds: &[Seed],
+) -> Result<Vec<Replicated>, Error> {
+    for length in values.lengths() {
+        check_length("value column", rows.len(), length)?;
     }
     rows.check_windows(windows)?;
     let n_windows = windows.len();
-    let n_statistics = values.len() * n_windows;
+    let n_statistics = values.count() * n_windows;
     let clusters = rows.clusters;
     if clusters == 0 {
         return Ok(vec![
@@ -234,7 +296,8 @@ pub fn mean_differences(
             rows.accumulate(
                 columns,
                 windows[statistic % n_windows],
-                values[statistic / n_windows],
+                values,
+                statistic / n_windows,
             );
         });
     let sums = ClusterSums::from_column_major(clusters, n_statistics * ARM_SUMS, buffer)?;
@@ -511,29 +574,51 @@ pub fn mean_contrasts(
     windows: &[&[u32]],
     seeds: &[Seed],
 ) -> Result<Vec<MeanContrast>, Error> {
-    contrasts(rows, values, windows, seeds, |value, window| {
-        arm_means(rows, value, window)
-    })
+    contrasts(rows, values, windows, seeds)
+}
+
+/// [`mean_contrasts`] of the indicators of the levels of a category.
+///
+/// `codes` holds each row's level, 0 to `levels - 1`, or `None` for a row
+/// without one. Statistic `k * windows.len() + s` is the share of level $k$ in
+/// window $s$, the mean of the indicator column that is 1 where the code is
+/// $k$, 0 where the row has another code, and NaN where it has none. The
+/// result has the bits of [`mean_contrasts`] over those columns, without
+/// building them. A code of `levels` or more is a row of no level.
+///
+/// # Errors
+///
+/// As [`mean_contrasts`], with [`InputError::Length`] when `codes` differs in
+/// length from the rows.
+pub fn level_contrasts(
+    rows: &ArmRows<'_>,
+    codes: &[Option<u32>],
+    levels: usize,
+    windows: &[&[u32]],
+    seeds: &[Seed],
+) -> Result<Vec<MeanContrast>, Error> {
+    contrasts(rows, &Levels { codes, levels }, windows, seeds)
 }
 
 /// The statistics of [`mean_contrasts`], each arm's point from `arm_means`.
-fn contrasts(
+fn contrasts<V: Columns + ?Sized>(
     rows: &ArmRows<'_>,
-    values: &[&[f64]],
+    values: &V,
     windows: &[&[u32]],
     seeds: &[Seed],
-    arm_means: impl Fn(&[f64], &[u32]) -> Result<[ArmMean; 2], Error> + Sync,
 ) -> Result<Vec<MeanContrast>, Error> {
-    for value in values {
-        check_length("value column", rows.len(), value.len())?;
+    for length in values.lengths() {
+        check_length("value column", rows.len(), length)?;
     }
     rows.check_windows(windows)?;
     let n_windows = windows.len();
-    let points: Vec<[ArmMean; 2]> = (0..values.len() * n_windows)
+    let points: Vec<[ArmMean; 2]> = (0..values.count() * n_windows)
         .into_par_iter()
         .map(|statistic| {
             arm_means(
-                values[statistic / n_windows],
+                rows,
+                values,
+                statistic / n_windows,
                 windows[statistic % n_windows],
             )
         })
@@ -541,7 +626,7 @@ fn contrasts(
     let draws = if seeds.is_empty() {
         Vec::new()
     } else {
-        mean_differences(rows, values, windows, seeds)?
+        differences_of(rows, values, windows, seeds)?
     };
     Ok(points
         .into_iter()
@@ -561,13 +646,18 @@ fn contrasts(
 
 /// The two arms of one window of one value column at the point, each sum
 /// correctly rounded.
-fn arm_means(rows: &ArmRows<'_>, value: &[f64], window: &[u32]) -> Result<[ArmMean; 2], Error> {
+fn arm_means<V: Columns + ?Sized>(
+    rows: &ArmRows<'_>,
+    values: &V,
+    k: usize,
+    window: &[u32],
+) -> Result<[ArmMean; 2], Error> {
     let mut arms = [ArmMean::default(); 2];
     // [arm][numerator, denominator], the exposed arm first.
     let mut totals: [[Exact; 2]; 2] = Default::default();
     for &row in window {
         let i = row as usize;
-        let y = value[i];
+        let y = values.at(k, i);
         if y.is_nan() {
             continue;
         }
@@ -712,7 +802,7 @@ mod tests {
         scale: f64,
     ) -> Option<f64> {
         let mut sums = vec![0.0; ARM_SUMS * rows.clusters()];
-        rows.accumulate(&mut sums, window, value);
+        rows.accumulate(&mut sums, window, &[value][..], 0);
         let sums = ClusterSums::from_column_major(rows.clusters(), ARM_SUMS, sums).unwrap();
         let t = sums.totals(weights).unwrap();
         mean_difference([t[0], t[1], t[2], t[3]].map(|total| total * scale))
@@ -1062,6 +1152,66 @@ mod tests {
         let pointwise = mean_contrasts(&rows, &columns, &windows, &[]).unwrap();
         assert_eq!(pointwise[0].difference.draws(), &[]);
         assert_eq!(pointwise[0].arms, contrasts[0].arms);
+    }
+
+    /// Level codes give the contrasts of the indicator columns built from them.
+    #[test]
+    fn level_contrasts_have_the_bits_of_their_indicator_columns() {
+        let n = 2_000_usize;
+        let cluster: Vec<u32> = (0..n).map(|i| (i % 311) as u32).collect();
+        let exposed: Vec<bool> = (0..n).map(|i| i % 3 == 0).collect();
+        let weight: Vec<f64> = (0..n)
+            .map(|i| {
+                if i % 53 == 0 {
+                    0.0
+                } else {
+                    0.5 + math::cos(i as f64 * 0.21).abs()
+                }
+            })
+            .collect();
+        // Level 3 is never used and code 4 is past the levels.
+        let codes: Vec<Option<u32>> = (0..n)
+            .map(|i| match i % 9 {
+                0 => None,
+                8 => Some(4),
+                r => Some((r % 3) as u32),
+            })
+            .collect();
+        let levels = 4;
+        let indicators: Vec<Vec<f64>> = (0..levels)
+            .map(|k| {
+                codes
+                    .iter()
+                    .map(|c| c.map_or(f64::NAN, |c| f64::from(u8::from(c as usize == k))))
+                    .collect()
+            })
+            .collect();
+        let columns: Vec<&[f64]> = indicators.iter().map(Vec::as_slice).collect();
+        let all: Vec<u32> = (0..n as u32).collect();
+        let part: Vec<u32> = (0..n as u32).filter(|i| i % 4 != 1).collect();
+        let windows: [&[u32]; 2] = [&all, &part];
+        let rows = ArmRows::new(&weight, &cluster, &exposed).unwrap();
+        let seeds = seeds(20, 6);
+        let expected = mean_contrasts(&rows, &columns, &windows, &seeds).unwrap();
+        let got = level_contrasts(&rows, &codes, levels, &windows, &seeds).unwrap();
+        assert_eq!(got.len(), expected.len());
+        for (got, expected) in got.iter().zip(&expected) {
+            assert_eq!(
+                got.arms[0].mean.map(f64::to_bits),
+                expected.arms[0].mean.map(f64::to_bits)
+            );
+            assert_eq!(
+                got.arms[1].mean.map(f64::to_bits),
+                expected.arms[1].mean.map(f64::to_bits)
+            );
+            assert_eq!(
+                got.arms.map(|a| (a.observed, a.usable, a.nonzero)),
+                expected.arms.map(|a| (a.observed, a.usable, a.nonzero))
+            );
+            assert_eq!(bits(&got.difference), bits(&expected.difference));
+        }
+        let short = level_contrasts(&rows, &codes[1..], levels, &windows, &[]);
+        assert!(short.is_err());
     }
 
     #[test]
