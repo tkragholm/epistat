@@ -338,7 +338,11 @@ const LOG_LO: [f64; 91] = [
 /// whose next term is below $2^{-80}$ relative to $r$. The terms are added
 /// largest first, $k L_{\text{hi}}$, $-\log c_i$, $r_h$ and $-r_h^2/2$ by
 /// [`two_sum`] and the rest as one small sum.
-#[inline(always)]
+// An unoptimised build keeps every temporary of an inlined function in its own
+// stack slot, and `pow` inlined whole needs more than the 2 MB of a test or
+// rayon thread. There the two halves are calls; optimised builds inline them.
+#[cfg_attr(debug_assertions, inline(never))]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn ln_parts<A: Arith>(a: A, x: A::F) -> (A::F, A::F) {
     let subnormal = a.lt(x, a.f(f64::MIN_POSITIVE));
     let u = a.select(subnormal, x * a.f(18_014_398_509_481_984.0), x);
@@ -375,7 +379,9 @@ const TWO_53: f64 = 9_007_199_254_740_992.0;
 /// rounding error $c$. $z_l$ is up to $2^{-44}$, too large for the
 /// first-order term $c (1 + r)$ of `exp`, so it goes into $r$ itself; it is
 /// dropped where $z_h$ is clamped.
-#[inline(always)]
+// As for `ln_parts`.
+#[cfg_attr(debug_assertions, inline(never))]
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn exp_dd<A: Arith>(a: A, zh: A::F, zl: A::F) -> A::F {
     let inside = a.and(a.ge(zh, a.f(EXP_LO)), a.gt(a.f(EXP_HI), zh));
     let (k, r, c) = exp_reduce(a, zh, EXP_LO, EXP_HI);
