@@ -35,5 +35,9 @@ serde = { version = "1.0.200", features = ["derive"], optional = true }
 epistat-kernels = { path = "../epistat-kernels", features = ["test-levels"] }
 epistat-testkit = { path = "../epistat-testkit" }
 
+# The `spec!` macro of epistat-core derives serde's traits for the settings.
+[package.metadata.cargo-machete]
+ignored = ["serde"]
+
 [lints]
 workspace = true
