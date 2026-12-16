@@ -188,6 +188,8 @@ on x86_64, where they were recorded on a CPU with AVX2 and FMA. The maths is
 the same on every target, as it goes through `epistat-kernels`, but on aarch64
 a result that passes through faer's matrix kernels may differ in the last
 bits, so there the tests compute the hashes and assert nothing.
+`golden_balance_scale` in epistat-matching, whose code calls no faer kernel,
+asserts its hashes on every platform.
 To check that a change keeps every hash on any target, run
 `scripts/hashes.sh before.txt` on the base commit and `scripts/hashes.sh
 after.txt` on the head, then `diff before.txt after.txt`. Each line is

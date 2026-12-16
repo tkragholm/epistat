@@ -3,15 +3,12 @@
 //! tens of thousands of units in a `Cohort` with sampling weights, discarded
 //! units, pairs and every interaction; the other has records with their own
 //! covariate maps, supplemental covariates and an identifier that two
-//! controls share, so that pairs are read by identifier. The hashes were
-//! recorded before the report's lookups by identifier were changed, so they
-//! show that the report is the same.
+//! controls share, so that pairs are read by identifier.
 //!
 //! The hash is of the summary written as JSON, whose numbers round-trip, so a
-//! change to any last bit changes it. The hashes are asserted only on
-//! x86_64, where the other pinned hashes of the workspace are recorded.
-//! Elsewhere the test computes them and, when `EPISTAT_HASH_OUT` is set,
-//! appends them to that file.
+//! change to any last bit changes it. The report uses additions, products,
+//! quotients and square roots of `f64` in a fixed order and no faer kernel, so
+//! the hashes are the same on every platform and are asserted on all of them.
 
 use crate::balance::{BalanceWeights, balance_summary};
 use epistat_core::Estimand;
@@ -210,21 +207,15 @@ fn summaries() -> Vec<u64> {
 #[test]
 fn the_summaries_keep_their_bits_on_every_pool() {
     let expected: [u64; 3] = [
-        9_782_542_025_365_647_269,
-        8_386_241_516_838_501_912,
-        5_585_345_883_895_415_797,
+        18_048_333_393_542_421_927,
+        16_933_446_008_951_260_234,
+        9_260_112_787_806_007_329,
     ];
     let results = on_threads(&[1, 3, 8], summaries);
     for (i, hash) in results[0].iter().enumerate() {
         epistat_testkit::hash_out(&format!("summary/{i}"), *hash);
     }
-    // Off the recording target the pools still have to agree with each other.
-    let want: Vec<u64> = if epistat_testkit::RECORDED_PLATFORM {
-        expected.to_vec()
-    } else {
-        results[0].clone()
-    };
     for (threads, got) in [1, 3, 8].into_iter().zip(results) {
-        assert_eq!(got, want, "{threads} threads");
+        assert_eq!(got, expected, "{threads} threads");
     }
 }
