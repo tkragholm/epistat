@@ -105,9 +105,10 @@ pub fn atanh(x: f64) -> f64 {
 /// squares $x^{2^j}$ are formed in turn and multiplied into the result from
 /// $j = 0$ up wherever $b_j = 1$, and for $n \lt 0$ the result is
 /// $1/x^{\lvert n \rvert}$. This is the order of LLVM's `__powidf2`, which
-/// `f64::powi` calls when the exponent is not a constant; for a constant
-/// exponent `f64::powi` may multiply in another order, and its precision is
-/// not specified. $x^0 = 1$ for every $x$, NaN included.
+/// `f64::powi` calls on Linux and macOS when the exponent is not a constant.
+/// On Windows it calls the C library's `pow`, for a constant exponent it may
+/// multiply in another order, and its precision is not specified. $x^0 = 1$
+/// for every $x$, NaN included.
 ///
 /// The error grows with the number of multiplications, about $2 \log_2 n$
 /// roundings; for a large $n$, [`pow`](super::pow) is more accurate. For $n \lt 0$, an

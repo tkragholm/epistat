@@ -904,9 +904,12 @@ fn powi_multiplies_in_the_stated_order() {
             }
             assert_eq!(powi(x, n).to_bits(), want.to_bits(), "{x:e}^{n}");
             assert_eq!(powi(x, -n).to_bits(), (1.0 / want).to_bits(), "{x:e}^-{n}");
-            // f64::powi with an exponent known only at run time.
-            let std = x.powi(core::hint::black_box(n));
-            assert_eq!(powi(x, n).to_bits(), std.to_bits(), "std {x:e}^{n}");
+            // f64::powi with an exponent known only at run time is
+            // __powidf2, except on Windows, where it is the C library's pow.
+            if cfg!(not(windows)) {
+                let std = x.powi(core::hint::black_box(n));
+                assert_eq!(powi(x, n).to_bits(), std.to_bits(), "std {x:e}^{n}");
+            }
         }
     }
     assert_eq!(powi(f64::NAN, 0), 1.0);
