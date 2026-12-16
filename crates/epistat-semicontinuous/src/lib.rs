@@ -185,7 +185,7 @@ pub mod engine {
     };
     /// The loops over rows of a fit on the calling thread: a fit of the
     /// two-part, Tweedie or log-normal model inside
-    /// [`serial::run`](epistat_linalg::serial::run) keeps its row blocks to
+    /// [`serial::run`] keeps its row blocks to
     /// the thread that runs it, with the same bits, as a bootstrap that
     /// fits its replicates in parallel wants.
     pub use epistat_linalg::serial;
