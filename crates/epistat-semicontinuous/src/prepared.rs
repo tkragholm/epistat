@@ -59,6 +59,12 @@
 //! 187,000 rows and 45 columns. A bootstrap passes its replicates in groups of [`BATCH`]
 //! and makes the fits of a last, shorter group one by one.
 //!
+//! # Several outcomes on one design
+//!
+//! A [`PreparedCovariates`] holds a design without an outcome. It reads the design into its
+//! compact form and looks for aliased columns once, and the designs it makes for each
+//! outcome share that work. They are the designs the constructors give, bit for bit.
+//!
 //! # Example
 //!
 //! ```
@@ -104,6 +110,7 @@ mod batch;
 pub use batch::BATCH;
 
 use std::borrow::Cow;
+use std::sync::{Arc, OnceLock};
 
 use epistat_core::{Acceptances, CaseWeights, Concern, Diagnostics, FitPolicy, Refusal};
 use epistat_linalg::{Mat, MatRef};
@@ -562,12 +569,46 @@ pub struct PreparedTwoPartFit {
 /// A design and a positive outcome, for gamma log-link fits under many weight columns.
 #[derive(Debug, Clone)]
 pub struct PreparedGammaDesign {
-    rows: CompactRows,
+    independent: IndependentColumns,
     y: Vec<f64>,
+}
+
+/// The columns of a design that are not aliased, in compact form.
+#[derive(Debug, Clone)]
+struct IndependentColumns {
+    rows: Arc<CompactRows>,
     /// The columns of the design as given.
     columns: usize,
     /// The columns `rows` holds, when the others are aliased.
-    kept: Option<Vec<usize>>,
+    kept: Option<Arc<[usize]>>,
+}
+
+impl IndependentColumns {
+    /// The columns of `x`, with `all` giving the compact form of the whole design.
+    fn new(x: MatRef<'_, f64>, all: impl FnOnce() -> Option<Arc<CompactRows>>) -> Option<Self> {
+        let columns = x.ncols();
+        // The design the dense fit screens for aliased columns, and its screen.
+        let centred = center_columns(x, &weighted_column_means(x, None)?);
+        let keep = kept_columns(centred.as_ref(), &vec![1.0; x.nrows()], GLM_TOLERANCE);
+        let kept: Vec<usize> = (0..columns).filter(|&j| keep[j]).collect();
+        let (rows, kept) = if kept.len() == columns {
+            (all()?, None)
+        } else {
+            let independent = Mat::from_fn(x.nrows(), kept.len(), |i, k| x[(i, kept[k])]);
+            let rows = CompactRows::new(independent.as_ref())?;
+            (Arc::new(rows), Some(kept.into()))
+        };
+        Some(Self {
+            rows,
+            columns,
+            kept,
+        })
+    }
+}
+
+/// Whether the gamma fit takes `y` as the outcome of `n` rows.
+fn is_gamma_outcome(y: &[f64], n: usize) -> bool {
+    y.len() == n && !y.iter().any(|&value| value.is_nan() || value <= 0.0)
 }
 
 impl PreparedGammaDesign {
@@ -577,25 +618,12 @@ impl PreparedGammaDesign {
     /// The caller then uses the dense fit.
     #[must_use]
     pub fn new(x: MatRef<'_, f64>, y: &[f64]) -> Option<Self> {
-        if y.len() != x.nrows() || y.iter().any(|&value| value.is_nan() || value <= 0.0) {
+        if !is_gamma_outcome(y, x.nrows()) {
             return None;
         }
-        let columns = x.ncols();
-        // The design the dense fit screens for aliased columns, and its screen.
-        let centred = center_columns(x, &weighted_column_means(x, None)?);
-        let keep = kept_columns(centred.as_ref(), &vec![1.0; y.len()], GLM_TOLERANCE);
-        let kept: Vec<usize> = (0..columns).filter(|&j| keep[j]).collect();
-        let (rows, kept) = if kept.len() == columns {
-            (CompactRows::new(x)?, None)
-        } else {
-            let independent = Mat::from_fn(x.nrows(), kept.len(), |i, k| x[(i, kept[k])]);
-            (CompactRows::new(independent.as_ref())?, Some(kept))
-        };
         Some(Self {
-            rows,
+            independent: IndependentColumns::new(x, || CompactRows::new(x).map(Arc::new))?,
             y: y.to_vec(),
-            columns,
-            kept,
         })
     }
 
@@ -606,8 +634,8 @@ impl PreparedGammaDesign {
     /// When `warm` does not have one value for each column of the design as given, or for a
     /// ridge with aliased columns, over which a ridge divides the coefficient.
     fn start<'a>(&self, warm: &'a [f64], ridge: f64) -> Result<Cow<'a, [f64]>, Error> {
-        epistat_core::check::same_length("warm", self.columns, warm.len())?;
-        match &self.kept {
+        epistat_core::check::same_length("warm", self.independent.columns, warm.len())?;
+        match &self.independent.kept {
             None => Ok(Cow::Borrowed(warm)),
             Some(_) if ridge > 0.0 => Err(Error::Unsupported {
                 what: "a ridge in a compact design with aliased columns",
@@ -618,10 +646,10 @@ impl PreparedGammaDesign {
 
     /// The fit on the columns of the design as given: an aliased one has the coefficient 0.
     fn finish(&self, (fitted, iterations): (Vec<f64>, usize)) -> PreparedGammaFit {
-        let coefficients = match &self.kept {
+        let coefficients = match &self.independent.kept {
             None => fitted,
             Some(kept) => {
-                let mut all = vec![0.0; self.columns];
+                let mut all = vec![0.0; self.independent.columns];
                 for (&j, b) in kept.iter().zip(fitted) {
                     all[j] = b;
                 }
@@ -636,14 +664,14 @@ impl PreparedGammaDesign {
 
     /// Rows of the design.
     #[must_use]
-    pub const fn nrows(&self) -> usize {
-        self.rows.n
+    pub fn nrows(&self) -> usize {
+        self.independent.rows.n
     }
 
     /// Columns of the design, aliased ones included.
     #[must_use]
     pub const fn ncols(&self) -> usize {
-        self.columns
+        self.independent.columns
     }
 
     /// The gamma log-link fit under `weights`, from the raw-scale coefficients `warm`.
@@ -664,10 +692,10 @@ impl PreparedGammaDesign {
         scratch: &mut PreparedScratch,
     ) -> Result<PreparedGammaFit, Error> {
         let options = model.controls();
-        let weights = check_weights(weights, self.rows.n)?;
+        let weights = check_weights(weights, self.independent.rows.n)?;
         let warm = self.start(warm, options.l2_penalty)?;
         fit_compact_gamma(
-            &self.rows,
+            &self.independent.rows,
             &self.y,
             weights,
             &warm,
@@ -696,7 +724,7 @@ impl PreparedGammaDesign {
         scratch: &mut PreparedScratch,
     ) -> [Result<PreparedGammaFit, Error>; BATCH] {
         let options = model.controls();
-        let n = self.rows.n;
+        let n = self.independent.rows.n;
         let mut fits = [const { None }; BATCH];
         if let Ok(warm) = self.start(warm, options.l2_penalty)
             && weights.iter().all(|w| check_weights(*w, n).is_ok())
@@ -712,7 +740,14 @@ impl PreparedGammaDesign {
                 rows: None,
             };
             let batch = &mut scratch.batch;
-            fits = batch::fit_gamma(&self.rows, &self.y, columns, &warm, control, batch);
+            fits = batch::fit_gamma(
+                &self.independent.rows,
+                &self.y,
+                columns,
+                &warm,
+                control,
+                batch,
+            );
         }
         std::array::from_fn(|k| match fits[k].take() {
             Some(fit) => fit.map(|fit| self.finish(fit)),
@@ -721,11 +756,84 @@ impl PreparedGammaDesign {
     }
 }
 
+/// A design without an outcome, for the prepared designs of several outcomes.
+///
+/// The compact form of the design and the search for its aliased columns depend on the
+/// design alone. They are made by the first outcome that needs them and kept, and the
+/// designs of the other outcomes share them. Each design equals the one its own
+/// constructor gives.
+///
+/// ```
+/// use std::sync::Arc;
+/// use epistat_linalg::Mat;
+/// use epistat_semicontinuous::engine::PreparedCovariates;
+///
+/// let x = Mat::from_fn(100, 2, |i, j| if j == 0 { 1.0 } else { f64::from(i % 3 == 0) });
+/// let covariates = PreparedCovariates::new(Arc::new(x));
+/// for scale in [1.0, 10.0] {
+///     let cost: Vec<f64> = (0..100).map(|i| scale * (1 + i % 7) as f64).collect();
+///     let design = covariates.gamma(&cost).expect("representable");
+///     assert_eq!(design.nrows(), 100);
+/// }
+/// ```
+#[derive(Debug, Clone)]
+pub struct PreparedCovariates {
+    x: Arc<Mat<f64>>,
+    all: OnceLock<Option<Arc<CompactRows>>>,
+    independent: OnceLock<Option<IndependentColumns>>,
+}
+
+impl PreparedCovariates {
+    /// The covariates `x`, the constant 1 in column 0.
+    #[must_use]
+    pub const fn new(x: Arc<Mat<f64>>) -> Self {
+        Self {
+            x,
+            all: OnceLock::new(),
+            independent: OnceLock::new(),
+        }
+    }
+
+    fn all(&self) -> Option<Arc<CompactRows>> {
+        self.all
+            .get_or_init(|| CompactRows::new(Mat::as_ref(&self.x)).map(Arc::new))
+            .clone()
+    }
+
+    /// [`PreparedGammaDesign::new`] of these covariates and `y`.
+    #[must_use]
+    pub fn gamma(&self, y: &[f64]) -> Option<PreparedGammaDesign> {
+        if !is_gamma_outcome(y, self.x.nrows()) {
+            return None;
+        }
+        let independent = self
+            .independent
+            .get_or_init(|| IndependentColumns::new(Mat::as_ref(&self.x), || self.all()))
+            .clone()?;
+        Some(PreparedGammaDesign {
+            independent,
+            y: y.to_vec(),
+        })
+    }
+
+    /// [`PreparedTwoPartDesign::new`] of these covariates and `y`.
+    #[must_use]
+    pub fn two_part(&self, y: &[f64]) -> Option<PreparedTwoPartDesign> {
+        PreparedTwoPartDesign::build(Mat::as_ref(&self.x), y, true, || self.all())
+    }
+
+    /// [`PreparedTwoPartDesign::for_penalised_fits`] of these covariates and `y`.
+    #[must_use]
+    pub fn two_part_for_penalised_fits(&self, y: &[f64]) -> Option<PreparedTwoPartDesign> {
+        PreparedTwoPartDesign::build(Mat::as_ref(&self.x), y, false, || self.all())
+    }
+}
+
 /// A design and an outcome, for two-part fits under many weight columns: a logit on every
 /// row and a gamma log-link on the rows with a positive outcome.
 #[derive(Debug, Clone)]
 pub struct PreparedTwoPartDesign {
-    all: CompactRows,
+    all: Arc<CompactRows>,
     positive: CompactRows,
     positive_rows: Vec<usize>,
     is_positive: Vec<f64>,
@@ -744,17 +852,23 @@ impl PreparedTwoPartDesign {
     /// fit.
     #[must_use]
     pub fn new(x: MatRef<'_, f64>, y: &[f64]) -> Option<Self> {
-        Self::build(x, y, true)
+        Self::build(x, y, true, || CompactRows::new(x).map(Arc::new))
     }
 
     /// As [`PreparedTwoPartDesign::new`], without the search for a separating direction,
     /// which a penalised logit does not need. A fit without a penalty is refused.
     #[must_use]
     pub fn for_penalised_fits(x: MatRef<'_, f64>, y: &[f64]) -> Option<Self> {
-        Self::build(x, y, false)
+        Self::build(x, y, false, || CompactRows::new(x).map(Arc::new))
     }
 
-    fn build(x: MatRef<'_, f64>, y: &[f64], search: bool) -> Option<Self> {
+    /// The design of `x` and `y`, with `all` giving the compact form of `x`.
+    fn build(
+        x: MatRef<'_, f64>,
+        y: &[f64],
+        search: bool,
+        all: impl FnOnce() -> Option<Arc<CompactRows>>,
+    ) -> Option<Self> {
         if y.len() != x.nrows() {
             return None;
         }
@@ -775,7 +889,7 @@ impl PreparedTwoPartDesign {
             None
         };
         Some(Self {
-            all: CompactRows::new(x)?,
+            all: all()?,
             positive: CompactRows::new(gathered.as_ref())?,
             is_positive,
             y_positive: positive_rows.iter().map(|&i| y[i]).collect(),
@@ -806,7 +920,7 @@ impl PreparedTwoPartDesign {
 
     /// Rows of the design.
     #[must_use]
-    pub const fn nrows(&self) -> usize {
+    pub fn nrows(&self) -> usize {
         self.all.n
     }
 
@@ -818,7 +932,7 @@ impl PreparedTwoPartDesign {
 
     /// Columns of the design.
     #[must_use]
-    pub const fn ncols(&self) -> usize {
+    pub fn ncols(&self) -> usize {
         self.all.p
     }
 

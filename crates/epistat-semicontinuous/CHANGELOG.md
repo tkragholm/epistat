@@ -11,6 +11,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - `Variance` is `CostVariance`, `Regularisation` is spelt in British English, and the trait `Model` is `CostModel`.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 - `TwoPart::fit_data_with`, `Tweedie::fit_data_with` and `LogNormal::fit_data_with` fit as `fit_data` does, with the copies of the design that a fit forms, its centred design and its positive rows, held in an `engine::DesignScratch` that the caller keeps from one fit to the next. A two-part fit forms its centred design and its positive rows in the same room, and centres the positive rows where they are, so it holds one copy of the design where it held three. Every result keeps its bits.
+- `engine::PreparedCovariates` holds a design without an outcome and makes the prepared gamma and two-part designs of each outcome, with the compact form and the search for aliased columns done once. The designs are those of the constructors, bit for bit.
 
 ## [0.1.0] - unreleased
 

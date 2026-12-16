@@ -180,8 +180,8 @@ pub mod engine {
     pub use crate::data::{CostData, CostDataBuilder, LongitudinalData, LongitudinalDataBuilder};
     pub use crate::matrix_ops::DesignScratch;
     pub use crate::prepared::{
-        BATCH, MAX_COLUMNS, PreparedGammaDesign, PreparedGammaFit, PreparedPredictionDesign,
-        PreparedScratch, PreparedTwoPartDesign, PreparedTwoPartFit,
+        BATCH, MAX_COLUMNS, PreparedCovariates, PreparedGammaDesign, PreparedGammaFit,
+        PreparedPredictionDesign, PreparedScratch, PreparedTwoPartDesign, PreparedTwoPartFit,
     };
     /// The loops over rows of a fit on the calling thread: a fit of the
     /// two-part, Tweedie or log-normal model inside

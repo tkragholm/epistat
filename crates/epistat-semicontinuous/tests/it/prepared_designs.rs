@@ -4,6 +4,8 @@
 //! they are compared within a tolerance: `AGREEMENT` for the gamma fits, absolute or
 //! relative to the dense value, and `LOGIT_AGREEMENT` for the logit part.
 
+use std::sync::Arc;
+
 use crate::fits;
 use epistat_core::FitPolicy;
 use epistat_core::{CaseWeights, InputError};
@@ -15,7 +17,8 @@ use epistat_semicontinuous::Tweedie;
 use epistat_semicontinuous::TwoPart;
 use epistat_semicontinuous::engine::CostData;
 use epistat_semicontinuous::engine::{
-    BATCH, PreparedGammaDesign, PreparedPredictionDesign, PreparedScratch, PreparedTwoPartDesign,
+    BATCH, PreparedCovariates, PreparedGammaDesign, PreparedPredictionDesign, PreparedScratch,
+    PreparedTwoPartDesign,
 };
 use epistat_semicontinuous::two_part::{InterceptOnly, Regularisation, TwoPartWarmStart};
 use epistat_testkit::{Tolerance, assert_close_to};
@@ -953,6 +956,56 @@ fn a_gamma_design_leaves_its_aliased_columns_out() {
 /// 38 rows hold a rare level and one of them has a zero outcome, which a replicate weights
 /// heavily. A full step from the point fit overshoots there, and an iteration without step
 /// halving cycles between linear predictors of opposite signs.
+/// Every field of a design is in its `Debug` text, a number by the shortest text that
+/// reads back as its bits, so equal texts are equal designs.
+#[test]
+fn covariates_give_every_outcome_the_design_of_its_constructor() {
+    let same = |label: &str, shared: &dyn std::fmt::Debug, own: &dyn std::fmt::Debug| {
+        assert!(format!("{shared:?}") == format!("{own:?}"), "{label}");
+    };
+    let (full, positive) = design(1_500, 0.0, 41);
+    let (_, partly_zero) = design(1_500, 0.3, 42);
+    let doubled: Vec<f64> = positive.iter().map(|value| 2.0 * value).collect();
+    let outcomes = [&positive, &partly_zero, &doubled, &vec![0.0; 1_500]];
+    let aliased = Mat::from_fn(full.nrows(), full.ncols() + 1, |i, j| {
+        if j < full.ncols() {
+            full[(i, j)]
+        } else {
+            1.0 - full[(i, 5)]
+        }
+    });
+    let no_intercept = Mat::from_fn(full.nrows(), 3, |i, j| full[(i, j + 1)]);
+    for (label, x) in [
+        ("full rank", full),
+        ("aliased", aliased),
+        ("no intercept", no_intercept),
+    ] {
+        let covariates = PreparedCovariates::new(Arc::new(x.clone()));
+        for (k, y) in outcomes.iter().enumerate() {
+            let label = format!("{label}, outcome {k}");
+            let x = x.as_ref();
+            same(
+                &label,
+                &covariates.gamma(y),
+                &PreparedGammaDesign::new(x, y),
+            );
+            same(
+                &label,
+                &covariates.two_part(y),
+                &PreparedTwoPartDesign::new(x, y),
+            );
+            same(
+                &label,
+                &covariates.two_part_for_penalised_fits(y),
+                &PreparedTwoPartDesign::for_penalised_fits(x, y),
+            );
+        }
+        let representable = label != "no intercept";
+        assert_eq!(covariates.gamma(&doubled).is_some(), representable);
+        assert!(covariates.gamma(&partly_zero).is_none());
+    }
+}
+
 #[test]
 fn a_logit_step_that_overshoots_is_halved() {
     let n = 8_000;
