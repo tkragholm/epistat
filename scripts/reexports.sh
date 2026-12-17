@@ -9,7 +9,9 @@
 # rustdoc writes JSON only on a nightly toolchain, so the script builds the
 # JSON with `cargo +nightly rustdoc` into target/rustdoc-json/checked and then runs
 # the ignored test `reexports` of epistat-testkit, which reads it. The test
-# prints each type to re-export with an item that names it.
+# prints each type to re-export with an item that names it. The JSON of every
+# crate is written whichever are named, as a crate may re-export the prelude of
+# another. EPISTAT_NIGHTLY names another nightly toolchain than `nightly`.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -20,8 +22,9 @@ else
 fi
 OUT="$ROOT/target/rustdoc-json"
 mkdir -p "$OUT/checked"
-for crate in $CRATES; do
-  CARGO_TARGET_DIR="$OUT" cargo +nightly rustdoc -q -p "$crate" --lib --all-features \
+rm -f "$OUT/checked"/*.json
+for crate in $(ls crates); do
+  CARGO_TARGET_DIR="$OUT" cargo "+${EPISTAT_NIGHTLY:-nightly}" rustdoc -q -p "$crate" --lib --all-features \
     -- -Z unstable-options --output-format json
   # A later rustdoc run may replace the doc directory, so each file is kept.
   file=$(printf "%s" "$crate" | tr - _).json

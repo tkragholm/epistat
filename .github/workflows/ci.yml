@@ -47,6 +47,19 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  reexports:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # rustdoc's JSON, which the script reads, needs a nightly and may change
+      # between nightlies, so the date is fixed.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-12-03
+      - uses: dtolnay/rust-toolchain@stable
+      - run: scripts/reexports.sh
+        env:
+          EPISTAT_NIGHTLY: nightly-2026-12-03
 
   dependencies:
     runs-on: ubuntu-latest
