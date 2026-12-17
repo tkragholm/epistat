@@ -255,6 +255,7 @@ pub use spans::{MergeSpans, Spans};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::spec::{List, Setter};
 pub use epistat_core::{
     Classify, Coefficients, Concept, DateCol, Epoch, ErrorKind, FitError, FitPolicy, Glance,
     InputError, Level, Table, VarianceKind,

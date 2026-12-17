@@ -98,6 +98,7 @@ pub use wald::{coefficients, wald, wald_from_log};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::spec::Setter;
 pub use epistat_core::{
     Classify, Concept, Covariance, EffectScale, ErrorKind, InputError, VarianceKind,
 };

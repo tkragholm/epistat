@@ -70,9 +70,11 @@ use arrow_array::{
 };
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, ScalarBuffer};
 use arrow_schema::{ArrowError, DataType, Field, Schema};
-use epistat_core::{
-    BoolCol, Classify, Col, Column, Concept, DateCol, FactorCol, InputError, Table, TextCol,
-};
+// Types of other crates that the public signatures name, so that a caller
+// needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::{Classify, Column, Concept, InputError, Table};
+
+use epistat_core::{BoolCol, Col, DateCol, FactorCol, TextCol};
 
 /// Why a record batch could not be read, or a table not written.
 #[non_exhaustive]

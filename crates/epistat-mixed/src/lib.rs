@@ -96,9 +96,11 @@ pub mod engine {
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
-pub use epistat_core::{Classify, Concept, Glance, InputError};
+pub use epistat_core::spec::Setter;
+pub use epistat_core::{Classify, Concept, Glance, InputError, Label, Labels};
 pub use epistat_glm::Error as GlmError;
 pub use epistat_linalg::Error as LinalgError;
+pub use epistat_linalg::{MatRef, design::Coding};
 pub use epistat_stats::Error as StatsError;
 
 /// The names a first program needs: the two models and their fits, and the

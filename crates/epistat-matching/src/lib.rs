@@ -564,13 +564,16 @@ pub(crate) use engine::*;
 // caller needs no second dependency, and no second version of one. Wrapped
 // errors keep their crate's name.
 pub use epistat_causal::Error as CausalError;
+pub use epistat_core::spec::{List, Setter};
 pub use epistat_core::{
     Bootstrap, CaseWeights, Classify, Codes, ErrorKind, Estimand, InputError, Interval, Level,
     Panel, Seed,
 };
 pub use epistat_epi::Error as EpiError;
 pub use epistat_glm::{Error as GlmError, Multinom};
+pub use epistat_inference::Replicates;
 pub use epistat_inference::{Error as InferenceError, pooling::Pooled};
+pub use epistat_linalg::design::Terms;
 pub use epistat_optim::Error as OptimError;
 pub use epistat_register::residence::Spells;
 pub use epistat_stats::{Error as StatsError, cluster::KMeansAlgorithm};

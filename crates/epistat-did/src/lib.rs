@@ -354,13 +354,17 @@ pub mod engine {
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::spec::{List, Setter};
 pub use epistat_core::{
-    Classify, Coefficients, Col, ErrorKind, Glance, InputError, Panel, VarianceKind,
+    Classify, Coefficients, Col, ErrorKind, Glance, InputError, Labels, Panel, SkippedCell,
+    VarianceKind,
 };
 pub use epistat_glm::{Absorb, Error as GlmError, Ssc};
 pub use epistat_inference::{Clusters, Error as InferenceError, Influence};
 pub use epistat_linalg::MatRef;
+pub use epistat_linalg::{Error as LinalgError, design::Terms};
 pub use epistat_optim::Error as OptimError;
+pub use epistat_rng::Error as RngError;
 pub use epistat_stats::Error as StatsError;
 
 /// The names a first program needs: the specifications, their option

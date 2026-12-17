@@ -138,7 +138,10 @@ pub use tables::{Counts2x2, PersonTime, PersonTime2};
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::spec::Setter;
 pub use epistat_core::{Classify, ErrorKind, InputError};
+pub use epistat_inference::bootstrap::Replicated;
+pub use epistat_linalg::{Error as LinalgError, design::Terms};
 
 /// The names a first program uses: the tables, the modules of measures, and
 /// the specifications and result types of the main functions, with core's

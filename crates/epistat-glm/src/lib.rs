@@ -284,9 +284,13 @@ pub use zeroinfl::{CountDist, Hurdle, ZeroCountFit, ZeroCountPrediction, ZeroInf
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::spec::{List, Setter};
 pub use epistat_core::{Classify, ErrorKind, Estimate, Glance, InputError, Test, WeightKind};
 pub use epistat_inference::{Clusters, Error as InferenceError};
+pub use epistat_inference::{Influence, bootstrap::Replicated};
+pub use epistat_linalg::design::{Coding, Intercept};
 pub use epistat_linalg::{Error as LinalgError, MatMut};
+pub use epistat_optim::Error as OptimError;
 pub use epistat_stats::Error as StatsError;
 
 /// The names a first program needs: the core traits and types, the crate's

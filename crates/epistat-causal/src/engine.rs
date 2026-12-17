@@ -56,3 +56,4 @@ pub use crate::positivity::forms::{
 };
 pub use crate::snm::{GestInput, GestStage};
 pub use crate::tmle::survival::{IntervalDesign, IntervalFill, SurvivalGlmInput, SurvivalInput};
+pub use epistat_glm::engine::GlmData;

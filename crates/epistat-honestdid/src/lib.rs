@@ -86,6 +86,7 @@ pub use pretrends::Pretrends;
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::spec::Setter;
 pub use epistat_core::{Classify, Concept, ErrorKind, FitError, InputError, Solver};
 pub use epistat_inference::Error as InferenceError;
 pub use epistat_optim::Error as OptimError;
