@@ -101,7 +101,7 @@ use std::collections::HashMap;
 
 use epistat_core::{CaseWeights, InputError, Interval, check};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
-use epistat_linalg::MatRef;
+use epistat_linalg::{MatRef, serial};
 use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
@@ -109,7 +109,7 @@ use crate::error::Error;
 use crate::inference::did_clusters::did_standard_error;
 use crate::methods::event_curve::EventCurve;
 use crate::methods::two_period::nuisance::{Pruning, independent_columns};
-use crate::methods::two_period::{TwoPeriod, TwoPeriodData, TwoPeriodEstimator};
+use crate::methods::two_period::{PanelNuisance, TwoPeriod, TwoPeriodData, TwoPeriodEstimator};
 
 /// Which covariates each event time's fit is given.
 #[non_exhaustive]
@@ -430,22 +430,21 @@ impl FixedBaselineFit {
 /// [`Error::Input`] when `x` does not have one row per entry of `treated`.
 pub fn varying_in_each_arm(treated: &[bool], x: MatRef<'_, f64>) -> Result<Vec<usize>, Error> {
     check::same_length("covariates", treated.len(), x.nrows())?;
-    let distinct = |rows: &mut dyn Iterator<Item = usize>, j: usize| {
-        let mut bits: Vec<u64> = rows.map(|i| (x[(i, j)] + 0.0).to_bits()).collect();
-        bits.sort_unstable();
-        bits.dedup();
-        bits.len()
-    };
-    let arms: Vec<bool> = [false, true]
-        .into_iter()
-        .filter(|arm| treated.contains(arm))
-        .collect();
+    let bits = |i: usize, j: usize| (x[(i, j)] + 0.0).to_bits();
     Ok((0..x.ncols())
         .filter(|&j| {
-            distinct(&mut (0..treated.len()), j) > 1
-                && arms.iter().all(|&arm| {
-                    distinct(&mut (0..treated.len()).filter(|&i| treated[i] == arm), j) > 1
-                })
+            // The first value of each arm, and whether the arm has another.
+            let mut first = [None; 2];
+            let mut varies = [false; 2];
+            for (i, &arm) in treated.iter().enumerate() {
+                let arm = usize::from(arm);
+                let value = bits(i, j);
+                varies[arm] |= *first[arm].get_or_insert(value) != value;
+                if varies == [true; 2] {
+                    return true;
+                }
+            }
+            first != [None; 2] && (0..2).all(|arm| first[arm].is_none() || varies[arm])
         })
         .collect())
 }
@@ -453,13 +452,22 @@ pub fn varying_in_each_arm(treated: &[bool], x: MatRef<'_, f64>) -> Result<Vec<u
 /// One event time's two-period sample.
 struct Sample {
     treated: Vec<bool>,
-    change: Vec<f64>,
     weight: Vec<f64>,
     cluster: Vec<u32>,
     /// The unit's position among the panel's distinct units.
     key: Vec<u32>,
     /// The baseline rows, in the panel's order.
     rows: Vec<usize>,
+    /// The rows at the event time, unit by unit.
+    later: Vec<usize>,
+}
+
+/// What the event times with the same units share, whatever the outcome: the
+/// covariates each is given and the nuisance models on them.
+struct SampleDesign {
+    /// The covariates, column-major, and their positions.
+    covariates: (Vec<f64>, Vec<usize>),
+    nuisance: Option<PanelNuisance>,
 }
 
 impl FixedBaseline {
@@ -475,6 +483,42 @@ impl FixedBaseline {
         data: &BaselinePanel<'_>,
         event_times: &[i64],
     ) -> Result<FixedBaselineFit, Error> {
+        let mut fits = self.fit_each(data, &[data.outcome], event_times)?;
+        Ok(fits.remove(0))
+    }
+
+    /// The contrasts of each of `outcomes` on the rows of `data`, in order,
+    /// each as [`fit_data`](Self::fit_data) gives them for a panel with that
+    /// outcome, bit for bit. The panel's own outcome is not read.
+    ///
+    /// The covariates and the propensity score of an event time do not depend
+    /// on the outcome, so they are computed once for all outcomes and for the
+    /// event times that the same units are observed at.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for an outcome of the wrong length or with a value that
+    /// is not finite.
+    pub fn fit_outcomes(
+        &self,
+        data: &BaselinePanel<'_>,
+        outcomes: &[&[f64]],
+        event_times: &[i64],
+    ) -> Result<Vec<FixedBaselineFit>, Error> {
+        for outcome in outcomes {
+            check::same_length("outcome", data.len(), outcome.len())?;
+            check::finite("outcome", outcome)?;
+        }
+        self.fit_each(data, outcomes, event_times)
+    }
+
+    /// [`fit_outcomes`](Self::fit_outcomes) of checked outcomes.
+    fn fit_each(
+        &self,
+        data: &BaselinePanel<'_>,
+        outcomes: &[&[f64]],
+        event_times: &[i64],
+    ) -> Result<Vec<FixedBaselineFit>, Error> {
         let mut times: Vec<i64> = event_times
             .iter()
             .copied()
@@ -502,35 +546,93 @@ impl FixedBaseline {
             _ => None,
         };
 
-        let contrasts = times
+        let samples: Vec<Sample> = times
             .par_iter()
             .map(|&event_time| {
-                let sample = sample(
+                sample(
                     data,
                     &baseline_rows,
                     &row_of,
                     (&key_of, &cluster_of),
                     event_time,
-                );
-                let n_treated = sample.treated.iter().filter(|&&t| t).count();
-                let n_control = sample.treated.len() - n_treated;
-                let result = if n_treated < self.min_treated || n_control == 0 {
-                    Err(ContrastSkip::TooFew)
-                } else {
-                    self.contrast(data, &sample).map_err(ContrastSkip::Failed)
-                };
-                BaselineContrast {
-                    event_time,
-                    n_treated,
-                    n_control,
-                    result,
-                }
+                )
             })
             .collect();
-        Ok(FixedBaselineFit {
-            baseline: self.baseline,
-            contrasts,
-            clusters,
+        // The event times of each distinct set of units. Treatment, weight
+        // and covariates are read at the baseline, so the baseline rows say
+        // it all.
+        let mut designs: Vec<Vec<usize>> = Vec::new();
+        for (time, own) in samples.iter().enumerate() {
+            match designs
+                .iter_mut()
+                .find(|shared| samples[shared[0]].rows == own.rows)
+            {
+                Some(shared) => shared.push(time),
+                None => designs.push(vec![time]),
+            }
+        }
+        // With a fit for every thread, each runs on one.
+        let alone =
+            serial::active() || outcomes.len() * times.len() >= rayon::current_num_threads();
+        let mut fitted: Vec<(usize, Vec<BaselineContrast>)> = designs
+            .par_iter()
+            .flat_map(|shared| {
+                let first = &samples[shared[0]];
+                let n_treated = first.treated.iter().filter(|&&t| t).count();
+                let n_control = first.treated.len() - n_treated;
+                let design = (n_treated >= self.min_treated && n_control > 0)
+                    .then(|| on_thread(alone, || self.design(data, first)));
+                shared
+                    .par_iter()
+                    .map(|&time| {
+                        let contrasts = outcomes
+                            .par_iter()
+                            .map(|outcome| BaselineContrast {
+                                event_time: times[time],
+                                n_treated,
+                                n_control,
+                                result: match &design {
+                                    None => Err(ContrastSkip::TooFew),
+                                    Some(Err(error)) => Err(ContrastSkip::Failed(error.clone())),
+                                    Some(Ok(design)) => on_thread(alone, || {
+                                        self.contrast(&samples[time], design, outcome)
+                                    })
+                                    .map_err(ContrastSkip::Failed),
+                                },
+                            })
+                            .collect();
+                        (time, contrasts)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        fitted.sort_unstable_by_key(|(time, _)| *time);
+        let mut fits: Vec<FixedBaselineFit> = outcomes
+            .iter()
+            .map(|_| FixedBaselineFit {
+                baseline: self.baseline,
+                contrasts: Vec::with_capacity(times.len()),
+                clusters: clusters.clone(),
+            })
+            .collect();
+        for (_, contrasts) in fitted {
+            for (fit, contrast) in fits.iter_mut().zip(contrasts) {
+                fit.contrasts.push(contrast);
+            }
+        }
+        Ok(fits)
+    }
+
+    /// The covariates and nuisance models of the units of `sample`.
+    fn design(&self, data: &BaselinePanel<'_>, sample: &Sample) -> Result<SampleDesign, Error> {
+        let covariates = self.covariates(data, sample)?;
+        let unchanged = vec![0.0; sample.rows.len()];
+        let nuisance =
+            self.estimator
+                .panel_nuisance(&two_period(sample, &unchanged, &covariates)?)?;
+        Ok(SampleDesign {
+            covariates,
+            nuisance,
         })
     }
 
@@ -563,7 +665,8 @@ impl FixedBaseline {
             return Ok((Vec::new(), Vec::new()));
         }
         let candidates = gather(&varying);
-        let data = TwoPeriodData::panel(&sample.treated, &sample.change)
+        let unchanged = vec![0.0; n];
+        let data = TwoPeriodData::panel(&sample.treated, &unchanged)
             .weights(CaseWeights::new(&sample.weight)?)
             .covariates(MatRef::from_column_major_slice(
                 &candidates,
@@ -581,20 +684,24 @@ impl FixedBaseline {
         Ok((gather(&chosen), chosen))
     }
 
-    /// The two-period fit of one sample, clustered.
-    fn contrast(&self, data: &BaselinePanel<'_>, sample: &Sample) -> Result<Contrast, Error> {
-        let n = sample.rows.len();
-        let (flat, covariates) = self.covariates(data, sample)?;
-        let mut two_period = TwoPeriodData::panel(&sample.treated, &sample.change)
-            .weights(CaseWeights::new(&sample.weight)?);
-        if !covariates.is_empty() {
-            two_period =
-                two_period.covariates(MatRef::from_column_major_slice(&flat, n, covariates.len()));
-        }
-        let fitted = self
-            .estimator
-            .fit_data(&two_period.build()?)
-            .map_err(epistat_core::FitError::into_error)?;
+    /// The two-period fit of one sample for one outcome, clustered.
+    fn contrast(
+        &self,
+        sample: &Sample,
+        design: &SampleDesign,
+        outcome: &[f64],
+    ) -> Result<Contrast, Error> {
+        let change: Vec<f64> = sample
+            .later
+            .iter()
+            .zip(&sample.rows)
+            .map(|(&later, &row)| outcome[later] - outcome[row])
+            .collect();
+        let fitted = self.estimator.fit_on(
+            &two_period(sample, &change, &design.covariates)?,
+            design.nuisance.as_ref(),
+        )?;
+        let covariates = design.covariates.1.clone();
         let estimate = fitted.effect().estimate;
         let psi = fitted.influence().column(0);
         let clusters = Clusters::from_labels_first_seen(&sample.cluster)?;
@@ -638,6 +745,31 @@ fn unit_keys(data: &BaselinePanel<'_>) -> Vec<u32> {
         .collect()
 }
 
+/// `f`, with the row loops of its fits on the calling thread when `alone`.
+fn on_thread<R>(alone: bool, f: impl FnOnce() -> R) -> R {
+    if alone { serial::run(f) } else { f() }
+}
+
+/// The two-period data of a sample with the outcome changes `change` and the
+/// column-major covariates `flat`, whose positions are `columns`.
+fn two_period<'a>(
+    sample: &'a Sample,
+    change: &'a [f64],
+    (flat, columns): &'a (Vec<f64>, Vec<usize>),
+) -> Result<TwoPeriodData<'a>, Error> {
+    let data =
+        TwoPeriodData::panel(&sample.treated, change).weights(CaseWeights::new(&sample.weight)?);
+    if columns.is_empty() {
+        return data.build();
+    }
+    data.covariates(MatRef::from_column_major_slice(
+        flat,
+        change.len(),
+        columns.len(),
+    ))
+    .build()
+}
+
 /// The units observed at the baseline and at `event_time`, in the order
 /// of their baseline rows.
 fn sample(
@@ -649,22 +781,22 @@ fn sample(
 ) -> Sample {
     let mut sample = Sample {
         treated: Vec::new(),
-        change: Vec::new(),
         weight: Vec::new(),
         cluster: Vec::new(),
         key: Vec::new(),
         rows: Vec::new(),
+        later: Vec::new(),
     };
     for &row in baseline_rows {
         let Some(&later) = row_of.get(&(data.unit[row], event_time)) else {
             continue;
         };
         sample.treated.push(data.treated[row]);
-        sample.change.push(data.outcome[later] - data.outcome[row]);
         sample.weight.push(data.weights.map_or(1.0, |w| w[row]));
         sample.cluster.push(cluster_of[row]);
         sample.key.push(key_of[row]);
         sample.rows.push(row);
+        sample.later.push(later);
     }
     sample
 }

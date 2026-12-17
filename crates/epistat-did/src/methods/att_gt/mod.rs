@@ -410,6 +410,9 @@ epistat_core::spec! {
     }
 }
 
+/// What [`AttGt::fit_outcomes`] returns: one fit, or its error, per outcome.
+pub type OutcomeFits = Vec<Result<AttGtFit, FitError<AttGtFit, Error>>>;
+
 impl AttGt {
     /// The efficient $\mathrm{ATT}(g,t)$ of Chen, Sant'Anna and Xie:
     /// [`CellEstimator::Efficient`] against the never treated without
@@ -998,11 +1001,79 @@ impl AttGt {
         &self,
         panel: &StaggeredPanel<'_>,
     ) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
+        let mut fits = self.fit_each(panel, &[panel.outcome()])?;
+        match fits.pop() {
+            Some(fit) => fit,
+            None => Err(Error::NoEstimableCells { failed: Vec::new() }.into()),
+        }
+    }
+
+    /// The fit of each of `outcomes` on the rows of `panel`, in order, each as
+    /// [`fit_data`](Self::fit_data) gives it for a panel with that outcome,
+    /// bit for bit. The panel's own outcome is not read.
+    ///
+    /// The units of a cell, its overlap check and its propensity score do not
+    /// depend on the outcome, so on a panel they are computed once for all
+    /// outcomes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for an outcome of the wrong length or with a value that
+    /// is not finite, and the errors of [`fit_data`](Self::fit_data) that
+    /// concern the options and the panel. Those of one outcome's fit are in
+    /// its place in the list.
+    ///
+    /// ```
+    /// use epistat_did::engine::StaggeredPanel;
+    /// use epistat_did::att_gt::{AttGt, Comparison, SmallNeverTreated};
+    ///
+    /// let unit = [0_u32, 0, 1, 1, 2, 2, 3, 3];
+    /// let period = [1_i64, 2, 1, 2, 1, 2, 1, 2];
+    /// let cohort = [Some(2_i64), Some(2), Some(2), Some(2), None, None, None, None];
+    /// let wage = [1.0, 4.0, 2.0, 5.5, 1.0, 1.5, 2.0, 2.0];
+    /// let tax = [0.5, 1.0, 0.5, 1.5, 0.5, 0.5, 1.0, 1.5];
+    /// let panel = StaggeredPanel::builder(&unit, &period, &cohort, &wage).build()?;
+    /// let fits = AttGt::new(Comparison::NeverTreated)
+    ///     .small_never_treated(SmallNeverTreated::Accept)
+    ///     .fit_outcomes(&panel, &[&wage, &tax])?;
+    /// let effects: Vec<f64> = fits
+    ///     .iter()
+    ///     .map(|fit| fit.as_ref().unwrap().cells()[0].estimate.unwrap().estimate)
+    ///     .collect();
+    /// assert!((effects[0] - 3.0).abs() < 1e-12);
+    /// assert!((effects[1] - 0.5).abs() < 1e-12);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn fit_outcomes(
+        &self,
+        panel: &StaggeredPanel<'_>,
+        outcomes: &[&[f64]],
+    ) -> Result<OutcomeFits, Error> {
+        for outcome in outcomes {
+            check::same_length("outcome", panel.len(), outcome.len())?;
+            check::finite("outcome", outcome)?;
+        }
+        self.fit_each(panel, outcomes)
+    }
+
+    /// [`fit_outcomes`](Self::fit_outcomes) of checked outcomes.
+    fn fit_each(
+        &self,
+        panel: &StaggeredPanel<'_>,
+        outcomes: &[&[f64]],
+    ) -> Result<OutcomeFits, Error> {
         let design = panel.design();
         validate(panel, self, design)?;
         let rows = Rows::new(panel);
         let config = Config::new(self)?;
-        let output = match (self.estimator, design) {
+        let each =
+            |fit: &dyn Fn(&Rows<'_>) -> Result<Output, Error>| -> Vec<Result<Output, Error>> {
+                outcomes
+                    .iter()
+                    .map(|outcome| fit(&rows.with_outcome(outcome)))
+                    .collect()
+            };
+        let outputs = match (self.estimator, design) {
             (CellEstimator::Efficient, Design::Panel) => {
                 let unsupported = if rows.n_covariates() > 0 {
                     Some("the efficient estimator on a panel with covariates")
@@ -1016,18 +1087,17 @@ impl AttGt {
                     None
                 };
                 if let Some(what) = unsupported {
-                    return Err(Error::Unsupported { what }.into());
+                    return Err(Error::Unsupported { what });
                 }
-                efficient::estimate_panel(&rows, config.drdid.confidence_level)?
+                each(&|rows| efficient::estimate_panel(rows, config.drdid.confidence_level))
             }
             (CellEstimator::Efficient, Design::RepeatedCrossSection) => {
-                efficient::estimate_repeated(&rows, config)?
+                each(&|rows| efficient::estimate_repeated(rows, config))
             }
             (CellEstimator::TraditionalDoublyRobust, Design::Panel) => {
                 return Err(Error::Unsupported {
                     what: "the traditional doubly robust estimator on a panel",
-                }
-                .into());
+                });
             }
             (estimator, Design::Panel) => {
                 let estimator = match estimator {
@@ -1037,7 +1107,7 @@ impl AttGt {
                     CellEstimator::OutcomeRegression => panel_pairs::Estimator::OutcomeRegression,
                     _ => panel_pairs::Estimator::DoublyRobust,
                 };
-                panel_pairs::estimate(&rows, config, estimator)?
+                panel_pairs::estimate(&rows, outcomes, config, estimator)?
             }
             (estimator, Design::RepeatedCrossSection) => {
                 let estimator = match estimator {
@@ -1052,11 +1122,16 @@ impl AttGt {
                     }
                     _ => pair_estimators::Estimator::DoublyRobust,
                 };
-                pair_estimators::estimate(&rows, config, estimator)?
+                each(&|rows| pair_estimators::estimate(rows, config, estimator))
             }
         };
-        let fit = assemble(panel, self, design, output)?;
-        FitError::check(fit, ORIGIN)
+        Ok(outputs
+            .into_iter()
+            .map(|output| {
+                let fit = assemble(panel, self, design, output?)?;
+                FitError::check(fit, ORIGIN)
+            })
+            .collect())
     }
 }
 

@@ -596,24 +596,76 @@ impl TwoPeriod {
     ) -> Result<TwoPeriodFit, FitError<TwoPeriodFit, Error>> {
         Ok(estimate(data, self)?)
     }
+
+    /// The doubly robust estimator's design and propensity score of a panel,
+    /// which [`fit_on`](Self::fit_on) takes for every outcome of the same
+    /// rows. `None` when this estimator is another or `data` is no panel.
+    pub(crate) fn panel_nuisance(
+        &self,
+        data: &TwoPeriodData<'_>,
+    ) -> Result<Option<PanelNuisance>, Error> {
+        if self.estimator != TwoPeriodEstimator::DoublyRobust
+            || !matches!(data.design(), Design::Panel { .. })
+        {
+            return Ok(None);
+        }
+        self.nuisance.validate()?;
+        let config = self
+            .nuisance
+            .config(self.level, self.bootstrap, self.nuisance_policy)?;
+        let (design, feature_count) = data.design_flat();
+        let design = drdid::panel::PanelDesign::new(
+            data.treated(),
+            &data.weight_column(),
+            &design,
+            feature_count,
+        )?;
+        let score = drdid::panel::PanelScore::new(&design, config)?;
+        Ok(Some(PanelNuisance { design, score }))
+    }
+
+    /// [`fit_data`](Self::fit_data) with the nuisance models already fitted
+    /// on the rows of `data`.
+    pub(crate) fn fit_on(
+        &self,
+        data: &TwoPeriodData<'_>,
+        nuisance: Option<&PanelNuisance>,
+    ) -> Result<TwoPeriodFit, Error> {
+        let (Some(nuisance), Design::Panel { change }) = (nuisance, data.design()) else {
+            return estimate(data, self);
+        };
+        let config = self.checked_config(data)?;
+        let fit = drdid::panel::estimate_on(&nuisance.design, &nuisance.score, change, config)?;
+        finish(data, self, fit)
+    }
+
+    /// The settings of a fit of `data`, checked.
+    fn checked_config(&self, data: &TwoPeriodData<'_>) -> Result<DrDidConfig, Error> {
+        self.nuisance.validate()?;
+        if let Some(bootstrap) = self.bootstrap {
+            if bootstrap.replicates == 0 {
+                return Err(domain("bootstrap replicates", 0.0, "[1, inf)"));
+            }
+            if data.clusters().is_some() {
+                return Err(Error::Unsupported {
+                    what: "a two-period bootstrap with clusters",
+                });
+            }
+        }
+        self.nuisance
+            .config(self.level, self.bootstrap, self.nuisance_policy)
+    }
+}
+
+/// The design and the propensity score of [`TwoPeriod::panel_nuisance`].
+pub(crate) struct PanelNuisance {
+    design: drdid::panel::PanelDesign,
+    score: drdid::panel::PanelScore,
 }
 
 /// The two-period ATT of `data` under `spec`.
 fn estimate(data: &TwoPeriodData<'_>, spec: &TwoPeriod) -> Result<TwoPeriodFit, Error> {
-    spec.nuisance.validate()?;
-    if let Some(bootstrap) = spec.bootstrap {
-        if bootstrap.replicates == 0 {
-            return Err(domain("bootstrap replicates", 0.0, "[1, inf)"));
-        }
-        if data.clusters().is_some() {
-            return Err(Error::Unsupported {
-                what: "a two-period bootstrap with clusters",
-            });
-        }
-    }
-    let config = spec
-        .nuisance
-        .config(spec.level, spec.bootstrap, spec.nuisance_policy)?;
+    let config = spec.checked_config(data)?;
     let fit = match data.design() {
         Design::Panel { change } => panel(data, change, spec.estimator, config)?,
         Design::RepeatedCrossSection { post, outcome } => {

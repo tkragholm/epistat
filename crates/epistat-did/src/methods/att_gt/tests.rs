@@ -1006,3 +1006,147 @@ fn an_efficient_baseline_pair_that_fails_is_left_out_or_refused() {
         ]
     );
 }
+
+/// A hundred and twenty units over periods 1 to 6, first treated in period 3
+/// or 5 or never, with a fixed covariate and one that some units change in
+/// period 4, unequal weights, and 15 units not observed in period 2.
+fn changing_covariates() -> Data {
+    let mut data = Data::default();
+    for unit in 0..120_u32 {
+        let cohort = [Some(3), None, Some(5), None][unit as usize % 4];
+        let fixed = f64::from(unit * 37 % 11);
+        for period in (1..=6_i64).filter(|&t| t != 2 || unit % 8 != 1) {
+            let moved = period >= 4 && unit % 5 == 0;
+            let x = [fixed, f64::from(unit * 13 % 7) + f64::from(u8::from(moved))];
+            let wobble = ((i64::from(unit) * 17 + period * 5) % 9) as f64;
+            let effect = cohort.map_or(0.0, |g| (period - g + 1).max(0) as f64);
+            data.push(
+                unit,
+                cohort,
+                period,
+                0.3 * x[0] - 0.2 * x[1] + wobble + effect,
+                &x,
+            );
+            data.weight
+                .iter_mut()
+                .last()
+                .into_iter()
+                .for_each(|w| *w = 1.0 + f64::from(unit % 3));
+            data.matched
+                .iter_mut()
+                .last()
+                .into_iter()
+                .for_each(|m| *m = [None, Some(3), None, Some(5)][unit as usize % 4]);
+        }
+    }
+    data
+}
+
+/// The debug text of a fit, which holds every digit of its numbers.
+fn digits(fit: &Result<AttGtFit, Error>) -> String {
+    match fit {
+        Ok(fit) => format!("{:?} {:?}", fit.cells(), fit.influence()),
+        Err(error) => format!("{error:?}"),
+    }
+}
+
+/// Fitting outcomes together gives the bits of fitting them apart, for every
+/// estimator, comparison group and treatment of an unbalanced panel.
+#[test]
+fn outcomes_fitted_together_equal_their_own_fits() {
+    let mut data = changing_covariates();
+    let first = data.outcome.clone();
+    let second: Vec<f64> = first
+        .iter()
+        .enumerate()
+        .map(|(i, y)| y * y - f64::from(u8::from(i % 7 == 0)))
+        .collect();
+    let mut compared = 0;
+    for estimator in [
+        CellEstimator::DoublyRobust,
+        CellEstimator::InverseProbabilityWeighting,
+        CellEstimator::OutcomeRegression,
+    ] {
+        for comparison in [
+            Comparison::NeverTreated,
+            Comparison::NotYetTreated,
+            Comparison::MatchedNeverTreated,
+        ] {
+            for base in [BasePeriod::Universal, BasePeriod::Varying] {
+                for unbalanced in [
+                    UnbalancedPanel::Balance,
+                    UnbalancedPanel::RepeatedCrossSection,
+                ] {
+                    let options = AttGt::new(comparison)
+                        .estimator(estimator)
+                        .base_period(base)
+                        .unbalanced(unbalanced)
+                        .small_never_treated(SmallNeverTreated::Accept)
+                        .cells(CellFailure::Skip);
+                    let mut apart = Vec::new();
+                    for outcome in [&first, &second] {
+                        data.outcome.clone_from(outcome);
+                        apart.push(digits(&data.fit(false, &options)));
+                    }
+                    let flat = data.covariates.concat();
+                    let panel = StaggeredPanel::builder(
+                        &data.unit,
+                        &data.period,
+                        &data.cohort,
+                        &data.outcome,
+                    )
+                    .weights(epistat_core::CaseWeights::new(&data.weight).expect("weights"))
+                    .covariates(MatRef::from_column_major_slice(&flat, data.unit.len(), 2))
+                    .comparison_cohort(&data.matched)
+                    .build()
+                    .expect("panel");
+                    let together: Vec<String> = options
+                        .fit_outcomes(&panel, &[&first, &second])
+                        .expect("fits")
+                        .into_iter()
+                        .map(|fit| digits(&fit.map_err(Error::from)))
+                        .collect();
+                    assert_eq!(together, apart, "{estimator:?} {comparison:?} {base:?}");
+                    compared += usize::from(together[0].contains("estimate: Some"));
+                }
+            }
+        }
+    }
+    assert!(compared >= 30, "{compared} settings were estimated");
+}
+
+/// A cell whose covariates are read at another period gets that period's
+/// values, although its units are those of the cell before it: its estimate
+/// is that of a two-period panel of the cell alone.
+#[test]
+fn cells_whose_covariates_differ_do_not_share_a_score() {
+    let data = changing_covariates();
+    let options = AttGt::new(Comparison::NeverTreated)
+        .base_period(BasePeriod::Varying)
+        .cells(CellFailure::Skip);
+    let fit = data.fit(false, &options).expect("fit");
+    for (time, base) in [(4, 3), (6, 4)] {
+        let mut pair = Data::default();
+        for i in 0..data.unit.len() {
+            // The units of the balanced panel, in the cohort and the
+            // comparison group.
+            if data.unit[i] % 8 != 1
+                && data.cohort[i] != Some(3)
+                && [time, base].contains(&data.period[i])
+            {
+                let x = [data.covariates[0][i], data.covariates[1][i]];
+                let cohort = data.cohort[i].map(|_| time);
+                pair.push(data.unit[i], cohort, data.period[i], data.outcome[i], &x);
+                if let Some(weight) = pair.weight.last_mut() {
+                    *weight = data.weight[i];
+                }
+            }
+        }
+        let alone = pair.fit(false, &options).expect("pair");
+        assert_eq!(
+            att(&fit, 5, time).to_bits(),
+            att(&alone, time, time).to_bits(),
+            "period {time}"
+        );
+    }
+}

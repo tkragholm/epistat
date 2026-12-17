@@ -312,3 +312,41 @@ fn the_curve_keeps_each_contrast_s_standard_error() {
     assert!(curve.clusters().is_some());
     same_standard_errors(&fit);
 }
+
+/// Fitting outcomes together gives the bits of fitting them apart, with each
+/// event time's own units, at 2 fewer than at the others.
+#[test]
+fn outcomes_fitted_together_equal_their_own_fits() {
+    let mut rows = long();
+    let first = rows.y.clone();
+    let second: Vec<f64> = first.iter().map(|y| y * y).collect();
+    for estimator in [
+        TwoPeriodEstimator::DoublyRobust,
+        TwoPeriodEstimator::OutcomeRegression,
+    ] {
+        for screen in [
+            CovariateScreen::All,
+            CovariateScreen::ArmVariation { tolerance: 1e-8 },
+        ] {
+            let spec = FixedBaseline::new(-1)
+                .estimator(TwoPeriod::new().estimator(estimator))
+                .screen(screen);
+            let mut apart = Vec::new();
+            for outcome in [&first, &second] {
+                rows.y.clone_from(outcome);
+                let fit = spec
+                    .fit_data(&panel(&rows, true), &[-2, 0, 1, 2])
+                    .expect("fit");
+                assert!(fit.contrasts().iter().all(|c| c.result.is_ok()));
+                apart.push(format!("{fit:?}"));
+            }
+            let together: Vec<String> = spec
+                .fit_outcomes(&panel(&rows, true), &[&first, &second], &[-2, 0, 1, 2])
+                .expect("fits")
+                .iter()
+                .map(|fit| format!("{fit:?}"))
+                .collect();
+            assert_eq!(together, apart);
+        }
+    }
+}

@@ -61,8 +61,9 @@ pub(crate) fn estimate_drdid_panel(
         return Err(DrDidError::EmptyInput);
     }
 
-    let prepared = prepare_panel_data(observations)?;
-    estimate_from_prepared(&prepared, config)
+    let (design, outcome_delta) = prepare_panel_data(observations)?;
+    let score = PanelScore::new(&design, config)?;
+    estimate_on(&design, &score, &outcome_delta, config)
 }
 
 /// Panel DR-DiD input as parallel slices, one entry per row, with the design
@@ -103,8 +104,9 @@ pub(crate) fn estimate_drdid_panel_flat(
     if input.treated.is_empty() {
         return Err(DrDidError::EmptyInput);
     }
-    let prepared = prepare_panel_flat(input)?;
-    estimate_from_prepared(&prepared, config)
+    let design = prepare_panel_flat(input)?;
+    let score = PanelScore::new(&design, config)?;
+    estimate_on(&design, &score, input.delta_outcome, config)
 }
 
 /// The panel DR estimator's two nuisance models, as
@@ -129,20 +131,22 @@ pub(crate) fn fit_drdid_panel_nuisance(
     if input.treated.is_empty() {
         return Err(DrDidError::EmptyInput);
     }
-    let prepared = prepare_panel_flat(input)?;
-    let fits = fit_panel_nuisance_models(&prepared, config)?;
-    let propensity_se = propensity_model_standard_errors(&prepared, &fits)?;
-    let outcome_se = outcome_hc0_standard_errors(&prepared, &fits)?;
+    let design = prepare_panel_flat(input)?;
+    let score = PanelScore::new(&design, config)?;
+    let outcome = fit_outcome_regression(&design, &score, input.delta_outcome, config)?;
+    let propensity_se = propensity_model_standard_errors(&design, &score)?;
+    let outcome_se =
+        outcome_hc0_standard_errors(&design, &score, input.delta_outcome, &outcome.predictions)?;
     Ok(NuisanceFit {
-        kept_columns: prepared.kept_columns,
-        propensity_coefficients: fits.propensity.coefficients,
+        kept_columns: design.kept_columns,
+        propensity_coefficients: score.propensity.coefficients,
         propensity_se,
-        iterations: fits.propensity.iterations,
-        converged: fits.propensity.converged,
-        propensity_scores: fits.propensity_scores,
-        outcome_coefficients: fits.outcome_coefficients,
+        iterations: score.propensity.iterations,
+        converged: score.propensity.converged,
+        propensity_scores: score.propensity_scores,
+        outcome_coefficients: outcome.coefficients,
         outcome_se,
-        outcome_predictions: fits.outcome_predictions,
+        outcome_predictions: outcome.predictions,
     })
 }
 
@@ -167,23 +171,11 @@ pub(crate) fn fit_drdid_panel_propensity_coefficients(
     if input.treated.is_empty() {
         return Err(DrDidError::EmptyInput);
     }
-    let prepared = prepare_panel_flat(input)?;
-    let normalized_weights = normalize_weights_to_n(&prepared.sampling_weights)?;
-    let propensity = fit_logistic_irls(
-        LogisticIrlsInputs {
-            design_matrix_flat: &prepared.design_matrix_flat,
-            feature_count: prepared.feature_count,
-            treated_indicator: &prepared.treated_indicator,
-            normalized_weights: &normalized_weights,
-        },
-        LogisticIrlsSettings {
-            max_iter: config.max_iter,
-            tol: config.tol,
-            separation: config.nuisance.get_separation(),
-        },
-    )?;
+    let design = prepare_panel_flat(input)?;
+    let normalized_weights = normalize_weights_to_n(&design.sampling_weights)?;
+    let propensity = fit_propensity(&design, &normalized_weights, config)?;
     Ok(Propensity {
-        kept_columns: prepared.kept_columns,
+        kept_columns: design.kept_columns,
         coefficients: propensity.coefficients,
         iterations: propensity.iterations,
         converged: propensity.converged,
@@ -244,17 +236,29 @@ pub struct NuisanceFit {
     pub outcome_predictions: Vec<f64>,
 }
 
-fn estimate_from_prepared(
-    prepared: &PanelPreparedData,
+/// The panel doubly robust estimate of the outcome changes `outcome_delta`,
+/// one per row of `design`, whose propensity score is `score`.
+///
+/// The design and the score do not depend on the outcome, so a caller with
+/// several outcomes on the same units computes them once.
+///
+/// # Errors
+/// As [`estimate_drdid_panel`].
+pub(crate) fn estimate_on(
+    design: &PanelDesign,
+    score: &PanelScore,
+    outcome_delta: &[f64],
     config: DrDidConfig,
 ) -> Result<DrDidEstimate, DrDidError> {
-    let nuisance = fit_panel_nuisance_models(prepared, config)?;
-    nuisance.propensity.at_maximum(config.nuisance)?;
+    check_outcome(outcome_delta)?;
+    let outcome = fit_outcome_regression(design, score, outcome_delta, config)?;
+    let weighting = score.weighting.as_ref().map_err(Clone::clone)?;
     let panel_att = estimate_panel_att_and_influence(
-        prepared,
-        &nuisance.normalized_weights,
-        &nuisance.propensity_scores,
-        &nuisance.outcome_predictions,
+        design,
+        score,
+        weighting,
+        outcome_delta,
+        &outcome.predictions,
     )?;
 
     let se = standard_error_from_influence(&panel_att.influence_function);
@@ -270,83 +274,36 @@ fn estimate_from_prepared(
         se,
         ci_low,
         ci_high,
-        treated_n: prepared.treated_n,
-        control_n: prepared.control_n,
-        total_weight: prepared.total_weight,
+        treated_n: design.treated_n,
+        control_n: design.control_n,
+        total_weight: design.total_weight,
         influence_function: panel_att.influence_function,
-        design_columns_dropped: prepared.design_columns_dropped,
+        design_columns_dropped: design.design_columns_dropped,
     })
 }
 
-fn prepare_panel_flat(input: PanelFlatInput<'_>) -> Result<PanelPreparedData, DrDidError> {
+fn check_outcome(outcome_delta: &[f64]) -> Result<(), DrDidError> {
+    match outcome_delta.iter().find(|value| !value.is_finite()) {
+        Some(&value) => Err(DrDidError::InvalidOutcome { value }),
+        None => Ok(()),
+    }
+}
+
+fn prepare_panel_flat(input: PanelFlatInput<'_>) -> Result<PanelDesign, DrDidError> {
     let observation_count = input.treated.len();
-    let feature_count = input.feature_count.max(1);
-    if input.delta_outcome.len() != observation_count
-        || input.weight.len() != observation_count
-        || input.design_matrix_flat.len() != observation_count * feature_count
-    {
+    if input.delta_outcome.len() != observation_count {
         return Err(DrDidError::InconsistentCovariateCount {
-            expected: observation_count * feature_count,
+            expected: observation_count * input.feature_count.max(1),
             actual: input.design_matrix_flat.len(),
         });
     }
-
-    let mut treated_n = 0_usize;
-    let mut control_n = 0_usize;
-    let mut total_weight = 0.0_f64;
-    let mut treated_indicator = Vec::with_capacity(observation_count);
-
-    for row in 0..observation_count {
-        if !input.delta_outcome[row].is_finite() {
-            return Err(DrDidError::InvalidOutcome {
-                value: input.delta_outcome[row],
-            });
-        }
-        let weight = input.weight[row];
-        if !weight.is_finite() || weight <= 0.0 {
-            return Err(DrDidError::InvalidWeight { value: weight });
-        }
-        if input.treated[row] {
-            treated_n += 1;
-            treated_indicator.push(1.0);
-        } else {
-            control_n += 1;
-            treated_indicator.push(0.0);
-        }
-        total_weight += weight;
-    }
-    for value in input.design_matrix_flat {
-        if !value.is_finite() {
-            return Err(DrDidError::InvalidCovariate { value: *value });
-        }
-    }
-
-    if treated_n == 0 {
-        return Err(DrDidError::NoTreated);
-    }
-    if control_n == 0 {
-        return Err(DrDidError::NoControl);
-    }
-
-    let design = prune_design(
-        input.design_matrix_flat,
-        feature_count,
-        &arms(&treated_indicator),
+    check_outcome(input.delta_outcome)?;
+    PanelDesign::new(
+        input.treated,
         input.weight,
-        DEPENDENCE_TOLERANCE,
-    )?;
-    Ok(PanelPreparedData {
-        feature_count: design.feature_count,
-        treated_n,
-        control_n,
-        total_weight,
-        treated_indicator,
-        outcome_delta: input.delta_outcome.to_vec(),
-        sampling_weights: input.weight.to_vec(),
-        design_matrix_flat: design.design_flat,
-        design_columns_dropped: design.dropped,
-        kept_columns: design.kept,
-    })
+        input.design_matrix_flat,
+        input.feature_count,
+    )
 }
 
 /// Row groups for [`prune_design`]: the comparison arm is 0, the treated arm 1.
@@ -357,7 +314,9 @@ fn arms(treated_indicator: &[f64]) -> Vec<usize> {
         .collect()
 }
 
-struct PanelPreparedData {
+/// The units of one panel fit: their arms, weights and covariates, without
+/// an outcome.
+pub(crate) struct PanelDesign {
     /// Columns of `design_matrix_flat` per row, AFTER pruning: the intercept
     /// plus the covariates this sample can identify. See [`prune_design`].
     feature_count: usize,
@@ -368,17 +327,210 @@ struct PanelPreparedData {
     control_n: usize,
     total_weight: f64,
     treated_indicator: Vec<f64>,
-    outcome_delta: Vec<f64>,
     sampling_weights: Vec<f64>,
     design_matrix_flat: Vec<f64>,
 }
 
-struct NuisanceFits {
+impl PanelDesign {
+    /// The design of `treated.len()` rows, with the weights `weight` and the
+    /// row-major `design_matrix_flat` of `feature_count` columns, as in
+    /// [`PanelFlatInput`], pruned to the columns each arm identifies.
+    ///
+    /// # Errors
+    /// The errors of [`estimate_drdid_panel`] that do not concern the
+    /// outcome or a nuisance model, and
+    /// [`DrDidError::InconsistentCovariateCount`] for columns of the wrong
+    /// length.
+    pub(crate) fn new(
+        treated: &[bool],
+        weight: &[f64],
+        design_matrix_flat: &[f64],
+        feature_count: usize,
+    ) -> Result<Self, DrDidError> {
+        let observation_count = treated.len();
+        let feature_count = feature_count.max(1);
+        if weight.len() != observation_count
+            || design_matrix_flat.len() != observation_count * feature_count
+        {
+            return Err(DrDidError::InconsistentCovariateCount {
+                expected: observation_count * feature_count,
+                actual: design_matrix_flat.len(),
+            });
+        }
+        if let Some(&value) = weight.iter().find(|w| !w.is_finite() || **w <= 0.0) {
+            return Err(DrDidError::InvalidWeight { value });
+        }
+        if let Some(&value) = design_matrix_flat.iter().find(|x| !x.is_finite()) {
+            return Err(DrDidError::InvalidCovariate { value });
+        }
+        Self::pruned(
+            treated.iter().map(|&d| f64::from(u8::from(d))).collect(),
+            weight.to_vec(),
+            design_matrix_flat,
+            feature_count,
+        )
+    }
+
+    /// The design of checked columns.
+    fn pruned(
+        treated_indicator: Vec<f64>,
+        sampling_weights: Vec<f64>,
+        design_matrix_flat: &[f64],
+        feature_count: usize,
+    ) -> Result<Self, DrDidError> {
+        let treated_n = treated_indicator.iter().filter(|&&d| d > 0.5).count();
+        let control_n = treated_indicator.len() - treated_n;
+        let mut total_weight = 0.0_f64;
+        for weight in &sampling_weights {
+            total_weight += weight;
+        }
+        if treated_n == 0 {
+            return Err(DrDidError::NoTreated);
+        }
+        if control_n == 0 {
+            return Err(DrDidError::NoControl);
+        }
+        let design = prune_design(
+            design_matrix_flat,
+            feature_count,
+            &arms(&treated_indicator),
+            &sampling_weights,
+            DEPENDENCE_TOLERANCE,
+        )?;
+        Ok(Self {
+            feature_count: design.feature_count,
+            design_columns_dropped: design.dropped,
+            kept_columns: design.kept,
+            treated_n,
+            control_n,
+            total_weight,
+            treated_indicator,
+            sampling_weights,
+            design_matrix_flat: design.design_flat,
+        })
+    }
+
+    /// The kept columns, row-major.
+    pub(crate) fn columns(&self) -> &[f64] {
+        &self.design_matrix_flat
+    }
+
+    /// How many columns [`columns`](Self::columns) has.
+    pub(crate) const fn feature_count(&self) -> usize {
+        self.feature_count
+    }
+
+    /// 1 for a treated row and 0 for a comparator.
+    pub(crate) fn treated_indicator(&self) -> &[f64] {
+        &self.treated_indicator
+    }
+}
+
+/// The propensity score of a [`PanelDesign`], and what the estimate needs of
+/// the design beside the outcome.
+pub(crate) struct PanelScore {
     normalized_weights: Vec<f64>,
     propensity: LogisticIrlsFit,
     propensity_scores: Vec<f64>,
-    outcome_coefficients: Vec<f64>,
-    outcome_predictions: Vec<f64>,
+    /// The comparators' rows of the design, which the outcome regression is
+    /// fitted on, with their normalised weights.
+    control_design: Vec<f64>,
+    control_weights: Vec<f64>,
+    /// The regression's normal matrix, with the ridge on its diagonal.
+    control_normal: Result<Vec<f64>, DrDidError>,
+    /// The weights of the ATT; the error is that of a score that cannot give
+    /// them.
+    weighting: Result<Weighting, DrDidError>,
+}
+
+/// The weights of the two terms of the ATT and their influence, by row.
+struct Weighting {
+    treated: Vec<f64>,
+    control: Vec<f64>,
+    mean_treated: f64,
+    mean_control: f64,
+    /// The comparators' $X^\top W X / n$, row-major.
+    outcome_bread: Vec<f64>,
+    propensity_influence: Result<Mat<f64>, DrDidError>,
+    treated_moment: Vec<f64>,
+    control_moment: Vec<f64>,
+}
+
+impl PanelScore {
+    /// The propensity score of `design` by weighted maximum likelihood. A
+    /// score that has not converged is refused by [`estimate_on`], unless
+    /// `config` accepts it.
+    ///
+    /// # Errors
+    /// The errors of [`estimate_drdid_panel`] for the propensity model.
+    pub(crate) fn new(design: &PanelDesign, config: DrDidConfig) -> Result<Self, DrDidError> {
+        let normalized_weights = normalize_weights_to_n(&design.sampling_weights)?;
+        let propensity = fit_propensity(design, &normalized_weights, config)?;
+        let propensity_scores = predict_logistic_scores(
+            &design.design_matrix_flat,
+            design.feature_count,
+            &propensity.coefficients,
+            config.propensity_clip,
+        );
+        let mut control_design = Vec::with_capacity(design.control_n * design.feature_count);
+        let mut control_weights = Vec::with_capacity(design.control_n);
+        for ((row, &treated), &weight) in design
+            .design_matrix_flat
+            .chunks_exact(design.feature_count)
+            .zip(&design.treated_indicator)
+            .zip(&normalized_weights)
+        {
+            if treated < 0.5 {
+                control_design.extend_from_slice(row);
+                control_weights.push(weight);
+            }
+        }
+        let control_normal = weighted_normal_matrix(
+            &control_design,
+            design.feature_count,
+            &control_weights,
+            config.ridge,
+        );
+        let weighting = propensity
+            .at_maximum(config.nuisance)
+            .and_then(|_| Weighting::new(design, &normalized_weights, &propensity_scores));
+        Ok(Self {
+            normalized_weights,
+            propensity,
+            propensity_scores,
+            control_design,
+            control_weights,
+            control_normal,
+            weighting,
+        })
+    }
+}
+
+fn fit_propensity(
+    design: &PanelDesign,
+    normalized_weights: &[f64],
+    config: DrDidConfig,
+) -> Result<LogisticIrlsFit, DrDidError> {
+    fit_logistic_irls(
+        LogisticIrlsInputs {
+            design_matrix_flat: &design.design_matrix_flat,
+            feature_count: design.feature_count,
+            treated_indicator: &design.treated_indicator,
+            normalized_weights,
+        },
+        LogisticIrlsSettings {
+            max_iter: config.max_iter,
+            tol: config.tol,
+            separation: config.nuisance.get_separation(),
+        },
+    )
+}
+
+/// The weighted least squares regression of the outcome change among the
+/// comparators, and its prediction for every row.
+struct OutcomeRegression {
+    coefficients: Vec<f64>,
+    predictions: Vec<f64>,
 }
 
 struct PanelAttEstimate {
@@ -390,14 +542,13 @@ struct PanelAttEstimate {
 /// at `DRDID::drdid_panel`'s default `trim.level`.
 const PANEL_TRIM_LEVEL: f64 = 0.995;
 
-fn prepare_panel_data(observations: &[DrDidObservation]) -> Result<PanelPreparedData, DrDidError> {
+/// The design of `observations` and their outcome changes.
+fn prepare_panel_data(
+    observations: &[DrDidObservation],
+) -> Result<(PanelDesign, Vec<f64>), DrDidError> {
     let covariate_count = observations.first().map_or(0, |row| row.covariates.len());
     let feature_count = covariate_count.max(1);
     let observation_count = observations.len();
-
-    let mut treated_n = 0_usize;
-    let mut control_n = 0_usize;
-    let mut total_weight = 0.0_f64;
 
     let mut treated_indicator = Vec::with_capacity(observation_count);
     let mut outcome_delta = Vec::with_capacity(observation_count);
@@ -425,15 +576,8 @@ fn prepare_panel_data(observations: &[DrDidObservation]) -> Result<PanelPrepared
             }
         }
 
-        if row.treated {
-            treated_n += 1;
-            treated_indicator.push(1.0);
-        } else {
-            control_n += 1;
-            treated_indicator.push(0.0);
-        }
+        treated_indicator.push(f64::from(u8::from(row.treated)));
         outcome_delta.push(row.delta_outcome);
-        total_weight += row.weight;
         sampling_weights.push(row.weight);
         if covariate_count == 0 {
             design_matrix_flat.push(1.0);
@@ -442,111 +586,58 @@ fn prepare_panel_data(observations: &[DrDidObservation]) -> Result<PanelPrepared
         }
     }
 
-    if treated_n == 0 {
-        return Err(DrDidError::NoTreated);
-    }
-    if control_n == 0 {
-        return Err(DrDidError::NoControl);
-    }
-
-    let design = prune_design(
+    let design = PanelDesign::pruned(
+        treated_indicator,
+        sampling_weights,
         &design_matrix_flat,
         feature_count,
-        &arms(&treated_indicator),
-        &sampling_weights,
-        DEPENDENCE_TOLERANCE,
     )?;
-    Ok(PanelPreparedData {
-        feature_count: design.feature_count,
-        treated_n,
-        control_n,
-        total_weight,
-        treated_indicator,
-        outcome_delta,
-        sampling_weights,
-        design_matrix_flat: design.design_flat,
-        design_columns_dropped: design.dropped,
-        kept_columns: design.kept,
-    })
+    Ok((design, outcome_delta))
 }
 
-fn fit_panel_nuisance_models(
-    prepared: &PanelPreparedData,
+fn fit_outcome_regression(
+    design: &PanelDesign,
+    score: &PanelScore,
+    outcome_delta: &[f64],
     config: DrDidConfig,
-) -> Result<NuisanceFits, DrDidError> {
-    let normalized_weights = normalize_weights_to_n(&prepared.sampling_weights)?;
-    let observation_count = prepared.treated_indicator.len();
-    let propensity = fit_logistic_irls(
-        LogisticIrlsInputs {
-            design_matrix_flat: &prepared.design_matrix_flat,
-            feature_count: prepared.feature_count,
-            treated_indicator: &prepared.treated_indicator,
-            normalized_weights: &normalized_weights,
-        },
-        LogisticIrlsSettings {
-            max_iter: config.max_iter,
-            tol: config.tol,
-            separation: config.nuisance.get_separation(),
-        },
-    )?;
-    let propensity_scores = predict_logistic_scores(
-        &prepared.design_matrix_flat,
-        prepared.feature_count,
-        &propensity.coefficients,
-        config.propensity_clip,
-    );
-
-    let mut control_design = Vec::with_capacity(prepared.control_n * prepared.feature_count);
-    let mut control_outcome = Vec::with_capacity(prepared.control_n);
-    let mut control_weights = Vec::with_capacity(prepared.control_n);
-    for (row_index, normalized_weight) in normalized_weights
+) -> Result<OutcomeRegression, DrDidError> {
+    let control_outcome: Vec<f64> = outcome_delta
         .iter()
-        .enumerate()
-        .take(observation_count)
-    {
-        if prepared.treated_indicator[row_index] < 0.5 {
-            let row_start = row_index * prepared.feature_count;
-            let row_end = row_start + prepared.feature_count;
-            control_design.extend_from_slice(&prepared.design_matrix_flat[row_start..row_end]);
-            control_outcome.push(prepared.outcome_delta[row_index]);
-            control_weights.push(*normalized_weight);
-        }
-    }
-
-    let beta_outcome = fit_weighted_linear(
-        &control_design,
-        prepared.feature_count,
+        .zip(&design.treated_indicator)
+        .filter(|&(_, &treated)| treated < 0.5)
+        .map(|(&delta, _)| delta)
+        .collect();
+    let coefficients = solve_weighted_linear(
+        &score.control_design,
+        design.feature_count,
+        score.control_normal.as_ref().map_err(Clone::clone)?,
         &control_outcome,
-        &control_weights,
+        &score.control_weights,
         config.ridge,
     )?;
-    let outcome_predictions = predict_linear(
-        &prepared.design_matrix_flat,
-        prepared.feature_count,
-        &beta_outcome,
+    let predictions = predict_linear(
+        &design.design_matrix_flat,
+        design.feature_count,
+        &coefficients,
     );
-
-    Ok(NuisanceFits {
-        normalized_weights,
-        propensity,
-        propensity_scores,
-        outcome_coefficients: beta_outcome,
-        outcome_predictions,
+    Ok(OutcomeRegression {
+        coefficients,
+        predictions,
     })
 }
 
 /// The model-based standard errors of the propensity score: the root of the
 /// diagonal of $\lbrace X^\top \operatorname{diag}(w p (1 - p)) X \rbrace^{-1}$ over every row.
 fn propensity_model_standard_errors(
-    prepared: &PanelPreparedData,
-    fits: &NuisanceFits,
+    design: &PanelDesign,
+    score: &PanelScore,
 ) -> Result<Vec<f64>, DrDidError> {
-    let information = weighted_gram(prepared, |row| {
-        let p = fits.propensity_scores[row];
-        fits.normalized_weights[row] * p * (1.0 - p)
+    let information = weighted_gram(design, |row| {
+        let p = score.propensity_scores[row];
+        score.normalized_weights[row] * p * (1.0 - p)
     });
-    let inverse = spd_inverse(&information, prepared.feature_count)?;
-    Ok((0..prepared.feature_count)
+    let inverse = spd_inverse(&information, design.feature_count)?;
+    Ok((0..design.feature_count)
         .map(|i| inverse[(i, i)].max(0.0).sqrt())
         .collect())
 }
@@ -556,27 +647,29 @@ fn propensity_model_standard_errors(
 /// $M = X^\top \operatorname{diag}\lbrace (w r)^2 \rbrace X$ over comparators,
 /// $r$ the residual.
 fn outcome_hc0_standard_errors(
-    prepared: &PanelPreparedData,
-    fits: &NuisanceFits,
+    design: &PanelDesign,
+    score: &PanelScore,
+    outcome_delta: &[f64],
+    outcome_predictions: &[f64],
 ) -> Result<Vec<f64>, DrDidError> {
-    let comparator = |row: usize| prepared.treated_indicator[row] < 0.5;
-    let bread = weighted_gram(prepared, |row| {
+    let comparator = |row: usize| design.treated_indicator[row] < 0.5;
+    let bread = weighted_gram(design, |row| {
         if comparator(row) {
-            fits.normalized_weights[row]
+            score.normalized_weights[row]
         } else {
             0.0
         }
     });
-    let meat = weighted_gram(prepared, |row| {
+    let meat = weighted_gram(design, |row| {
         if comparator(row) {
-            let scaled = fits.normalized_weights[row]
-                * (prepared.outcome_delta[row] - fits.outcome_predictions[row]);
+            let scaled =
+                score.normalized_weights[row] * (outcome_delta[row] - outcome_predictions[row]);
             scaled * scaled
         } else {
             0.0
         }
     });
-    let feature_count = prepared.feature_count;
+    let feature_count = design.feature_count;
     let bread_inverse = spd_inverse(&bread, feature_count)?;
     let meat = Mat::from_fn(feature_count, feature_count, |row, col| {
         meat[row * feature_count + col]
@@ -589,21 +682,21 @@ fn outcome_hc0_standard_errors(
 }
 
 /// $X^\top \operatorname{diag}(\text{weight}) X$ over every row, row-major. The weights are not negative.
-fn weighted_gram(prepared: &PanelPreparedData, weight: impl Fn(usize) -> f64) -> Vec<f64> {
-    let feature_count = prepared.feature_count;
-    let row_count = prepared.treated_indicator.len();
+fn weighted_gram(design: &PanelDesign, weight: impl Fn(usize) -> f64) -> Vec<f64> {
+    let feature_count = design.feature_count;
+    let row_count = design.treated_indicator.len();
     let weights: Vec<f64> = (0..row_count).map(weight).collect();
-    let design =
-        MatRef::from_row_major_slice(&prepared.design_matrix_flat, row_count, feature_count);
-    let gram = linalg_weighted_gram(design, &weights)
+    let rows = MatRef::from_row_major_slice(&design.design_matrix_flat, row_count, feature_count);
+    let gram = linalg_weighted_gram(rows, &weights)
         .expect("the weights are products of non-negative factors");
-    let mut out = vec![0.0; feature_count * feature_count];
-    for row in 0..feature_count {
-        for col in 0..feature_count {
-            out[row * feature_count + col] = gram[(row, col)];
-        }
-    }
-    out
+    row_major(gram.as_ref())
+}
+
+/// The entries of a matrix, row after row.
+fn row_major(matrix: MatRef<'_, f64>) -> Vec<f64> {
+    (0..matrix.nrows())
+        .flat_map(|row| (0..matrix.ncols()).map(move |col| matrix[(row, col)]))
+        .collect()
 }
 
 fn spd_inverse(matrix: &[f64], size: usize) -> Result<Mat<f64>, DrDidError> {
@@ -611,115 +704,128 @@ fn spd_inverse(matrix: &[f64], size: usize) -> Result<Mat<f64>, DrDidError> {
         .map_err(|_| DrDidError::SingularSystem)
 }
 
+impl Weighting {
+    fn new(
+        design: &PanelDesign,
+        normalized_weights: &[f64],
+        propensity_scores: &[f64],
+    ) -> Result<Self, DrDidError> {
+        let observation_count = design.treated_indicator.len();
+        let n_f = observation_count_f64(observation_count);
+        let mut treated_weights = Vec::with_capacity(observation_count);
+        let mut control_weights = Vec::with_capacity(observation_count);
+        let mut hessian_weights = Vec::with_capacity(observation_count);
+        for ((treated, propensity_score), normalized_weight) in design
+            .treated_indicator
+            .iter()
+            .zip(propensity_scores)
+            .zip(normalized_weights)
+        {
+            let trim = if *treated < 0.5 && *propensity_score >= PANEL_TRIM_LEVEL {
+                0.0
+            } else {
+                1.0
+            };
+            treated_weights.push(trim * (normalized_weight * treated));
+            control_weights.push(
+                trim * normalized_weight * propensity_score * (1.0 - treated)
+                    / (1.0 - propensity_score),
+            );
+            hessian_weights.push(propensity_score * (1.0 - propensity_score) * normalized_weight);
+        }
+
+        let mean_treated = lanes::sum(&treated_weights) / n_f;
+        let mean_control = lanes::sum(&control_weights) / n_f;
+        if mean_treated <= 0.0 {
+            return Err(DrDidError::NoTreated);
+        }
+        if mean_control <= 0.0 {
+            return Err(DrDidError::NoControl);
+        }
+
+        let ones = vec![1.0; observation_count];
+        Ok(Self {
+            mean_treated,
+            mean_control,
+            outcome_bread: scaled_gram(design, |row| {
+                (normalized_weights[row] * (1.0 - design.treated_indicator[row]) / n_f).sqrt()
+            }),
+            propensity_influence: propensity_score_influence(
+                design,
+                normalized_weights,
+                &hessian_weights,
+                propensity_scores,
+            ),
+            treated_moment: column_means(design, &treated_weights, &ones),
+            control_moment: column_means(design, &control_weights, &ones),
+            treated: treated_weights,
+            control: control_weights,
+        })
+    }
+}
+
 fn estimate_panel_att_and_influence(
-    prepared: &PanelPreparedData,
-    normalized_weights: &[f64],
-    propensity_scores: &[f64],
+    design: &PanelDesign,
+    score: &PanelScore,
+    weighting: &Weighting,
+    outcome_delta: &[f64],
     outcome_predictions: &[f64],
 ) -> Result<PanelAttEstimate, DrDidError> {
-    let observation_count = prepared.treated_indicator.len();
-    let observation_count_f64 = usize_to_f64(observation_count);
-
-    let mut trim_indicator = vec![1.0; observation_count];
-    let mut treated_weights = Vec::with_capacity(observation_count);
-    let mut control_ipw_weights = Vec::with_capacity(observation_count);
-    let mut treated_dr_contributions = Vec::with_capacity(observation_count);
-    let mut control_dr_contributions = Vec::with_capacity(observation_count);
-    let mut hessian_weights = Vec::with_capacity(observation_count);
-
-    for (
-        row_index,
-        ((((treated, outcome_delta), propensity_score), normalized_weight), outcome_prediction),
-    ) in prepared
-        .treated_indicator
+    let observation_count = design.treated_indicator.len();
+    let n_f = observation_count_f64(observation_count);
+    let residuals: Vec<f64> = outcome_delta
         .iter()
-        .zip(&prepared.outcome_delta)
-        .zip(propensity_scores)
-        .zip(normalized_weights)
         .zip(outcome_predictions)
-        .enumerate()
-    {
-        let residual = outcome_delta - outcome_prediction;
-        if *treated < 0.5 && *propensity_score >= PANEL_TRIM_LEVEL {
-            trim_indicator[row_index] = 0.0;
-        }
-        let treated_weight = normalized_weight * treated;
-        let control_weight =
-            trim_indicator[row_index] * normalized_weight * propensity_score * (1.0 - treated)
-                / (1.0 - propensity_score);
-        let trimmed_treated_weight = trim_indicator[row_index] * treated_weight;
-        treated_weights.push(trimmed_treated_weight);
-        control_ipw_weights.push(control_weight);
-        treated_dr_contributions.push(trimmed_treated_weight * residual);
-        control_dr_contributions.push(control_weight * residual);
-        hessian_weights.push(propensity_score * (1.0 - propensity_score) * normalized_weight);
-    }
+        .map(|(delta, prediction)| delta - prediction)
+        .collect();
+    let contributions = |weights: &[f64]| -> Vec<f64> {
+        weights.iter().zip(&residuals).map(|(w, r)| w * r).collect()
+    };
+    let treated_contributions = contributions(&weighting.treated);
+    let control_contributions = contributions(&weighting.control);
+    let treated_eta = (lanes::sum(&treated_contributions) / n_f) / weighting.mean_treated;
+    let control_eta = (lanes::sum(&control_contributions) / n_f) / weighting.mean_control;
 
-    let mean_treated_weight = lanes::sum(&treated_weights) / observation_count_f64;
-    let mean_control_weight = lanes::sum(&control_ipw_weights) / observation_count_f64;
-    if mean_treated_weight <= 0.0 {
-        return Err(DrDidError::NoTreated);
-    }
-    if mean_control_weight <= 0.0 {
-        return Err(DrDidError::NoControl);
-    }
+    let wols_influence = weighted_outcome_influence(design, score, weighting, &residuals)?;
+    let propensity_influence = weighting
+        .propensity_influence
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let centred: Vec<f64> = residuals.iter().map(|r| r - control_eta).collect();
+    let control_ps_moment = column_means(design, &weighting.control, &centred);
 
-    let treated_eta =
-        (lanes::sum(&treated_dr_contributions) / observation_count_f64) / mean_treated_weight;
-    let control_eta =
-        (lanes::sum(&control_dr_contributions) / observation_count_f64) / mean_control_weight;
-    let att = treated_eta - control_eta;
+    let influence_function = (0..observation_count)
+        .map(|row| {
+            let wols = wols_influence.col_as_slice(row);
+            let treated_main = treated_contributions[row] - weighting.treated[row] * treated_eta;
+            let treated_component =
+                (treated_main - dot(wols, &weighting.treated_moment)) / weighting.mean_treated;
 
-    let wols_influence =
-        weighted_outcome_influence(prepared, normalized_weights, outcome_predictions)?;
-    let propensity_influence = propensity_score_influence(
-        prepared,
-        normalized_weights,
-        &hessian_weights,
-        propensity_scores,
-    )?;
+            let control_main = control_contributions[row] - weighting.control[row] * control_eta;
+            let control_ps = dot(propensity_influence.col_as_slice(row), &control_ps_moment);
+            let control_component = (control_main + control_ps
+                - dot(wols, &weighting.control_moment))
+                / weighting.mean_control;
 
-    let treated_moment = column_means(prepared, &treated_weights, &vec![1.0; observation_count]);
-    let control_ps_moment = column_means(
-        prepared,
-        &control_ipw_weights,
-        &prepared
-            .outcome_delta
-            .iter()
-            .zip(outcome_predictions.iter())
-            .map(|(outcome_delta, prediction)| outcome_delta - prediction - control_eta)
-            .collect::<Vec<_>>(),
-    );
-    let control_reg_moment = column_means(
-        prepared,
-        &control_ipw_weights,
-        &vec![1.0; observation_count],
-    );
-
-    let mut influence_function = Vec::with_capacity(observation_count);
-    for row_index in 0..observation_count {
-        let treated_main =
-            treated_dr_contributions[row_index] - treated_weights[row_index] * treated_eta;
-        let treated_nuisance = dot(wols_influence.col_as_slice(row_index), &treated_moment);
-        let treated_component = (treated_main - treated_nuisance) / mean_treated_weight;
-
-        let control_main =
-            control_dr_contributions[row_index] - control_ipw_weights[row_index] * control_eta;
-        let control_ps_nuisance = dot(
-            propensity_influence.col_as_slice(row_index),
-            &control_ps_moment,
-        );
-        let control_reg_nuisance = dot(wols_influence.col_as_slice(row_index), &control_reg_moment);
-        let control_component =
-            (control_main + control_ps_nuisance - control_reg_nuisance) / mean_control_weight;
-
-        influence_function.push(treated_component - control_component);
-    }
+            treated_component - control_component
+        })
+        .collect();
 
     Ok(PanelAttEstimate {
-        att,
+        att: treated_eta - control_eta,
         influence_function,
     })
+}
+
+/// $\sum_i r_i^2 x_i x_i^\top$ over the rows $x_i$ of the design, row-major,
+/// with $r_i$ the `root` of row $i$.
+fn scaled_gram(design: &PanelDesign, root: impl Fn(usize) -> f64) -> Vec<f64> {
+    let feature_count = design.feature_count;
+    let columns = &design.design_matrix_flat;
+    let scaled = Mat::from_fn(design.treated_indicator.len(), feature_count, |row, col| {
+        columns[row * feature_count + col] * root(row)
+    });
+    row_major(product(scaled.transpose(), scaled.as_ref()).as_ref())
 }
 
 /// The influence of the outcome regression's coefficients, one column per
@@ -727,33 +833,20 @@ fn estimate_panel_att_and_influence(
 /// comparators' weights, $w_i$ row $i$'s entry of it, $r_i$ its residual and
 /// $x_i$ its covariates.
 fn weighted_outcome_influence(
-    prepared: &PanelPreparedData,
-    normalized_weights: &[f64],
-    outcome_predictions: &[f64],
+    design: &PanelDesign,
+    score: &PanelScore,
+    weighting: &Weighting,
+    residuals: &[f64],
 ) -> Result<Mat<f64>, DrDidError> {
-    let observation_count = prepared.treated_indicator.len();
-    let feature_count = prepared.feature_count;
-    let n_f = observation_count_f64(observation_count);
-    let design = &prepared.design_matrix_flat;
-    let control_weight =
-        |row: usize| normalized_weights[row] * (1.0 - prepared.treated_indicator[row]);
-    let weighted_design = Mat::from_fn(observation_count, feature_count, |row, col| {
-        design[row * feature_count + col] * (control_weight(row) / n_f).sqrt()
+    let feature_count = design.feature_count;
+    let columns = &design.design_matrix_flat;
+    let features = Mat::from_fn(feature_count, residuals.len(), |col, row| {
+        score.normalized_weights[row]
+            * (1.0 - design.treated_indicator[row])
+            * residuals[row]
+            * columns[row * feature_count + col]
     });
-    let xp_x_mat = product(weighted_design.transpose(), weighted_design.as_ref());
-    drop(weighted_design);
-    let mut xp_x = vec![0.0; feature_count * feature_count];
-    for row in 0..feature_count {
-        for col in 0..feature_count {
-            xp_x[row * feature_count + col] = xp_x_mat[(row, col)];
-        }
-    }
-
-    let weighted_residual_features = Mat::from_fn(feature_count, observation_count, |col, row| {
-        let residual = prepared.outcome_delta[row] - outcome_predictions[row];
-        control_weight(row) * residual * design[row * feature_count + col]
-    });
-    solve_spd_system_multi_rhs(&xp_x, &weighted_residual_features)
+    solve_spd_system_multi_rhs(&weighting.outcome_bread, &features)
         .map_err(|_| DrDidError::SingularSystem)
 }
 
@@ -762,31 +855,21 @@ fn weighted_outcome_influence(
 /// $H = \sum_j v_j \hat\pi_j (1 - \hat\pi_j) x_j x_j^\top$ the Hessian and
 /// $v_i (D_i - \hat\pi_i) x_i$ row $i$'s score.
 fn propensity_score_influence(
-    prepared: &PanelPreparedData,
+    design: &PanelDesign,
     normalized_weights: &[f64],
     hessian_weights: &[f64],
     propensity_scores: &[f64],
 ) -> Result<Mat<f64>, DrDidError> {
-    let observation_count = prepared.treated_indicator.len();
-    let feature_count = prepared.feature_count;
-    let design = &prepared.design_matrix_flat;
-    let weighted_design = Mat::from_fn(observation_count, feature_count, |row, col| {
-        design[row * feature_count + col] * hessian_weights[row].sqrt()
-    });
-    let hessian_mat = product(weighted_design.transpose(), weighted_design.as_ref());
-    drop(weighted_design);
-    let mut hessian = vec![0.0; feature_count * feature_count];
-    for row in 0..feature_count {
-        for col in 0..feature_count {
-            hessian[row * feature_count + col] = hessian_mat[(row, col)];
-        }
-    }
+    let observation_count = design.treated_indicator.len();
+    let feature_count = design.feature_count;
+    let columns = &design.design_matrix_flat;
+    let hessian = scaled_gram(design, |row| hessian_weights[row].sqrt());
 
     let scale = usize_to_f64(observation_count);
     let score_rows = Mat::from_fn(feature_count, observation_count, |col, row| {
         let score_scalar =
-            normalized_weights[row] * (prepared.treated_indicator[row] - propensity_scores[row]);
-        score_scalar * design[row * feature_count + col]
+            normalized_weights[row] * (design.treated_indicator[row] - propensity_scores[row]);
+        score_scalar * columns[row * feature_count + col]
     });
     let mut influence = solve_spd_system_multi_rhs(&hessian, &score_rows)
         .map_err(|_| DrDidError::SingularSystem)?;
@@ -798,17 +881,19 @@ fn propensity_score_influence(
     Ok(influence)
 }
 
-fn column_means(prepared: &PanelPreparedData, row_weights: &[f64], row_values: &[f64]) -> Vec<f64> {
-    let observation_count = prepared.treated_indicator.len();
-    let feature_count = prepared.feature_count;
+fn column_means(design: &PanelDesign, row_weights: &[f64], row_values: &[f64]) -> Vec<f64> {
+    let observation_count = design.treated_indicator.len();
+    let feature_count = design.feature_count;
     let mut means = vec![0.0; feature_count];
-    for row_index in 0..observation_count {
-        let row_start = row_index * feature_count;
-        let row = &prepared.design_matrix_flat[row_start..row_start + feature_count];
+    for (row_index, row) in design
+        .design_matrix_flat
+        .chunks_exact(feature_count)
+        .enumerate()
+    {
         let scalar = row_weights[row_index] * row_values[row_index]
             / observation_count_f64(observation_count);
-        for feature_index in 0..feature_count {
-            means[feature_index] += scalar * row[feature_index];
+        for (mean, x) in means.iter_mut().zip(row) {
+            *mean += scalar * x;
         }
     }
     means
@@ -902,28 +987,53 @@ pub(super) fn fit_weighted_linear(
     normalized_weights: &[f64],
     ridge: f64,
 ) -> Result<Vec<f64>, DrDidError> {
-    let observation_count = outcome.len();
-    let design = MatRef::from_row_major_slice(design_matrix_flat, observation_count, feature_count);
-    let normal_matrix_mat =
-        linalg_weighted_gram(design, normalized_weights).map_err(|_| DrDidError::SingularSystem)?;
-    let rhs_mat = weighted_xtz(design, normalized_weights, outcome)
-        .map_err(|_| DrDidError::SingularSystem)?;
+    let normal =
+        weighted_normal_matrix(design_matrix_flat, feature_count, normalized_weights, ridge)?;
+    solve_weighted_linear(
+        design_matrix_flat,
+        feature_count,
+        &normal,
+        outcome,
+        normalized_weights,
+        ridge,
+    )
+}
 
-    let mut normal_matrix = vec![0.0; feature_count * feature_count];
-    for row in 0..feature_count {
-        for col in 0..feature_count {
-            normal_matrix[row * feature_count + col] = normal_matrix_mat[(row, col)];
-        }
-    }
+/// $X^\top W X$ with `ridge` added on the diagonal, row-major.
+fn weighted_normal_matrix(
+    design_matrix_flat: &[f64],
+    feature_count: usize,
+    normalized_weights: &[f64],
+    ridge: f64,
+) -> Result<Vec<f64>, DrDidError> {
+    let design =
+        MatRef::from_row_major_slice(design_matrix_flat, normalized_weights.len(), feature_count);
+    let gram =
+        linalg_weighted_gram(design, normalized_weights).map_err(|_| DrDidError::SingularSystem)?;
+    let mut normal_matrix = row_major(gram.as_ref());
     for feature_index in 0..feature_count {
         normal_matrix[feature_index * feature_count + feature_index] += ridge;
     }
-    let mut rhs_vector = vec![0.0; feature_count];
-    for feature_index in 0..feature_count {
-        rhs_vector[feature_index] = rhs_mat[(feature_index, 0)];
-    }
+    Ok(normal_matrix)
+}
 
-    match solve_spd_system(&normal_matrix, &rhs_vector) {
+/// The weighted least squares coefficients of `outcome`, from the design's
+/// [`weighted_normal_matrix`].
+fn solve_weighted_linear(
+    design_matrix_flat: &[f64],
+    feature_count: usize,
+    normal_matrix: &[f64],
+    outcome: &[f64],
+    normalized_weights: &[f64],
+    ridge: f64,
+) -> Result<Vec<f64>, DrDidError> {
+    let observation_count = outcome.len();
+    let design = MatRef::from_row_major_slice(design_matrix_flat, observation_count, feature_count);
+    let rhs_mat = weighted_xtz(design, normalized_weights, outcome)
+        .map_err(|_| DrDidError::SingularSystem)?;
+    let rhs_vector: Vec<f64> = (0..feature_count).map(|j| rhs_mat[(j, 0)]).collect();
+
+    match solve_spd_system(normal_matrix, &rhs_vector) {
         Ok(solution) => Ok(solution),
         Err(_) if ridge > 0.0 && ridge <= 1e-6 => {
             let weighted_design = Mat::from_fn(observation_count, feature_count, |row, col| {

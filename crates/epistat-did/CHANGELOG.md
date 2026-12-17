@@ -16,6 +16,8 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 - `FixedBaseline` estimates an event study as two-period contrasts of each event time against one baseline event time, on the units observed at both, on a `BaselinePanel` of one row per unit and event time. `FixedBaselineFit::curve` returns the contrasts as an `EventCurve`.
 - `EventCurve` holds event-time estimates with their joint `Influence`, and gives treated-count weighted window averages with multiplier-bootstrap simultaneous bands, cumulative sums to a horizon, and the covariance of the curve.
+- `AttGt::fit_outcomes` and `FixedBaseline::fit_outcomes` fit several outcomes of one panel, each with the bits of its own fit. The units, the design and the propensity score of a cell do not depend on the outcome and are computed once.
+- The cells of `AttGt` on a panel run in parallel, and those of a cohort with the same units and covariates share their propensity score, as do the event times of `FixedBaseline`. Every result keeps its bits.
 
 ## [0.1.0] - unreleased
 

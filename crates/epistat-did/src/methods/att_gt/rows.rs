@@ -36,6 +36,20 @@ impl<'a> Rows<'a> {
         self.period.len()
     }
 
+    /// The same rows with another outcome.
+    pub(super) const fn with_outcome(&self, outcome: &'a [f64]) -> Self {
+        Self { outcome, ..*self }
+    }
+
+    /// Whether rows `i` and `j` have the same weight and covariates, bit for
+    /// bit.
+    pub(super) fn same_design(&self, i: usize, j: usize) -> bool {
+        self.weight(i).to_bits() == self.weight(j).to_bits()
+            && self
+                .covariates
+                .is_none_or(|x| (0..x.ncols()).all(|k| x[(i, k)].to_bits() == x[(j, k)].to_bits()))
+    }
+
     /// The weight of row `i`, 1 without weights.
     pub(super) fn weight(&self, i: usize) -> f64 {
         self.weights.map_or(1.0, |weights| weights[i])
