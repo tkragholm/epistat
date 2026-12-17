@@ -184,7 +184,8 @@ pub enum HonestRelativeMagnitudeBound {
 
 /// Monte Carlo settings of the simulation behind a least-favorable critical
 /// value, from the caller's draws and seed. `HonestDiD` uses 1,000 draws from
-/// seed 0. More draws shrink the simulation error of the critical value.
+/// seed 0. More draws shrink the simulation error of the critical value. Paired
+/// moments have an exact critical value and use no draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LeastFavorableSimulation {
     /// Number of simulated draws.

@@ -332,8 +332,8 @@ impl Shape {
 
 /// How the rows of a [`Sensitivity`] analysis are computed. R's `method`.
 ///
-/// Only [`ConditionalLeastFavourable`](Self::ConditionalLeastFavourable)
-/// draws, and it holds its draws and their seed. `HonestDiD`'s R default is
+/// Only [`ConditionalLeastFavourable`](Self::ConditionalLeastFavourable) may
+/// draw, and it holds its draws and their seed. `HonestDiD`'s R default is
 /// 1,000 draws from seed 0: `Bootstrap::new(1_000, Seed(0))`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -351,8 +351,14 @@ pub enum SensitivityMethod {
     /// The conditional test with an FLCI first stage (`C-F`); under the
     /// smoothness restriction only.
     ConditionalFlci,
-    /// The conditional test with a least-favourable first stage (`C-LF`),
-    /// whose critical value is simulated from these draws.
+    /// The conditional test with a least-favourable first stage (`C-LF`).
+    ///
+    /// Its critical value is exact, and the draws are not used, when the
+    /// moments come in pairs that bound each change on both sides. That is the
+    /// case without a [`Shape`] under the relative-magnitude restriction, and
+    /// under the smoothness restriction with more than one post-treatment
+    /// period. Otherwise the critical value is simulated from these draws, as
+    /// `HonestDiD` always does.
     ConditionalLeastFavourable(Bootstrap),
 }
 
@@ -382,7 +388,7 @@ impl SensitivityMethod {
         }
     }
 
-    /// The draws, for the one method that draws.
+    /// The draws, for the one method that may draw.
     const fn draws(self) -> Option<Bootstrap> {
         match self {
             Self::ConditionalLeastFavourable(draws) => Some(draws),
@@ -1495,9 +1501,10 @@ pub enum JointMethod {
 pub enum FirstStage {
     /// The conditional test alone (`"ARP"`).
     None,
-    /// The least-favourable first stage (`C-LF`, `"LF"`), whose critical
-    /// value is simulated from these draws. `HonestDiD`'s R default is 1,000
-    /// draws from seed 0.
+    /// The least-favourable first stage (`C-LF`, `"LF"`). Its critical value
+    /// is exact or simulated from these draws, as for
+    /// [`SensitivityMethod::ConditionalLeastFavourable`]. `HonestDiD`'s R
+    /// default is 1,000 draws from seed 0.
     LeastFavourable(Bootstrap),
 }
 

@@ -271,15 +271,15 @@ fn cases(honest: &HonestEventStudyInput) -> Vec<(&'static str, u64)> {
 const GOLDEN: &[(&str, u64)] = &[
     ("honest_original", 0xa7ba_d0f9_4eb4_a945),
     ("honest_rm_identified", 0xfb67_64de_8a7f_f5f5),
-    ("honest_rm_conditional", 0xb54a_8f6c_97b7_27ff),
+    ("honest_rm_conditional", 0x8df5_3473_bd0b_9303),
     ("honest_smoothness_m", 0xefb8_e9c8_0987_2f59),
     ("honest_smoothness_summary", 0x876a_78e4_7e69_631c),
     ("honest_smoothness_flci", 0x6876_33e9_111c_cb4c),
     ("honest_smoothness_conditional", 0x2cad_0f1b_2e82_b885),
-    ("honest_rm_summary_many", 0x3bbf_7585_14f8_a792),
-    ("honest_joint_bonferroni", 0x3dac_f805_663e_d12e),
-    ("honest_joint_gaussian", 0xc186_649e_b5d3_2cfd),
-    ("honest_directional_gaussian", 0x0e63_ff9d_e181_1032),
+    ("honest_rm_summary_many", 0xd79e_7bf1_51c7_7fe8),
+    ("honest_joint_bonferroni", 0x464a_a8e1_85d2_5239),
+    ("honest_joint_gaussian", 0x2990_99a4_144f_2926),
+    ("honest_directional_gaussian", 0x622c_4b65_5ee7_cfc8),
 ];
 
 #[test]

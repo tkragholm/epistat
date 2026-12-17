@@ -11,8 +11,7 @@
 //! A restriction at one $\bar M$ is a [`RelativeMagnitudeSystem`]: its branches,
 //! one per pre-period step that may be the largest and its sign, and the
 //! moments of each. The targets share it. [`prepare_targets`] adds to each
-//! system what a target needs, with the critical values of all the targets
-//! simulated together.
+//! system what a target needs.
 //!
 //! References:
 //! - Rambachan, A. and Roth, J. (2023), "A More Credible Approach to Parallel Trends"
@@ -262,7 +261,7 @@ impl RelativeMagnitudeSystem {
 /// What each target with the weights in `weight_sets` needs in each of
 /// `systems`, as `[system][target]`.
 ///
-/// The least-favorable simulations of all of them read the same normals.
+/// The critical values that are simulated read the same normals.
 ///
 /// # Errors
 /// Returns an error if a target's weights are all zero. A simulation that
@@ -276,34 +275,46 @@ pub(in crate::sensitivity) fn prepare_targets<W: AsRef<[f64]> + Sync>(
         .iter()
         .map(|weights| prepare_relative_magnitude_functional_transform(weights.as_ref()))
         .collect::<Result<Vec<_>, EngineError>>()?;
-    let jobs: Vec<&Moments> = systems.iter().flat_map(|system| &system.moments).collect();
-    let mut normals: Vec<NormalDraws> = Vec::new();
-    if matches!(config.hybrid, RelativeMagnitudeHybrid::LeastFavorable) {
-        for moments in &jobs {
-            if normals.iter().all(|draws| draws.dim() != moments.len()) {
-                normals.push(NormalDraws::new(
-                    moments.len(),
-                    config.least_favorable_draws,
-                    config.least_favorable_seed,
-                ));
-            }
-        }
-    }
-    let mut prepared = jobs
-        .into_par_iter()
+    let targets_of: Vec<(&Moments, Vec<TargetMoments>)> = systems
+        .par_iter()
+        .flat_map_iter(|system| &system.moments)
         .map(|moments| {
-            let targets: Vec<TargetMoments> = weight_sets
+            let targets = weight_sets
                 .iter()
                 .zip(&transforms)
                 .map(|(weights, transform)| moments.target(weights.as_ref(), transform))
                 .collect();
-            let critical_values = match normals.iter().find(|draws| draws.dim() == moments.len()) {
-                Some(draws) => moments.least_favorable_cvs(&targets, config.hybrid_kappa, draws),
-                None => vec![Ok(f64::INFINITY); targets.len()],
-            };
+            (moments, targets)
+        })
+        .collect();
+    let least_favorable = matches!(config.hybrid, RelativeMagnitudeHybrid::LeastFavorable);
+    let mut normals: Vec<NormalDraws> = Vec::new();
+    for (moments, targets) in &targets_of {
+        if least_favorable
+            && Moments::simulates(targets)
+            && normals.iter().all(|draws| draws.dim() != moments.len())
+        {
+            normals.push(NormalDraws::new(
+                moments.len(),
+                config.least_favorable_draws,
+                config.least_favorable_seed,
+            ));
+        }
+    }
+    let mut prepared = targets_of
+        .into_par_iter()
+        .map(|(moments, targets)| {
+            let draws = normals.iter().find(|draws| draws.dim() == moments.len());
             targets
                 .into_iter()
-                .zip(critical_values)
+                .map(|target| {
+                    let critical_value = if least_favorable {
+                        moments.least_favorable_cv(&target, config.hybrid_kappa, draws)
+                    } else {
+                        Ok(f64::INFINITY)
+                    };
+                    (target, critical_value)
+                })
                 .collect::<Vec<(TargetMoments, Result<f64, EngineError>)>>()
         })
         .collect::<Vec<_>>()

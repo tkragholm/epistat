@@ -520,14 +520,11 @@ impl<'a> SmoothnessInversion<'a> {
         );
         let target = moments.target(post_weights, &transform);
         let lf_cv = match config.hybrid {
-            SmoothnessHybrid::LeastFavorable => moments
-                .least_favorable_cvs(
-                    std::slice::from_ref(&target),
-                    config.hybrid_kappa,
-                    &NormalDraws::new(moments.len(), simulation.draws, simulation.seed),
-                )
-                .pop()
-                .ok_or(EngineError::Internal("a target without its critical value"))??,
+            SmoothnessHybrid::LeastFavorable => {
+                let normals = Moments::simulates(std::slice::from_ref(&target))
+                    .then(|| NormalDraws::new(moments.len(), simulation.draws, simulation.seed));
+                moments.least_favorable_cv(&target, config.hybrid_kappa, normals.as_ref())?
+            }
             SmoothnessHybrid::Flci | SmoothnessHybrid::ArpOnly => f64::INFINITY,
         };
         let (flci_hybrid, (lower, upper)) = match config.hybrid {

@@ -29,8 +29,8 @@
 //! let target = Target::Average { first: 0, last: 1 };
 //! let original = honest::original(&study, &target, Level::default())?;
 //! // The C-LF hybrid, HonestDiD's method under the relative-magnitude
-//! // restriction, draws its critical value; these are HonestDiD's 1,000
-//! // draws from seed 0.
+//! // restriction. HonestDiD simulates its critical value with 1,000 draws from
+//! // seed 0. Here it is exact, and the draws serve restrictions with a shape.
 //! let summary = Sensitivity::new(Restriction::RelativeMagnitude {
 //!     mbar: Grid::Values(vec![0.0, 0.5, 1.0]),
 //!     bound: RmBound::ParallelTrends,

@@ -1,10 +1,10 @@
 //! Least-favorable critical values for `HonestDiD` conditional confidence sets.
 //!
-//! For ARP test inversion, the conditional critical value is approximated by
-//! Monte Carlo draws from the least-favorable Gaussian process. This helper is
-//! family-agnostic: it only depends on the ARP design matrix and covariance
-//! surface, not on whether those came from `DeltaRM`, `DeltaSD`, or another
-//! restriction class.
+//! For ARP test inversion on moments that do not come in pairs, the critical
+//! value is approximated by Monte Carlo draws from the least-favorable Gaussian
+//! process. Paired moments need no draws ([`super::planar_quantile`]). This
+//! helper only depends on the ARP design matrix and covariance surface, not on
+//! which restriction class they came from.
 //!
 //! The conditioning and least-favorable calibration logic follows the
 //! conditional moment-inequality approach used by Rambachan and Roth's
@@ -24,7 +24,6 @@ use rayon::prelude::*;
 
 use super::super::linear_algebra::{cholesky_lower, lower_times_each};
 use super::ConditionalMomentLpWorkspace;
-use super::paired_moments::Vertex;
 
 /// Fewest draws and moments at which each draw has a generator of its own and
 /// the simulation splits across rayon.
@@ -171,113 +170,6 @@ pub(in crate::sensitivity) fn least_favorable_cv(
 
 const FAILED: EngineError = EngineError::CriticalValue("least-favourable critical value");
 
-/// The least-favorable critical value of each target on paired moments with
-/// the covariance `sigma`, from the vertices of the dual set that the targets
-/// share and the two of each target (see [`super::paired_moments`]). An entry
-/// is an error if the covariance is not positive definite or the simulated
-/// statistics have no quantile.
-pub(in crate::sensitivity) fn least_favorable_cv_of_vertices(
-    pairs: &[Vertex],
-    targets: &[&[Vertex; 2]],
-    sigma: &[Vec<f64>],
-    hybrid_kappa: f64,
-    normals: &NormalDraws,
-) -> Vec<Result<f64, EngineError>> {
-    simulate_vertices(
-        epistat_kernels::level(),
-        pairs,
-        targets,
-        sigma,
-        hybrid_kappa,
-        normals,
-    )
-    .unwrap_or_else(|error| vec![Err(error); targets.len()])
-}
-
-fn simulate_vertices(
-    level: epistat_kernels::Level,
-    pairs: &[Vertex],
-    targets: &[&[Vertex; 2]],
-    sigma: &[Vec<f64>],
-    hybrid_kappa: f64,
-    normals: &NormalDraws,
-) -> Result<Vec<Result<f64, EngineError>>, EngineError> {
-    let dim = sigma.len();
-    if dim == 0 || dim != normals.dim {
-        return Err(EngineError::Internal(
-            "least-favourable draws of another dimension than the moments",
-        ));
-    }
-    let lower = cholesky_lower(sigma)?;
-    // v'(-L z) = -(L'v)'z, with no coefficient past the last moment of v.
-    let coefficients = |vertex: &Vertex| -> Vec<f64> {
-        let len = vertex.iter().map(|&(moment, _)| moment + 1).max();
-        let mut out = vec![0.0; len.unwrap_or(0)];
-        for &(moment, value) in vertex {
-            for (column, total) in out[..=moment].iter_mut().enumerate() {
-                *total -= value * lower[(moment, column)];
-            }
-        }
-        out
-    };
-    let shared: Vec<Vec<f64>> = pairs.iter().map(coefficients).collect();
-    let own: Vec<[Vec<f64>; 2]> = targets
-        .iter()
-        .map(|[plus, minus]| [coefficients(plus), coefficients(minus)])
-        .collect();
-    let mut statistics = targets
-        .iter()
-        .map(|_| UpperQuantile::new(normals.sims, hybrid_kappa))
-        .collect::<Result<Vec<_>, _>>()?;
-    for (index, block) in normals.blocks.chunks_exact(dim).enumerate() {
-        let used = LANES.min(normals.sims - index * LANES);
-        epistat_kernels::run(
-            level,
-            #[inline(always)]
-            || {
-                let mut pair_max = [f64::NEG_INFINITY; LANES];
-                for coefficients in &shared {
-                    raise(&mut pair_max, &products(coefficients, block));
-                }
-                for ([plus, minus], statistic) in own.iter().zip(&mut statistics) {
-                    let mut largest = pair_max;
-                    raise(&mut largest, &products(plus, block));
-                    raise(&mut largest, &products(minus, block));
-                    statistic.extend(&largest[..used]);
-                }
-            },
-        );
-    }
-    Ok(statistics.iter_mut().map(UpperQuantile::value).collect())
-}
-
-/// $c^\top z$ for each of the vectors of a block.
-#[expect(
-    clippy::inline_always,
-    reason = "compiled under the instruction set of its caller"
-)]
-#[inline(always)]
-fn products(coefficients: &[f64], block: &[[f64; LANES]]) -> [f64; LANES] {
-    let mut out = [0.0; LANES];
-    for (&coefficient, entry) in coefficients.iter().zip(block) {
-        for (total, value) in out.iter_mut().zip(entry) {
-            *total += coefficient * value;
-        }
-    }
-    out
-}
-
-#[expect(
-    clippy::inline_always,
-    reason = "compiled under the instruction set of its caller"
-)]
-#[inline(always)]
-fn raise(largest: &mut [f64; LANES], values: &[f64; LANES]) {
-    for (largest, &value) in largest.iter_mut().zip(values) {
-        *largest = if value > *largest { value } else { *largest };
-    }
-}
-
 /// The $1 - \kappa$ quantile of $n$ values, the order statistic nearest to
 /// position $(1 - \kappa)(n - 1)$ with halves away from zero, from the values
 /// above it.
@@ -409,30 +301,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn every_level_gives_the_same_critical_values() {
-        let dim = 18;
-        let sigma = covariance(dim);
-        let pairs: Vec<Vertex> = (0..dim / 2)
-            .map(|t| vec![(2 * t, 0.4), (2 * t + 1, 0.4)])
-            .collect();
-        let target = |offset: usize| -> Vertex {
-            (0..dim / 2)
-                .map(|t| (2 * t + offset, 0.1 + 0.03 * t as f64))
-                .collect()
-        };
-        let targets = [[target(0), target(1)], [target(1), target(0)]];
-        let normals = NormalDraws::new(dim, 777, 4);
-        let values = epistat_kernels::same_at_every_level(|level| {
-            simulate_vertices(level, &pairs, &targets.each_ref(), &sigma, 0.05, &normals)
-                .expect("positive definite")
-                .into_iter()
-                .map(|value| value.expect("critical value").to_bits())
-                .collect::<Vec<u64>>()
-        });
-        assert_eq!(values[0], values[1]);
     }
 
     #[test]

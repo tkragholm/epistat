@@ -593,8 +593,8 @@ pub(in crate::sensitivity) fn summarize_relative_magnitude_sensitivity_counted(
 ///
 /// Each entry of `functionals` has one weight per post period. The functionals
 /// share the branch constraint matrices and the ARP covariances at each $\bar M$
-/// and the simulated draws behind the least-favorable critical values, which are
-/// computed once. The functionals and the values of $\bar M$ run in parallel. The other arguments are as
+/// and the draws of the least-favorable critical values that are simulated,
+/// which are computed once. The functionals and the values of $\bar M$ run in parallel. The other arguments are as
 /// in [`summarize_relative_magnitude_sensitivity`]. The `solver` counts of each
 /// returned summary cover the whole call.
 ///

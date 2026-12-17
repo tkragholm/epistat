@@ -4,6 +4,7 @@ mod dual_geometry;
 mod least_favorable_critical_value;
 mod moments;
 mod paired_moments;
+mod planar_quantile;
 
 use dense_workspaces::ConditionalMomentLpWorkspace;
 use dual_geometry::DualMaxLpWorkspace;

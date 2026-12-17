@@ -477,31 +477,35 @@ fn summaries_honour_the_least_favorable_simulation() {
     assert_eq!(smoothness_default, bounds(smoothness_explicit));
     assert_ne!(smoothness_default, bounds(smoothness_few));
 
+    // The moments of the relative-magnitude restriction come in pairs, whose
+    // critical value is not simulated. A restriction on the sign adds moments
+    // without a pair.
     let mbar_values = [0.5, 1.0, 1.5];
-    let rm_default = summarize_relative_magnitude_sensitivity(
-        &input,
-        inference,
-        &[1.0],
-        None,
-        Some(&mbar_values),
-        None,
-        None,
-        None,
-    )
-    .expect("default relative-magnitude summary");
-    let rm_few = summarize_relative_magnitude_sensitivity_with_simulation(
-        &input,
-        inference,
-        &[1.0],
-        None,
-        Some(&mbar_values),
-        None,
-        None,
-        None,
-        few,
-    )
-    .expect("relative-magnitude summary with few draws");
-    assert_ne!(bounds(rm_default), bounds(rm_few));
+    let relative_magnitude = |bias, simulation| {
+        let summary = summarize_relative_magnitude_sensitivity_with_simulation(
+            &input,
+            inference,
+            &[1.0],
+            None,
+            Some(&mbar_values),
+            None,
+            bias,
+            None,
+            simulation,
+        )
+        .expect("relative-magnitude summary");
+        bounds(summary)
+    };
+    let default = LeastFavorableSimulation::new(1_000, 0);
+    assert_eq!(
+        relative_magnitude(None, default),
+        relative_magnitude(None, few)
+    );
+    let positive = Some(HonestBiasDirection::Positive);
+    assert_ne!(
+        relative_magnitude(positive, default),
+        relative_magnitude(positive, few)
+    );
 }
 
 #[test]

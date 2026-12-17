@@ -945,13 +945,10 @@ fn honest_joint_path_region_gaussian_is_no_wider_than_bonferroni() {
         HonestSensitivity::RelativeMagnitude(1.0),
         inference,
         0.0,
-        RelativeMagnitudeConfidenceSetConfig {
-            least_favorable_draws: HONEST_REGION_DRAWS,
-            ..RelativeMagnitudeConfidenceSetConfig::from_inference(
-                inference,
-                crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-            )
-        },
+        RelativeMagnitudeConfidenceSetConfig::from_inference(
+            inference,
+            crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+        ),
         HonestJointPathConfig {
             method: HonestJointPathMethod::Bonferroni,
             simulation_draws: 1_000,
@@ -966,13 +963,10 @@ fn honest_joint_path_region_gaussian_is_no_wider_than_bonferroni() {
         HonestSensitivity::RelativeMagnitude(1.0),
         inference,
         0.0,
-        RelativeMagnitudeConfidenceSetConfig {
-            least_favorable_draws: HONEST_REGION_DRAWS,
-            ..RelativeMagnitudeConfidenceSetConfig::from_inference(
-                inference,
-                crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-            )
-        },
+        RelativeMagnitudeConfidenceSetConfig::from_inference(
+            inference,
+            crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+        ),
         HonestJointPathConfig {
             method: HonestJointPathMethod::GaussianSimulated,
             simulation_draws: 10_000,
@@ -1127,13 +1121,10 @@ fn honest_optimization_surface_pairwise_only_builds_expected_direction_count() {
         HonestSensitivity::Smoothness(0.5),
         inference,
         0.0,
-        RelativeMagnitudeConfidenceSetConfig {
-            least_favorable_draws: HONEST_REGION_DRAWS,
-            ..RelativeMagnitudeConfidenceSetConfig::from_inference(
-                inference,
-                crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-            )
-        },
+        RelativeMagnitudeConfidenceSetConfig::from_inference(
+            inference,
+            crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+        ),
         HonestJointPathConfig {
             method: HonestJointPathMethod::Bonferroni,
             simulation_draws: 1_000,
@@ -1312,13 +1303,10 @@ fn honest_delta_rm_multi_flci_gaussian_is_no_wider_than_bonferroni() {
 
     let bonf = compute_relative_magnitude_multi_flci_with_config(
         &problem,
-        RelativeMagnitudeConfidenceSetConfig {
-            least_favorable_draws: HONEST_REGION_DRAWS,
-            ..RelativeMagnitudeConfidenceSetConfig::from_inference(
-                inference,
-                crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-            )
-        },
+        RelativeMagnitudeConfidenceSetConfig::from_inference(
+            inference,
+            crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+        ),
         HonestJointPathConfig {
             method: HonestJointPathMethod::Bonferroni,
             simulation_draws: 1_000,
@@ -1329,13 +1317,10 @@ fn honest_delta_rm_multi_flci_gaussian_is_no_wider_than_bonferroni() {
     .expect("bonf multi flci");
     let gaussian = compute_relative_magnitude_multi_flci_with_config(
         &problem,
-        RelativeMagnitudeConfidenceSetConfig {
-            least_favorable_draws: HONEST_REGION_DRAWS,
-            ..RelativeMagnitudeConfidenceSetConfig::from_inference(
-                inference,
-                crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-            )
-        },
+        RelativeMagnitudeConfidenceSetConfig::from_inference(
+            inference,
+            crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+        ),
         HonestJointPathConfig {
             method: HonestJointPathMethod::GaussianSimulated,
             simulation_draws: 10_000,
@@ -1446,75 +1431,31 @@ fn honest_post_functional_multi_flci_wrapper_matches_direct_problem_path() {
 /// come from `HonestDiD`, which calibrates its first stage there, and this
 /// crate was asking for a different quantile of the least-favorable
 /// distribution than the package it is being compared against.
-/// Both sides of the region comparisons estimate the least-favorable critical
-/// value by simulation with this many draws, so each bound carries a Monte
-/// Carlo error. The test measures ours from the spread over seeds and treats
-/// R's as equal, since its fixture is made with the same number of draws.
-const HONEST_REGION_TOLERANCE_SES: f64 = 4.0;
-const HONEST_REGION_DRAWS: usize = 200_000;
-/// Seeds of the repeated runs that estimate the Monte Carlo error of a bound.
-const HONEST_REGION_SEEDS: [u64; 4] = [1, 2, 3, 4];
-
-/// Compares the bounds of a region with an R fixture made with the same number
-/// of draws. `fixture` holds `[lb, ub]` per point.
+/// Compares the bounds of a region with an R fixture. `fixture` holds
+/// `[lb, ub]` per point.
 ///
-/// `run(seed)` returns the assessments from our simulation seeded with `seed`.
-/// The comparison uses seed 0, the default. The standard error of a bound is
-/// the sample standard deviation over seed 0 and `HONEST_REGION_SEEDS`, and R's
-/// is taken as equal to it, so the combined standard error is `sqrt(2)` times
-/// that. Each endpoint is also read off a grid on both sides, which moves it by
-/// up to one grid step: ours spans the identified set and the estimate plus 20
-/// standard errors on either side in 1,000 points, R's spans 80 standard errors
-/// in 10,000. A bound must lie within `HONEST_REGION_TOLERANCE_SES` combined
-/// standard errors plus the two steps.
-fn assert_region_within_monte_carlo_error(
-    fixture: &[[f64; 2]],
-    run: impl Fn(u64) -> Vec<HonestAssessment>,
-) {
-    let default_run = run(0);
-    assert_eq!(default_run.len(), fixture.len());
-    let runs: Vec<Vec<HonestAssessment>> = std::iter::once(default_run.clone())
-        .chain(HONEST_REGION_SEEDS.iter().map(|seed| run(*seed)))
-        .collect();
-    let count = runs.len() as f64;
-    let mut worst_deviation = 0.0_f64;
-    let mut worst_in_ses = 0.0_f64;
-    for (point, reference) in fixture.iter().enumerate() {
-        let assessment = &default_run[point];
+/// Each endpoint is read off a grid on both sides, which moves it by up to one
+/// grid step: ours spans the identified set and the estimate plus 20 standard
+/// errors on either side in 1,000 points, R's spans 80 standard errors in
+/// 10,000. A bound must lie within the two steps. R's critical values carry the
+/// simulation error of 200,000 draws, which is smaller; ours are exact.
+fn assert_region_within_grid_steps(fixture: &[[f64; 2]], region: &[HonestAssessment]) {
+    assert_eq!(region.len(), fixture.len());
+    for (point, (reference, assessment)) in fixture.iter().zip(region).enumerate() {
         let step_ours = (assessment.identified_set.1.max(assessment.estimate)
             - assessment.identified_set.0.min(assessment.estimate)
             + 40.0 * assessment.se)
             / 999.0;
         let step_r = 80.0 * assessment.se / 9_999.0;
-        for (side, expected) in reference.iter().enumerate() {
-            let pick = |a: &HonestAssessment| {
-                if side == 0 {
-                    a.robust_ci.0
-                } else {
-                    a.robust_ci.1
-                }
-            };
-            let values: Vec<f64> = runs.iter().map(|r| pick(&r[point])).collect();
-            let mean = values.iter().sum::<f64>() / count;
-            let se = (values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (count - 1.0))
-                .sqrt();
-            let combined_se = 2.0_f64.sqrt() * se;
-            let deviation = (values[0] - expected).abs();
-            let allowed = HONEST_REGION_TOLERANCE_SES * combined_se + step_ours + step_r;
+        let bounds = [assessment.robust_ci.0, assessment.robust_ci.1];
+        for (bound, expected) in bounds.iter().zip(reference) {
             assert!(
-                deviation <= allowed,
-                "point {point} side {side}: deviation {deviation:.3e} exceeds {HONEST_REGION_TOLERANCE_SES} combined standard errors ({combined_se:.3e}) plus grid steps {:.3e}",
+                (bound - expected).abs() <= step_ours + step_r,
+                "point {point}: {bound} and {expected}, grid steps {:.3e}",
                 step_ours + step_r
             );
-            worst_deviation = worst_deviation.max(deviation);
-            if combined_se > 0.0 {
-                worst_in_ses = worst_in_ses.max(deviation / combined_se);
-            }
         }
     }
-    println!(
-        "worst deviation from R: {worst_deviation:.3e}, largest deviation of a bound that depends on the seed: {worst_in_ses:.2} combined standard errors"
-    );
 }
 
 #[test]
@@ -1539,20 +1480,16 @@ fn honest_joint_path_region_bonferroni_matches_r_fixture() {
 
     assert_eq!(fixture.post_weight_sets.len(), input.num_post_periods());
     let inference = InferenceConfig::new(1.0 - fixture.meta.alpha_joint);
-    let run = |seed: u64| {
+    let region: Vec<HonestAssessment> = {
         let rust = assess_honest_event_study_joint_path_region_with_config(
             &input,
             HonestSensitivity::RelativeMagnitude(fixture.meta.mbar),
             inference,
             0.0,
-            RelativeMagnitudeConfidenceSetConfig {
-                least_favorable_draws: HONEST_REGION_DRAWS,
-                least_favorable_seed: seed,
-                ..RelativeMagnitudeConfidenceSetConfig::from_inference(
-                    inference,
-                    crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-                )
-            },
+            RelativeMagnitudeConfidenceSetConfig::from_inference(
+                inference,
+                crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+            ),
             HonestJointPathConfig {
                 method: HonestJointPathMethod::Bonferroni,
                 simulation_draws: 1_000,
@@ -1579,7 +1516,7 @@ fn honest_joint_path_region_bonferroni_matches_r_fixture() {
         .iter()
         .map(|point| [point.lb, point.ub])
         .collect();
-    assert_region_within_monte_carlo_error(&reference, run);
+    assert_region_within_grid_steps(&reference, &region);
 }
 
 #[test]
@@ -1608,21 +1545,17 @@ fn honest_directional_region_bonferroni_matches_r_fixture() {
         .map(|entry| entry.post_weights.clone())
         .collect::<Vec<_>>();
     let inference = InferenceConfig::new(1.0 - fixture.meta.alpha_joint);
-    let run = |seed: u64| {
+    let region: Vec<HonestAssessment> = {
         let rust = assess_honest_event_study_directional_region_with_config(
             &input,
             &directions,
             HonestSensitivity::RelativeMagnitude(fixture.meta.mbar),
             inference,
             0.0,
-            RelativeMagnitudeConfidenceSetConfig {
-                least_favorable_draws: HONEST_REGION_DRAWS,
-                least_favorable_seed: seed,
-                ..RelativeMagnitudeConfidenceSetConfig::from_inference(
-                    inference,
-                    crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-                )
-            },
+            RelativeMagnitudeConfidenceSetConfig::from_inference(
+                inference,
+                crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+            ),
             HonestJointPathConfig {
                 method: HonestJointPathMethod::Bonferroni,
                 simulation_draws: 1_000,
@@ -1649,7 +1582,7 @@ fn honest_directional_region_bonferroni_matches_r_fixture() {
         .iter()
         .map(|point| [point.lb, point.ub])
         .collect();
-    assert_region_within_monte_carlo_error(&reference, run);
+    assert_region_within_grid_steps(&reference, &region);
 }
 
 #[test]
@@ -1726,13 +1659,10 @@ fn honest_joint_gaussian_calibration_matches_r_scaffold() {
         HonestSensitivity::RelativeMagnitude(fixture.mbar),
         inference,
         0.0,
-        RelativeMagnitudeConfidenceSetConfig {
-            least_favorable_draws: HONEST_REGION_DRAWS,
-            ..RelativeMagnitudeConfidenceSetConfig::from_inference(
-                inference,
-                crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-            )
-        },
+        RelativeMagnitudeConfidenceSetConfig::from_inference(
+            inference,
+            crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+        ),
         HonestJointPathConfig {
             method: HonestJointPathMethod::GaussianSimulated,
             simulation_draws: 200_000,
@@ -1785,13 +1715,10 @@ fn honest_directional_gaussian_calibration_matches_r_scaffold() {
         HonestSensitivity::RelativeMagnitude(fixture.mbar),
         inference,
         0.0,
-        RelativeMagnitudeConfidenceSetConfig {
-            least_favorable_draws: HONEST_REGION_DRAWS,
-            ..RelativeMagnitudeConfidenceSetConfig::from_inference(
-                inference,
-                crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
-            )
-        },
+        RelativeMagnitudeConfidenceSetConfig::from_inference(
+            inference,
+            crate::sensitivity::LeastFavorableSimulation::new(1_000, 0),
+        ),
         HonestJointPathConfig {
             method: HonestJointPathMethod::GaussianSimulated,
             simulation_draws: 200_000,
@@ -1816,4 +1743,40 @@ fn honest_directional_gaussian_calibration_matches_r_scaffold() {
         assert!((rust_point.assessment.robust_ci.0 - ref_point.lb).abs() < 2e-2);
         assert!((rust_point.assessment.robust_ci.1 - ref_point.ub).abs() < 2e-2);
     }
+}
+
+/// The application of Rambachan and Roth (2023), section 6.2 and the left panel
+/// of Figure 5: the event study of Benzarti and Carloni on restaurant profits.
+/// At $\bar M = 1$ the paper prints a robust set of 0.07 to 0.31 for the first
+/// year, and a breakdown value around 2. `HonestDiD` 0.2.8 gives 0.067 to 0.319
+/// with its 1,000 draws, and includes zero at 2 but not at 1.5.
+#[test]
+fn the_published_application_is_reproduced() {
+    let reference: HonestRef = load_json("tests/data/honest_did_ref.json");
+    let input = HonestEventStudyInput {
+        pre_periods: reference
+            .pre_indices
+            .iter()
+            .map(|idx| -i32::try_from(*idx).expect("pre index fits"))
+            .collect(),
+        post_periods: (0..reference.post_indices.len())
+            .map(|idx| i32::try_from(idx).expect("post index fits"))
+            .collect(),
+        betahat: reference.betahat,
+        covariance: reference.sigma,
+    };
+    let set = |mbar: f64| {
+        compute_relative_magnitude_confidence_set(
+            &input,
+            &[1.0, 0.0, 0.0, 0.0],
+            mbar,
+            InferenceConfig::new(0.95),
+        )
+        .expect("confidence set")
+    };
+    let at_one = set(1.0);
+    assert!((at_one.lb - 0.07).abs() < 0.005, "{}", at_one.lb);
+    assert!((at_one.ub - 0.31).abs() < 0.01, "{}", at_one.ub);
+    assert!(set(1.5).lb > 0.0);
+    assert!(set(2.0).lb < 0.0);
 }

@@ -8,6 +8,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 
 - `Sensitivity`, `JointPath` and `Pretrends` are specifications with a status per row.
 - `Calibration` is `JointCalibration`, so it does not share a name with survival's calibration.
+- The least-favourable critical value is exact without a `Shape`, under the relative-magnitude restriction and under the smoothness restriction with more than one post-treatment period. It was simulated, as in `HonestDiD`, so `C-LF` intervals move by the simulation error, do not depend on the draws or the seed, and are faster to compute. With a `Shape` it is still simulated.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.1.0] - unreleased

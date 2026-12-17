@@ -14,15 +14,14 @@ use super::super::relative_magnitude::geometry::{
     RelativeMagnitudePreparedFunctionalTransform, build_target_and_design_from_transform,
 };
 use super::dual_geometry::{DualAcceptanceRegion, dual_acceptance_region};
-use super::least_favorable_critical_value::{
-    NormalDraws, least_favorable_cv, least_favorable_cv_of_vertices,
-};
-use super::paired_moments::{PairedRows, Vertex, VertexProgram};
+use super::least_favorable_critical_value::{NormalDraws, least_favorable_cv};
+use super::paired_moments::{PairedRows, SharedDirection, Vertex, VertexProgram};
 use super::{ConditionalMomentLpWorkspace, DualMaxLpWorkspace};
 
 struct Paired {
     rows: PairedRows,
     vertices: Vec<Vertex>,
+    direction: SharedDirection,
 }
 
 /// The moments $y \sim N(A\beta - d, \Sigma_y)$ of a restriction, with
@@ -60,7 +59,12 @@ impl Moments {
         let sd = diag_sqrt(&sigma);
         let paired = PairedRows::find(&a_post).and_then(|rows| {
             let vertices = rows.pair_vertices(&sd)?;
-            Some(Paired { rows, vertices })
+            let direction = SharedDirection::find(&vertices, &sigma)?;
+            Some(Paired {
+                rows,
+                vertices,
+                direction,
+            })
         });
         Self {
             a_post,
@@ -107,43 +111,41 @@ impl Moments {
         TargetMoments { a_target, design }
     }
 
-    /// The least-favorable critical value of each target, or why its
-    /// simulation failed.
-    pub(in crate::sensitivity) fn least_favorable_cvs(
-        &self,
-        targets: &[TargetMoments],
-        hybrid_kappa: f64,
-        normals: &NormalDraws,
-    ) -> Vec<Result<f64, EngineError>> {
-        let vertices: Vec<&[Vertex; 2]> = targets
-            .iter()
-            .filter_map(|target| match &target.design {
-                Design::Vertices(vertices) => Some(vertices),
-                Design::Simplex { .. } => None,
-            })
-            .collect();
-        let mut of_vertices = match &self.paired {
-            Some(paired) if !vertices.is_empty() => least_favorable_cv_of_vertices(
-                &paired.vertices,
-                &vertices,
-                &self.sigma,
-                hybrid_kappa,
-                normals,
-            ),
-            _ => Vec::new(),
-        }
-        .into_iter();
+    /// Whether the least-favorable critical value of a target is simulated.
+    pub(in crate::sensitivity) fn simulates(targets: &[TargetMoments]) -> bool {
         targets
             .iter()
-            .map(|target| match &target.design {
-                Design::Vertices(_) => of_vertices.next().unwrap_or(Err(EngineError::Internal(
-                    "critical values of another count than the targets",
-                ))),
-                Design::Simplex { x, .. } => {
-                    least_favorable_cv(x, &self.sigma, hybrid_kappa, normals)
-                }
-            })
-            .collect()
+            .any(|target| matches!(target.design, Design::Simplex { .. }))
+    }
+
+    /// The least-favorable critical value of `target`. `normals` are the draws
+    /// for moments that [simulate](Self::simulates) it.
+    ///
+    /// # Errors
+    /// Returns an error if the simulation fails or has no draws, or the
+    /// covariance is not finite.
+    pub(in crate::sensitivity) fn least_favorable_cv(
+        &self,
+        target: &TargetMoments,
+        hybrid_kappa: f64,
+        normals: Option<&NormalDraws>,
+    ) -> Result<f64, EngineError> {
+        match (&target.design, &self.paired, normals) {
+            (Design::Vertices(vertices), Some(paired), _) => {
+                paired
+                    .direction
+                    .critical_value(vertices, &self.sigma, hybrid_kappa)
+            }
+            (Design::Vertices(_), None, _) => {
+                Err(EngineError::Internal("vertices of moments without pairs"))
+            }
+            (Design::Simplex { x, .. }, _, Some(normals)) => {
+                least_favorable_cv(x, &self.sigma, hybrid_kappa, normals)
+            }
+            (Design::Simplex { .. }, _, None) => Err(EngineError::Internal(
+                "a simulated critical value without draws",
+            )),
+        }
     }
 
     /// The programs of the test of `target`.
@@ -287,8 +289,9 @@ mod tests {
     use crate::sensitivity::SolverCounter;
 
     /// Pairs of opposite rows of first or second differences, with moments that
-    /// share `periods + 2` errors. The negated rows follow their pair or come
-    /// after all the others.
+    /// share `periods + 2` errors and bounds that are multiples of one
+    /// pre-period change. The negated rows follow their pair or come after all
+    /// the others.
     fn paired(
         periods: usize,
         second: bool,
@@ -322,7 +325,18 @@ mod tests {
             values
         };
         let errors = periods + 2;
-        let pre: Vec<Vec<f64>> = a_post.iter().map(|_| normals(2)).collect();
+        let change = normals(2);
+        let pre: Vec<Vec<f64>> = (0..a_post.len())
+            .map(|moment| {
+                let period = if adjacent {
+                    moment / 2
+                } else {
+                    moment % periods
+                };
+                let bound = 0.3 + 0.1 * period as f64;
+                change.iter().map(|value| bound * value).collect()
+            })
+            .collect();
         let rows: Vec<Vec<f64>> = pre
             .into_iter()
             .zip(&a_post)
@@ -393,19 +407,25 @@ mod tests {
                     .collect()
             };
             let (of_vertices, of_simplex) = (prepare(&vertices), prepare(&simplex));
-            let normals = NormalDraws::new(vertices.len(), 700, 11);
-            let critical = |moments: &Moments, targets: &[TargetMoments]| -> Vec<f64> {
-                moments
-                    .least_favorable_cvs(targets, 0.05, &normals)
-                    .into_iter()
-                    .map(|value| value.expect("critical value"))
-                    .collect()
-            };
-            for (left, right) in critical(&vertices, &of_vertices)
-                .into_iter()
-                .zip(critical(&simplex, &of_simplex))
-            {
-                assert!(close(left, right, 1e-10), "{left} and {right}");
+            // The simulated value lies between the exact ones at kappa plus
+            // and minus four standard errors of a simulated share.
+            let (kappa, draws) = (0.05, 4_000);
+            let room = 4.0 * (kappa * (1.0 - kappa) / draws as f64).sqrt();
+            let normals = NormalDraws::new(vertices.len(), draws, 11);
+            for (exact, simulated) in of_vertices.iter().zip(&of_simplex) {
+                let exact = |kappa: f64| {
+                    vertices
+                        .least_favorable_cv(exact, kappa, None)
+                        .expect("critical value")
+                };
+                let simulated = simplex
+                    .least_favorable_cv(simulated, kappa, Some(&normals))
+                    .expect("critical value");
+                assert!(
+                    exact(kappa + room) < simulated && simulated < exact(kappa - room),
+                    "{simulated} and {}",
+                    exact(kappa)
+                );
             }
             for (left, right) in of_vertices.iter().zip(&of_simplex) {
                 let mut left = vertices.program(left).expect("program");
@@ -453,6 +473,14 @@ mod tests {
         let mut without_post = a_post.clone();
         without_post[0] = vec![0.0; 4];
         assert!(PairedRows::find(&without_post).is_none());
+        // Pairs whose bounds move with different errors.
+        let mut apart = sigma.clone();
+        apart[0][0] += 0.5;
+        assert!(
+            Moments::new(a_post.clone(), y.clone(), apart)
+                .paired
+                .is_none()
+        );
         let mut flat = sigma;
         for moment in [2, 3] {
             for other in 0..flat.len() {

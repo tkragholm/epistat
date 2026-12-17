@@ -54,11 +54,15 @@
 //!    The $v_k^\top \Sigma \gamma / \gamma^\top \Sigma \gamma$ do not depend
 //!    on $\theta$ and are kept per vertex. Each vertex then excludes a
 //!    half-line of $c$.
-//! 3. The least-favourable critical value is a quantile of $\eta^\ast(-\xi)$
-//!    over draws $\xi = L z \sim N(0, \Sigma)$, and
-//!    $v_k^\top (-\xi) = -(L^\top v_k)^\top z$. The normals $z$ are the same
-//!    for every covariance of one dimension, and the largest of the first $T$
-//!    values of a draw is the same for every target.
+//! 3. The least-favourable critical value is a quantile of
+//!    $\max_k v_k^\top \xi$ over $\xi \sim N(0, \Sigma)$. The bound on the
+//!    change in each period is a multiple of one number, the pre-period change
+//!    or a constant, so $\xi_{t+} + \xi_{t-}$ is a multiple of one normal $u$
+//!    and so are the first $T$ values. The last two are, up to their scale,
+//!    $\pm l^\top \xi_\tau$ plus a multiple of $u$. All $T + 2$ lie in the
+//!    plane of two normals, where the quantile needs no draws
+//!    ([`super::planar_quantile`]). Moments whose pairs do not share $u$ are
+//!    left to the simplex and the simulation.
 //!
 //! # References
 //!
@@ -70,11 +74,19 @@
 
 use super::dual_geometry::DualAcceptanceRegion;
 use super::dual_geometry::{DUAL_FEASIBILITY_TOL, dual_bounds};
+use super::planar_quantile::upper_quantile;
 use crate::sensitivity::EngineError;
 
 /// A standard deviation below this share of the largest one leaves a vertex
 /// badly determined, and the program to the simplex.
 const SMALLEST_SD_SHARE: f64 = 1e-8;
+
+/// The pairs share one direction when the variance that each vertex value has
+/// outside it is below this. A vertex value has a variance of at most one,
+/// since $\mathrm{sd}^\top \lambda = 1$, so this is a share of the largest
+/// possible one, and leaves room for the rounding of a covariance that cancels
+/// to a ten-thousandth of its terms.
+const OUTSIDE_VARIANCE: f64 = 1e-10;
 
 /// A vertex of the dual set: its nonzero multipliers, as `(moment, value)`.
 pub(in crate::sensitivity) type Vertex = Vec<(usize, f64)>;
@@ -192,6 +204,88 @@ fn apply(vertex: &Vertex, moments: &[f64]) -> f64 {
         .sum()
 }
 
+/// The direction that the values $v_k^\top \xi$ of the pair vertices share.
+pub(in crate::sensitivity) struct SharedDirection {
+    /// The covariance of each moment with the unit normal $u$ of the direction,
+    /// zero when the pairs have no variance.
+    with_moments: Vec<f64>,
+    /// The smallest and the largest coefficient of $u$ over the pairs.
+    ends: [f64; 2],
+}
+
+impl SharedDirection {
+    /// `None` when the pairs do not share a direction.
+    pub(in crate::sensitivity) fn find(pairs: &[Vertex], sigma: &[Vec<f64>]) -> Option<Self> {
+        let variances: Vec<f64> = pairs
+            .iter()
+            .map(|vertex| apply(vertex, &covariances(vertex, sigma)))
+            .collect();
+        let widest = (0..pairs.len())
+            .max_by(|left, right| variances[*left].total_cmp(&variances[*right]))?;
+        if !variances[widest].is_finite() {
+            return None;
+        }
+        if variances[widest] <= OUTSIDE_VARIANCE {
+            return Some(Self {
+                with_moments: vec![0.0; sigma.len()],
+                ends: [0.0; 2],
+            });
+        }
+        let sd = variances[widest].sqrt();
+        let mut with_moments = covariances(&pairs[widest], sigma);
+        for value in &mut with_moments {
+            *value /= sd;
+        }
+        let mut ends = [f64::INFINITY, f64::NEG_INFINITY];
+        for (vertex, variance) in pairs.iter().zip(&variances) {
+            let coefficient = apply(vertex, &with_moments);
+            if (variance - coefficient * coefficient).abs() > OUTSIDE_VARIANCE {
+                return None;
+            }
+            ends = [ends[0].min(coefficient), ends[1].max(coefficient)];
+        }
+        Some(Self { with_moments, ends })
+    }
+
+    /// The least-favourable critical value of a target: the $1 - \kappa$
+    /// quantile of the largest vertex value.
+    ///
+    /// # Errors
+    /// Returns an error if the covariance is not finite.
+    pub(in crate::sensitivity) fn critical_value(
+        &self,
+        [plus, minus]: &[Vertex; 2],
+        sigma: &[Vec<f64>],
+        hybrid_kappa: f64,
+    ) -> Result<f64, EngineError> {
+        let with_plus = covariances(plus, sigma);
+        let (along, along_minus) = (
+            apply(plus, &self.with_moments),
+            apply(minus, &self.with_moments),
+        );
+        let across = (apply(plus, &with_plus) - along * along).max(0.0).sqrt();
+        let across_minus = if across > 0.0 {
+            (apply(minus, &with_plus) - along * along_minus) / across
+        } else {
+            0.0
+        };
+        upper_quantile(
+            &[
+                (self.ends[0], 0.0),
+                (self.ends[1], 0.0),
+                (along, across),
+                (along_minus, across_minus),
+            ],
+            hybrid_kappa,
+        )
+    }
+}
+
+/// $\Sigma v$.
+fn covariances(vertex: &Vertex, sigma: &[Vec<f64>]) -> Vec<f64> {
+    sigma.iter().map(|row| apply(vertex, row)).collect()
+}
+
 /// $v_k^\top \Sigma \gamma / \gamma^\top \Sigma \gamma$ over the vertices
 /// $k$, for the vertex $\gamma$.
 struct Conditioning {
@@ -290,7 +384,7 @@ impl<'a> VertexProgram<'a> {
         let (theta, k, eta) = self.solved;
         if self.conditioning[k].is_none() {
             let gamma = self.vertex(k);
-            let sigma_gamma: Vec<f64> = self.sigma.iter().map(|row| apply(gamma, row)).collect();
+            let sigma_gamma = covariances(gamma, self.sigma);
             let sigma_b2 = apply(gamma, &sigma_gamma);
             let slopes = self
                 .pairs
