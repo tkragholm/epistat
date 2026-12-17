@@ -1279,8 +1279,11 @@ fn fit_compact_gamma(
         design.linear_predictor(shifted, coefficients, dense_slopes, eta);
         Link::Log.inverse_into(eta, mu);
     };
+    let log_y = logs(y);
+    let deviance_at =
+        |eta: &[f64], mu: &[f64]| log_link_gamma_deviance(y, &log_y, eta, mu, positive_weights);
     predict(beta, eta, mu);
-    let mut old_deviance = gamma_deviance(y, mu, positive_weights);
+    let mut old_deviance = deviance_at(eta, mu);
     previous.copy_from_slice(beta);
 
     let mut iterations = 0;
@@ -1302,7 +1305,7 @@ fn fit_compact_gamma(
             )?;
             beta[0] += lanes::dot(&beta[1..p], &means[1..p]);
             predict(beta, eta, mu);
-            old_deviance = gamma_deviance(y, mu, positive_weights);
+            old_deviance = deviance_at(eta, mu);
             previous.copy_from_slice(beta);
         } else if iterations == 2 * control.max_iterations {
             return Err(Error::NotConverged { iterations });
@@ -1330,7 +1333,7 @@ fn fit_compact_gamma(
         candidate.copy_from_slice(solved.col_as_slice(0));
 
         predict(candidate, eta, mu);
-        let mut deviance = gamma_deviance(y, mu, positive_weights);
+        let mut deviance = deviance_at(eta, mu);
         let mut halvings = 0;
         let old_criterion = old_deviance + penalty(control.ridge, previous);
         let mut required =
@@ -1353,7 +1356,7 @@ fn fit_compact_gamma(
             }
             required /= 2.0;
             predict(candidate, eta, mu);
-            deviance = gamma_deviance(y, mu, positive_weights);
+            deviance = deviance_at(eta, mu);
         }
         beta.copy_from_slice(candidate);
         let deviance_settled =
@@ -1471,6 +1474,44 @@ fn compact_newton(
     Err(Error::NotConverged {
         iterations: control.max_iterations,
     })
+}
+
+/// $\log y_i$ of positive outcomes.
+fn logs(y: &[f64]) -> Vec<f64> {
+    let mut logs = y.to_vec();
+    math::ln_in_place(&mut logs);
+    logs
+}
+
+/// $\log(y / \mu)$ under the log link, from `log_y` and the linear predictor
+/// `eta`: the link keeps $\mu$ at or above the machine epsilon, whose logarithm
+/// is [`LOG_SMALLEST_MEAN`].
+#[inline]
+fn log_ratio(log_y: f64, eta: f64) -> f64 {
+    log_y - eta.max(LOG_SMALLEST_MEAN)
+}
+
+/// $\log 2^{-52}$.
+const LOG_SMALLEST_MEAN: f64 = -52.0 * std::f64::consts::LN_2;
+
+/// [`gamma_deviance`] with $\log(y_i / \mu_i)$ from [`log_ratio`], which takes
+/// one logarithm per outcome for all iterations of a fit.
+fn log_link_gamma_deviance(
+    y: &[f64],
+    log_y: &[f64],
+    eta: &[f64],
+    mu: &[f64],
+    weights: &[f64],
+) -> f64 {
+    let terms: Vec<f64> = y
+        .iter()
+        .zip(log_y)
+        .zip(eta)
+        .zip(mu)
+        .zip(weights)
+        .map(|((((&yi, &log), &e), &m), &w)| -2.0 * w * (log_ratio(log, e) - (yi - m) / m))
+        .collect();
+    lanes::sum(&terms)
 }
 
 /// $\lambda \sum_{j \ge 1} \beta_j^2$, with $\lambda$ the `ridge`, over the coefficients

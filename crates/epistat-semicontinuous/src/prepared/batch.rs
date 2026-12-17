@@ -30,7 +30,8 @@
 
 use super::{
     CompactGammaControl, CompactRows, PreparedTwoPartDesign, Products, centred_information,
-    column_vector, factor_checked, penalty, rises, solve_checked, uncentred_information,
+    column_vector, factor_checked, log_ratio, logs, penalty, rises, solve_checked,
+    uncentred_information,
 };
 use crate::Error;
 use crate::glm_part::SUFFICIENT_DECREASE;
@@ -297,12 +298,13 @@ struct Pass {
 fn gamma_pass(
     design: &CompactRows,
     y: &[f64],
+    log_y: &[f64],
     weights: BatchWeights<'_>,
     coefficients: &BatchCoefficients,
     mut sums: Option<&mut BatchSums>,
 ) -> Pass {
     let mut w = [ZERO; BLOCK];
-    let (mut eta, mut mu, mut logs) = ([ZERO; BLOCK], [ZERO; BLOCK], [ZERO; BLOCK]);
+    let (mut eta, mut mu) = ([ZERO; BLOCK], [ZERO; BLOCK]);
     let mut deviance = PositionSum::new(design.n);
     let (mut max_eta, mut max_mean) = (ZERO, ZERO);
     if let Some(sums) = sums.as_deref_mut() {
@@ -310,26 +312,16 @@ fn gamma_pass(
     }
     for start in (0..design.n).step_by(BLOCK) {
         let len = BLOCK.min(design.n - start);
-        let (w, eta, mu, logs) = (
-            &mut w[..len],
-            &mut eta[..len],
-            &mut mu[..len],
-            &mut logs[..len],
-        );
+        let (w, eta, mu) = (&mut w[..len], &mut eta[..len], &mut mu[..len]);
         weights.read(start, w);
         coefficients.predict(design, start, eta);
         Link::Log.inverse_into(eta.as_flattened(), mu.as_flattened_mut());
-        let y = &y[start..start + len];
-        for ((log, mu), &yi) in logs.iter_mut().zip(&*mu).zip(y) {
-            for (slot, &m) in log.iter_mut().zip(mu) {
-                *slot = yi / m;
-            }
-        }
-        math::ln_in_place(logs.as_flattened_mut());
+        let (y, log_y) = (&y[start..start + len], &log_y[start..start + len]);
         for r in 0..len {
-            let (w, eta, mu, log) = (&w[r], &eta[r], &mu[r], &logs[r]);
+            let (w, eta, mu) = (&w[r], &eta[r], &mu[r]);
             let residual: Lane = std::array::from_fn(|k| (y[r] - mu[k]) / mu[k]);
-            let term: Lane = std::array::from_fn(|k| -2.0 * w[k] * (log[k] - residual[k]));
+            let term: Lane =
+                std::array::from_fn(|k| -2.0 * w[k] * (log_ratio(log_y[r], eta[k]) - residual[k]));
             deviance.add_row(start + r, &term);
             for k in 0..BATCH {
                 max_eta[k] = max_eta[k].max(eta[k].abs());
@@ -506,7 +498,8 @@ pub(super) fn fit_gamma(
         return out;
     }
     coefficients.gather_dense(design);
-    let first = gamma_pass(design, y, weights, coefficients, Some(&mut *sums));
+    let log_y = logs(y);
+    let first = gamma_pass(design, y, &log_y, weights, coefficients, Some(&mut *sums));
     for (k, slot) in running.iter_mut().enumerate() {
         if let Some((_, state)) = slot {
             state.deviance = first.deviance[k];
@@ -516,7 +509,7 @@ pub(super) fn fit_gamma(
     let mut have_sums = true;
     for iteration in 1..=control.max_iterations {
         if !have_sums {
-            gamma_pass(design, y, weights, coefficients, Some(&mut *sums));
+            gamma_pass(design, y, &log_y, weights, coefficients, Some(&mut *sums));
         }
         for (k, slot) in running.iter_mut().enumerate() {
             let Some((centred, state)) = slot else {
@@ -553,6 +546,7 @@ pub(super) fn fit_gamma(
         let pass = gamma_pass(
             design,
             y,
+            &log_y,
             weights,
             coefficients,
             have_sums.then_some(&mut *sums),
