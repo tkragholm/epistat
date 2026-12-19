@@ -41,7 +41,8 @@
 //!   and labels sibling groups as the clusters of a cluster bootstrap.
 //! - [`icd10`] normalises ICD-10 diagnosis codes, including the Danish register
 //!   prefix, and classifies them into the 22 chapters.
-//! - [`age`] computes age in whole years from a birth date under a named rule.
+//! - [`age`] computes age in whole years from a birth date under a named rule,
+//!   and in completed months.
 //! - [`codes`] holds sets of codes written as prefixes and ranges, with
 //!   classification of the distinct codes of a column, the levels of ATC and
 //!   ICD-10, and ICD-8 beside ICD-10.
@@ -80,6 +81,9 @@
 //!   National Patient Register for diagnosis positions, contact classes,
 //!   admission modes and broad diagnosis classes, as data and as one function
 //!   per rule.
+//! - `municipality`, behind the cargo feature `denmark`, translates Danish
+//!   municipality codes across the reforms of 2003, 2006 and 2007 and gives
+//!   their provinces and regions.
 //! - `participation`, behind the cargo feature `denmark`, reads a year's or a
 //!   week's participation in education and work, and NEET, from `SOCIO13` and
 //!   DREAM.
@@ -181,6 +185,8 @@ pub mod lexis;
 pub mod lookback;
 #[cfg(feature = "denmark")]
 pub mod lpr;
+#[cfg(feature = "denmark")]
+pub mod municipality;
 #[cfg(feature = "denmark")]
 pub mod participation;
 pub mod pedigree;

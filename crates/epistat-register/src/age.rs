@@ -52,12 +52,18 @@
 //! rules for most dates and differs by one year on some days near a birthday,
 //! because a civil year is 365 or 366 days.
 //!
+//! [`completed_months`] counts calendar months, for ages that a band in years is
+//! too coarse for. A month is completed on the day of the month of the birth, or
+//! on the last day of a month that has no such day, which is the convention of
+//! [`add_months`](epistat_core::day::add_months). Twelve completed months are
+//! one year under [`LeapBirthday::February28`].
+//!
 //! # Edge cases
 //!
 //! - A reference date before the birth date gives [`None`].
 //! - On the birth date the age is 0 under both rules.
 
-use epistat_core::day::{is_leap_year, to_civil as civil_from_days};
+use epistat_core::day::{days_in_month, is_leap_year, to_civil as civil_from_days};
 use epistat_core::{DateCol, Day};
 
 use crate::Error;
@@ -131,6 +137,33 @@ pub(crate) fn age_in_days(birth_day: i64, at_day: i64, rule: AgeRule) -> Option<
         AgeRule::DaysOver365_25 => 4 * (at_day - birth_day) / 1461,
     };
     u32::try_from(years).ok()
+}
+
+/// Completed calendar months of age on `at` for a person born on `birth`.
+///
+/// A birth on the 31st completes a month on the 30th of a month of 30 days and
+/// on 28 or 29 February. Returns [`None`] when `at` is before `birth`.
+///
+/// ```
+/// use epistat_core::Day;
+/// use epistat_register::age::completed_months;
+///
+/// let birth = Day::civil(2019, 1, 31)?;
+/// assert_eq!(completed_months(birth, Day::civil(2019, 2, 27)?), Some(0));
+/// assert_eq!(completed_months(birth, Day::civil(2019, 2, 28)?), Some(1));
+/// assert_eq!(completed_months(birth, Day::civil(2020, 1, 30)?), Some(11));
+/// # Ok::<(), epistat_register::InputError>(())
+/// ```
+#[must_use]
+pub fn completed_months(birth: Day, at: Day) -> Option<u32> {
+    if at < birth {
+        return None;
+    }
+    let (birth_year, birth_month, birth_dom) = birth.to_civil();
+    let (year, month, dom) = at.to_civil();
+    let anniversary = birth_dom.min(days_in_month(year, month));
+    let months = 12 * (year - birth_year) + month - birth_month - i64::from(dom < anniversary);
+    u32::try_from(months).ok()
 }
 
 /// The day on which a person born on `birth` reaches `age` whole years: the
@@ -217,6 +250,21 @@ mod tests {
         );
         assert_eq!(birthday_on_age(Day::MAX, 1, rule), None);
         assert_eq!(birthday_on_age(Day::MAX, 1, AgeRule::DaysOver365_25), None);
+    }
+
+    #[test]
+    fn a_month_is_completed_on_the_day_that_adding_months_gives() {
+        for birth in days_from_civil(2019, 12, 1)..days_from_civil(2020, 6, 1) {
+            let day = |days| Day::from_unix_days(days).unwrap();
+            let completes = |months: u32| epistat_core::day::add_months(birth, i64::from(months));
+            for at in birth..birth + 800 {
+                let months = completed_months(day(birth), day(at)).unwrap();
+                assert!(completes(months) <= at && at < completes(months + 1));
+                let years = age_in_days(birth, at, FEB28).unwrap();
+                assert_eq!(months / 12, years);
+            }
+            assert_eq!(completed_months(day(birth), day(birth - 1)), None);
+        }
     }
 
     #[test]

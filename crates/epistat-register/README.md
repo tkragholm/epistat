@@ -40,7 +40,11 @@ the slice forms are in `engine`.
 - `icd10`: normalisation of ICD-10 diagnosis codes, including the Danish
   register prefix, and their 22 chapters. Serde support with the cargo feature
   `serde`.
-- `age`: age in whole years at a date, by civil years or by days over 365.25.
+- `age`: age in whole years at a date, by civil years or by days over 365.25,
+  and in completed months.
+- `municipality`, behind the cargo feature `denmark`: Danish municipality codes
+  of 1970 to today read as those of 2007, with their provinces and regions,
+  from Statistics Denmark's classifications.
 - `codes`: sets of codes as prefixes and ranges (`I21, C00-C26, E10.2-E10.5`),
   classified once per distinct code, with ATC levels, ICD-10 levels, labelled
   blocks from a table the caller supplies, ICD-8 beside ICD-10 and a crosswalk
