@@ -21,13 +21,15 @@
 //! Both sums run over the eight fixed lanes of [`crate::sum::lanes`], so the
 //! result has the same bits on every target and thread count. It is not the
 //! correctly rounded sum; the error bound is that of [`crate::sum::lanes`].
+//! [`exact_variance`] rounds each sum once, by [`crate::sum::exact`], so it
+//! does not depend on the order of the values either.
 //!
 //! # Edge cases
 //!
 //! `None` for an empty sample, a value that is NaN or infinite, and a
 //! variance whose divisor is not positive (one value with $n - 1$).
 
-use crate::sum::lanes;
+use crate::sum::{exact, lanes};
 
 /// The divisor of a variance.
 #[non_exhaustive]
@@ -62,6 +64,19 @@ pub fn variance(values: &[f64], divisor: Divisor) -> Option<f64> {
 #[must_use]
 pub fn mean_sd(values: &[f64], divisor: Divisor) -> Option<(f64, f64)> {
     mean_variance(values, divisor).map(|(m, v)| (m, v.sqrt()))
+}
+
+/// The sample variance of `values`, divisor $n - 1$, from the correctly
+/// rounded sums of the values and of the squared deviations, so any order of
+/// the values gives the same bits; `None` as for [`variance`].
+#[must_use]
+pub fn exact_variance(values: &[f64]) -> Option<f64> {
+    if values.len() < 2 || values.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let mean = exact(values.iter().copied()) / values.len() as f64;
+    let squares = exact(values.iter().map(|&x| (x - mean) * (x - mean)));
+    Some(squares / (values.len() - 1) as f64)
 }
 
 fn mean_variance(values: &[f64], divisor: Divisor) -> Option<(f64, f64)> {
@@ -103,7 +118,19 @@ mod tests {
     }
 
     #[test]
+    fn the_exact_variance_has_the_bits_of_any_order() {
+        let mut x: Vec<f64> = (1..200).map(|i| 1e6 / f64::from(i)).collect();
+        let forward = exact_variance(&x).unwrap();
+        x.reverse();
+        assert_eq!(exact_variance(&x), Some(forward));
+        assert!((forward / variance(&x, Divisor::NMinusOne).unwrap() - 1.0).abs() < 1e-14);
+        assert_eq!(exact_variance(&[1.0, 2.0, 3.0]), Some(1.0));
+    }
+
+    #[test]
     fn edges() {
+        assert_eq!(exact_variance(&[1.0]), None);
+        assert_eq!(exact_variance(&[1.0, f64::NAN]), None);
         assert_eq!(mean(&[]), None);
         assert_eq!(mean(&[1.0, f64::NAN]), None);
         assert_eq!(variance(&[1.0], Divisor::NMinusOne), None);

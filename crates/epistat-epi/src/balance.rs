@@ -28,14 +28,14 @@
 //!
 //! # What the table holds
 //!
-//! A numeric covariate has one row: the mean in each group, the
-//! standardised mean difference, the variance ratio, and the mean and the
-//! largest distance between the two empirical distribution functions (eCDF)
-//! and between the two empirical quantile functions (eQQ). A factor has one
-//! row per level, named `column[level]`, with the proportion in each group
-//! and the standardised difference of the proportions, and one row for the
-//! factor as a whole with Cramér's V. The formulas are those of
-//! [`crate::engine::balance`].
+//! A numeric covariate has one row: the mean and the variance in each
+//! group, the standardised mean difference, the variance ratio, and the mean
+//! and the largest distance between the two empirical distribution functions
+//! (eCDF) and between the two empirical quantile functions (eQQ). A factor
+//! has one row per level, named `column[level]`, with the proportion in each
+//! group, the variance of the level's 0 and 1 indicator and the standardised
+//! difference of the proportions, and one row for the factor as a whole with
+//! Cramér's V. The formulas are those of [`crate::engine::balance`].
 //!
 //! Without weights the means and variances are the sample ones, with
 //! divisor $n - 1$. With weights $w_i$ and $W = \sum_i w_i$ in a group, the
@@ -58,6 +58,30 @@
 //! cobalt divides by the standard deviation of the unweighted sample by
 //! default, so after weighting the two differ.
 //!
+//! # Against a reference sample
+//!
+//! Matching and weighting change the spread of a covariate as well as its
+//! means, so differences before and after are comparable only on one scale
+//! \[1\]. [`BalanceTable::apply_against`] takes that scale from a reference
+//! table, such as the sample before matching:
+//!
+//! $$
+//! d = \frac{\bar x_1 - \bar x_0}{\sqrt{(s_1^2 + s_0^2) / 2}},
+//! $$
+//!
+//! with $\bar x$ the weighted means of the sample compared and $s^2$ the
+//! unweighted variances, divisor $n - 1$, of the two groups of the
+//! reference, for a level those of its indicator. When only one group of the
+//! reference has two known values its variance is the scale. A factor's
+//! levels are those of the reference, and a value of the sample that is
+//! none of them counts among the known values of every level. The sample
+//! itself, given as its own reference, has cobalt's default scale.
+//!
+//! # The units behind a row
+//!
+//! Each row counts the distinct units of the `id` role, or the rows without
+//! it, in each group: see [`GroupUnits`].
+//!
 //! Without weights the eQQ distance reads both groups by R's type 7
 //! quantile; with weights it reads the larger group as a step function, as
 //! `summary.matchit()` does, so unit weights do not give the unweighted
@@ -65,20 +89,25 @@
 //!
 //! A statistic that is undefined, such as a variance ratio with a group of
 //! one row, is `None`.
+//!
+//! # References
+//!
+//! 1. Stuart EA. Matching methods for causal inference: a review and a look
+//!    forward. Statistical Science 2010;25(1):1-21.
+
+mod compare;
 
 use core::fmt;
 
 use epistat_core::{
     Classify, CodeOrder, Coded, Col, Column, Concept, InputError, Missing, Role, Table, Test,
-    WeightColumn, WeightKind, Weights,
+    TextCol, WeightColumn, WeightKind, Weights,
 };
 use epistat_linalg::design::{Terms, Variable};
-use epistat_stats::moments::{self, Divisor};
-use epistat_stats::sum::lanes;
 
+use self::compare::{Covariate, Groups, Values, recode};
 use crate::Error;
-use crate::engine::balance::{self as engine, Moments};
-use crate::error::defined;
+use crate::engine::balance as engine;
 
 /// A two-sample Kolmogorov-Smirnov test.
 #[non_exhaustive]
@@ -251,6 +280,10 @@ epistat_core::spec! {
             /// default, or with [`Missing::DropRows`] its row left out and
             /// counted in [`Balances::rows_dropped`].
             missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// Whether a null in a covariate leaves its row out of that
+            /// covariate alone, each covariate compared over the rows where
+            /// it is known. `missing` then governs the other roles.
+            available / get_available: bool = false, r _;
         }
         maybe {
             /// The binary column that splits the rows into the treated and
@@ -261,6 +294,12 @@ epistat_core::spec! {
             /// The column of the weights and what they mean; see the
             /// [module](self) for how each kind enters the variances.
             weights / get_weights: Weights as into, r "weights";
+            /// The column of the units the rows belong to, counted behind
+            /// each row of the result. Without it each row is a unit.
+            id / get_id: String as into, r "id";
+            /// The most levels a factor may have to get a row per level; one
+            /// with more has only the row of the whole. No limit unless set.
+            max_levels / get_max_levels: usize, r _;
         }
     }
 }
@@ -285,6 +324,46 @@ impl BalanceTable {
     /// interaction; and [`Error::Undefined`] when a group has no rows of
     /// positive weight.
     pub fn apply(&self, data: &Table<'_>) -> Result<Balances, Error> {
+        self.compare(data, None)
+    }
+
+    /// The balance of the table's covariates with the standardised
+    /// differences scaled by `reference`, and the levels of a factor taken
+    /// from it; see the [module](self). The reference has the `treatment`
+    /// and the `terms`, and is read without weights.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_epi::balance::BalanceTable;
+    ///
+    /// let before = Table::builder()
+    ///     .col("treated", &[true, true, false, false, false, false])
+    ///     .col("age", &[50.0, 60.0, 30.0, 40.0, 52.0, 58.0])
+    ///     .build()?;
+    /// let after = before.select(&[0, 1, 4, 5])?;
+    /// let spec = BalanceTable::new().treatment("treated").terms("age");
+    /// let smd = |balance: &epistat_epi::balance::Balances| {
+    ///     balance.get("age").and_then(|age| age.smd())
+    /// };
+    /// assert!(smd(&spec.apply_against(&before, &before)?) > Some(0.9));
+    /// assert_eq!(smd(&spec.apply_against(&after, &before)?), Some(0.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`apply`](Self::apply), for either table, and
+    /// [`Error::Invalid`] for a covariate that is numeric in one table and a
+    /// factor in the other.
+    pub fn apply_against(
+        &self,
+        data: &Table<'_>,
+        reference: &Table<'_>,
+    ) -> Result<Balances, Error> {
+        self.compare(data, Some(reference))
+    }
+
+    fn compare(&self, data: &Table<'_>, reference: Option<&Table<'_>>) -> Result<Balances, Error> {
         let treatment = self
             .treatment
             .as_deref()
@@ -296,43 +375,153 @@ impl BalanceTable {
         let variables = main_effects(terms)?;
 
         let mut read: Vec<&str> = vec![treatment];
-        read.extend(terms.columns());
+        if !self.available {
+            read.extend(terms.columns());
+        }
+        let reference = reference
+            .map(|table| self.complete(table, &read))
+            .transpose()?;
         if let Some(weights) = &self.weights {
             read.push(weights.column());
         }
+        read.extend(self.id.as_deref());
         let n_rows = data.n_rows();
-        let kept;
-        let data = match self.missing {
-            Missing::DropRows => {
-                kept = data.select(&data.complete_rows(&read)?)?;
-                &kept
-            }
-            Missing::Error => data,
-        };
+        let data = self.complete(data, &read)?;
 
-        let arm = Role::new("treatment", treatment).binary(data)?;
+        let arm = Role::new("treatment", treatment).binary(&data)?;
         let weights = self
             .weights
             .as_ref()
-            .map(|weights| weights.read(data))
+            .map(|weights| weights.read(&data))
             .transpose()?;
-        let groups = Groups::new(arm.values(), weights.as_ref())?;
+        let units = self
+            .id
+            .as_deref()
+            .map(|id| Role::new("id", id).code(&data, CodeOrder::FirstSeen))
+            .transpose()?;
+        let reference_arm = reference
+            .as_ref()
+            .map(|table| Role::new("treatment", treatment).binary(table))
+            .transpose()?;
 
-        let mut rows = Vec::new();
+        let mut covariates = Vec::with_capacity(variables.len());
         for variable in variables {
-            let column = variable.column();
-            match covariate(variable, data)? {
-                Covariate::Numeric(values) => rows.push(groups.numeric(column, values.values())?),
-                Covariate::Factor(coded) => groups.factor(column, &coded, &mut rows)?,
-            }
+            covariates.push((
+                variable.column(),
+                self.covariate(variable, &data, reference.as_ref())?,
+            ));
         }
+        let treated = arm.values();
+        let rows = compare::rows(
+            &covariates,
+            &Groups {
+                treated,
+                weights: weights.as_ref().map(WeightColumn::values),
+                kind: weights
+                    .as_ref()
+                    .map_or(WeightKind::Prior, WeightColumn::kind),
+                units: units.as_ref().map(|units| units.codes().values()),
+                n_units: units.as_ref().map_or(treated.len(), Coded::n_codes),
+                reference: reference_arm.as_ref().map(Col::values),
+            },
+        )?;
+        let n_treated = treated.iter().filter(|&&t| t).count();
         Ok(Balances {
             rows,
-            n_treated: groups.n_treated,
-            n_untreated: groups.n_untreated,
+            n_treated,
+            n_untreated: treated.len() - n_treated,
             rows_dropped: n_rows - data.n_rows(),
             weighted: weights.is_some(),
         })
+    }
+
+    /// The table, without the rows null in `read` under
+    /// [`Missing::DropRows`].
+    fn complete<'a>(&self, data: &Table<'a>, read: &[&str]) -> Result<Table<'a>, Error> {
+        Ok(match self.missing {
+            Missing::DropRows => data.select(&data.complete_rows(read)?)?,
+            Missing::Error => data.clone(),
+        })
+    }
+
+    /// The values of `variable` in both tables, numeric or coded as a factor
+    /// as [`Terms::add`] codes a column by its kind.
+    fn covariate(
+        &self,
+        variable: &Variable,
+        data: &Table<'_>,
+        reference: Option<&Table<'_>>,
+    ) -> Result<Covariate, Error> {
+        let role = Role::new("terms", variable.column());
+        let role = if self.available {
+            role.keep_nulls()
+        } else {
+            role
+        };
+        let numeric = |table: &Table<'_>| -> Result<Values<f64>, Error> {
+            Ok(match role.column(table)? {
+                Column::Bool(_) => role.binary_f64(table)?,
+                _ => role.numeric(table)?,
+            }
+            .iter()
+            .collect())
+        };
+        let factor = |table: &Table<'_>| -> Result<(Values<u32>, Vec<String>), Error> {
+            let coded = role.code(table, CodeOrder::Natural)?;
+            let labels = (0_u32..)
+                .map_while(|code| coded.label(code))
+                .map(|label| label.to_string())
+                .collect();
+            Ok((coded.codes().iter().collect(), labels))
+        };
+        let as_factor = is_factor(variable, role.column(data)?)?;
+        if let Some(table) = reference
+            && is_factor(variable, role.column(table)?)? != as_factor
+        {
+            return Err(Error::Invalid {
+                what: "terms",
+                rule: "a covariate is numeric in both tables or a factor in both",
+            });
+        }
+        if !as_factor {
+            return Ok(Covariate::Numeric {
+                values: numeric(data)?,
+                reference: reference.map(numeric).transpose()?,
+            });
+        }
+        let (codes, own) = factor(data)?;
+        let (codes, labels, reference) = match reference.map(factor).transpose()? {
+            Some((reference, labels)) => (recode(&codes, &own, &labels), labels, Some(reference)),
+            None => (codes, own, None),
+        };
+        let expanded = self.max_levels.is_none_or(|most| labels.len() <= most);
+        Ok(Covariate::Factor {
+            labels,
+            codes,
+            reference,
+            expanded,
+        })
+    }
+}
+
+/// Whether `variable` is a factor in a table that holds it as `column`.
+fn is_factor(variable: &Variable, column: &Column<'_>) -> Result<bool, Error> {
+    match variable {
+        Variable::Numeric(_) => Ok(false),
+        Variable::Factor(_) => Ok(true),
+        Variable::Column(_) => match column {
+            Column::Text(_) | Column::Factor(_) | Column::Bool(_) => Ok(true),
+            Column::I32(_) | Column::I64(_) | Column::U32(_) | Column::U64(_) => {
+                Err(Error::Invalid {
+                    what: "terms",
+                    rule: "an integer column is declared with Terms::numeric or Terms::factor",
+                })
+            }
+            _ => Ok(false),
+        },
+        _ => Err(Error::Unsupported {
+            what: "a spline among the terms of a balance table",
+        }),
     }
 }
 
@@ -360,26 +549,113 @@ impl BalanceRowKind {
     }
 }
 
+/// The distinct units behind one row of [`Balances`] in one group: those
+/// with a known value of the covariate and a positive weight.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroupUnits {
+    known: usize,
+    inside: Option<usize>,
+    outside: Option<usize>,
+    fewest: Option<usize>,
+}
+
+impl GroupUnits {
+    const NONE: Self = Self {
+        known: 0,
+        inside: None,
+        outside: None,
+        fewest: None,
+    };
+
+    /// The units with a known value.
+    #[must_use]
+    pub const fn known(&self) -> usize {
+        self.known
+    }
+
+    /// The units with a row in the level, or with the value 1 of a covariate
+    /// whose values are all 0 and 1; `None` for any other covariate. A unit
+    /// with rows in and out of the level is counted in both.
+    #[must_use]
+    pub const fn inside(&self) -> Option<usize> {
+        self.inside
+    }
+
+    /// The units with a row out of the level, or with the value 0; see
+    /// [`inside`](Self::inside).
+    #[must_use]
+    pub const fn outside(&self) -> Option<usize> {
+        self.outside
+    }
+
+    /// The fewest units at one of the values the group holds, for a
+    /// covariate of two or three distinct values that are not 0 and 1. The
+    /// mean of such a covariate, with its variance when the values are
+    /// three, gives the number of units at each value, so a rule on small
+    /// counts applies to them. `None` for any other covariate and for a
+    /// group without a known value.
+    #[must_use]
+    pub const fn fewest(&self) -> Option<usize> {
+        self.fewest
+    }
+}
+
 /// The balance of one covariate, one level of a factor, or a factor as a
 /// whole; see the [module](self).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CovariateRow {
     name: String,
+    column: String,
+    level: Option<String>,
     kind: BalanceRowKind,
     means: Option<(Option<f64>, Option<f64>)>,
+    variances: Option<(Option<f64>, Option<f64>)>,
     smd: Option<f64>,
     variance_ratio: Option<f64>,
     ecdf: Option<(f64, f64)>,
     eqq: Option<(f64, f64)>,
     cramers_v: Option<f64>,
+    n_levels: Option<usize>,
+    units: (GroupUnits, GroupUnits),
 }
 
 impl CovariateRow {
+    const fn empty(kind: BalanceRowKind) -> Self {
+        Self {
+            name: String::new(),
+            column: String::new(),
+            level: None,
+            kind,
+            means: None,
+            variances: None,
+            smd: None,
+            variance_ratio: None,
+            ecdf: None,
+            eqq: None,
+            cramers_v: None,
+            n_levels: None,
+            units: (GroupUnits::NONE, GroupUnits::NONE),
+        }
+    }
+
     /// The covariate's name: the column, or `column[level]` for a level.
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The covariate's column.
+    #[must_use]
+    pub fn column(&self) -> &str {
+        &self.column
+    }
+
+    /// The level of a factor the row describes, `None` for the other rows.
+    #[must_use]
+    pub fn level(&self) -> Option<&str> {
+        self.level.as_deref()
     }
 
     /// What the row describes.
@@ -388,15 +664,50 @@ impl CovariateRow {
         self.kind
     }
 
+    /// The number of levels of a factor, on the row of the whole.
+    #[must_use]
+    pub const fn n_levels(&self) -> Option<usize> {
+        self.n_levels
+    }
+
+    /// The units behind the row, among the treated and among the others.
+    #[must_use]
+    pub const fn units(&self) -> (GroupUnits, GroupUnits) {
+        self.units
+    }
+
+    /// The mean of a numeric covariate or the proportion of a level among the
+    /// treated; `None` for a factor as a whole and without a known value.
+    #[must_use]
+    pub fn mean_treated(&self) -> Option<f64> {
+        self.means.and_then(|(treated, _)| treated)
+    }
+
+    /// [`mean_treated`](Self::mean_treated) among the others.
+    #[must_use]
+    pub fn mean_untreated(&self) -> Option<f64> {
+        self.means.and_then(|(_, untreated)| untreated)
+    }
+
+    /// The variance of a numeric covariate or of a level's indicator among
+    /// the treated; `None` for a factor as a whole and where undefined.
+    #[must_use]
+    pub fn variance_treated(&self) -> Option<f64> {
+        self.variances.and_then(|(treated, _)| treated)
+    }
+
+    /// [`variance_treated`](Self::variance_treated) among the others.
+    #[must_use]
+    pub fn variance_untreated(&self) -> Option<f64> {
+        self.variances.and_then(|(_, untreated)| untreated)
+    }
+
     /// The mean of a numeric covariate, or the proportion of a level, among
     /// the treated and among the others; `None` for a factor as a whole and
     /// when either is undefined.
     #[must_use]
     pub fn means(&self) -> Option<(f64, f64)> {
-        match self.means {
-            Some((Some(treated), Some(untreated))) => Some((treated, untreated)),
-            _ => None,
-        }
+        self.means.and_then(|(a, b)| a.zip(b))
     }
 
     /// The standardised mean difference of a numeric covariate or of a
@@ -406,8 +717,8 @@ impl CovariateRow {
         self.smd
     }
 
-    /// The variance of a numeric covariate among the treated over that
-    /// among the others.
+    /// The variance of a numeric covariate or of a level's indicator among
+    /// the treated over that among the others.
     #[must_use]
     pub const fn variance_ratio(&self) -> Option<f64> {
         self.variance_ratio
@@ -460,6 +771,9 @@ pub struct Balances {
     weighted: bool,
 }
 
+/// One count of [`GroupUnits`].
+type UnitCount = fn(&GroupUnits) -> Option<usize>;
+
 impl Balances {
     /// The rows, in the order of the terms.
     #[must_use]
@@ -497,44 +811,75 @@ impl Balances {
         self.weighted
     }
 
-    /// One row per row of [`rows`](Self::rows): `term`, `kind`,
-    /// `mean_treated`, `mean_untreated`, `smd`, `variance_ratio`,
-    /// `ecdf_mean`, `ecdf_max`, `eqq_mean`, `eqq_max` and `cramers_v`, null
-    /// where a statistic is undefined or does not apply.
+    /// One row per row of [`rows`](Self::rows): `term`, its `column` and
+    /// `level`, `kind`, `mean_treated`, `mean_untreated`,
+    /// `variance_treated`, `variance_untreated`, `smd`, `variance_ratio`,
+    /// `ecdf_mean`, `ecdf_max`, `eqq_mean`, `eqq_max`, `cramers_v`,
+    /// `n_levels`, and per group the units `known`, `inside`, `outside` and
+    /// `fewest` of [`GroupUnits`], as `known_treated` and `known_untreated`
+    /// and so on; null where a value is undefined or does not apply.
     ///
     /// # Panics
     ///
     /// Never: the columns have one length and distinct names.
     #[must_use]
     pub fn to_table(&self) -> Table<'static> {
-        let column = |f: fn(&CovariateRow) -> Option<f64>| -> Col<'static, f64> {
-            let values: Vec<Option<f64>> = self.rows.iter().map(f).collect();
-            Col::from_options(&values)
+        let column = |f: &dyn Fn(&CovariateRow) -> Option<f64>| -> Col<'static, f64> {
+            Col::from_options(&self.rows.iter().map(f).collect::<Vec<_>>())
         };
-        Table::builder()
+        let count = |f: &dyn Fn(&CovariateRow) -> Option<usize>| -> Col<'static, i64> {
+            let counts = self.rows.iter().map(|row| {
+                f(row).map(|n| i64::try_from(n).expect("a count of rows is within i64"))
+            });
+            Col::from_options(&counts.collect::<Vec<_>>())
+        };
+        let text = |f: &dyn Fn(&CovariateRow) -> String| -> Vec<String> {
+            self.rows.iter().map(f).collect()
+        };
+        let mut table = Table::builder()
+            .col("term", text(&|row| row.name.clone()))
+            .col("column", text(&|row| row.column.clone()))
             .col(
-                "term",
-                self.rows
-                    .iter()
-                    .map(|row| row.name.clone())
-                    .collect::<Vec<String>>(),
+                "level",
+                TextCol::from_options(
+                    &self
+                        .rows
+                        .iter()
+                        .map(|row| row.level.as_deref())
+                        .collect::<Vec<_>>(),
+                ),
             )
+            .col("kind", text(&|row| row.kind.as_str().to_owned()))
+            .col("mean_treated", column(&CovariateRow::mean_treated))
+            .col("mean_untreated", column(&CovariateRow::mean_untreated))
+            .col("variance_treated", column(&CovariateRow::variance_treated))
             .col(
-                "kind",
-                self.rows
-                    .iter()
-                    .map(|row| row.kind.as_str().to_owned())
-                    .collect::<Vec<String>>(),
+                "variance_untreated",
+                column(&CovariateRow::variance_untreated),
             )
-            .col("mean_treated", column(|row| row.means.and_then(|m| m.0)))
-            .col("mean_untreated", column(|row| row.means.and_then(|m| m.1)))
-            .col("smd", column(CovariateRow::smd))
-            .col("variance_ratio", column(CovariateRow::variance_ratio))
-            .col("ecdf_mean", column(CovariateRow::ecdf_mean))
-            .col("ecdf_max", column(CovariateRow::ecdf_max))
-            .col("eqq_mean", column(CovariateRow::eqq_mean))
-            .col("eqq_max", column(CovariateRow::eqq_max))
-            .col("cramers_v", column(CovariateRow::cramers_v))
+            .col("smd", column(&CovariateRow::smd))
+            .col("variance_ratio", column(&CovariateRow::variance_ratio))
+            .col("ecdf_mean", column(&CovariateRow::ecdf_mean))
+            .col("ecdf_max", column(&CovariateRow::ecdf_max))
+            .col("eqq_mean", column(&CovariateRow::eqq_mean))
+            .col("eqq_max", column(&CovariateRow::eqq_max))
+            .col("cramers_v", column(&CovariateRow::cramers_v))
+            .col("n_levels", count(&CovariateRow::n_levels));
+        let counts: [(&str, UnitCount); 4] = [
+            ("known", |units| Some(units.known)),
+            ("inside", |units| units.inside),
+            ("outside", |units| units.outside),
+            ("fewest", |units| units.fewest),
+        ];
+        for (name, pick) in counts {
+            table = table
+                .col(format!("{name}_treated"), count(&|row| pick(&row.units.0)))
+                .col(
+                    format!("{name}_untreated"),
+                    count(&|row| pick(&row.units.1)),
+                );
+        }
+        table
             .build()
             .expect("the columns of the balance table have one length and distinct names")
     }
@@ -633,253 +978,4 @@ fn main_effects(terms: &Terms) -> Result<Vec<&Variable>, Error> {
         return Err(InputError::Empty { what: "terms" }.into());
     }
     Ok(variables)
-}
-
-/// A covariate's values, read by its coding.
-enum Covariate<'a> {
-    Numeric(Col<'a, f64>),
-    Factor(Coded<'a>),
-}
-
-/// The values of `variable` in `data`, numeric or coded as a factor as
-/// [`Terms::add`] codes a column by its kind.
-fn covariate<'a>(variable: &Variable, data: &Table<'a>) -> Result<Covariate<'a>, Error> {
-    let role = Role::new("terms", variable.column());
-    let factor = |role: &Role<'_>| -> Result<Covariate<'a>, Error> {
-        Ok(Covariate::Factor(role.code(data, CodeOrder::Natural)?))
-    };
-    match variable {
-        Variable::Numeric(_) => match data.get(variable.column()) {
-            Some(Column::Bool(_)) => Ok(Covariate::Numeric(role.binary_f64(data)?)),
-            _ => Ok(Covariate::Numeric(role.numeric(data)?)),
-        },
-        Variable::Factor(_) => factor(&role),
-        Variable::Column(_) => match role.column(data)? {
-            Column::Text(_) | Column::Factor(_) | Column::Bool(_) => factor(&role),
-            Column::I32(_) | Column::I64(_) | Column::U32(_) | Column::U64(_) => {
-                Err(Error::Invalid {
-                    what: "terms",
-                    rule: "an integer column is declared with Terms::numeric or Terms::factor",
-                })
-            }
-            _ => Ok(Covariate::Numeric(role.numeric(data)?)),
-        },
-        _ => Err(Error::Unsupported {
-            what: "a spline among the terms of a balance table",
-        }),
-    }
-}
-
-/// The two groups and their weights.
-struct Groups<'a> {
-    treated: &'a [bool],
-    weights: Option<&'a [f64]>,
-    kind: WeightKind,
-    n_treated: usize,
-    n_untreated: usize,
-}
-
-/// The mean and the variance of one group, each `None` where undefined.
-#[derive(Clone, Copy)]
-struct GroupMoments {
-    mean: Option<f64>,
-    variance: Option<f64>,
-}
-
-impl<'a> Groups<'a> {
-    fn new(treated: &'a [bool], weights: Option<&'a WeightColumn<'_>>) -> Result<Self, Error> {
-        let n_treated = treated.iter().filter(|&&t| t).count();
-        let n_untreated = treated.len() - n_treated;
-        let groups = Self {
-            treated,
-            weights: weights.map(WeightColumn::values),
-            kind: weights.map_or(WeightKind::Prior, WeightColumn::kind),
-            n_treated,
-            n_untreated,
-        };
-        let positive = |first: bool| match groups.weights {
-            Some(w) => treated
-                .iter()
-                .zip(w)
-                .any(|(&t, &weight)| t == first && weight > 0.0),
-            None => treated.contains(&first),
-        };
-        if positive(true) && positive(false) {
-            Ok(groups)
-        } else {
-            Err(no_arm())
-        }
-    }
-
-    /// The weights of the treated rows and of the others, in row order.
-    fn split_weights(&self) -> Option<(Vec<f64>, Vec<f64>)> {
-        self.weights.map(|w| split(w, self.treated))
-    }
-
-    fn moments(&self, values: &[f64], weights: Option<&[f64]>) -> GroupMoments {
-        let Some(weights) = weights else {
-            return GroupMoments {
-                mean: moments::mean(values),
-                variance: moments::variance(values, Divisor::NMinusOne),
-            };
-        };
-        let total = lanes::sum(weights);
-        if total <= 0.0 {
-            return GroupMoments {
-                mean: None,
-                variance: None,
-            };
-        }
-        let products: Vec<f64> = values.iter().zip(weights).map(|(x, w)| x * w).collect();
-        let mean = lanes::sum(&products) / total;
-        let squares: Vec<f64> = values
-            .iter()
-            .zip(weights)
-            .map(|(x, w)| w * (x - mean) * (x - mean))
-            .collect();
-        let divisor = if matches!(self.kind, WeightKind::Frequency) {
-            total - 1.0
-        } else {
-            let weight_squares: Vec<f64> = weights.iter().map(|w| w * w).collect();
-            total - lanes::sum(&weight_squares) / total
-        };
-        GroupMoments {
-            mean: Some(mean),
-            variance: (divisor > 0.0).then(|| lanes::sum(&squares) / divisor),
-        }
-    }
-
-    fn numeric(&self, name: &str, values: &[f64]) -> Result<CovariateRow, Error> {
-        let (treated, untreated) = split(values, self.treated);
-        let weights = self.split_weights();
-        let (first, second) = match &weights {
-            Some((wt, wu)) => (
-                self.moments(&treated, Some(wt)),
-                self.moments(&untreated, Some(wu)),
-            ),
-            None => (self.moments(&treated, None), self.moments(&untreated, None)),
-        };
-        let smd = match (first, second) {
-            (
-                GroupMoments {
-                    mean: Some(mean_a),
-                    variance: Some(variance_a),
-                },
-                GroupMoments {
-                    mean: Some(mean_b),
-                    variance: Some(variance_b),
-                },
-            ) => defined(engine::smd(
-                Moments {
-                    mean: mean_a,
-                    variance: variance_a,
-                },
-                Moments {
-                    mean: mean_b,
-                    variance: variance_b,
-                },
-            ))?,
-            _ => None,
-        };
-        let variance_ratio = match (first.variance, second.variance) {
-            (Some(a), Some(b)) => defined(engine::variance_ratio(a, b))?,
-            _ => None,
-        };
-        let (ecdf, eqq) = match (&weights, self.weights) {
-            (Some((wt, wu)), Some(w)) => {
-                let points: Vec<(f64, bool, f64)> = values
-                    .iter()
-                    .zip(self.treated)
-                    .zip(w)
-                    .map(|((&x, &t), &weight)| (x, t, weight))
-                    .collect();
-                (
-                    defined(engine::ecdf_distance_weighted(&points))?,
-                    defined(engine::eqq_distance_weighted(&treated, wt, &untreated, wu))?,
-                )
-            }
-            _ => (
-                defined(engine::ecdf_distance(&treated, &untreated))?,
-                defined(engine::eqq_distance(&treated, &untreated))?,
-            ),
-        };
-        Ok(CovariateRow {
-            name: name.to_owned(),
-            kind: BalanceRowKind::Numeric,
-            means: Some((first.mean, second.mean)),
-            smd,
-            variance_ratio,
-            ecdf,
-            eqq,
-            cramers_v: None,
-        })
-    }
-
-    /// A row per level of the factor and one for the factor, pushed onto
-    /// `rows`.
-    fn factor(
-        &self,
-        name: &str,
-        coded: &Coded<'_>,
-        rows: &mut Vec<CovariateRow>,
-    ) -> Result<(), Error> {
-        let levels = coded.n_codes();
-        let row_codes = coded.codes().values();
-        let mut weight_treated = vec![0.0_f64; levels];
-        let mut weight_untreated = vec![0.0_f64; levels];
-        let mut count_treated = vec![0_usize; levels];
-        let mut count_untreated = vec![0_usize; levels];
-        for (row, (&code, &is_treated)) in row_codes.iter().zip(self.treated).enumerate() {
-            let level = code as usize;
-            let weight = self.weights.map_or(1.0, |w| w[row]);
-            if is_treated {
-                weight_treated[level] += weight;
-                count_treated[level] += 1;
-            } else {
-                weight_untreated[level] += weight;
-                count_untreated[level] += 1;
-            }
-        }
-        let total_treated: f64 = weight_treated.iter().sum();
-        let total_untreated: f64 = weight_untreated.iter().sum();
-        for level in 0..levels {
-            let label = u32::try_from(level)
-                .ok()
-                .and_then(|code| coded.label(code))
-                .map_or_else(String::new, |label| label.to_string());
-            let p_treated = (total_treated > 0.0).then(|| weight_treated[level] / total_treated);
-            let p_untreated =
-                (total_untreated > 0.0).then(|| weight_untreated[level] / total_untreated);
-            let smd = match (p_treated, p_untreated) {
-                (Some(a), Some(b)) => defined(engine::smd_proportion(a, b))?,
-                _ => None,
-            };
-            rows.push(CovariateRow {
-                name: format!("{name}[{label}]"),
-                kind: BalanceRowKind::Level,
-                means: Some((p_treated, p_untreated)),
-                smd,
-                variance_ratio: None,
-                ecdf: None,
-                eqq: None,
-                cramers_v: None,
-            });
-        }
-        let cramers_v = defined(if self.weights.is_some() {
-            engine::cramers_v_weighted(&weight_treated, &weight_untreated)
-        } else {
-            engine::cramers_v(&count_treated, &count_untreated)
-        })?;
-        rows.push(CovariateRow {
-            name: name.to_owned(),
-            kind: BalanceRowKind::Factor,
-            means: None,
-            smd: None,
-            variance_ratio: None,
-            ecdf: None,
-            eqq: None,
-            cramers_v,
-        });
-        Ok(())
-    }
 }

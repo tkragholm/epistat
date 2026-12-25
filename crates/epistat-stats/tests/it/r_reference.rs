@@ -472,3 +472,36 @@ fn the_t_distribution_far_in_the_tail_agrees_with_r() {
         );
     }
 }
+
+/// `x <- c(12000, 3000, 45000, 45000, 7000, 21000, 900, 68000, 33000, 15000)`
+/// and `w <- c(1, 0.25, 0.25, 0.25, 1, 0.25, 1, 0.25, 0.25, 1)` in R 4.6.1.
+const SKEWED: ([f64; 10], [f64; 10]) = (
+    [
+        12000.0, 3000.0, 45000.0, 45000.0, 7000.0, 21000.0, 900.0, 68000.0, 33000.0, 15000.0,
+    ],
+    [1.0, 0.25, 0.25, 0.25, 1.0, 0.25, 1.0, 0.25, 0.25, 1.0],
+);
+
+#[test]
+fn weighted_quantiles_invert_the_distribution_function() {
+    use epistat_stats::quantile::{QuantileSearch, WeightedRule, weighted_quantiles};
+    let quantiles = |weights: &[f64]| -> Vec<Option<f64>> {
+        let values = SKEWED.0.map(Some);
+        let weights: Vec<Option<f64>> = weights.iter().copied().map(Some).collect();
+        let rule = WeightedRule::InverseCdf(QuantileSearch::Exact);
+        weighted_quantiles(&values, Some(&weights), &[0.25, 0.5, 0.75], rule).unwrap()
+    };
+    // quantile(x, c(0.25, 0.5, 0.75), type = 1)
+    let expected = [7000.0, 15000.0, 45000.0].map(Some);
+    assert_eq!(quantiles(&[1.0; 10]), expected);
+    // o <- order(x); cw <- cumsum(w[o]);
+    // sapply(p, function(q) x[o][which(cw >= q * sum(w))[1]])
+    assert_eq!(quantiles(&SKEWED.1), [7000.0, 12000.0, 15000.0].map(Some));
+}
+
+#[test]
+fn the_exact_variance_is_that_of_var() {
+    // var(x)
+    let variance = epistat_stats::moments::exact_variance(&SKEWED.0).unwrap();
+    assert!((variance / 487_423_222.222_222_2 - 1.0).abs() < 1e-15);
+}

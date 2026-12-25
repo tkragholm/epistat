@@ -219,6 +219,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "average_time_periods",
         "R's name in DIDmultiplegtDYN, whose abbreviation avg_time_periods is replaced",
     ),
+    ("available", CHOICE),
     ("base_weights", ROLE),
     ("baseline", CHOICE),
     ("baseline_lags", CHOICE),
