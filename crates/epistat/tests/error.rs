@@ -57,10 +57,11 @@ fn a_core_error_keeps_its_code() {
 #[cfg(feature = "frame")]
 #[test]
 fn a_frame_error_converts() {
-    use epistat::frame::{Frame, SortKey};
-    let table = Table::builder().col("x", [1.0]).build().expect("a table");
-    let error = Error::from(table.sort(&[SortKey::asc("y")]).expect_err("no such column"));
-    assert_eq!(error.code(), Concept::NoColumn);
+    use epistat::frame::{Frame, Join};
+    let table = Table::builder().col("id", [1, 1]).build().expect("a table");
+    let joined = table.join(&table, &Join::lookup(&["id"]));
+    let error = Error::from(joined.expect_err("an id that repeats"));
+    assert_eq!(error.code(), Concept::Duplicate);
     assert_eq!(error.origin(), "epistat-frame");
 }
 

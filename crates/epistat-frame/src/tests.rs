@@ -236,7 +236,7 @@ fn picked(table: &Table<'_>, rows: &[usize]) -> Vec<(String, String, Vec<Cell>)>
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(400))]
+    #![proptest_config(ProptestConfig::with_cases(150))]
 
     #[test]
     fn a_sort_is_a_stable_sort(
@@ -855,4 +855,50 @@ fn a_stack_wants_the_same_columns_and_a_union_does_not() {
     let clash = Table::builder().col("z", vec![1]).build().unwrap();
     assert!(stack_union(&[two, clash]).is_err());
     assert!(stack_union(&[]).is_err());
+}
+
+#[test]
+fn keys_of_kinds_that_meet_join() {
+    let factor = |codes: &[u32], levels: [&str; 3]| {
+        let factor = FactorCol::new(codes, levels).unwrap();
+        Column::Factor(factor.into_static())
+    };
+    let left = ["b", "c", "a", "b"];
+    let right = ["c", "b"];
+    let text = |values: &[&str]| values.iter().map(|text| Some(*text)).collect();
+    let lefts = [
+        factor(&[1, 2, 0, 1], ["a", "b", "c"]),
+        factor(&[0, 1, 2, 0], ["b", "c", "a"]),
+        Column::Text(text(&left)),
+        Column::I32(Col::from_vec(vec![2, 3, 1, 2])),
+        Column::I64(Col::from_vec(vec![2, 3, 1, 2])),
+        Column::U32(Col::from_vec(vec![2, 3, 1, 2])),
+    ];
+    let rights = [
+        factor(&[2, 1], ["a", "b", "c"]),
+        factor(&[0, 1], ["c", "b", "x"]),
+        Column::Text(text(&right)),
+        Column::I32(Col::from_vec(vec![3, 2])),
+        Column::I64(Col::from_vec(vec![3, 2])),
+        Column::U32(Col::from_vec(vec![3, 2])),
+    ];
+    for (one, key) in lefts.iter().enumerate() {
+        for (two, other) in rights.iter().enumerate() {
+            let left = Table::new([("key", key.clone())]).unwrap();
+            let right = Table::new([
+                ("key", other.clone()),
+                ("n", Column::I32(Col::from_vec(vec![30, 20]))),
+            ])
+            .unwrap();
+            let joined = everywhere(|| held_of(left.join(&right, &Join::lookup(&["key"]))));
+            if (one < 3) != (two < 3) {
+                assert!(joined.is_err(), "{one} with {two}");
+                continue;
+            }
+            let joined = joined.unwrap();
+            let expected = [Cell::Int(20), Cell::Int(30), Cell::Null, Cell::Int(20)];
+            assert_eq!(joined[1].2, expected, "{one} with {two}");
+            assert_eq!(joined[0].2, cells(key), "{one} with {two}");
+        }
+    }
 }

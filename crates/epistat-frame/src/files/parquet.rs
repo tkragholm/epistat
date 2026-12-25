@@ -31,7 +31,7 @@ use crate::parallel::split;
 /// The most rows of a row group decoded at a time.
 const BATCH_ROWS: usize = 1 << 22;
 
-/// The rows of a row group written, 2^18.
+/// The rows of a row group written, $2^{18}$.
 pub const ROW_GROUP_ROWS: usize = 1 << 18;
 
 /// The type a column of `data_type` in a file is read as: text of any layout,
