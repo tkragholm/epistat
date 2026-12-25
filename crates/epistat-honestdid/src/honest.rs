@@ -58,6 +58,10 @@
 //! with a pivot of its Cholesky factor below `-1e-10` times its largest
 //! variance, as [`Error::NotPositiveDefinite`].
 //!
+//! The programs are solved in unit scale, with the coefficients divided by
+//! the largest standard error, and the results are in the units of the
+//! outcome.
+//!
 //! The conic programs are solved by Clarabel. The linear programs of the
 //! conditional test are solved in closed form when their moments bound each
 //! post-treatment change on both sides, which is the case without a sign or
@@ -658,6 +662,7 @@ impl SensitivityRow {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SensitivitySummary {
+    original: Estimate,
     rows: Vec<SensitivityRow>,
     solver: SolverCounts,
     level: Level,
@@ -665,6 +670,14 @@ pub struct SensitivitySummary {
 }
 
 impl SensitivitySummary {
+    /// The estimate of the target under exact parallel trends with its
+    /// standard error and Wald interval at the analysis' level, as
+    /// [`original`].
+    #[must_use]
+    pub const fn original(&self) -> &Estimate {
+        &self.original
+    }
+
     /// The rows.
     #[must_use]
     pub fn rows(&self) -> &[SensitivityRow] {
@@ -743,9 +756,11 @@ impl Fitted for SensitivitySummary {
         Glance::new(self.rows.len(), self.rows.len())
     }
 
-    /// One row per value, with the columns `value`, `lower`, `upper`,
-    /// `identified_lower`, `identified_upper`, `method`, `delta` and
-    /// `status`. An undefined end is a null.
+    /// One row per value, with the columns `value`, `estimate`, `se`,
+    /// `lower`, `upper`, `identified_lower`, `identified_upper`, `method`,
+    /// `delta` and `status`. The estimate and its standard error are those
+    /// of [`original`](SensitivitySummary::original), the same in every row.
+    /// An undefined number is a null.
     fn to_table(&self) -> Table<'static> {
         let ends = |f: fn(&SensitivityRow) -> Option<f64>| -> Col<'static, f64> {
             let values: Vec<Option<f64>> = self.rows.iter().map(f).collect();
@@ -758,6 +773,11 @@ impl Fitted for SensitivitySummary {
             .col(
                 "value",
                 Col::from_vec(self.rows.iter().map(|row| row.value).collect()),
+            )
+            .col("estimate", vec![self.original.estimate; self.rows.len()])
+            .col(
+                "se",
+                Col::from_options(&vec![self.original.se; self.rows.len()]),
             )
             .col("lower", ends(|row| row.interval.and_then(|i| i.lower)))
             .col("upper", ends(|row| row.interval.and_then(|i| i.upper)))
@@ -909,6 +929,81 @@ fn engine_input(study: &EventStudy) -> Result<HonestEventStudyInput, Error> {
     })
 }
 
+/// An event study in unit scale: the coefficients divided by the largest
+/// standard error $s$ of any coefficient, the covariance by $s^2$.
+///
+/// The linear and cone programs have absolute tolerances, so an outcome in
+/// large units, such as an income, would leave them unsolved where the same
+/// outcome in small units solves. Every restriction is a cone in $\delta$
+/// that scales with it, so the interval of $\theta$ at $M$ is $s$ times the
+/// interval of $\theta / s$ at $M / s$; $\bar M$ is a ratio and has no
+/// scale.
+struct UnitScale {
+    input: HonestEventStudyInput,
+    scale: f64,
+}
+
+impl UnitScale {
+    fn of(mut input: HonestEventStudyInput) -> Self {
+        let largest = input
+            .covariance
+            .iter()
+            .enumerate()
+            .map(|(i, row)| row[i])
+            .fold(0.0_f64, f64::max);
+        let scale = if largest > 0.0 { largest.sqrt() } else { 1.0 };
+        for value in &mut input.betahat {
+            *value /= scale;
+        }
+        for value in input.covariance.iter_mut().flatten() {
+            *value /= scale * scale;
+        }
+        Self { input, scale }
+    }
+
+    /// The scale of the parameter of `restriction`.
+    const fn of_parameter(&self, restriction: &Restriction) -> f64 {
+        match restriction {
+            Restriction::Smoothness { .. } => self.scale,
+            Restriction::RelativeMagnitude { .. } => 1.0,
+        }
+    }
+
+    /// The given values of the parameter in unit scale, `None` for the
+    /// default grid.
+    fn values(&self, restriction: &Restriction) -> Option<Vec<f64>> {
+        let scale = self.of_parameter(restriction);
+        let values = restriction.values()?;
+        Some(values.iter().map(|value| value / scale).collect())
+    }
+
+    /// The value of the parameter of row `row`: the one given, or the one of
+    /// the default grid in the units of the outcome.
+    fn value(&self, restriction: &Restriction, row: usize, unit: f64) -> f64 {
+        restriction
+            .values()
+            .map_or(unit * self.of_parameter(restriction), |values| values[row])
+    }
+
+    /// An interval in the units of the outcome.
+    fn interval(&self, lower: f64, upper: f64, level: Level) -> Interval {
+        interval(lower * self.scale, upper * self.scale, level)
+    }
+
+    /// An identified set in the units of the outcome.
+    fn identified(&self, lower: f64, upper: f64) -> IdentifiedSet {
+        IdentifiedSet::from_pair(lower * self.scale, upper * self.scale)
+    }
+
+    /// The estimate and interval of a target under exact parallel trends in
+    /// the units of the outcome.
+    fn original(&self, estimate: f64, se: f64, ends: (f64, f64), level: Level) -> Estimate {
+        Estimate::point(estimate * self.scale)
+            .with_se(defined(se * self.scale))
+            .with_interval(Some(self.interval(ends.0, ends.1, level)))
+    }
+}
+
 fn inference(level: Level) -> InferenceConfig {
     InferenceConfig {
         confidence_level: level.confidence_value(),
@@ -1000,9 +1095,12 @@ const fn engine_monotonicity(
 /// [`Error::Input`] for a target that does not fit the event study, a
 /// covariance entry that is undefined, or no post-treatment coefficient.
 pub fn original(study: &EventStudy, target: &Target, level: Level) -> Result<Estimate, Error> {
-    let input = engine_input(study)?;
-    let weights = target.weights(study)?;
-    let set = engine::compute_original_confidence_set(&input, &weights, inference(level))
+    wald(&engine_input(study)?, &target.weights(study)?, level)
+}
+
+/// [`original`] of the target with these weights.
+fn wald(input: &HonestEventStudyInput, weights: &[f64], level: Level) -> Result<Estimate, Error> {
+    let set = engine::compute_original_confidence_set(input, weights, inference(level))
         .map_err(Error::from)?;
     Ok(Estimate::point(set.estimate)
         .with_se(defined(set.se))
@@ -1143,6 +1241,12 @@ impl Sensitivity {
             .collect::<Result<Vec<_>, Error>>()?;
         let restriction = &self.restriction;
         check_values(restriction)?;
+        let originals = weights
+            .iter()
+            .map(|weights| wald(&input, weights, self.level))
+            .collect::<Result<Vec<_>, Error>>()?;
+        let unit = UnitScale::of(input);
+        let input = &unit.input;
         let method = match self.method {
             Some(method) => method,
             None => SensitivityMethod::default_for(restriction, self.shape)?,
@@ -1151,13 +1255,14 @@ impl Sensitivity {
         let bias = engine_bias(self.shape.bias());
         let monotonicity = engine_monotonicity(self.shape.monotonicity());
         let delta = Delta::of(restriction, self.shape);
-        let values = restriction.values();
+        let values = unit.values(restriction);
+        let values = values.as_deref();
         let simulation = least_favourable(method.draws())?;
         let counter = engine::SolverCounter::new();
         let engine_method = method.engine();
         let summaries = match (engine_method, restriction) {
             (None, _) => {
-                return self.identified_sets(&input, &weights, method, delta);
+                return self.identified_sets(&unit, &weights, originals, method, delta);
             }
             (Some(engine_method), Restriction::Smoothness { .. }) => {
                 if engine_method == SensitivitySummaryMethod::Flci && !self.shape.is_none() {
@@ -1176,7 +1281,7 @@ impl Sensitivity {
                     .par_iter()
                     .map(|weights| {
                         engine::summarize_smoothness_sensitivity_counted(
-                            &input,
+                            input,
                             inference,
                             weights,
                             Some(engine_method),
@@ -1201,7 +1306,7 @@ impl Sensitivity {
                 simulation.validate().map_err(Error::from)?;
                 let functionals: Vec<&[f64]> = weights.iter().map(Vec::as_slice).collect();
                 engine::summarize_relative_magnitude_sensitivity_many_counted(
-                    &input,
+                    input,
                     inference,
                     &functionals,
                     Some(engine_method),
@@ -1220,23 +1325,23 @@ impl Sensitivity {
         let accepted = Acceptances::none().with_solver(self.solver);
         Ok(summaries
             .into_iter()
-            .map(|summary| {
+            .zip(originals)
+            .map(|(summary, original)| {
                 let rows: Vec<SensitivityRow> = summary
                     .rows
                     .into_iter()
-                    .map(|row| SensitivityRow {
-                        value: row.sensitivity_value,
-                        interval: Some(interval(row.lb, row.ub, level)),
-                        identified: row
-                            .identified
-                            .map(|set| IdentifiedSet::from_pair(set.lb, set.ub)),
+                    .enumerate()
+                    .map(|(at, row)| SensitivityRow {
+                        value: unit.value(restriction, at, row.sensitivity_value),
+                        interval: Some(unit.interval(row.lb, row.ub, level)),
+                        identified: row.identified.map(|set| unit.identified(set.lb, set.ub)),
                         method,
                         delta,
                         status: RowStatus::of(row.solver),
                         solver: row.solver,
                     })
                     .collect();
-                summary_of(rows, solver, level, accepted)
+                summary_of(original, rows, solver, level, accepted)
             })
             .collect())
     }
@@ -1245,14 +1350,16 @@ impl Sensitivity {
     /// target.
     fn identified_sets(
         &self,
-        input: &HonestEventStudyInput,
+        unit: &UnitScale,
         weights: &[Vec<f64>],
+        originals: Vec<Estimate>,
         method: SensitivityMethod,
         delta: Delta,
     ) -> Result<Vec<SensitivitySummary>, Error> {
         let restriction = &self.restriction;
-        let values = match restriction.values() {
-            Some(values) => values.to_vec(),
+        let input = &unit.input;
+        let values = match unit.values(restriction) {
+            Some(values) => values,
             None => match restriction {
                 Restriction::Smoothness { .. } => {
                     engine::default_smoothness_m_values(input).map_err(Error::from)?
@@ -1270,7 +1377,8 @@ impl Sensitivity {
             .map(|weights| {
                 values
                     .iter()
-                    .map(|&value| {
+                    .enumerate()
+                    .map(|(at, &value)| {
                         let counter = counter.child();
                         let set = match restriction {
                             Restriction::Smoothness { .. } => engine::smoothness_identified_set(
@@ -1296,9 +1404,9 @@ impl Sensitivity {
                         .map_err(Error::from)?;
                         let solver = counter.counts();
                         Ok(SensitivityRow {
-                            value,
+                            value: unit.value(restriction, at, value),
                             interval: None,
-                            identified: Some(IdentifiedSet::from_pair(set.lb, set.ub)),
+                            identified: Some(unit.identified(set.lb, set.ub)),
                             method,
                             delta,
                             status: RowStatus::of(solver),
@@ -1312,7 +1420,8 @@ impl Sensitivity {
         let accepted = Acceptances::none().with_solver(self.solver);
         Ok(rows
             .into_iter()
-            .map(|rows| summary_of(rows, solver, self.level, accepted))
+            .zip(originals)
+            .map(|(rows, original)| summary_of(original, rows, solver, self.level, accepted))
             .collect())
     }
 }
@@ -1320,12 +1429,14 @@ impl Sensitivity {
 /// A summary with its diagnostics: the programs of the call that ended
 /// almost solved, and the acceptance in force.
 fn summary_of(
+    original: Estimate,
     rows: Vec<SensitivityRow>,
     solver: SolverCounts,
     level: Level,
     accepted: Acceptances,
 ) -> SensitivitySummary {
     SensitivitySummary {
+        original,
         rows,
         solver,
         level,
@@ -1825,7 +1936,9 @@ impl JointPath {
         reason = "one dispatch over the directions and the method, each arm short"
     )]
     fn region(&self, study: &EventStudy) -> Result<JointPathRegion, Error> {
-        let input = engine_input(study)?;
+        let unit = UnitScale::of(engine_input(study)?);
+        let input = &unit.input;
+        let null = self.null / unit.scale;
         let restriction = &self.restriction;
         check_values(restriction)?;
         let Some(&[value]) = restriction.values() else {
@@ -1837,7 +1950,7 @@ impl JointPath {
             .into());
         };
         let sensitivity = match restriction {
-            Restriction::Smoothness { .. } => HonestSensitivity::Smoothness(value),
+            Restriction::Smoothness { .. } => HonestSensitivity::Smoothness(value / unit.scale),
             Restriction::RelativeMagnitude {
                 bound: RmBound::ParallelTrends,
                 ..
@@ -1941,7 +2054,7 @@ impl JointPath {
             let result = match sensitivity {
                 HonestSensitivity::RelativeMagnitude(mbar) => {
                     let problem = engine::build_relative_magnitude_multi_flci_problem(
-                        &input, &sets, mbar, inference, &counter,
+                        input, &sets, mbar, inference, &counter,
                     )
                     .map_err(Error::from)?;
                     engine::compute_relative_magnitude_multi_flci_with_config(
@@ -1953,7 +2066,7 @@ impl JointPath {
                 }
                 HonestSensitivity::Smoothness(m) => {
                     let problem = engine::build_smoothness_multi_flci_problem(
-                        &input, &sets, m, inference, &counter,
+                        input, &sets, m, inference, &counter,
                     )
                     .map_err(Error::from)?;
                     engine::compute_smoothness_multi_flci_with_config(
@@ -1972,25 +2085,21 @@ impl JointPath {
                 .enumerate()
                 .map(|(i, point)| {
                     let original = engine::compute_original_confidence_set(
-                        &input,
+                        input,
                         &point.post_weights,
                         inference,
                     )
                     .map_err(Error::from)?;
                     Ok(JointPathPoint {
                         period: periods.then(|| study.post_periods()[i]),
-                        original: Estimate::point(original.estimate)
-                            .with_se(defined(original.se))
-                            .with_interval(Some(interval(
-                                point.original_ci.0,
-                                point.original_ci.1,
-                                pointwise,
-                            ))),
-                        robust: interval(point.flci.0, point.flci.1, pointwise),
-                        identified: IdentifiedSet::from_pair(
-                            point.identified_set.0,
-                            point.identified_set.1,
+                        original: unit.original(
+                            original.estimate,
+                            original.se,
+                            point.original_ci,
+                            pointwise,
                         ),
+                        robust: unit.interval(point.flci.0, point.flci.1, pointwise),
+                        identified: unit.identified(point.identified_set.0, point.identified_set.1),
                         robustly_significant: point.robustly_significant,
                         weights: point.post_weights,
                     })
@@ -2006,10 +2115,10 @@ impl JointPath {
         let region = match &self.directions {
             Directions::Periods => {
                 let region = engine::assess_honest_event_study_joint_path_region_with_config(
-                    &input,
+                    input,
                     sensitivity,
                     inference,
-                    self.null,
+                    null,
                     rm_config,
                     joint_config,
                     &counter,
@@ -2024,6 +2133,7 @@ impl JointPath {
                         let mut weights = vec![0.0; n_post];
                         weights[i] = 1.0;
                         joint_point(
+                            &unit,
                             Some(i64::from(point.post_period)),
                             weights,
                             &point.assessment,
@@ -2040,11 +2150,11 @@ impl JointPath {
             }
             Directions::Weights(_) => {
                 engine::assess_honest_event_study_directional_region_with_config(
-                    &input,
+                    input,
                     directions.as_deref().unwrap_or_default(),
                     sensitivity,
                     inference,
-                    self.null,
+                    null,
                     rm_config,
                     joint_config,
                     &counter,
@@ -2052,10 +2162,10 @@ impl JointPath {
             }
             Directions::Surface(surface) => {
                 engine::assess_honest_event_study_optimization_surface_region_with_config(
-                    &input,
+                    input,
                     sensitivity,
                     inference,
-                    self.null,
+                    null,
                     rm_config,
                     joint_config,
                     engine_surface(*surface),
@@ -2064,10 +2174,10 @@ impl JointPath {
             }
             Directions::AdaptiveSurface(surface, adaptive) => {
                 engine::assess_honest_event_study_optimization_surface_region_adaptive_with_config(
-                    &input,
+                    input,
                     sensitivity,
                     inference,
-                    self.null,
+                    null,
                     HonestOptimizationSurfaceAdaptiveRunConfig {
                         relative_magnitude: rm_config,
                         joint: joint_config,
@@ -2098,7 +2208,15 @@ impl JointPath {
         let points = region
             .points
             .into_iter()
-            .map(|point| joint_point(None, point.post_weights, &point.assessment, pointwise))
+            .map(|point| {
+                joint_point(
+                    &unit,
+                    None,
+                    point.post_weights,
+                    &point.assessment,
+                    pointwise,
+                )
+            })
             .collect();
         Ok(finish(
             points,
@@ -2131,6 +2249,7 @@ fn pointwise_level(confidence: f64) -> Result<Level, Error> {
 }
 
 fn joint_point(
+    unit: &UnitScale,
     period: Option<i64>,
     weights: Vec<f64>,
     assessment: &HonestAssessment,
@@ -2139,18 +2258,14 @@ fn joint_point(
     JointPathPoint {
         period,
         weights,
-        original: Estimate::point(assessment.estimate)
-            .with_se(defined(assessment.se))
-            .with_interval(Some(interval(
-                assessment.original_ci.0,
-                assessment.original_ci.1,
-                pointwise,
-            ))),
-        robust: interval(assessment.robust_ci.0, assessment.robust_ci.1, pointwise),
-        identified: IdentifiedSet::from_pair(
-            assessment.identified_set.0,
-            assessment.identified_set.1,
+        original: unit.original(
+            assessment.estimate,
+            assessment.se,
+            assessment.original_ci,
+            pointwise,
         ),
+        robust: unit.interval(assessment.robust_ci.0, assessment.robust_ci.1, pointwise),
+        identified: unit.identified(assessment.identified_set.0, assessment.identified_set.1),
         robustly_significant: assessment.robustly_significant,
     }
 }

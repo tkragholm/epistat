@@ -7,6 +7,8 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), set the columns and options with the specification's setters, and call `fit(&data)`; code that passes slices calls the same names under `engine`. Where a fit came back with a convergence flag, match `FitError::Refused` to read it, or accept it ahead with `policy(FitPolicy::strict().accept_non_convergence())`. Compare error codes with `Concept` values rather than strings, and read results through their accessors.
 
 - `Sensitivity`, `JointPath` and `Pretrends` are specifications with a status per row.
+- `Sensitivity` and `JointPath` solve their programs in unit scale: the coefficients divided by the largest standard error, with the values of `M`. An outcome in large units, such as an income, solves as the same outcome in small units does. Results move in their last digits.
+- `SensitivitySummary::original` is the estimate of the target under exact parallel trends, and `to_table` has it as `estimate` and `se`.
 - `Calibration` is `JointCalibration`, so it does not share a name with survival's calibration.
 - The least-favourable critical value is exact without a `Shape`, under the relative-magnitude restriction and under the smoothness restriction with more than one post-treatment period. It was simulated, as in `HonestDiD`, so `C-LF` intervals move by the simulation error, do not depend on the draws or the seed, and are faster to compute. With a `Shape` it is still simulated.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.

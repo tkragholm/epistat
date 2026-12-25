@@ -22,7 +22,7 @@
 use crate::calls;
 use crate::calls::{HonestOptions, JointPathOptions, Method};
 use epistat_core::Concept;
-use epistat_core::{Bootstrap, Classify, Covariance, ErrorKind, EventStudy, Level, Seed};
+use epistat_core::{Bootstrap, Classify, Covariance, ErrorKind, EventStudy, Fitted, Level, Seed};
 use epistat_honestdid::Error;
 use epistat_honestdid::honest::JointCalibration;
 use epistat_honestdid::honest::SensitivityMethod;
@@ -1005,4 +1005,127 @@ fn the_default_solver_returns_fully_solved_analyses() {
         .expect("accepting")
         .points()
     );
+}
+
+/// The programs are solved in unit scale, so an outcome in units a power of
+/// two larger gives every number times that power, to the bit.
+#[test]
+fn results_scale_with_the_units_of_the_outcome() {
+    const UNITS: f64 = 1_048_576.0;
+    let small = small_study();
+    let large = {
+        let covariance: Vec<f64> = (0..25)
+            .map(|i| {
+                let value = small.covariance().get(i / 5, i % 5).expect("an entry");
+                value * UNITS * UNITS
+            })
+            .collect();
+        EventStudy::new(
+            small.coefficients().iter().map(|b| b * UNITS).collect(),
+            Covariance::from_values(5, &covariance).expect("covariance"),
+            vec![-4, -3, -2, 0, 1],
+            -1,
+        )
+        .expect("event study")
+    };
+    let smoothness = |m: f64| Restriction::Smoothness {
+        m: Grid::Values(vec![0.0, m]),
+    };
+    let relative = |mbar: Vec<f64>| Restriction::RelativeMagnitude {
+        mbar: Grid::Values(mbar),
+        bound: RmBound::ParallelTrends,
+    };
+    let default = Restriction::Smoothness { m: Grid::Default };
+    let draws = Some(Bootstrap::new(1_000, Seed(0)));
+    let scaled = |value: Option<f64>| value.map(|value| value * UNITS);
+
+    let target = Target::Average { first: 0, last: 1 };
+    let same = relative(vec![0.0, 0.7]);
+    let cases = [
+        (smoothness(0.05), smoothness(0.05 * UNITS), None, None),
+        (default.clone(), default, None, None),
+        (same.clone(), same.clone(), None, draws),
+        (same.clone(), same, Some(Method::IdentifiedSet), None),
+    ];
+    for (in_small, in_large, method, least_favorable) in cases {
+        let of_value = if matches!(in_small, Restriction::Smoothness { .. }) {
+            UNITS
+        } else {
+            1.0
+        };
+        let options = HonestOptions {
+            method,
+            least_favorable,
+            ..HonestOptions::default()
+        };
+        let summary = |study: &EventStudy, restriction: &Restriction| {
+            calls::summarize(study, &target, restriction, &options).expect("summary")
+        };
+        let (before, after) = (summary(&small, &in_small), summary(&large, &in_large));
+        assert_eq!(
+            Some(after.original().estimate),
+            scaled(Some(before.original().estimate))
+        );
+        assert_eq!(after.original().se, scaled(before.original().se));
+        assert_eq!(after.rows().len(), before.rows().len());
+        for (row, unit) in after.rows().iter().zip(before.rows()) {
+            assert_eq!(row.value(), unit.value() * of_value);
+            let ends = row.interval().map(|i| (i.lower, i.upper));
+            let unit_ends = unit.interval().map(|i| (scaled(i.lower), scaled(i.upper)));
+            assert_eq!(ends, unit_ends);
+            let set = row.identified().map(|i| (i.lower, i.upper));
+            let unit_set = unit
+                .identified()
+                .map(|i| (scaled(i.lower), scaled(i.upper)));
+            assert_eq!(set, unit_set);
+        }
+    }
+
+    let region = |study: &EventStudy, restriction: Restriction, null: f64| {
+        let options = JointPathOptions {
+            null,
+            least_favorable: draws,
+            hybrid: matches!(restriction, Restriction::RelativeMagnitude { .. }),
+            ..JointPathOptions::default()
+        };
+        calls::joint_path(study, &restriction, &options).expect("path")
+    };
+    let one = |m: f64| Restriction::Smoothness {
+        m: Grid::Values(vec![m]),
+    };
+    for (before, after) in [
+        (
+            region(&small, one(0.05), 0.1),
+            region(&large, one(0.05 * UNITS), 0.1 * UNITS),
+        ),
+        (
+            region(&small, relative(vec![0.5]), 0.1),
+            region(&large, relative(vec![0.5]), 0.1 * UNITS),
+        ),
+    ] {
+        assert_eq!(after.critical_value(), before.critical_value());
+        for (point, unit) in after.points().iter().zip(before.points()) {
+            assert_eq!(point.original().se, scaled(unit.original().se));
+            assert_eq!(point.robust().lower, scaled(unit.robust().lower));
+            assert_eq!(point.robust().upper, scaled(unit.robust().upper));
+            assert_eq!(point.identified().lower, scaled(unit.identified().lower));
+            assert_eq!(point.robustly_significant(), unit.robustly_significant());
+        }
+    }
+}
+
+#[test]
+fn a_summary_holds_the_estimate_under_parallel_trends() {
+    let study = small_study();
+    let target = Target::Period(1);
+    let restriction = Restriction::Smoothness {
+        m: Grid::Values(vec![0.0, 0.05]),
+    };
+    let summary = calls::summarize(&study, &target, &restriction, &HonestOptions::default())
+        .expect("summary");
+    let original = honest::original(&study, &target, Level::default()).expect("original");
+    assert_eq!(summary.original(), &original);
+    let table = summary.to_table();
+    let estimates = table.f64("estimate").expect("estimates");
+    assert_eq!((estimates.get(0), estimates.get(1)), (Some(0.7), Some(0.7)));
 }
