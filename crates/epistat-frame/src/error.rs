@@ -35,8 +35,7 @@ pub enum Error {
         /// The first row whose key an earlier row has.
         row: usize,
     },
-    /// `input.unsorted`, `input.length` or another refusal of a file: it
-    /// cannot be read or written.
+    /// `input.domain`: a file that cannot be read or written.
     File {
         /// The path, or what stands for it.
         path: String,

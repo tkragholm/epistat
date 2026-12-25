@@ -8,7 +8,7 @@ mod convert;
 mod domain;
 mod error;
 pub mod expr;
-mod files;
+pub mod files;
 mod gather;
 mod groups;
 mod ints;

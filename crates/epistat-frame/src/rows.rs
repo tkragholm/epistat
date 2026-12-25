@@ -13,7 +13,7 @@ use epistat_core::{Column, ColumnValue, InputError, IntoColumn, Table};
 /// let table = Rows::of(&costs)
 ///     .same("outcome", "total")
 ///     .col("arm", |row| row.0)
-///     .col("children", |row| row.1)
+///     .count("children", |row| row.1)
 ///     .col("mean", |row| row.2)
 ///     .table()?;
 /// assert_eq!(table.text("outcome")?.get(1), Some("total"));
@@ -40,6 +40,23 @@ impl<'r, R> Rows<'r, R> {
     pub fn col<V: ColumnValue>(self, name: impl Into<String>, value: impl Fn(&'r R) -> V) -> Self {
         let values: Vec<V> = self.rows.iter().map(value).collect();
         self.column(name, V::owned(values))
+    }
+
+    /// The column `name` of a number of things for each row, or of none where
+    /// there is no number, as 64-bit integers.
+    ///
+    /// # Panics
+    ///
+    /// For a number over `i64::MAX`, more things than any memory holds.
+    pub fn count<N: Into<Option<usize>>>(
+        self,
+        name: impl Into<String>,
+        value: impl Fn(&'r R) -> N,
+    ) -> Self {
+        self.col(name, |row| {
+            let count: Option<usize> = value(row).into();
+            count.map(|count| i64::try_from(count).expect("a number of things in memory"))
+        })
     }
 
     /// As [`col`](Self::col), for a value that may fail.

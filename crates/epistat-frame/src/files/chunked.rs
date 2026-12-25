@@ -209,8 +209,8 @@ pub fn held_bytes() -> u64 {
 }
 
 /// Whether this process keeps the file at `path` whole, as it is now.
-#[must_use]
-pub fn is_kept(path: &Path) -> bool {
+#[cfg(test)]
+pub(crate) fn is_kept(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| {
         let version = Version::of(path, &meta);
         kept(|kept| kept.files.contains_key(&version))
@@ -318,6 +318,7 @@ impl ChunkedFile {
     /// reads a megabyte ahead.
     ///
     /// # Errors
+    ///
     /// When the file cannot be opened or its length read.
     pub fn open(path: &Path) -> std::io::Result<Self> {
         Self::opened(path, false)
@@ -329,6 +330,7 @@ impl ChunkedFile {
     /// module).
     ///
     /// # Errors
+    ///
     /// As [`ChunkedFile::open`].
     pub fn open_for_reading(path: &Path) -> std::io::Result<Self> {
         Self::opened(path, true)
@@ -405,10 +407,7 @@ impl ChunkedFile {
             }
         }
         let held = {
-            let held = self
-                .held
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
             Held {
                 pieces: Vec::new(),
                 tail: held.tail.clone(),
@@ -431,15 +430,13 @@ impl ChunkedFile {
     /// another thread then reads no bytes from the file.
     ///
     /// # Errors
+    ///
     /// When the file cannot be read.
     pub fn load_row_group(&self, row_group: usize) -> Result<()> {
         if self.whole.is_some() {
             return Ok(());
         }
-        let mut held = self
-            .held
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let spans: Vec<Span> = self
             .spans
             .iter()
@@ -467,8 +464,8 @@ impl ChunkedFile {
     }
 
     /// The reads this file and the plans made from it have made.
-    #[must_use]
-    pub fn reads(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn reads(&self) -> usize {
         self.reads.load(Ordering::Relaxed)
     }
 
@@ -494,10 +491,7 @@ impl ChunkedFile {
         if let Some(whole) = &self.whole {
             return Ok(whole.slice(usize::try_from(start).unwrap_or(usize::MAX)..));
         }
-        let mut held = self
-            .held
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(bytes) = held.covered(start, end) {
             return Ok(bytes);
         }

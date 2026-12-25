@@ -123,7 +123,9 @@ fn one_column(
     let to = match common_kind(name, valued, widen)? {
         // No table has a value, and the first that has the column says.
         DataType::Null => {
-            let mut held = arrays.iter().filter(|array| array.data_type() != &DataType::Null);
+            let mut held = arrays
+                .iter()
+                .filter(|array| array.data_type() != &DataType::Null);
             common_kind(name, held.next().into_iter(), widen)?
         }
         to => to,
@@ -215,7 +217,9 @@ fn one_factor(
         arrays.push(gather(&new_codes, &picks)?);
     }
     let Column::U32(codes) = epistat_arrow::column(name, stacked(&arrays)?.as_ref())? else {
-        return Err(Error::Undefined(format!("the codes of {name} are not numbers")));
+        return Err(Error::Undefined(format!(
+            "the codes of {name} are not numbers"
+        )));
     };
     Ok(Column::Factor(if same {
         (*first).clone().into_static().with_codes(codes)?

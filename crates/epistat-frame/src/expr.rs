@@ -61,8 +61,8 @@ use epistat_core::{ColumnKind, Day};
 
 use crate::agg::Agg;
 
-pub(crate) use eval::{evaluate, grouped, met};
 use eval::{Made, Set};
+pub(crate) use eval::{evaluate, grouped, met};
 
 /// A constant.
 #[derive(Debug, Clone, PartialEq)]
@@ -411,7 +411,10 @@ impl Node {
             Self::Agg(_, None) => "len",
             // A choice is named after its values and not its condition.
             Self::Call(Fun::When, inputs) => inputs.get(1).map_or("literal", Self::name),
-            _ => self.inputs().first().map_or("literal", |input| input.name()),
+            _ => self
+                .inputs()
+                .first()
+                .map_or("literal", |input| input.name()),
         }
     }
 }

@@ -1,6 +1,8 @@
 //! The operators against their definitions, on small random tables cut into
 //! morsels of a few rows, on one thread and on several.
 
+mod values;
+
 use std::cmp::Ordering;
 
 use epistat_core::column::FactorCol;
@@ -33,7 +35,7 @@ fn everywhere<T: PartialEq + std::fmt::Debug + Send>(f: impl Fn() -> T + Sync) -
 
 /// A value of a table, floats by their bits but for the one NaN.
 #[derive(Debug, Clone, PartialEq)]
-enum Cell {
+pub(crate) enum Cell {
     Null,
     Int(i128),
     Float(u64),
@@ -45,10 +47,7 @@ fn float(x: f64) -> Cell {
 }
 
 fn cells(column: &Column<'_>) -> Vec<Cell> {
-    fn all<T>(
-        values: impl Iterator<Item = Option<T>>,
-        cell: impl Fn(T) -> Cell,
-    ) -> Vec<Cell> {
+    fn all<T>(values: impl Iterator<Item = Option<T>>, cell: impl Fn(T) -> Cell) -> Vec<Cell> {
         values
             .map(|value| value.map_or(Cell::Null, &cell))
             .collect()
@@ -70,7 +69,7 @@ fn cells(column: &Column<'_>) -> Vec<Cell> {
 }
 
 /// The columns of a table with their names, kinds and values.
-fn held(table: &Table<'_>) -> Vec<(String, String, Vec<Cell>)> {
+pub(crate) fn held(table: &Table<'_>) -> Vec<(String, String, Vec<Cell>)> {
     table
         .iter()
         .map(|(name, column)| (name.to_owned(), column.kind().to_string(), cells(column)))
@@ -211,7 +210,10 @@ fn same_key(a: &[Cell], b: &[Cell]) -> bool {
 fn groups_of(keys: &[Vec<Cell>]) -> Vec<Vec<usize>> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (row, key) in keys.iter().enumerate() {
-        match groups.iter_mut().find(|group| same_key(&keys[group[0]], key)) {
+        match groups
+            .iter_mut()
+            .find(|group| same_key(&keys[group[0]], key))
+        {
             Some(group) => group.push(row),
             None => groups.push(vec![row]),
         }
@@ -592,17 +594,28 @@ fn ints(values: &[i32]) -> Table<'static> {
 #[test]
 fn an_integer_that_does_not_fit_is_an_error() {
     let table = ints(&[i32::MAX, 1]);
-    assert!(matches!(table.evaluate(&(col("x") + 1)), Err(Error::OutOfRange(_))));
     assert!(matches!(
-        table.group_by(&["x"], &[len()]).unwrap().select_columns(&[col("x").agg(Agg::Sum)]),
+        table.evaluate(&(col("x") + 1)),
+        Err(Error::OutOfRange(_))
+    ));
+    assert!(matches!(
+        table
+            .group_by(&["x"], &[len()])
+            .unwrap()
+            .select_columns(&[col("x").agg(Agg::Sum)]),
         Err(Error::OutOfRange(_))
     ));
     // A larger constant widens the sum.
     let wide = table.evaluate(&(col("x") + 3_000_000_000_i64)).unwrap();
     assert_eq!(wide.kind().as_str(), "i64");
     // A null row may hold any number, and is not looked at.
-    let nulls = table.with_columns(&[when(col("x").gt(1), null(), col("x")).alias("x")]).unwrap();
-    assert_eq!(cells(&nulls.evaluate(&(col("x") + 1)).unwrap()), [Cell::Null, Cell::Int(2)]);
+    let nulls = table
+        .with_columns(&[when(col("x").gt(1), null(), col("x")).alias("x")])
+        .unwrap();
+    assert_eq!(
+        cells(&nulls.evaluate(&(col("x") + 1)).unwrap()),
+        [Cell::Null, Cell::Int(2)]
+    );
 }
 
 #[test]
@@ -635,7 +648,10 @@ fn kinds_that_do_not_meet_are_errors() {
         col("x").over(&["s"]),
     ] {
         let made = table.evaluate(&expr);
-        assert!(matches!(made, Err(Error::Undefined(_))), "{expr:?}: {made:?}");
+        assert!(
+            matches!(made, Err(Error::Undefined(_))),
+            "{expr:?}: {made:?}"
+        );
     }
     assert!(table.filter_by(&col("x")).is_err());
     assert!(table.group_by(&["s"], &[col("x")]).is_err());
@@ -645,16 +661,28 @@ fn kinds_that_do_not_meet_are_errors() {
 #[test]
 fn text_is_read_trimmed_and_looked_up() {
     let table = Table::builder()
-        .col("s", vec![Some(" ab "), Some("ß"), Some("\u{a0} "), Some(""), None])
+        .col(
+            "s",
+            vec![Some(" ab "), Some("ß"), Some("\u{a0} "), Some(""), None],
+        )
         .build()
         .unwrap();
     let read = |expr: Expr| cells(&table.evaluate(&expr).unwrap());
     let text = |values: [Option<&str>; 5]| {
         values.map(|value| value.map_or(Cell::Null, |value| Cell::Text(value.to_owned())))
     };
-    assert_eq!(read(col("s").trim()), text([Some("ab"), Some("ß"), Some(""), Some(""), None]));
-    assert_eq!(read(col("s").upper()), text([Some(" AB "), Some("SS"), Some("\u{a0} "), Some(""), None]));
-    assert_eq!(read(col("s").trim().blank_as_null()), text([Some("ab"), Some("ß"), None, None, None]));
+    assert_eq!(
+        read(col("s").trim()),
+        text([Some("ab"), Some("ß"), Some(""), Some(""), None])
+    );
+    assert_eq!(
+        read(col("s").upper()),
+        text([Some(" AB "), Some("SS"), Some("\u{a0} "), Some(""), None])
+    );
+    assert_eq!(
+        read(col("s").trim().blank_as_null()),
+        text([Some("ab"), Some("ß"), None, None, None])
+    );
     let truths = |values: [Option<bool>; 5]| {
         values.map(|value| value.map_or(Cell::Null, |value| Cell::Int(value.into())))
     };
@@ -671,7 +699,12 @@ fn text_is_read_trimmed_and_looked_up() {
 #[test]
 fn a_factor_stays_a_factor_until_it_is_worked_on() {
     let table = Table::builder()
-        .col("arm", FactorCol::new(&[1_u32, 0, 1], ["low", "high"]).unwrap().into_static())
+        .col(
+            "arm",
+            FactorCol::new(&[1_u32, 0, 1], ["low", "high"])
+                .unwrap()
+                .into_static(),
+        )
         .build()
         .unwrap();
     let kinds = |exprs: &[Expr]| -> Vec<&'static str> {
@@ -682,8 +715,13 @@ fn a_factor_stays_a_factor_until_it_is_worked_on() {
             .map(|(_, column)| column.kind().as_str())
             .collect()
     };
-    assert_eq!(kinds(&[col("arm"), col("arm").upper().alias("u")]), ["factor", "text"]);
-    let first = table.group_by(&["arm"], &[col("arm").agg(Agg::First).alias("f")]).unwrap();
+    assert_eq!(
+        kinds(&[col("arm"), col("arm").upper().alias("u")]),
+        ["factor", "text"]
+    );
+    let first = table
+        .group_by(&["arm"], &[col("arm").agg(Agg::First).alias("f")])
+        .unwrap();
     assert_eq!(first.get("f").unwrap().kind().as_str(), "factor");
     let high = table.filter_by(&col("arm").eq("high")).unwrap();
     assert_eq!(high.n_rows(), 2);
@@ -698,10 +736,14 @@ fn a_table_of_aggregates_has_one_row() {
     assert_eq!(one.names().collect::<Vec<_>>(), ["len", "x", "which"]);
     let beside = table.select_columns(&[col("x"), len()]).unwrap();
     assert_eq!(beside.u32("len").unwrap().values(), [3, 3, 3]);
-    let share = table.evaluate(&(col("x") / col("x").agg(Agg::Sum))).unwrap();
+    let share = table
+        .evaluate(&(col("x") / col("x").agg(Agg::Sum)))
+        .unwrap();
     assert_eq!(cells(&share), [1.0, 2.0, 3.0].map(|x| float(x / 6.0)));
     // An empty table has a number of rows, and no greatest value.
-    let none = ints(&[]).select_columns(&[len(), col("x").agg(Agg::Max)]).unwrap();
+    let none = ints(&[])
+        .select_columns(&[len(), col("x").agg(Agg::Max)])
+        .unwrap();
     assert_eq!(none.u32("len").unwrap().values(), [0]);
     assert_eq!(none.i32("x").unwrap().get(0), None);
 }
@@ -720,7 +762,9 @@ fn an_empty_table_passes_every_operator() {
         table.group_by(&["k"], &sum).unwrap(),
         table.filter_by(&col("x").gt(0)).unwrap(),
         table.take(&[]).unwrap(),
-        table.join(&table.project(&["k"]).unwrap(), &Join::lookup(&["k"])).unwrap(),
+        table
+            .join(&table.project(&["k"]).unwrap(), &Join::lookup(&["k"]))
+            .unwrap(),
         table.with_columns(&[(col("x") + 1).alias("x")]).unwrap(),
         stack(&[table.clone(), table.clone()]).unwrap(),
     ] {
@@ -735,13 +779,23 @@ fn what_does_not_fit_a_table_is_refused() {
         table.filter(&(&[true]).into()),
         Err(Error::Input(InputError::Length { .. }))
     ));
-    assert!(matches!(table.take(&[2]), Err(Error::Input(InputError::NotBelow { .. }))));
+    assert!(matches!(
+        table.take(&[2]),
+        Err(Error::Input(InputError::NotBelow { .. }))
+    ));
     assert!(table.sort(&[SortKey::asc("y")]).is_err());
     let text = Table::builder().col("x", vec!["1"]).build().unwrap();
     assert!(table.join(&text, &Join::inner(&["x"])).is_err());
-    let clash = Table::builder().col("x", vec![1]).col("y", vec![1]).build().unwrap();
+    let clash = Table::builder()
+        .col("x", vec![1])
+        .col("y", vec![1])
+        .build()
+        .unwrap();
     assert!(clash.join(&clash, &Join::inner(&["x"])).is_err());
-    let q = Agg::Quantile { q: 1.5, interpolation: Interpolation::Linear };
+    let q = Agg::Quantile {
+        q: 1.5,
+        interpolation: Interpolation::Linear,
+    };
     assert!(table.evaluate(&col("x").agg(q)).is_err());
 }
 
@@ -764,8 +818,16 @@ fn factors_stack_on_the_levels_of_both() {
 
 #[test]
 fn a_stack_wants_the_same_columns_and_a_union_does_not() {
-    let one = Table::builder().col("x", vec![1]).col("y", vec![2.0]).build().unwrap();
-    let two = Table::builder().col("x", vec![0.5]).col("z", vec!["a"]).build().unwrap();
+    let one = Table::builder()
+        .col("x", vec![1])
+        .col("y", vec![2.0])
+        .build()
+        .unwrap();
+    let two = Table::builder()
+        .col("x", vec![0.5])
+        .col("z", vec!["a"])
+        .build()
+        .unwrap();
     let three = Table::builder()
         .col("z", vec![None::<i32>])
         .col("x", vec![7_i64])
@@ -779,7 +841,11 @@ fn a_stack_wants_the_same_columns_and_a_union_does_not() {
         [
             ("x", "f64", vec![float(1.0), float(0.5), float(7.0)]),
             ("y", "f64", vec![float(2.0), Cell::Null, Cell::Null]),
-            ("z", "text", vec![Cell::Null, Cell::Text("a".into()), Cell::Null]),
+            (
+                "z",
+                "text",
+                vec![Cell::Null, Cell::Text("a".into()), Cell::Null]
+            ),
         ]
         .map(|(name, kind, cells)| (name.to_owned(), kind.to_owned(), cells))
     );

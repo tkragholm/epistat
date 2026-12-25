@@ -257,7 +257,9 @@ fn blanks(array: &ArrayRef) -> usize {
     } else if let Some(text) = array.as_string_opt::<i64>() {
         blank(text.iter())
     } else {
-        array.as_string_view_opt().map_or(0, |text| blank(text.iter()))
+        array
+            .as_string_view_opt()
+            .map_or(0, |text| blank(text.iter()))
     }
 }
 

@@ -65,7 +65,13 @@ impl Picks {
             return Self::of(codes.values().to_vec());
         };
         // The code of a null row is of no level.
-        let code = |row: usize| if nulls.is_valid(row) { codes.value(row) } else { 0 };
+        let code = |row: usize| {
+            if nulls.is_valid(row) {
+                codes.value(row)
+            } else {
+                0
+            }
+        };
         Self {
             rows: map_rows(codes.len(), code),
             valid: Some(nulls.clone()),

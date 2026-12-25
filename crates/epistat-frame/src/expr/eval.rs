@@ -9,13 +9,13 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use arrow_arith::{boolean, numeric};
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Date32Type, Float64Type, Int32Type, Int64Type, UInt32Type};
 use arrow_array::{
     Array, ArrayRef, BooleanArray, Date32Array, Datum, Float64Array, Int32Array, Int64Array,
     Scalar, StringArray, new_null_array,
 };
-use arrow_arith::{boolean, numeric};
 use arrow_ord::cmp;
 use arrow_schema::{ArrowError, DataType};
 use arrow_select::zip::zip;
@@ -155,9 +155,10 @@ pub(super) struct Made {
 impl Made {
     fn new(name: &str, column: Column<'static>, single: bool) -> Result<Self> {
         let levels = match &column {
-            Column::Factor(factor) => {
-                Some(epistat_arrow::array(name, &Column::Text(factor.levels().clone()))?)
-            }
+            Column::Factor(factor) => Some(epistat_arrow::array(
+                name,
+                &Column::Text(factor.levels().clone()),
+            )?),
             _ => None,
         };
         Ok(Self {
@@ -669,12 +670,17 @@ fn called(function: &Fun, inputs: &[Value], rows: usize) -> Result<Value> {
                     )));
                 }
             };
-            wrapped(paired(inputs, &to, Clone::clone, |one, two| match function {
-                Fun::Add => numeric::add(one, two),
-                Fun::Sub => numeric::sub(one, two),
-                Fun::Mul => numeric::mul(one, two),
-                _ => numeric::div(one, two),
-            })?)
+            wrapped(paired(
+                inputs,
+                &to,
+                Clone::clone,
+                |one, two| match function {
+                    Fun::Add => numeric::add(one, two),
+                    Fun::Sub => numeric::sub(one, two),
+                    Fun::Mul => numeric::mul(one, two),
+                    _ => numeric::div(one, two),
+                },
+            )?)
         }
         Fun::Eq | Fun::NotEq | Fun::Lt | Fun::LtEq | Fun::Gt | Fun::GtEq => {
             let to = common("a comparison", inputs)?;
@@ -787,10 +793,8 @@ fn called(function: &Fun, inputs: &[Value], rows: usize) -> Result<Value> {
                 let other = input.filled(&to, rows)?;
                 let less = cmp::lt(&canonical(&other), &canonical(&least))?;
                 // The other is taken where it is less, and where it is alone.
-                let alone = boolean::and(
-                    &boolean::is_null(&least)?,
-                    &boolean::is_not_null(&other)?,
-                )?;
+                let alone =
+                    boolean::and(&boolean::is_null(&least)?, &boolean::is_not_null(&other)?)?;
                 let take = boolean::or(&no_nulls(&less), &alone)?;
                 least = zip(&take, &other, &least)?;
             }
@@ -798,9 +802,7 @@ fn called(function: &Fun, inputs: &[Value], rows: usize) -> Result<Value> {
         }
         Fun::Trim => text(&|text| Some(text.trim().to_owned()))?,
         Fun::Upper => text(&|text| Some(text.to_uppercase()))?,
-        Fun::BlankAsNull => {
-            text(&|text| (!text.trim().is_empty()).then(|| text.to_owned()))?
-        }
+        Fun::BlankAsNull => text(&|text| (!text.trim().is_empty()).then(|| text.to_owned()))?,
         Fun::Contains(part) => {
             let (array, single) = only("contains", &DataType::Utf8, &inputs[0])?;
             let text = array.as_string::<i32>();

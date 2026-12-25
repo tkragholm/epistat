@@ -236,7 +236,9 @@ fn converted(array: &ArrayRef, to: &DataType) -> Result<ArrayRef> {
         }
         DataType::Date32 => match to {
             DataType::Int32 => Some(Arc::new(
-                array.as_primitive::<Date32Type>().reinterpret_cast::<Int32Type>(),
+                array
+                    .as_primitive::<Date32Type>()
+                    .reinterpret_cast::<Int32Type>(),
             )),
             DataType::Int64 => Some(mapped::<Date32Type, Int64Type>(array, |x| Some(x.into()))),
             DataType::Utf8 => Some(written::<Date32Type>(array, write_day)),
@@ -256,9 +258,7 @@ fn converted(array: &ArrayRef, to: &DataType) -> Result<ArrayRef> {
 /// Text in the layout with 32-bit offsets, of an array of few rows.
 pub(crate) fn small_text(array: &ArrayRef) -> ArrayRef {
     match array.data_type() {
-        DataType::LargeUtf8 => {
-            Arc::new(array.as_string::<i64>().iter().collect::<StringArray>())
-        }
+        DataType::LargeUtf8 => Arc::new(array.as_string::<i64>().iter().collect::<StringArray>()),
         DataType::Utf8View => Arc::new(array.as_string_view().iter().collect::<StringArray>()),
         _ => array.clone(),
     }
