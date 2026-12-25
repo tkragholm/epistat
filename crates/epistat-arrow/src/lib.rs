@@ -7,7 +7,7 @@
 //! sent to another thread. [`record_batch`] writes a table, such as a result
 //! turned into one, into a batch. A column read from Arrow gives its array
 //! back, and one that a table owns lends its memory to the array. [`column`]
-//! and [`array`] do the same for one column.
+//! and [`array()`] do the same for one column.
 //!
 //! Text is not checked again on the way: Arrow vouches for the arrays it
 //! holds.
@@ -381,11 +381,11 @@ fn text(array: &dyn Array) -> Result<TextCol<'static>, InputError> {
 }
 
 /// The table as a record batch of the same columns, in order, sharing the
-/// memory of every column that does not borrow it; see [`array`].
+/// memory of every column that does not borrow it; see [`array()`].
 ///
 /// # Errors
 ///
-/// As [`array`].
+/// As [`array()`].
 pub fn record_batch(table: &Table<'_>) -> Result<RecordBatch, Error> {
     let mut fields = Vec::with_capacity(table.n_columns());
     let mut arrays: Vec<ArrayRef> = Vec::with_capacity(table.n_columns());
