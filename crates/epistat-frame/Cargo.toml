@@ -32,5 +32,9 @@ hashbrown = "0.17"
 parquet = { version = "60", default-features = false, features = ["arrow", "zstd"] }
 rayon = "1.10"
 
+[dev-dependencies]
+proptest = "1.6.0"
+tempfile = "3"
+
 [lints]
 workspace = true

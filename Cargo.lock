@@ -784,7 +784,9 @@ dependencies = [
  "foldhash",
  "hashbrown",
  "parquet",
+ "proptest",
  "rayon",
+ "tempfile",
 ]
 
 [[package]]

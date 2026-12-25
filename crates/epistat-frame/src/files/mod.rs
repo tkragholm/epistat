@@ -1,6 +1,7 @@
 //! Tables read from files and written to them.
 
 pub(crate) mod chunked;
+pub(crate) mod csv;
 pub(crate) mod footer;
 pub(crate) mod parquet;
 pub(crate) mod sink;

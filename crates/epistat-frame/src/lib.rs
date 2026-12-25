@@ -5,6 +5,7 @@ mod arrays;
 mod canon;
 mod columns;
 mod convert;
+mod domain;
 mod error;
 pub mod expr;
 mod files;
@@ -18,14 +19,18 @@ mod ops;
 mod parallel;
 mod rows;
 mod stack;
+#[cfg(test)]
+mod tests;
 
 use epistat_core::{BoolCol, Column, Table};
 
 pub use agg::{Agg, Interpolation};
 pub use columns::{Columns, Loss, Losses};
 pub use convert::float_text;
+pub use domain::{Domain, DomainBuilder, Subset};
 pub use error::{Error, Result};
 pub use expr::{Expr, Literal, col, least, len, lit, null, when};
+pub use files::csv::{csv, write_csv};
 pub use files::parquet::{ParquetFile, ROW_GROUP_ROWS, ReadSpec, read_parquet, write_parquet};
 pub use groups::{Groups, Members};
 pub use join::Join;
