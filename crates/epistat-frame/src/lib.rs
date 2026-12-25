@@ -1,4 +1,46 @@
-//! Joins, grouping, sorting and files on epistat's [`Table`](epistat_core::Table).
+//! Joins, grouping, sorting, expressions and files on epistat's
+//! [`Table`](epistat_core::Table), so that the table a file gives is the
+//! table a method reads.
+//!
+//! ```
+//! use epistat_core::Table;
+//! use epistat_frame::{Agg, Frame, Join, SortKey, col, len};
+//!
+//! let people = Table::builder()
+//!     .col("id", vec!["a", "b", "c"])
+//!     .col("born", vec![1980, 1991, 1975])
+//!     .build()?;
+//! let visits = Table::builder()
+//!     .col("id", vec!["b", "a", "b"])
+//!     .col("cost", vec![100.0, 250.0, 40.0])
+//!     .build()?;
+//!
+//! let costs = visits.group_by(&["id"], &[col("cost").agg(Agg::Sum), len().alias("visits")])?;
+//! let table = people
+//!     .join(&costs, &Join::lookup(&["id"]))?
+//!     .with_columns(&[col("visits").fill_null(0)])?
+//!     .sort(&[SortKey::desc("cost").nulls_last()])?;
+//! assert_eq!(table.text("id")?, &["a", "b", "c"].into());
+//! assert_eq!(table.u32("visits")?.values(), [1, 2, 0]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! - [`Frame`] holds the operators on a table, and [`expr`] the expressions
+//!   some of them take.
+//! - [`read_parquet`] and [`write_parquet`] read and write files, and
+//!   [`ParquetFile`] a file a part at a time.
+//! - [`Columns`] reads columns as the kinds a program works in, and counts
+//!   what does not convert.
+//! - [`Rows`] makes a table of a slice of values, and [`stack`] and
+//!   [`stack_union`] one table of several.
+//! - A [`Domain`] is a list of ids that several tables share, each holding a
+//!   number for an id.
+//!
+//! The kernels are Arrow's, on the memory of the columns: a column that an
+//! operator leaves as it is is shared and not copied. The operators run on
+//! the rayon pool they are called in. The rows, their order and every bit of
+//! the values are the same at any number of threads, and a sum is exact, so
+//! that it does not depend on the order of the rows.
 
 mod agg;
 mod arrays;

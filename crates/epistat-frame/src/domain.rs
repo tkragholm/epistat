@@ -28,8 +28,9 @@ use crate::parallel::{map_rows, morsels, split};
 const PART_BITS: u32 = 8;
 const PARTS: usize = 1 << PART_BITS;
 
-/// Rows of a column that a builder takes at a time.
-const BUILD_ROWS: usize = 1 << 20;
+/// Rows of a column that a builder takes at a time, fewer in the tests so that
+/// a small column is several.
+const BUILD_ROWS: usize = if cfg!(test) { 1 << 14 } else { 1 << 20 };
 
 #[inline]
 fn hash_id(id: &str) -> u64 {

@@ -24,8 +24,9 @@ use crate::gather::NO_ROW;
 use crate::keys::Keys;
 use crate::parallel::{Scatter, partition_bits, partition_of, split};
 
-/// Rows from which the map is built in partitions across the pool.
-const PARTITIONED_FROM: usize = 1 << 18;
+/// Rows from which the map is built in partitions across the pool, fewer in the
+/// tests so that they build it both ways.
+const PARTITIONED_FROM: usize = if cfg!(test) { 12 } else { 1 << 18 };
 
 /// A hash and the first row with it.
 type Head = (u64, u32);

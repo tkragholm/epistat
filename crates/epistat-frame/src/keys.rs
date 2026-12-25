@@ -26,7 +26,7 @@ use crate::canon::canonical;
 use crate::error::Result;
 use crate::parallel::{morsels, split};
 
-const SEED: u64 = 0x6672_616d_6573_2d31;
+const SEED: u64 = 0x6570_6973_7461_7431;
 const NULL_HASH: u64 = 0x9e37_79b9_7f4a_7c15;
 
 /// The fixed-seed hash of a key.
