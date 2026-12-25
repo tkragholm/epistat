@@ -8,8 +8,10 @@
 //! # Algorithm
 //!
 //! The distinct labels are sorted, and a row's code is the position, from 0,
-//! of its label in that sorted list, found by binary search in
-//! $O(n \log k)$ time for $n$ rows and $k$ distinct labels.
+//! of its label in that sorted list. [`Codes`] finds it by binary search. A
+//! column of a table is numbered in the order its labels are first met, by
+//! hashing, and the distinct labels are sorted and renumbered after, in
+//! $O(n + k \log k)$ time for $n$ rows and $k$ distinct labels.
 //! Sorted order makes the codes depend on the set of labels alone, not on the
 //! row order, so a sort by code is a sort by label: for string ids the order
 //! of `str::cmp`, for integer ids the numeric order. An estimator that orders
@@ -305,58 +307,35 @@ where
     K: Ord + Hash + Clone,
     T: Ord,
 {
-    let (mut codes, mut distinct) = match order {
-        CodeOrder::Natural | CodeOrder::Text => {
-            let mut distinct: Vec<K> = (0..len).filter(|&row| valid(row)).map(&key).collect();
-            distinct.sort_unstable();
-            distinct.dedup();
-            check_count(what, distinct.len())?;
-            let codes = (0..len)
-                .map(|row| {
-                    if valid(row) {
-                        // Every label is among the distinct ones, and its
-                        // position is below their count, checked to fit.
-                        let at = distinct.binary_search(&key(row)).unwrap_or_else(|at| at);
-                        u32::try_from(at).unwrap_or(u32::MAX)
-                    } else {
-                        0
-                    }
-                })
-                .collect();
-            (codes, distinct)
+    let mut number: HashMap<K, u32> = HashMap::new();
+    let mut distinct = Vec::new();
+    let mut codes = Vec::with_capacity(len);
+    for row in 0..len {
+        if !valid(row) {
+            codes.push(0);
+            continue;
         }
-        CodeOrder::FirstSeen => {
-            let mut number: HashMap<K, u32> = HashMap::new();
-            let mut distinct = Vec::new();
-            let mut codes = Vec::with_capacity(len);
-            for row in 0..len {
-                if !valid(row) {
-                    codes.push(0);
-                    continue;
-                }
-                let label = key(row);
-                let code = match number.entry(label) {
-                    Entry::Occupied(entry) => *entry.get(),
-                    Entry::Vacant(entry) => {
-                        let next =
-                            u32::try_from(distinct.len()).map_err(|_| InputError::TooLarge {
-                                what,
-                                limit: u64::from(u32::MAX) + 1,
-                                found: distinct.len() as u64 + 1,
-                            })?;
-                        distinct.push(entry.key().clone());
-                        *entry.insert(next)
-                    }
-                };
-                codes.push(code);
+        let label = key(row);
+        let code = match number.entry(label) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                let next = u32::try_from(distinct.len()).map_err(|_| InputError::TooLarge {
+                    what,
+                    limit: u64::from(u32::MAX) + 1,
+                    found: distinct.len() as u64 + 1,
+                })?;
+                distinct.push(entry.key().clone());
+                *entry.insert(next)
             }
-            (codes, distinct)
-        }
-    };
-    if order == CodeOrder::Text {
-        reorder(&mut codes, &mut distinct, |a, b| {
-            text_key(a).cmp(&text_key(b))
-        });
+        };
+        codes.push(code);
+    }
+    match order {
+        CodeOrder::FirstSeen => {}
+        CodeOrder::Natural => reorder(&mut codes, &mut distinct, K::cmp),
+        CodeOrder::Text => reorder(&mut codes, &mut distinct, |a, b| {
+            text_key(a).cmp(&text_key(b)).then_with(|| a.cmp(b))
+        }),
     }
     Ok((codes, distinct))
 }
@@ -412,6 +391,34 @@ mod tests {
         assert_eq!(codes.code_of(&"dk-99"), None);
         assert_eq!((codes.len(), codes.n_codes()), (4, 3));
         assert!(!codes.is_empty());
+    }
+
+    /// The hashed coding of a table's column has the codes of the sorted
+    /// coding, whatever the rows' order and repeats.
+    #[test]
+    fn a_hashed_column_has_the_codes_of_the_sorted_labels() {
+        let mut state = 9_u64;
+        let mut labels: Vec<String> = Vec::new();
+        for _ in 0..5_000 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            labels.push(format!("p{}", (state >> 33) % 700));
+        }
+        let sorted = Codes::from_labels(&labels).unwrap();
+        for order in [CodeOrder::Natural, CodeOrder::Text] {
+            let (codes, distinct) = code_by(
+                "id",
+                labels.len(),
+                |_| true,
+                |row| labels[row].as_str(),
+                order,
+                |label| *label,
+            )
+            .unwrap();
+            assert_eq!(codes, sorted.codes());
+            assert_eq!(distinct, sorted.labels());
+        }
     }
 
     #[test]
