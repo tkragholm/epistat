@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::fmt::Display;
 use std::io::{self, Write};
 
+use epistat_core::column::{DateCol, TextCol};
+
 use super::{MatchKind, MatchRole, Matched, normalized};
 use crate::Error;
 
@@ -367,6 +369,120 @@ impl Matched {
             }
         }
         Some(table)
+    }
+}
+
+impl Matched {
+    /// The matched sets of a table match as a table, one row per person and
+    /// set, with the ids of `data`, the table matched. The rows are those of
+    /// [`Self::long_table`]: the sets in the order made, each focal unit
+    /// followed by its controls.
+    ///
+    /// | Column | |
+    /// | --- | --- |
+    /// | `id` | the member's id, as `data` holds it |
+    /// | `focal` | the id of the set's focal unit, which names the set |
+    /// | `set` | the set's number, from 0 |
+    /// | `role` | `case`, `control` or `treated` |
+    /// | `weight` | 1 for the focal unit, 1/`set_size` for the others |
+    /// | `set_size` | the controls of the set |
+    /// | `pass` | the name of the pass that made the set, null for a match without passes |
+    /// | `index_date` | risk-set matching: the set's index date |
+    ///
+    /// The focal units in no set are in [`Self::unmatched`].
+    ///
+    /// ```
+    /// use epistat_core::{Estimator, Table};
+    /// use epistat_matching::risk_set::Ratio;
+    /// use epistat_matching::{RiskSet, Seed};
+    ///
+    /// let persons = Table::builder()
+    ///     .col("person", &["a", "b", "c"])
+    ///     .unix_days("birth", &[0_i64, 1, 2][..])
+    ///     .unix_days("diagnosis", &[Some(800_i64), None, None][..])
+    ///     .build()?;
+    /// let matched = RiskSet::new(Seed(1), Ratio::up_to(2)?)
+    ///     .id("person")
+    ///     .birth_date("birth")
+    ///     .index_date("diagnosis")
+    ///     .resident(false)
+    ///     .fit(&persons)?;
+    /// let members = matched.members(&persons)?;
+    /// assert_eq!(members.text("id")?.get(0), Some("a"));
+    /// assert_eq!(members.text("focal")?.get(2), Some("a"));
+    /// assert_eq!(members.f64("weight")?.values(), [1.0, 0.5, 0.5]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Option`] for a match that was not made from a table, whose
+    /// specification names no id column, or that makes subclasses or strata,
+    /// which have no focal unit; [`Error::Input`] when `data` lacks the id
+    /// column or a row that was matched.
+    pub fn members<'t>(
+        &self,
+        data: &epistat_core::Table<'t>,
+    ) -> Result<epistat_core::Table<'t>, Error> {
+        if self.kind != MatchKind::Pairs {
+            return Err(Error::option(
+                "members",
+                "a subclass or stratum has no focal unit to name it; read long_table",
+            ));
+        }
+        let ids = self.ids(data)?;
+        let long = self.long_table();
+        let rows: Vec<usize> = long.row.iter().map(|&row| row as usize).collect();
+        let focal: Vec<usize> = long
+            .set
+            .iter()
+            .map(|&set| self.set_focal[set as usize] as usize)
+            .collect();
+        let focal = ids.select(&focal)?.column("focal", "id")?.clone();
+        let pass: Vec<Option<&str>> = long
+            .pass
+            .iter()
+            .map(|&pass| {
+                self.passes
+                    .get(usize::from(pass))
+                    .map(super::PassSummary::name)
+            })
+            .collect();
+        let size: Vec<u32> = long
+            .set
+            .iter()
+            .map(|&set| u32::try_from(self.set_size(set)).unwrap_or(u32::MAX))
+            .collect();
+        let role: Vec<String> = long.role.iter().map(|r| r.as_str().to_owned()).collect();
+        let mut table = ids
+            .select(&rows)?
+            .with_column("focal", focal)?
+            .with_column("set", long.set)?
+            .with_column("role", role)?
+            .with_column("weight", long.weight)?
+            .with_column("set_size", size)?
+            .with_column("pass", TextCol::from_options(&pass))?;
+        if let Some(days) = long.index_day {
+            table = table.with_column("index_date", DateCol::unix(days)?)?;
+        }
+        Ok(table)
+    }
+
+    /// The ids of the rows the match read, as the one column `id`.
+    fn ids<'t>(&self, data: &epistat_core::Table<'t>) -> Result<epistat_core::Table<'t>, Error> {
+        let door = self.door().ok_or_else(|| {
+            Error::option(
+                "id",
+                "the match was not made from a table; use the rows of long_table",
+            )
+        })?;
+        let name = door
+            .id()
+            .ok_or_else(|| Error::option("id", "name the column of the ids"))?;
+        let kept = door.kept(data)?;
+        let data = kept.as_ref().unwrap_or(data);
+        let ids = data.column("id", name)?.clone();
+        Ok(epistat_core::Table::builder().col("id", ids).build()?)
     }
 }
 

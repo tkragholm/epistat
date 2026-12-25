@@ -5,10 +5,15 @@
 use crate::common;
 
 use common::{cohort, door_cohort, two_pass_options};
-use epistat_core::{Classify, Concept, Day, Seed};
+use epistat_core::{Classify, Concept, Day, Estimator, Seed, Table};
 use epistat_matching::engine::{ColumnKind, DateCol, RiskSetCohort};
-use epistat_matching::risk_set::{self, AgeLimit, ControlReuse, Options, Pass, PassSeeds, Ratio};
-use epistat_matching::{CaliperMissing, Constraint, Error, Matched, Unmatched, UnmatchedUnit};
+use epistat_matching::risk_set::{
+    self, AgeLimit, ControlReuse, Options, OtherPeople, Pass, PassSeeds, Ratio, SpellColumns,
+    SpellEnd,
+};
+use epistat_matching::{
+    CaliperMissing, Constraint, Error, Matched, RiskSet, Unmatched, UnmatchedUnit,
+};
 
 /// Ten people born in 2010: two cases indexed in 2012 and eight others, all
 /// in municipality 101, with a parent year that p08 and p09 lack.
@@ -631,4 +636,105 @@ proptest::proptest! {
             seen[row as usize] = true;
         }
     }
+}
+
+/// Two cases in two passes, a case that no pass can match and four others,
+/// with text ids in no order.
+fn persons() -> Table<'static> {
+    Table::builder()
+        .col("person", vec!["z", "c", "b", "a", "e", "lone", "f"])
+        .unix_days("birth", vec![0_i64, 1, 2, 3, 4, 5, 6])
+        .unix_days(
+            "diagnosis",
+            &[Some(800_i64), None, None, Some(900), None, Some(700), None][..],
+        )
+        .col("town", vec!["1", "1", "1", "2", "3", "4", "3"])
+        .col("region", vec!["N", "N", "N", "S", "S", "W", "S"])
+        .build()
+        .expect("a valid table")
+}
+
+fn by_town_then_region() -> RiskSet {
+    RiskSet::new(Seed(4), Ratio::up_to(2).expect("two"))
+        .id("person")
+        .birth_date("birth")
+        .index_date("diagnosis")
+        .resident(false)
+        .passes([Pass::new("town", ["town"]), Pass::new("region", ["region"])])
+}
+
+fn texts(table: &Table<'_>, name: &str) -> Vec<Option<String>> {
+    let column = table.text(name).expect("a text column");
+    column.iter().map(|v| v.map(str::to_owned)).collect()
+}
+
+#[test]
+fn the_members_carry_the_ids_the_set_and_its_pass() {
+    let persons = persons();
+    let matched = by_town_then_region().fit(&persons).expect("a match");
+    let members = matched.members(&persons).expect("a table of members");
+    let long = matched.long_table();
+    let ids = ["z", "c", "b", "a", "e", "lone", "f"];
+    let own: Vec<Option<String>> = long
+        .row()
+        .iter()
+        .map(|&row| Some(ids[row as usize].to_owned()))
+        .collect();
+    assert_eq!(texts(&members, "id"), own);
+    assert_eq!(members.u32("set").expect("sets").values(), long.set());
+    assert_eq!(
+        members.f64("weight").expect("weights").values(),
+        [1.0, 0.5, 0.5, 1.0, 0.5, 0.5]
+    );
+    assert_eq!(members.u32("set_size").expect("sizes").values(), [2; 6]);
+    let of = |name: &str| -> Vec<String> { texts(&members, name).into_iter().flatten().collect() };
+    assert_eq!(of("focal"), ["z", "z", "z", "a", "a", "a"]);
+    assert_eq!(
+        of("role"),
+        ["case", "control", "control", "case", "control", "control"]
+    );
+    assert_eq!(
+        of("pass"),
+        ["town", "town", "town", "region", "region", "region"]
+    );
+    let day = members.date("index_date").expect("dates");
+    assert_eq!(day.unix_days().values(), [800, 800, 800, 900, 900, 900]);
+}
+
+#[test]
+fn members_need_the_table_the_match_was_made_from() {
+    let matched = run(&small(&SEX), &base()).expect("a match on a view");
+    assert!(matches!(
+        matched.members(&persons()),
+        Err(Error::Option { option: "id", .. })
+    ));
+}
+
+#[test]
+fn spells_of_people_outside_the_cohort_are_refused_or_left_out() {
+    let persons = persons();
+    // `c` was abroad on day 800, and `stranger` is in no cohort.
+    let spells = Table::builder()
+        .col("id", ["stranger", "c"])
+        .unix_days("from", &[0_i64, 0][..])
+        .unix_days("to", &[10_i64, 700][..])
+        .build()
+        .expect("a valid table");
+    let columns = SpellColumns::new("id", "from", "to", SpellEnd::Exclusive);
+    let spec = by_town_then_region().resident(true);
+    assert!(matches!(
+        spec.clone()
+            .spells(columns.clone())
+            .fit_spells(&persons, &spells),
+        Err(Error::UnknownSpellPerson { row: 0, .. })
+    ));
+    let matched = spec
+        .spells(columns.other_people(OtherPeople::Ignore))
+        .fit_spells(&persons, &spells)
+        .expect("a match");
+    let members = matched.members(&persons).expect("a table of members");
+    assert_eq!(
+        texts(&members, "id")[..2],
+        [Some("z".to_owned()), Some("b".to_owned())]
+    );
 }

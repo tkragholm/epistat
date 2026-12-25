@@ -48,7 +48,7 @@ mod run;
 mod table;
 
 pub use crate::views::SpellEnd;
-pub use table::{RiskSet, SpellColumns};
+pub use table::{OtherPeople, RiskSet, SpellColumns};
 
 use std::num::NonZeroU32;
 

@@ -379,6 +379,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("null_odds_ratio", CHOICE),
     ("omega", CHOICE),
     ("optimal_subset", CHOICE),
+    ("other_people", CHOICE),
     ("outcome_bound", CHOICE),
     ("outcomes", ROLE),
     ("overlap_design", CHOICE),

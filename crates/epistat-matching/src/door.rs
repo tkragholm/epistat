@@ -652,9 +652,17 @@ enum DoorData {
 }
 
 impl Door {
+    /// The column of the ids, when the specification names one.
+    pub(crate) fn id(&self) -> Option<&str> {
+        match self {
+            Self::Groups(spec) => spec.id.as_deref(),
+            Self::RiskSet(spec) => spec.get_id().map(String::as_str),
+        }
+    }
+
     /// The table of the rows the match read, when its specification's
     /// [`Missing::DropRows`] left one out.
-    fn kept<'t>(&self, table: &Table<'t>) -> Result<Option<Table<'t>>, Error> {
+    pub(crate) fn kept<'t>(&self, table: &Table<'t>) -> Result<Option<Table<'t>>, Error> {
         Ok(match self {
             Self::Groups(spec) => spec.kept(table)?.0,
             Self::RiskSet(spec) => spec.kept(table)?.0,

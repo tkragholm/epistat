@@ -4,6 +4,8 @@
 //! The result keeps the specification, so its balance and effects read the
 //! person table again by name.
 
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use epistat_core::{CodeOrder, Column, Estimator, FitError, Missing, Role, Seed, Table};
@@ -38,12 +40,45 @@ epistat_core::spec! {
             /// so there is no default.
             kind / get_kind: SpellEnd, r _;
         }
+        optional {
+            /// What the spells of a person outside the person table do. A
+            /// register's table of spells often covers more people than a
+            /// cohort, and an id that was read wrong looks the same, so they
+            /// are refused unless this is [`OtherPeople::Ignore`].
+            other_people / get_other_people: OtherPeople = OtherPeople::Refuse, r _;
+        }
     }
 }
 
+/// What the spells of a person outside the person table do.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OtherPeople {
+    /// They are refused, with the first such person named.
+    #[default]
+    Refuse,
+    /// They are left out.
+    Ignore,
+}
+
 impl SpellColumns {
-    /// The residence of the spells in `spells`.
-    fn residence(&self, spells: &Table<'_>) -> Result<Residence, Error> {
+    /// The residence of the spells in `spells`, for the people of
+    /// `persons`, whose ids are in its column `id`.
+    fn residence(
+        &self,
+        spells: &Table<'_>,
+        persons: &Table<'_>,
+        id: Option<&str>,
+    ) -> Result<Residence, Error> {
+        let own;
+        let spells = match (self.other_people, id) {
+            (OtherPeople::Ignore, Some(id)) => {
+                own = self.of_people(spells, persons, id)?;
+                &own
+            }
+            _ => spells,
+        };
         let start = DateCol::unix_days(
             Role::new("spell start", &self.start)
                 .keep_nulls()
@@ -62,6 +97,26 @@ impl SpellColumns {
             Ids::U64(ids) => Residence::spells(ids, start, end, self.kind),
         };
         Ok(residence)
+    }
+
+    /// The columns of the spells whose person is in `persons`.
+    fn of_people<'t>(
+        &self,
+        spells: &Table<'t>,
+        persons: &Table<'_>,
+        id: &str,
+    ) -> Result<Table<'t>, Error> {
+        let people = Ids::read("id", id, persons)?;
+        let known: HashSet<Cow<'_, str>> = (0..persons.n_rows()).map(|r| people.text(r)).collect();
+        let of = Ids::read("spell id", &self.id, spells)?;
+        let rows: Vec<usize> = (0..spells.n_rows())
+            .filter(|&row| known.contains(&of.text(row)))
+            .collect();
+        let mut read = Table::builder();
+        for name in [&self.id, &self.start, &self.end] {
+            read = read.col(name.as_str(), spells.column("spells", name)?.clone());
+        }
+        Ok(read.build()?.select(&rows)?)
     }
 }
 
@@ -294,7 +349,9 @@ impl RiskSet {
                      drop one",
                 ));
             }
-            (Some(spells), Some(columns), None) => Some(columns.residence(spells)?),
+            (Some(spells), Some(columns), None) => {
+                Some(columns.residence(spells, persons, self.id.as_deref())?)
+            }
             (Some(_), None, None) => {
                 return Err(Error::option(
                     "spells",
@@ -438,6 +495,17 @@ enum Ids<'t> {
 }
 
 impl<'t> Ids<'t> {
+    /// The text of the id of `row`, by which ids of two tables are matched.
+    fn text(&self, row: usize) -> Cow<'t, str> {
+        match self {
+            Self::Text(ids) => Cow::Borrowed(ids[row]),
+            Self::I32(ids) => Cow::Owned(ids[row].to_string()),
+            Self::I64(ids) => Cow::Owned(ids[row].to_string()),
+            Self::U32(ids) => Cow::Owned(ids[row].to_string()),
+            Self::U64(ids) => Cow::Owned(ids[row].to_string()),
+        }
+    }
+
     fn read(role: &'static str, name: &str, table: &'t Table<'_>) -> Result<Self, Error> {
         Ok(match Role::new(role, name).column(table)? {
             Column::Text(text) => Self::Text(text.iter().map(Option::unwrap_or_default).collect()),
