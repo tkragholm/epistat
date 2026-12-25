@@ -97,4 +97,5 @@ the slice forms are in `engine`.
   `data.table`.
 - `residence`: residence spells from dated emigrations and immigrations, with
   the reading of a same-day pair named by the caller, residence on a day, the
-  first departure after a day and the end of observation.
+  first departure after a day and the end of observation. `ResidentAt` answers
+  for the rows of a table by column name.

@@ -32,6 +32,9 @@
 //! the usual reading of the Civil Registration System. An unbounded start or
 //! end is `None`, not a sentinel day.
 //!
+//! [`ResidentAt`] answers the same questions for the rows of a table, with
+//! the spells in another, by column name.
+//!
 //! # Observation end
 //!
 //! [`observation_end`] is the earliest of death, emigration, a cut of the data
@@ -51,6 +54,10 @@
 //!    2011;39(7 Suppl):22-5.
 //! 2. Schmidt M, Pedersen L, Sorensen HT. The Danish Civil Registration System
 //!    as a tool in epidemiology. Eur J Epidemiol. 2014;29(8):541-9.
+
+mod table;
+
+pub use table::{ResidenceRows, ResidentAt};
 
 use epistat_core::{Col, DateCol, Day, InputError, check};
 
@@ -112,6 +119,20 @@ pub enum SameDay {
     KeepOut,
     /// As one `In`.
     KeepIn,
+}
+
+/// Whether the end day of a residence spell is a day of residence.
+///
+/// There is no default: registers differ, and a wrong reading moves every
+/// spell end by a day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum SpellEnd {
+    /// The end is the first day abroad, not a day of residence.
+    Exclusive,
+    /// The end is the last day of residence, as in [`Spells`].
+    Inclusive,
 }
 
 /// Closed periods of residence per person, sorted by start with an unknown

@@ -64,13 +64,15 @@
 //! - [`lookback`] hides the part of childhood an older birth cohort could not
 //!   observe, to emulate its truncated history in a younger one.
 //! - [`years_of_life`] splits follow-up from a birthday into years of life,
-//!   with death and emigration as exits and censoring at a coverage end.
+//!   with death and emigration as exits and censoring at a coverage end;
+//!   [`YearsOfLife`] does so for every row of a table.
 //! - [`pedigree`] finds siblings, cousins, multiple births, family clusters and
 //!   relatedness from the mother and father of each person.
 //! - [`perinatal`] bands gestational age, birth weight, parity, maternal age
 //!   and the Apgar score, and tells whether a birth is multiple.
 //! - [`residence`] turns dated emigrations and immigrations into residence
-//!   spells and gives the end of observation.
+//!   spells and gives the end of observation; [`ResidentAt`] answers for the
+//!   rows of a table by column name.
 //! - [`costs`] prices register cost records by the first of an ordered list of
 //!   price rules that is present.
 //! - `education`, behind the cargo feature `denmark`, holds the ladder of
@@ -244,7 +246,9 @@ pub use events::Cases;
 pub use exposure::{CumulativeDose, ExposedOn, ExposurePeriods};
 pub use lexis::Lexis;
 pub use pre2dup::Pre2dup;
+pub use residence::ResidentAt;
 pub use wtd::Wtd;
+pub use years_of_life::YearsOfLife;
 
 pub use epistat_core::Day;
 pub use icd10::{
@@ -309,6 +313,8 @@ pub mod prelude {
     pub use crate::lexis::{Cut, Lexis, Pieces};
     pub use crate::person_time::{EmptyYears, YearOverlap, YearOverlaps, Years};
     pub use crate::pre2dup::{DrugUsePeriods, GroupParameters, Pre2dup};
+    pub use crate::residence::{ResidenceRows, ResidentAt, SpellEnd};
     pub use crate::spans::{MergeSpans, Spans};
     pub use crate::wtd::{WaitingTime, Wtd, WtdFamily, WtdFit};
+    pub use crate::years_of_life::{LifeYears, YearsOfLife};
 }

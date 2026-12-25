@@ -5,7 +5,6 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use epistat_core::Day;
-use serde::{Deserialize, Serialize};
 
 use super::{
     CodeOrder, Col, ColumnKind, Columns, DateCol, ExactMissing, Label, LabelColumn, Pending,
@@ -16,20 +15,7 @@ use crate::cohort::Cohort;
 use crate::constraints::ResidenceSpell;
 use crate::role_transition::IdRanks;
 
-/// Whether the `to` day of a residence spell is a day of residence.
-///
-/// There is no default: registers differ, and a wrong reading moves every
-/// spell end by a day.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SpellEnd {
-    /// `to` is the first day abroad, not a day of residence.
-    Exclusive,
-    /// `to` is the last day of residence, as `epistat_register`'s spells
-    /// have it.
-    Inclusive,
-}
+pub use epistat_register::residence::SpellEnd;
 
 /// Where the people of a cohort live: periods of residence by person, or the
 /// date each one emigrated.

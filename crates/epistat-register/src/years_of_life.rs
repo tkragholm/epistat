@@ -47,12 +47,16 @@
 //! year of life is observed by a second, earlier coverage end, without
 //! censoring at it.
 
+//!
+//! [`YearsOfLife`] gives the years of every row of a table, by column name.
+
+use std::fmt;
 use std::ops::RangeInclusive;
 
-use epistat_core::Day;
+use epistat_core::{Day, InputError, Role, Table};
 
 use crate::age::birthday_days;
-use crate::{AgeRule, LeapBirthday};
+use crate::{AgeRule, Error, LeapBirthday};
 
 /// One year of life of one person and what was observed in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +203,160 @@ pub fn years_of_life(
     out
 }
 
+epistat_core::spec! {
+    /// The years of life of every person of a table, one row per person and
+    /// year with an observed day, by the rules of the [module](self).
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_register::LeapBirthday;
+    /// use epistat_register::years_of_life::YearsOfLife;
+    ///
+    /// // Born 1 January 2000; the second person died on 1 July 2019.
+    /// let persons = Table::builder()
+    ///     .unix_days("birth", vec![10_957_i64, 10_957])
+    ///     .unix_days("death", &[None, Some(18_078_i64)][..])
+    ///     .build()?;
+    /// let years = YearsOfLife::new("birth", 18..=20, LeapBirthday::February28)
+    ///     .death_date("death")
+    ///     .apply(&persons)?;
+    /// assert_eq!(years.rows(), [0, 0, 0, 1, 1]);
+    /// assert!(years.years()[4].died);
+    /// # Ok::<(), epistat_register::Error>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+    pub struct YearsOfLife {
+        required {
+            /// The column of the birth date, or of the day follow-up years
+            /// are counted from. A person without one has no rows.
+            birth_date / get_birth_date: String as into, r _;
+            /// The first and the last year of life, as ages.
+            ages / get_ages: RangeInclusive<u32>, r _;
+            /// The birthday of a 29 February birth in a common year.
+            leap_birthday / get_leap_birthday: LeapBirthday, r _;
+        }
+        maybe {
+            /// The column of the day of death. A null: alive throughout.
+            death_date / get_death_date: String as into, r _;
+            /// The column of the day of emigration. A null: not emigrated.
+            emigration_date / get_emigration_date: String as into, r _;
+        }
+    }
+}
+
+impl YearsOfLife {
+    /// The years of life of the persons of `persons`, person by person in
+    /// row order.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a missing column, one that is not a date and more
+    /// rows than a `u32` numbers.
+    pub fn apply(&self, persons: &Table<'_>) -> Result<LifeYears, Error> {
+        let date = |role, name: &str| Role::new(role, name).keep_nulls().date(persons);
+        let birth = date("birth date", self.get_birth_date())?;
+        let death = self
+            .get_death_date()
+            .map(|name| date("death date", name))
+            .transpose()?;
+        let emigration = self
+            .get_emigration_date()
+            .map(|name| date("emigration date", name))
+            .transpose()?;
+        let mut out = LifeYears::default();
+        for row in 0..persons.n_rows() {
+            let Some(birth) = birth.get(row).and_then(Day::from_unix_days) else {
+                continue;
+            };
+            let at = u32::try_from(row).map_err(|_| InputError::TooLarge {
+                what: "persons",
+                limit: u64::from(u32::MAX) + 1,
+                found: persons.n_rows() as u64,
+            })?;
+            let exits = ExitDays {
+                death: death
+                    .as_ref()
+                    .and_then(|death| death.get(row))
+                    .and_then(Day::from_unix_days),
+                emigration: emigration
+                    .as_ref()
+                    .and_then(|emigration| emigration.get(row))
+                    .and_then(Day::from_unix_days),
+            };
+            let years = years_of_life(birth, exits, self.ages.clone(), self.leap_birthday);
+            out.rows.extend(std::iter::repeat_n(at, years.len()));
+            out.years.extend(years);
+        }
+        Ok(out)
+    }
+}
+
+/// The years of life of a [`YearsOfLife`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LifeYears {
+    rows: Vec<u32>,
+    years: Vec<YearOfLife>,
+}
+
+impl LifeYears {
+    /// The row of the person of each year.
+    #[must_use]
+    pub fn rows(&self) -> &[u32] {
+        &self.rows
+    }
+
+    /// Each year of life and what was observed in it.
+    #[must_use]
+    pub fn years(&self) -> &[YearOfLife] {
+        &self.years
+    }
+
+    /// The number of years.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.years.len()
+    }
+
+    /// Whether there are no years.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.years.is_empty()
+    }
+
+    /// One row per year: `row`, the row of the person, `age`, `start`,
+    /// `end`, `observed_days`, `interval_days`, `person_time`, `died` and
+    /// `emigrated`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        fn column<T>(years: &[YearOfLife], of: impl Fn(&YearOfLife) -> T) -> Vec<T> {
+            years.iter().map(of).collect()
+        }
+        let years = &self.years;
+        Table::builder()
+            .col("row", self.rows.clone())
+            .col("age", column(years, |year| year.age))
+            .col("start", column(years, |year| year.start))
+            .col("end", column(years, |year| year.end))
+            .col("observed_days", column(years, |year| year.observed_days))
+            .col("interval_days", column(years, YearOfLife::interval_days))
+            .col("person_time", column(years, YearOfLife::person_time))
+            .col("died", column(years, |year| year.died))
+            .col("emigrated", column(years, |year| year.emigrated))
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl fmt::Display for LifeYears {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.to_table(), f)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,5 +455,36 @@ mod tests {
         let whole = years(birth, None, None, 18..=18, LeapBirthday::March1)[0];
         assert!(whole.observed_through(day(2018, 12, 31)));
         assert!(!whole.observed_through(day(2018, 12, 30)));
+    }
+
+    #[test]
+    fn a_table_gives_the_years_of_each_of_its_rows() {
+        let births = [Some(day(2000, 2, 29)), None, Some(day(2001, 7, 4))];
+        let deaths = [Some(day(2019, 6, 1)), Some(day(2019, 6, 1)), None];
+        let left = [None, None, Some(day(2020, 1, 1))];
+        let persons = Table::builder()
+            .col("birth", births.to_vec())
+            .col("death", deaths.to_vec())
+            .col("left", left.to_vec())
+            .build()
+            .unwrap();
+        let leap = LeapBirthday::February28;
+        let found = YearsOfLife::new("birth", 18..=25, leap)
+            .death_date("death")
+            .emigration_date("left")
+            .apply(&persons)
+            .unwrap();
+        let mut expected = years(day(2000, 2, 29), deaths[0], None, 18..=25, leap);
+        let first = expected.len();
+        expected.extend(years(day(2001, 7, 4), None, left[2], 18..=25, leap));
+        assert_eq!(found.years(), expected);
+        let row = |at: usize| if at < first { 0 } else { 2 };
+        assert_eq!(
+            found.rows(),
+            (0..expected.len()).map(row).collect::<Vec<u32>>()
+        );
+        let table = found.to_table();
+        assert_eq!(table.n_rows(), expected.len());
+        assert_eq!(table.names().count(), 9);
     }
 }
