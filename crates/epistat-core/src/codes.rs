@@ -293,8 +293,8 @@ impl<'a> Coded<'a> {
 
 /// Codes the valid rows of a column of `len` rows, whose row `row` has the
 /// label `key(row)` where `valid(row)`, in `order`. `text_key` gives the
-/// key [`CodeOrder::Text`] sorts by. Returns each row's code, 0 for a null
-/// row, and the distinct labels in code order.
+/// key [`CodeOrder::Text`] sorts by. Returns each row's code, one without
+/// meaning for a null row, and the distinct labels in code order.
 pub(crate) fn code_by<K, T>(
     what: &'static str,
     len: usize,
@@ -310,12 +310,20 @@ where
     let mut number: HashMap<K, u32> = HashMap::new();
     let mut distinct = Vec::new();
     let mut codes = Vec::with_capacity(len);
+    // Rows of one id mostly follow each other, so the label before is tried
+    // ahead of the map.
+    let mut last: Option<(K, u32)> = None;
     for row in 0..len {
         if !valid(row) {
             codes.push(0);
             continue;
         }
         let label = key(row);
+        if let Some((_, code)) = last.as_ref().filter(|(held, _)| *held == label) {
+            codes.push(*code);
+            continue;
+        }
+        let held = label.clone();
         let code = match number.entry(label) {
             Entry::Occupied(entry) => *entry.get(),
             Entry::Vacant(entry) => {
@@ -329,6 +337,7 @@ where
             }
         };
         codes.push(code);
+        last = Some((held, code));
     }
     match order {
         CodeOrder::FirstSeen => {}
@@ -418,6 +427,27 @@ mod tests {
             .unwrap();
             assert_eq!(codes, sorted.codes());
             assert_eq!(distinct, sorted.labels());
+        }
+    }
+
+    /// A label that repeats keeps its code across other labels and nulls.
+    #[test]
+    fn repeated_rows_share_a_code_across_nulls() {
+        let rows = [Some(7), Some(7), None, Some(7), Some(2), Some(2), Some(7)];
+        let (codes, distinct) = code_by(
+            "id",
+            rows.len(),
+            |row| rows[row].is_some(),
+            |row| rows[row].unwrap(),
+            CodeOrder::Natural,
+            |&label| label,
+        )
+        .unwrap();
+        assert_eq!(distinct, [2, 7]);
+        for (row, label) in rows.iter().enumerate() {
+            if let Some(label) = label {
+                assert_eq!(distinct[codes[row] as usize], *label);
+            }
         }
     }
 
