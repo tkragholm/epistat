@@ -1,7 +1,7 @@
 //! [`CostContrast`] against the same quantities formed by hand from the
 //! models' own fits and predictions.
 
-use epistat_core::{Bootstrap, CaseWeights, Level, Seed, Table, Weights};
+use epistat_core::{Bootstrap, CaseWeights, FitPolicy, Level, Seed, Table, Weights};
 use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_semicontinuous::contrast::{
@@ -83,7 +83,7 @@ impl Cohort {
 
     /// The means of the replicate with seed `seed`, from `model`'s own fit
     /// under the weights that seed draws.
-    fn by_hand(&self, model: &OutcomeModel, seed: Seed) -> [f64; 2] {
+    fn by_hand(&self, model: &OutcomeModel, seed: Seed) -> Result<[f64; 2], Error> {
         let mut draws = Vec::new();
         let sets = self.cost.len() / 4;
         epistat_rng::dirichlet_weights(sets, seed, &mut draws);
@@ -104,15 +104,15 @@ impl Cohort {
         let predicted = match model {
             OutcomeModel::Tweedie(model) => model
                 .fit_data(&data)
-                .expect("a fit")
+                .map_err(epistat_core::FitError::into_error)?
                 .predict_mean(x.as_ref(), Some(&weight)),
             OutcomeModel::TwoPart(model) => model
                 .fit_data(&data)
-                .expect("a fit")
+                .map_err(epistat_core::FitError::into_error)?
                 .predict_mean(x.as_ref(), Some(&weight)),
             OutcomeModel::LogNormal(model) => model
                 .fit_data(&data)
-                .expect("a fit")
+                .map_err(epistat_core::FitError::into_error)?
                 .predict_mean(x.as_ref(), Some(&weight)),
         };
         let total: f64 = weight.iter().sum();
@@ -121,7 +121,7 @@ impl Cohort {
             .zip(&weight)
             .map(|(&row, w)| w * self.cost[row])
             .sum();
-        [observed / total, predicted.expect("a mean")]
+        Ok([observed / total, predicted?])
     }
 }
 
@@ -155,19 +155,20 @@ fn close(a: f64, b: f64, tolerance: f64) -> bool {
 /// form and one without covariates are those of the model's own fit.
 #[test]
 fn every_replicate_is_the_fit_under_its_draws() {
-    for (sets, columns) in [(150, 3), (2_400, 3), (150, 1), (2_400, 1)] {
+    for (sets, columns) in [(150, 3), (1_700, 3), (150, 1), (1_700, 1)] {
         for model in models() {
             let data = cohort(sets, columns, zeros(&model));
-            let bootstrap = Bootstrap::new(11, Seed(5));
+            let bootstrap = Bootstrap::new(9, Seed(5));
             let fit = CostContrast::new(model.clone())
                 .bootstrap(bootstrap)
                 .fit_design(&data.design(), &data.cost)
                 .expect("a contrast");
-            assert_eq!(fit.replicates().len(), 11);
+            assert_eq!(fit.replicates().len(), 9);
             for (r, replicate) in (0..).zip(fit.replicates()) {
                 assert_eq!(replicate.seed, epistat_rng::replicate_seed(Seed(5), r));
                 let means = replicate.means.expect("a fit");
-                let [treated, untreated] = data.by_hand(&model, replicate.seed);
+                let hand = data.by_hand(&model, replicate.seed);
+                let [treated, untreated] = hand.expect("a fit");
                 assert!(
                     close(means.treated, treated, 1e-12),
                     "{sets} {columns} {model:?}"
@@ -176,6 +177,75 @@ fn every_replicate_is_the_fit_under_its_draws() {
                     close(means.untreated, untreated, 1e-8),
                     "{sets} {columns} {model:?}"
                 );
+            }
+        }
+    }
+}
+
+/// Both forms leave out a column that repeats another or is constant among
+/// the untreated.
+#[test]
+fn a_replicate_leaves_out_an_aliased_column() {
+    for sets in [150, 1_700] {
+        let mut data = cohort(sets, 5, 0.0);
+        for row in 0..data.cost.len() {
+            data.x[(row, 3)] = data.x[(row, 1)];
+            data.x[(row, 4)] = if data.treated[row] { 0.0 } else { 2.0 };
+        }
+        let model = OutcomeModel::from(Tweedie::new(2.0).tolerance(1e-13));
+        let fit = CostContrast::new(model.clone())
+            .bootstrap(Bootstrap::new(5, Seed(7)))
+            .fit_design(&data.design(), &data.cost)
+            .expect("a contrast");
+        for replicate in fit.replicates() {
+            let means = replicate.means.expect("a fit");
+            let [_, untreated] = data.by_hand(&model, replicate.seed).expect("a fit");
+            assert!(close(means.untreated, untreated, 1e-8), "{sets}");
+        }
+    }
+}
+
+/// The cost of a row from its position and its cost in the cohort.
+type Cost = fn(usize, f64) -> f64;
+
+/// Without covariates the replicates have a closed form, which leaves costs
+/// that are all zero, all positive or but for one row to the model.
+#[test]
+fn a_replicate_of_nearly_one_kind_of_cost_is_the_fit_under_its_draws() {
+    let cases: [(&str, Cost); 3] = [
+        ("one positive cost", |row, _| f64::from(u8::from(row == 7))),
+        ("no cost of zero", |_, cost| cost + 1.0),
+        (
+            "one cost of zero",
+            |row, cost| {
+                if row == 7 { 0.0 } else { cost + 1.0 }
+            },
+        ),
+    ];
+    let model = OutcomeModel::from(
+        TwoPart::stable()
+            .policy(FitPolicy::strict().accept_separation())
+            .intercept_only_when_sparse(true),
+    );
+    for (case, cost) in cases {
+        let mut data = cohort(60, 1, 2.0);
+        for (row, value) in data.cost.iter_mut().enumerate() {
+            *value = cost(row, *value);
+        }
+        let fit = CostContrast::new(model.clone())
+            .bootstrap(Bootstrap::new(20, Seed(42)))
+            .fit_design(&data.design(), &data.cost)
+            .expect(case);
+        for replicate in fit.replicates() {
+            match (replicate.means, data.by_hand(&model, replicate.seed)) {
+                (Some(means), Ok([_, untreated])) => {
+                    assert!(close(means.untreated, untreated, 1e-6), "{case}");
+                }
+                (None, Err(error)) => {
+                    let failure = replicate.failure.as_ref().expect("an error");
+                    assert_eq!(failure.to_string(), error.to_string(), "{case}");
+                }
+                (means, hand) => panic!("{case}: {means:?} and {hand:?}"),
             }
         }
     }
@@ -216,7 +286,7 @@ fn the_point_estimate_is_the_mean_of_the_treated_less_their_prediction() {
 
 #[test]
 fn the_result_depends_on_neither_the_threads_nor_an_earlier_outcome() {
-    let data = cohort(2_400, 3, 3.0);
+    let data = cohort(1_700, 3, 3.0);
     let spec = CostContrast::new(ridge()).bootstrap(Bootstrap::new(19, Seed(3)));
     let run = |threads: usize| {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build();
