@@ -41,7 +41,7 @@ pub(crate) struct Kept<'t> {
 
 impl Roles<'_> {
     /// The columns the roles read.
-    fn columns(&self) -> Vec<&str> {
+    pub(crate) fn columns(&self) -> Vec<&str> {
         let mut columns: Vec<&str> = [self.outcome, self.cluster].into_iter().flatten().collect();
         if let Some(weights) = self.weights {
             columns.push(weights.column());

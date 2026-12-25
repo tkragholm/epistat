@@ -7,6 +7,7 @@
 mod bad_input;
 mod borrowed_equivalence;
 mod convergence;
+mod cost_contrast;
 mod dense_designs;
 mod determinism;
 mod estimator_fingerprints;

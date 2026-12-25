@@ -11,6 +11,7 @@
 //! | Tweedie GLM | [`Tweedie`] | a [`Table`](epistat_core::Table) | [`tweedie::TweedieFit`] |
 //! | log-normal with smearing | [`LogNormal`] | a [`Table`](epistat_core::Table) | [`lognormal::LogNormalFit`] |
 //! | marginalised two-part model | [`mtp::Mtp`] | a [`Table`](epistat_core::Table) | [`mtp::MtpFit`] |
+//! | effect on the mean cost in the treated | [`contrast::CostContrast`] | a [`Table`](epistat_core::Table) | [`contrast::CostContrastFit`] |
 //! | comparison, cross-validation | [`compare::Compare`], [`compare::CrossValidate`] | a [`Table`](epistat_core::Table) | [`compare::ModelComparison`], [`compare::CrossValidation`] |
 //! | selection of a Tweedie power | [`compare::select`] | [`engine::CostData`] | [`compare::Selection`] |
 //!
@@ -138,6 +139,7 @@
 
 mod bind;
 pub mod compare;
+pub mod contrast;
 pub mod counterfactual;
 mod data;
 mod error;
@@ -218,6 +220,7 @@ pub use epistat_stats::Error as StatsError;
 /// ```
 pub mod prelude {
     pub use crate::compare::{self, CandidateModel, Compare, CrossValidate, FoldRule};
+    pub use crate::contrast::{self, CostContrast};
     pub use crate::lognormal::{self, LogNormalFit};
     pub use crate::mtp::{self, Mtp, MtpFit};
     pub use crate::tweedie::{self, TweedieFit};

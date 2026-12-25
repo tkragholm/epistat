@@ -431,6 +431,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "repeated_cross_section",
         "the estimator for repeated cross-sections, DrdidRc1 or Legacy",
     ),
+    ("replicate_model", PART),
     ("replicate_seeds", ALGORITHM),
     ("require", CHOICE),
     ("resident", CHOICE),
@@ -666,6 +667,7 @@ fn checked() -> Vec<Checked> {
         epistat::semicontinuous::TwoPart,
         epistat::semicontinuous::compare::Compare,
         epistat::semicontinuous::compare::CrossValidate,
+        epistat::semicontinuous::contrast::CostContrast,
         epistat::semicontinuous::mtp::Mtp,
         // sequences
         epistat::sequences::KMedoids,

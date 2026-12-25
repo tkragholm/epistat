@@ -181,6 +181,7 @@ fn specifications() -> Vec<Listed> {
         epistat::semicontinuous::TwoPart => Some("glm"),
         epistat::semicontinuous::compare::Compare => None,
         epistat::semicontinuous::compare::CrossValidate => None,
+        epistat::semicontinuous::contrast::CostContrast => None,
         epistat::semicontinuous::mtp::Mtp => Some("brms::brm"),
 
         // sequences
