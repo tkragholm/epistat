@@ -17,7 +17,6 @@ use rayon::prelude::*;
 use super::chunked::ChunkedFile;
 use super::sink::{ParquetSink, create_buffered, finish_parquet};
 use super::{failed, refused};
-use crate::arrays;
 use crate::error::{Error, Result, check_rows};
 use crate::gather::stacked;
 use crate::parallel::split;

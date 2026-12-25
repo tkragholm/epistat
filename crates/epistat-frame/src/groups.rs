@@ -10,11 +10,13 @@
 use std::ops::Range;
 
 use arrow_array::ArrayRef;
+use arrow_buffer::BooleanBuffer;
 use hashbrown::HashTable;
 use hashbrown::hash_table::Entry;
 use rayon::prelude::*;
 
-use crate::error::Result;
+use crate::error::{Result, check_rows};
+use crate::gather::kept_rows;
 use crate::ints::{Ints, with_integers};
 use crate::keys::{Keys, Native};
 use crate::parallel::{Scatter, joined, morsels, partition_bits, partition_of, split};
@@ -305,6 +307,54 @@ impl Members {
                 *next += 1;
             }
         }
+        Self {
+            order: Some(order),
+            starts,
+        }
+    }
+
+    /// Every one of `rows` rows in one group.
+    pub(crate) fn whole(rows: usize) -> Result<Self> {
+        check_rows(rows)?;
+        let rows = u32::try_from(rows).unwrap_or(u32::MAX);
+        Ok(Self {
+            order: None,
+            starts: vec![0, rows],
+        })
+    }
+
+    /// The groups with the rows of `keep` alone; a group may be left with
+    /// none.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a table has at most u32::MAX rows"
+    )]
+    pub(crate) fn kept(&self, keep: &BooleanBuffer) -> Self {
+        let sizes = self.map(
+            || (),
+            |(), group| self.rows(group).filter(|&row| keep.value(row)).count() as u32,
+        );
+        let mut starts = Vec::with_capacity(sizes.len() + 1);
+        let mut total = 0;
+        starts.push(total);
+        for size in sizes {
+            total += size;
+            starts.push(total);
+        }
+        let order = match &self.order {
+            None => kept_rows(keep),
+            Some(order) => {
+                let morsel = split(order.len()).unwrap_or(order.len().max(1));
+                let parts = order
+                    .par_chunks(morsel)
+                    .map(|rows| {
+                        let kept = rows.iter().copied();
+                        kept.filter(|&row| keep.value(row as usize)).collect()
+                    })
+                    .collect();
+                joined(parts)
+            }
+        };
         Self {
             order: Some(order),
             starts,

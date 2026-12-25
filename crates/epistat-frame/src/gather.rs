@@ -20,7 +20,7 @@ use arrow_schema::DataType;
 use rayon::prelude::*;
 
 use crate::error::Result;
-use crate::parallel::split;
+use crate::parallel::{map_rows, split};
 
 /// The index of no row: a table has at most `u32::MAX` rows, so none has it.
 pub(crate) const NO_ROW: u32 = u32::MAX;
@@ -56,6 +56,19 @@ impl Picks {
         Self {
             rows,
             valid: Some(NullBuffer::new(valid)),
+        }
+    }
+
+    /// The picks a factor's codes make of its levels.
+    pub(crate) fn codes(codes: &UInt32Array) -> Self {
+        let Some(nulls) = codes.nulls().filter(|nulls| nulls.null_count() > 0) else {
+            return Self::of(codes.values().to_vec());
+        };
+        // The code of a null row is of no level.
+        let code = |row: usize| if nulls.is_valid(row) { codes.value(row) } else { 0 };
+        Self {
+            rows: map_rows(codes.len(), code),
+            valid: Some(nulls.clone()),
         }
     }
 

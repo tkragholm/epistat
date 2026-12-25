@@ -50,9 +50,16 @@ pub(crate) fn key(name: &str, column: &Column<'_>) -> Result<ArrayRef> {
             let numbers: Vec<u32> = flags.values().iter().map(u32::from).collect();
             Arc::new(UInt32Array::new(numbers.into(), flags.nulls().cloned()))
         }
-        DataType::Utf8View => Arc::new(LargeStringArray::from_iter(array.as_string_view().iter())),
-        _ => array,
+        _ => offsets(&array),
     })
+}
+
+/// Text held as views in a layout of offsets.
+pub(crate) fn offsets(array: &ArrayRef) -> ArrayRef {
+    match array.data_type() {
+        DataType::Utf8View => Arc::new(LargeStringArray::from_iter(array.as_string_view().iter())),
+        _ => array.clone(),
+    }
 }
 
 /// A factor's labels as a text array.
@@ -62,12 +69,7 @@ pub(crate) fn labels(name: &str, column: &Column<'_>) -> Result<ArrayRef> {
     };
     let levels = epistat_arrow::array(name, &Column::Text(factor.levels().clone()))?;
     let codes = array(name, column)?;
-    let codes = codes.as_primitive::<UInt32Type>();
-    let picks = Picks {
-        rows: codes.values().to_vec(),
-        valid: codes.nulls().cloned(),
-    };
-    gather(&levels, &picks)
+    gather(&levels, &Picks::codes(codes.as_primitive::<UInt32Type>()))
 }
 
 /// Text in the layout with 64-bit offsets.

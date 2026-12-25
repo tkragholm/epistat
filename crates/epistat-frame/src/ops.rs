@@ -14,6 +14,7 @@ use rayon::prelude::*;
 use crate::arrays;
 use crate::canon::canonical;
 use crate::error::{Error, Result, check_rows};
+use crate::expr::{self, Expr};
 use crate::gather::{Picks, kept_rows};
 use crate::groups::Groups;
 use crate::parallel::{map_rows, morsels, split};
@@ -220,4 +221,55 @@ pub(crate) fn groups<S: AsRef<str>>(table: &Table<'_>, by: &[S]) -> Result<Group
 /// The first row of each distinct key.
 pub(crate) fn unique<S: AsRef<str>>(table: &Table<'_>, by: &[S]) -> Result<Table<'static>> {
     pick(table, &Picks::of(groups(table, by)?.first))
+}
+
+/// One row a group: its key, and each of `values`.
+pub(crate) fn group_by<S: AsRef<str>>(
+    table: &Table<'_>,
+    by: &[S],
+    values: &[Expr],
+) -> Result<Table<'static>> {
+    let groups = groups(table, by)?;
+    let members = groups.members();
+    let picks = Picks::of(groups.first);
+    let mut columns: Vec<(&str, Column<'static>)> = Vec::with_capacity(by.len() + values.len());
+    for name in by {
+        let name = name.as_ref();
+        let key = arrays::picked(name, arrays::column(table, name)?, &picks)?;
+        columns.push((name, key));
+    }
+    for value in values {
+        columns.push((value.name(), expr::grouped(table, value, &members)?));
+    }
+    Ok(Table::new(columns)?)
+}
+
+/// The table with the column of each expression.
+pub(crate) fn with_columns(table: &Table<'_>, exprs: &[Expr]) -> Result<Table<'static>> {
+    let made: Vec<Column<'static>> = exprs
+        .iter()
+        .map(|expr| expr::evaluate(table, expr, false))
+        .collect::<Result<_>>()?;
+    let mut all = table.clone().into_static();
+    for (expr, column) in exprs.iter().zip(made) {
+        all = all.put(expr.name(), column)?;
+    }
+    Ok(all)
+}
+
+/// A table of the column of each expression.
+pub(crate) fn select_columns(table: &Table<'_>, exprs: &[Expr]) -> Result<Table<'static>> {
+    let mut columns: Vec<(&str, Column<'static>)> = Vec::with_capacity(exprs.len());
+    for expr in exprs {
+        columns.push((expr.name(), expr::evaluate(table, expr, true)?));
+    }
+    // One value beside a column of every row is that value on every row.
+    if columns.iter().any(|(_, column)| column.len() != 1) {
+        for (name, column) in &mut columns {
+            if column.len() != table.n_rows() {
+                *column = arrays::picked(name, column, &Picks::of(vec![0; table.n_rows()]))?;
+            }
+        }
+    }
+    Ok(Table::new(columns)?)
 }
