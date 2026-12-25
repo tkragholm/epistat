@@ -54,6 +54,16 @@ fn a_core_error_keeps_its_code() {
     assert_eq!(error.origin(), "epistat-core");
 }
 
+#[cfg(feature = "frame")]
+#[test]
+fn a_frame_error_converts() {
+    use epistat::frame::{Frame, SortKey};
+    let table = Table::builder().col("x", [1.0]).build().expect("a table");
+    let error = Error::from(table.sort(&[SortKey::asc("y")]).expect_err("no such column"));
+    assert_eq!(error.code(), Concept::NoColumn);
+    assert_eq!(error.origin(), "epistat-frame");
+}
+
 #[cfg(feature = "arrow")]
 #[test]
 fn an_arrow_error_converts() {

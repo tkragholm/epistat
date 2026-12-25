@@ -4,10 +4,12 @@
 mod values;
 
 use std::cmp::Ordering;
+use std::sync::LazyLock;
 
 use epistat_core::column::FactorCol;
 use epistat_core::{Col, Column, DateCol, InputError, Table, TextCol};
 use proptest::prelude::*;
+use rayon::{ThreadPool, ThreadPoolBuilder};
 
 use crate::canon::canon;
 use crate::parallel::with_morsel;
@@ -19,15 +21,16 @@ use crate::{
 /// `f` on one thread, and on four with morsels of a few rows, which must give
 /// the same.
 fn everywhere<T: PartialEq + std::fmt::Debug + Send>(f: impl Fn() -> T + Sync) -> T {
-    let pool = |threads| {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(threads)
-            .build()
-            .unwrap()
-    };
-    let one = pool(1).install(&f);
+    static POOLS: LazyLock<[ThreadPool; 2]> = LazyLock::new(|| {
+        [1, 4].map(|threads| {
+            let pool = ThreadPoolBuilder::new().num_threads(threads);
+            pool.build().unwrap()
+        })
+    });
+    let [one, four] = &*POOLS;
+    let one = one.install(&f);
     for morsel in [2, 7] {
-        let many = pool(4).install(|| with_morsel(morsel, &f));
+        let many = four.install(|| with_morsel(morsel, &f));
         assert_eq!(one, many, "morsels of {morsel}");
     }
     one
@@ -442,7 +445,7 @@ proptest! {
             let last = sorted.len().saturating_sub(1);
             let median = (!sorted.is_empty()).then(|| {
                 let (low, high) = (sorted[last / 2], sorted[last.div_ceil(2)]);
-                if last % 2 == 0 { low } else { low + (high - low) * 0.5 }
+                if last.is_multiple_of(2) { low } else { low + (high - low) * 0.5 }
             });
             prop_assert_eq!(&answers("median")[at], &or_null(median));
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a place")]
@@ -547,7 +550,7 @@ proptest! {
             prop_assert_eq!(&answers("l3")[row], &truth(q.map(|q| !q)));
             prop_assert_eq!(&answers("w")[row], &or_null(if q == Some(true) { x } else { n }));
             prop_assert_eq!(&answers("f")[row], &or_null(x.or(n)));
-            let clipped = x.map(|x| if x < -100.0 { -100.0 } else if x > 100.0 { 100.0 } else { x });
+            let clipped = x.map(|x| x.clamp(-100.0, 100.0));
             prop_assert_eq!(&answers("k")[row], &or_null(clipped));
             prop_assert_eq!(&answers("b")[row], &truth(n.map(|n| n.abs() <= 10.0)));
             prop_assert_eq!(&answers("i")[row], &truth(n.map(|n| (1.0..=5.0).contains(&n))));

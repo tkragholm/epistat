@@ -43,10 +43,8 @@ fn int(value: i64) -> Cell {
     Cell::Int(value.into())
 }
 
-fn lost(values: usize, of: usize, from: &str, to: &str) -> Option<String> {
-    Some(format!(
-        "t: {values} of {of} values of x ({from}) do not convert to {to}"
-    ))
+fn lost(values: usize, of: usize, from: &str, to: &str) -> String {
+    format!("t: {values} of {of} values of x ({from}) do not convert to {to}")
 }
 
 #[test]
@@ -54,7 +52,7 @@ fn text_with_spaces_around_a_number_is_no_number() {
     let column = text([" 9", "9 ", "9", "+2"]);
     let (floats, message) = read(&column, ColumnKind::F64);
     assert_eq!(floats, [Cell::Null, Cell::Null, float(9.0), float(2.0)]);
-    assert_eq!(message, lost(2, 4, "text", "f64"));
+    assert_eq!(message, Some(lost(2, 4, "text", "f64")));
     for kind in [ColumnKind::I32, ColumnKind::I64] {
         let (whole, _) = read(&column, kind);
         assert_eq!(whole, [Cell::Null, Cell::Null, int(9), int(2)]);
@@ -68,11 +66,11 @@ fn text_that_is_no_number_is_null_or_an_error() {
     let numbers = [1000.0, 9.0, 0.5, f64::NAN, f64::INFINITY].map(float);
     assert_eq!(found[..3], [Cell::Null, Cell::Null, Cell::Null]);
     assert_eq!(found[3..], numbers);
-    assert_eq!(message, lost(3, 8, "text", "f64"));
+    assert_eq!(message, Some(lost(3, 8, "text", "f64")));
     // Text with a fraction or an exponent is no integer.
     let (found, message) = read(&column, ColumnKind::I64);
     assert_eq!(found, vec![Cell::Null; 8]);
-    assert_eq!(message, lost(8, 8, "text", "i64"));
+    assert_eq!(message, Some(lost(8, 8, "text", "i64")));
 }
 
 #[test]
@@ -91,7 +89,7 @@ fn a_date_is_a_real_day_written_year_month_day() {
     let (found, message) = read(&column, ColumnKind::Date);
     assert_eq!(found[0], int(18_266));
     assert_eq!(found[1..], vec![Cell::Null; 8]);
-    assert_eq!(message, lost(8, 9, "text", "date"));
+    assert_eq!(message, Some(lost(8, 9, "text", "date")));
 }
 
 #[test]
@@ -103,7 +101,7 @@ fn a_float_is_an_integer_when_whole_and_in_range() {
         found,
         [null(), int(2), int(0), null(), null(), null(), null()]
     );
-    assert_eq!(message, lost(5, 7, "f64", "i32"));
+    assert_eq!(message, Some(lost(5, 7, "f64", "i32")));
     let (found, _) = read(&column, ColumnKind::I64);
     let wide = int(1_000_000_000_000_000);
     assert_eq!(
@@ -121,7 +119,7 @@ fn an_integer_is_another_when_in_range() {
     for (kind, name) in [(ColumnKind::I32, "i32"), (ColumnKind::Date, "date")] {
         let (found, message) = read(&wide, kind);
         assert_eq!(found, [int(1), Cell::Null, int(-1), Cell::Null]);
-        assert_eq!(message, lost(1, 3, "i64", name));
+        assert_eq!(message, Some(lost(1, 3, "i64", name)));
     }
     let (found, _) = read(&wide, ColumnKind::U32);
     assert_eq!(found, [int(1), int(3_000_000_000), Cell::Null, Cell::Null]);
@@ -238,7 +236,7 @@ fn what_is_read_as_null_is_counted_without_the_blanks() {
             "people: 2 of 5 values of n (f64) do not convert to i64 and are null",
         ]
     );
-    assert!(LOSSES.take().is_empty());
+    assert_eq!(LOSSES.take(), []);
 }
 
 #[test]
@@ -300,8 +298,8 @@ fn codes_follow_the_order_of_the_ids() {
     assert_eq!(domain.ids(), &TextCol::from(["a", "b", "c"]));
     let ids = TextCol::from_options(&[Some("c"), None, Some("a")]);
     let coded = domain.encode(&ids).unwrap();
-    let codes: Vec<Option<u32>> = coded.codes().iter().collect();
-    assert_eq!(codes, [Some(2), None, Some(0)]);
+    let numbers: Vec<Option<u32>> = coded.codes().iter().collect();
+    assert_eq!(numbers, [Some(2), None, Some(0)]);
     assert_eq!((coded.label(0), coded.label(1)), (Some("c"), None));
     assert!(domain.is_of(&coded));
     assert!(domain.encode(&["d"].into()).is_err());

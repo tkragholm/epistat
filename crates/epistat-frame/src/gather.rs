@@ -174,6 +174,31 @@ fn numbers<T: ArrowPrimitiveType>(array: &ArrayRef, picks: &Picks) -> ArrayRef {
     ))
 }
 
+/// Copies the values and writes where each ends.
+fn fill<P: OffsetSizeTrait>(
+    parts: Vec<(usize, &mut [u8])>,
+    rows: usize,
+    morsel: usize,
+    bytes: &[u8],
+    span: impl Fn(usize) -> std::ops::Range<usize> + Sync,
+) -> OffsetBuffer<P> {
+    let mut offsets = vec![P::zero(); rows + 1];
+    offsets[1..]
+        .par_chunks_mut(morsel)
+        .zip(parts)
+        .enumerate()
+        .for_each(|(index, (ends, (base, part)))| {
+            let mut at = 0;
+            for (row, end) in ends.iter_mut().enumerate() {
+                let value = &bytes[span(index * morsel + row)];
+                part[at..at + value.len()].copy_from_slice(value);
+                at += value.len();
+                *end = P::usize_as(base + at);
+            }
+        });
+    OffsetBuffer::new(ScalarBuffer::from(offsets))
+}
+
 /// Picked text, with `i32` offsets while the picked text is under 2 GiB and
 /// `i64` offsets beyond.
 fn text<O: OffsetSizeTrait>(array: &GenericStringArray<O>, picks: &Picks) -> Result<ArrayRef> {
@@ -207,30 +232,6 @@ fn text<O: OffsetSizeTrait>(array: &GenericStringArray<O>, picks: &Picks) -> Res
         parts.push((start, part));
         rest = after;
         start += size;
-    }
-    /// Copies the values and writes where each ends.
-    fn fill<P: OffsetSizeTrait>(
-        parts: Vec<(usize, &mut [u8])>,
-        rows: usize,
-        morsel: usize,
-        bytes: &[u8],
-        span: impl Fn(usize) -> std::ops::Range<usize> + Sync,
-    ) -> OffsetBuffer<P> {
-        let mut offsets = vec![P::zero(); rows + 1];
-        offsets[1..]
-            .par_chunks_mut(morsel)
-            .zip(parts)
-            .enumerate()
-            .for_each(|(index, (ends, (base, part)))| {
-                let mut at = 0;
-                for (row, end) in ends.iter_mut().enumerate() {
-                    let value = &bytes[span(index * morsel + row)];
-                    part[at..at + value.len()].copy_from_slice(value);
-                    at += value.len();
-                    *end = P::usize_as(base + at);
-                }
-            });
-        OffsetBuffer::new(ScalarBuffer::from(offsets))
     }
     let rows = picks.len();
     Ok(if i32::try_from(total).is_ok() {

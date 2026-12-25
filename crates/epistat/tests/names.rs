@@ -382,6 +382,8 @@ pub mod roots {
     pub use epistat::core::*;
     pub use epistat::did::*;
     pub use epistat::epi::*;
+    #[cfg(feature = "frame")]
+    pub use epistat::frame::*;
     pub use epistat::glm::*;
     pub use epistat::honestdid::*;
     pub use epistat::impute::*;
@@ -407,6 +409,8 @@ pub mod roots {
     pub mod curve {}
     pub mod diagnostics {}
     pub mod engine {}
+    pub mod expr {}
+    pub mod files {}
     pub mod imputation {}
     pub mod lexis {}
     pub mod prelude {}

@@ -440,7 +440,7 @@ impl Kind {
                 matches!(kind, Int32 | UInt32).then(|| Self::Of(Int64))
             }
             (Self::Of(kind), Self::Float) | (Self::Float, Self::Of(kind)) => {
-                (kind.is_numeric() || *kind == Boolean).then(|| Self::Of(Float64))
+                (kind.is_numeric() || *kind == Boolean).then_some(Self::Of(Float64))
             }
             (Self::Int(one), Self::Int(two)) => {
                 let larger = if one.unsigned_abs() > two.unsigned_abs() {

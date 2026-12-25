@@ -74,6 +74,10 @@ parallel = [
 # Arrow record batches as tables and result tables as batches, the crate
 # epistat-arrow, which is the only one that depends on arrow-array.
 arrow = ["dep:epistat-arrow"]
+# Joins, groups, sorts, expressions and Parquet files on tables, the crate
+# epistat-frame. It is not among `all`: it brings in the parquet crate with
+# zstd's C sources, and always runs on rayon.
+frame = ["dep:epistat-frame"]
 # Features of the crates, passed on to those that are on: serde for core's
 # shared types and register's ICD-10 chapters, Statistics Denmark's price
 # index in register, and rand's traits on rng's streams.
@@ -87,6 +91,7 @@ epistat-arrow = { path = "../epistat-arrow", version = "0.5.0", optional = true 
 epistat-causal = { path = "../epistat-causal", version = "0.5.0", default-features = false, optional = true }
 epistat-did = { path = "../epistat-did", version = "0.5.0", default-features = false, optional = true }
 epistat-epi = { path = "../epistat-epi", version = "0.5.0", optional = true }
+epistat-frame = { path = "../epistat-frame", version = "0.5.0", optional = true }
 epistat-glm = { path = "../epistat-glm", version = "0.5.0", default-features = false, optional = true }
 epistat-honestdid = { path = "../epistat-honestdid", version = "0.5.0", default-features = false, optional = true }
 epistat-impute = { path = "../epistat-impute", version = "0.5.0", default-features = false, optional = true }

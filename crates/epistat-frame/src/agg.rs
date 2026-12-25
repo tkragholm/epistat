@@ -164,15 +164,15 @@ pub(crate) fn aggregate(
                     row: None,
                 }));
             }
-            order_statistic(column, members, |sorted| quantile(sorted, q, interpolation))?
+            order_statistic(column, members, |sorted| quantile(sorted, q, interpolation))
                 .ok_or_else(undefined)
         }
         Agg::Median => order_statistic(column, members, |sorted| {
             quantile(sorted, 0.5, Interpolation::Linear)
-        })?
+        })
         .ok_or_else(undefined),
         Agg::Std { ddof } => {
-            standard_deviation(column, members, usize::from(ddof))?.ok_or_else(undefined)
+            standard_deviation(column, members, usize::from(ddof)).ok_or_else(undefined)
         }
     }
 }
@@ -458,17 +458,15 @@ fn order_statistic(
     column: &Column<'_>,
     members: &Members,
     pick: impl Fn(&[f64]) -> Option<f64> + Sync,
-) -> Result<Option<Column<'static>>> {
-    let Some(floats) = floats(column) else {
-        return Ok(None);
-    };
+) -> Option<Column<'static>> {
+    let floats = floats(column)?;
     let answers = members.map(Vec::new, |sorted: &mut Vec<f64>, group| {
         sorted.clear();
         sorted.extend(members.rows(group).filter_map(|row| floats.get(row)));
         sorted.sort_by(|a, b| -> Ordering { canon(*a).total_cmp(&canon(*b)) });
         pick(sorted)
     });
-    Ok(Some(Column::F64(answers.into_iter().collect())))
+    Some(Column::F64(answers.into_iter().collect()))
 }
 
 /// The quantile `q` of sorted values, `None` of none.
@@ -494,10 +492,8 @@ fn standard_deviation(
     column: &Column<'_>,
     members: &Members,
     ddof: usize,
-) -> Result<Option<Column<'static>>> {
-    let Some(floats) = floats(column) else {
-        return Ok(None);
-    };
+) -> Option<Column<'static>> {
+    let floats = floats(column)?;
     let answers = members.map(Exact::new, |sum, group| {
         let values = || members.rows(group).filter_map(|row| floats.get(row));
         let count = values().count();
@@ -512,5 +508,5 @@ fn standard_deviation(
         });
         Some((sum.value() / divisor as f64).sqrt())
     });
-    Ok(Some(Column::F64(answers.into_iter().collect())))
+    Some(Column::F64(answers.into_iter().collect()))
 }

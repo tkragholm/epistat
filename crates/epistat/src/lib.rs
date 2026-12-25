@@ -10,7 +10,7 @@
 //! [`survival`], and so on. `epistat-core`, the types every crate shares
 //! (tables, levels, intervals, estimates, covariances, coefficient tables,
 //! weights and errors), is always on as [`core`]. The feature `all` turns on
-//! every crate.
+//! every crate but `epistat-frame`, which reads and writes Parquet files.
 //!
 //! | feature | module | what it holds | R |
 //! |---|---|---|---|
@@ -32,6 +32,7 @@
 //! | `optim` | `optim` | BFGS, Nelder-Mead, Brent, root finding and simplex methods | `optim`, `optimize`, `uniroot` |
 //! | `rng` | `rng` | `SplitMix64` streams, bootstrap draws and folds | none: R's `set.seed` streams are not reproduced |
 //! | `arrow` | `arrow` | Arrow record batches as tables, and result tables as batches | `arrow` |
+//! | `frame` | `frame` | joins, groups, sorts and expressions on tables, and Parquet and CSV files | `dplyr`, `arrow::read_parquet` |
 //!
 //! The features `serde`, `denmark` and `rand` pass on the features of the
 //! same name to the crates that are on: serde for core's types and
@@ -370,6 +371,11 @@ pub use epistat_arrow as arrow;
 /// CBPS and the parametric g-formula. Feature `causal`.
 #[cfg(feature = "causal")]
 pub use epistat_causal as causal;
+
+/// Joins, groups, sorts and expressions on tables, and Parquet and CSV
+/// files, `epistat-frame`. Feature `frame`, which `all` leaves off.
+#[cfg(feature = "frame")]
+pub use epistat_frame as frame;
 
 /// Difference-in-differences, `epistat-did`. Feature `did`.
 #[cfg(feature = "did")]

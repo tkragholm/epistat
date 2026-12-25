@@ -134,7 +134,7 @@ impl<'t> Columns<'t> {
         })?;
         let lost = made.logical_null_count() - array.logical_null_count();
         if lost > 0 {
-            let loss = |values: usize| Loss {
+            let of_values = |values: usize| Loss {
                 table: self.what.to_owned(),
                 column: name.to_owned(),
                 from: column.kind(),
@@ -143,8 +143,8 @@ impl<'t> Columns<'t> {
                 of: array.len() - array.logical_null_count(),
             };
             match self.losses {
-                None => return Err(Error::OutOfRange(loss(lost).counted())),
-                Some(losses) => losses.add(loss(lost.saturating_sub(blanks(&array)))),
+                None => return Err(Error::OutOfRange(of_values(lost).counted())),
+                Some(losses) => losses.add(of_values(lost.saturating_sub(blanks(&array)))),
             }
         }
         Ok(epistat_arrow::column(name, made.as_ref())?)

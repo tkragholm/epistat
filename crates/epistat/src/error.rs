@@ -111,6 +111,7 @@ from! {
     #[cfg(feature = "causal")] epistat_causal::Error;
     #[cfg(feature = "did")] epistat_did::Error;
     #[cfg(feature = "epi")] epistat_epi::Error;
+    #[cfg(feature = "frame")] epistat_frame::Error;
     #[cfg(feature = "glm")] epistat_glm::Error;
     #[cfg(feature = "honestdid")] epistat_honestdid::Error;
     #[cfg(feature = "impute")] epistat_impute::Error;

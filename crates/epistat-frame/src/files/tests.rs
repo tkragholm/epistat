@@ -35,12 +35,14 @@ fn written() -> (tempfile::TempDir, std::path::PathBuf) {
         Field::new("c", DataType::Int64, true),
         Field::new("d", DataType::Utf8, false),
     ]));
-    let a: ArrayRef = Arc::new(Int64Array::from_iter_values(0..ROWS as i64));
+    let a: ArrayRef = Arc::new(Int64Array::from_iter_values(
+        0..i64::try_from(ROWS).unwrap(),
+    ));
     let b: ArrayRef = Arc::new(StringArray::from_iter(
         (0..ROWS).map(|i| (i % 7 != 0).then(|| format!("value {}", i % 113))),
     ));
     let c: ArrayRef = Arc::new(Int64Array::from_iter(
-        (0..ROWS as i64).map(|i| (i % 5 != 0).then_some(i * 31 % 1_000_003)),
+        (0..i64::try_from(ROWS).unwrap()).map(|i| (i % 5 != 0).then_some(i * 31 % 1_000_003)),
     ));
     let d: ArrayRef = Arc::new(StringArray::from_iter_values(
         (0..ROWS).map(|i| format!("{i:08x}{}", "x".repeat(i % 40))),
@@ -375,11 +377,13 @@ fn row_groups_are_read_in_the_order_asked_for() {
     );
 }
 
+/// Whether a row is kept, by its number.
+type Keep = fn(i32) -> Option<bool>;
+
 #[test]
 fn the_rows_kept_are_those_of_the_filter() {
     let (_folder, path, stored) = write_kinds(1_000, 500);
     let file = ParquetFile::open(&path).unwrap();
-    type Keep = fn(i32) -> Option<bool>;
     let keeps: [Keep; 6] = [
         |_| Some(false),
         |_| Some(true),

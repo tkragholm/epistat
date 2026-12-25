@@ -30,7 +30,7 @@ that are on.
 The default features are `survival`, `glm` and `epi`. The others are
 `causal`, `did`, `honestdid`, `impute`, `inference`, `linalg`, `matching`,
 `mixed`, `optim`, `register`, `rng`, `semicontinuous`, `sequences` and
-`stats`, and `all` turns on every crate:
+`stats`, and `all` turns on every crate but `epistat-frame`:
 
 ```toml
 [dependencies]
@@ -38,7 +38,9 @@ epistat = { version = "0.5", features = ["matching", "did"] }
 ```
 
 The feature `arrow` turns on `epistat-arrow`, which reads Arrow record
-batches as tables. The features `serde`, `denmark` and `rand` pass on the
+batches as tables. The feature `frame`, which `all` leaves off, turns on
+`epistat-frame`: joins, groups, sorts and expressions on tables, and Parquet
+and CSV files. The features `serde`, `denmark` and `rand` pass on the
 features of the same name to the crates that are on. The default feature `parallel` turns
 on faer's threads in the numerical crates that are on. With
 `default-features = false` faer runs on one thread and the crates build for

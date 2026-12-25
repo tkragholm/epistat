@@ -668,6 +668,7 @@ dependencies = [
  "epistat-core",
  "epistat-did",
  "epistat-epi",
+ "epistat-frame",
  "epistat-glm",
  "epistat-honestdid",
  "epistat-impute",

@@ -194,8 +194,8 @@ fn sorted_rows(columns: &[ArrayRef], keys: &[SortKey], rows: usize) -> Result<Ve
         let bytes = encoded(row);
         let bytes = bytes.as_ref();
         let mut head = [0u8; 8];
-        let held = bytes.len().min(8);
-        head[..held].copy_from_slice(&bytes[..held]);
+        let width = bytes.len().min(8);
+        head[..width].copy_from_slice(&bytes[..width]);
         (u64::from_be_bytes(head), row)
     });
     let compare = |a: &(u64, u32), b: &(u64, u32)| {
