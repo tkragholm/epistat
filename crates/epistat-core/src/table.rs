@@ -6,6 +6,10 @@
 //! each role, and the readers of [`crate::role`] read it with the same checks
 //! and messages in every crate.
 //!
+//! A table that borrows nothing is a `Table<'static>`: it is kept in a struct,
+//! sent to another thread and cloned at the cost of a reference count per
+//! column. [`Table::into_static`] makes one of any table.
+//!
 //! ```
 //! use epistat_core::{Day, Table};
 //!
@@ -215,6 +219,103 @@ impl<'a> Table<'a> {
             columns,
             n_rows: self.n_rows,
         })
+    }
+
+    /// The table with `column` as `name`: in the place of the column of that
+    /// name, or last when there is none. Other columns are not copied.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    ///
+    /// let data = Table::builder().col("id", &[1, 2]).col("x", &[0.5, 1.5]).build()?;
+    /// let data = data.put("id", &[3, 4])?.put("y", &[true, false])?;
+    /// assert_eq!(data.names().collect::<Vec<_>>(), ["id", "x", "y"]);
+    /// assert_eq!(data.i32("id")?.values(), [3, 4]);
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::ColumnLength`] when `column` has another number of rows.
+    pub fn put(
+        &self,
+        name: impl Into<Arc<str>>,
+        column: impl IntoColumn<'a>,
+    ) -> Result<Self, InputError> {
+        let name = name.into();
+        if self.contains(&name) {
+            self.with_replaced(&name, column)
+        } else {
+            self.with_column(name, column)
+        }
+    }
+
+    /// A table of the columns `names`, in that order. Nothing is copied.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    ///
+    /// let data = Table::builder().col("a", &[1]).col("b", &[2]).col("c", &[3]).build()?;
+    /// assert_eq!(data.project(&["c", "a"])?.names().collect::<Vec<_>>(), ["c", "a"]);
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NoColumn`] for a name the table lacks, and
+    /// [`InputError::DuplicateColumn`] for one given twice.
+    pub fn project<S: AsRef<str>>(&self, names: &[S]) -> Result<Self, InputError> {
+        let columns = names
+            .iter()
+            .map(|name| {
+                let name = name.as_ref();
+                let column = self.column("projected column", name)?;
+                Ok((Arc::from(name), column.clone()))
+            })
+            .collect::<Result<Vec<(Arc<str>, Column<'a>)>, InputError>>()?;
+        Self::new(columns)
+    }
+
+    /// The table with its column `from` named `to`, in its place.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NoColumn`] when there is no column `from`, and
+    /// [`InputError::DuplicateColumn`] when another column is named `to`.
+    pub fn renamed(&self, from: &str, to: impl Into<Arc<str>>) -> Result<Self, InputError> {
+        self.column("renamed column", from)?;
+        let to = to.into();
+        Self::new(self.columns.iter().map(|(name, column)| {
+            let name = if &**name == from { &to } else { name };
+            (Arc::clone(name), column.clone())
+        }))
+    }
+
+    /// The same table free of any borrow: borrowed columns are copied, owned
+    /// and shared columns kept.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    ///
+    /// fn read() -> Result<Table<'static>, epistat_core::InputError> {
+    ///     let age = vec![61.0, 54.0];
+    ///     Ok(Table::builder().col("age", &age).build()?.into_static())
+    /// }
+    /// let data = read()?;
+    /// let rows = std::thread::spawn(move || data.n_rows()).join().unwrap();
+    /// assert_eq!(rows, 2);
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    #[must_use]
+    pub fn into_static(self) -> Table<'static> {
+        Table {
+            columns: self
+                .columns
+                .into_iter()
+                .map(|(name, column)| (name, column.into_static()))
+                .collect(),
+            n_rows: self.n_rows,
+        }
     }
 
     /// The table without its column `name`; the same table when it has none.

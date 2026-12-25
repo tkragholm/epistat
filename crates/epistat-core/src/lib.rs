@@ -100,6 +100,7 @@ pub mod hypothesis;
 pub mod intervention;
 pub mod level;
 pub mod matrix;
+mod packed;
 pub mod panel;
 pub mod permutation;
 pub mod policy;
@@ -115,7 +116,8 @@ pub mod role;
 pub mod table;
 pub use codes::{CodeOrder, Coded, Label, Labels};
 pub use column::{
-    BoolCol, Column, ColumnKind, ColumnValue, DateCol, FactorCol, IntoColumn, TextCol,
+    BoolCol, Column, ColumnKind, ColumnValue, DateCol, FactorCol, IntoColumn, PackedOffsets,
+    PackedText, SharedText, TextCol, TextMemory,
 };
 pub use day::Epoch;
 pub use role::{Events, Nulls, Role, WeightColumn, Weights};
@@ -127,7 +129,7 @@ pub use codes::Codes;
 pub use coefficients::{
     CoefficientError, Coefficients, EffectScale, Glance, Term, TermGroup, TidyRow, VarianceKind,
 };
-pub use col::Col;
+pub use col::{Col, Memory, SharedBits, SharedSlice};
 pub use covariance::{Covariance, StandardErrors, Vcov};
 pub use curve::{Curve, CurveBuilder, CurveError, CurveRow, Measure, Point};
 pub use day::Day;

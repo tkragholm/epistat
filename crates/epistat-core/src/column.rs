@@ -14,13 +14,20 @@
 //! A column made from parts that could be inconsistent, such as Arrow's
 //! offsets or a factor's codes, is checked once when it is made, so reading
 //! it later cannot fail.
+//!
+//! Every kind can also share memory another library allocated, through
+//! [`SharedSlice`](crate::SharedSlice) and [`SharedText`]; such a column
+//! borrows nothing. [`Column::into_static`] frees any other column of its
+//! borrows, and copies only what is borrowed.
 
+use core::any::Any;
 use core::fmt;
 use std::sync::Arc;
 
 use crate::check::InputError;
-use crate::col::{Bitmap, Buf, Col, Validity};
+use crate::col::{Bitmap, BitsBuilder, Buf, Col, Memory, SharedBits, Validity};
 use crate::day::{Day, Epoch};
+pub use crate::packed::{PackedOffsets, PackedText};
 
 /// The kind of a column, as an error names it.
 #[non_exhaustive]
@@ -113,6 +120,23 @@ impl Column<'_> {
             Self::Text(col) => Self::Text(col.take(rows)),
             Self::Factor(col) => Self::Factor(col.take(rows)),
             Self::Date(col) => Self::Date(col.take(rows)),
+        }
+    }
+
+    /// The same column free of any borrow: borrowed memory is copied, owned
+    /// and shared memory kept.
+    #[must_use]
+    pub fn into_static(self) -> Column<'static> {
+        match self {
+            Self::F64(col) => Column::F64(col.into_static()),
+            Self::I32(col) => Column::I32(col.into_static()),
+            Self::I64(col) => Column::I64(col.into_static()),
+            Self::U32(col) => Column::U32(col.into_static()),
+            Self::U64(col) => Column::U64(col.into_static()),
+            Self::Bool(col) => Column::Bool(col.into_static()),
+            Self::Text(col) => Column::Text(col.into_static()),
+            Self::Factor(col) => Column::Factor(col.into_static()),
+            Self::Date(col) => Column::Date(col.into_static()),
         }
     }
 
@@ -312,10 +336,65 @@ impl<'a> BoolCol<'a> {
         len: usize,
     ) -> Result<Self, InputError> {
         Ok(Self {
-            values: Bools::Bits(Bitmap::borrowed("values", values, values_offset, len)?),
+            values: Bools::Bits(Bitmap::new(
+                "values",
+                Buf::Borrowed(values),
+                values_offset,
+                len,
+            )?),
             validity: Validity::from_arrow(validity, validity_offset, len)?,
             len,
         })
+    }
+
+    /// A column of `len` rows over bitmaps another library owns: row `i` is
+    /// bit `i` of `values`, counted from its offset, and has a value where
+    /// the bit of `validity` is set. Nothing is copied.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_arrow`](Self::from_arrow).
+    pub fn shared(
+        values: SharedBits,
+        validity: Option<SharedBits>,
+        len: usize,
+    ) -> Result<Self, InputError> {
+        let (bytes, offset) = values;
+        Ok(Self {
+            values: Bools::Bits(Bitmap::new("values", Buf::Shared(bytes), offset, len)?),
+            validity: Validity::shared(validity, len)?,
+            len,
+        })
+    }
+
+    /// The memory behind the values and the position of row 0's bit in it,
+    /// when the column holds one bit a row, `None` when it holds bytes.
+    #[must_use]
+    pub fn bits_memory(&self) -> Option<(Memory<'_, u8>, usize)> {
+        match &self.values {
+            Bools::Bytes(_) => None,
+            Bools::Bits(bits) => Some(bits.memory()),
+        }
+    }
+
+    /// The memory behind the validity bitmap and the position of row 0's bit
+    /// in it, `None` when no row is null.
+    #[must_use]
+    pub fn validity_memory(&self) -> Option<(Memory<'_, u8>, usize)> {
+        self.validity.memory()
+    }
+
+    /// The same column free of any borrow, as [`Col::into_static`].
+    #[must_use]
+    pub fn into_static(self) -> BoolCol<'static> {
+        BoolCol {
+            values: match self.values {
+                Bools::Bytes(values) => Bools::Bytes(values.into_static()),
+                Bools::Bits(bits) => Bools::Bits(bits.into_static()),
+            },
+            validity: self.validity.into_static(),
+            len: self.len,
+        }
     }
 
     /// The number of rows.
@@ -360,6 +439,17 @@ impl<'a> BoolCol<'a> {
             Bools::Bytes(values) => values.as_slice()[row],
             Bools::Bits(bits) => bits.is_set(row),
         }
+    }
+
+    /// Whether row `row` is true: `false` where it is false or null, as a
+    /// condition drops a row it does not hold for.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn is_true(&self, row: usize) -> bool {
+        self.is_valid(row) && self.raw(row)
     }
 
     /// Row `row`, `None` where it is null.
@@ -424,6 +514,47 @@ impl<'a, const N: usize> From<&'a [bool; N]> for BoolCol<'a> {
     }
 }
 
+/// Collects flags into one bit a row.
+impl FromIterator<bool> for BoolCol<'_> {
+    fn from_iter<I: IntoIterator<Item = bool>>(rows: I) -> Self {
+        let rows = rows.into_iter();
+        let mut bits = BitsBuilder::with_capacity(rows.size_hint().0);
+        rows.for_each(|row| bits.push(row));
+        let (values, len) = bits.into_bitmap();
+        Self {
+            values: Bools::Bits(values),
+            validity: Validity::all(),
+            len,
+        }
+    }
+}
+
+/// Collects flags into one bit a row, a null where a row is `None`.
+///
+/// ```
+/// use epistat_core::BoolCol;
+///
+/// let col: BoolCol = [Some(true), None, Some(false)].into_iter().collect();
+/// assert_eq!((col.get(0), col.get(1), col.get(2)), (Some(true), None, Some(false)));
+/// ```
+impl FromIterator<Option<bool>> for BoolCol<'_> {
+    fn from_iter<I: IntoIterator<Item = Option<bool>>>(rows: I) -> Self {
+        let rows = rows.into_iter();
+        let mut bits = BitsBuilder::with_capacity(rows.size_hint().0);
+        let mut valid = BitsBuilder::with_capacity(rows.size_hint().0);
+        rows.for_each(|row| {
+            bits.push(row == Some(true));
+            valid.push(row.is_some());
+        });
+        let (values, len) = bits.into_bitmap();
+        Self {
+            values: Bools::Bits(values),
+            validity: valid.finish(),
+            len,
+        }
+    }
+}
+
 impl From<Vec<bool>> for BoolCol<'_> {
     fn from(values: Vec<bool>) -> Self {
         Self::from_col(Col::from_vec(values))
@@ -463,9 +594,11 @@ impl fmt::Debug for BoolCol<'_> {
 /// A column of UTF-8 text.
 ///
 /// It borrows `&[String]`, `&[&str]`, Arrow's offsets and bytes (`Utf8`,
-/// `LargeUtf8`) or Arrow's string views (`Utf8View`), and owns a
-/// `Vec<String>` it is given. Arrow's parts are checked when the column is
-/// made: offsets in order and within the bytes, and every value UTF-8.
+/// `LargeUtf8`) or Arrow's string views (`Utf8View`). Text it owns lies in
+/// one string with an offset per row ([`PackedText`]), so a column of short
+/// ids takes their bytes and four more a row. Text another library owns is
+/// shared through [`SharedText`]. Arrow's parts are checked when the column
+/// is made: offsets in order and within the bytes, and every value UTF-8.
 ///
 /// ```
 /// use epistat_core::column::TextCol;
@@ -490,19 +623,90 @@ pub struct TextCol<'a> {
 enum Text<'a> {
     Strings(&'a [String]),
     Strs(&'a [&'a str]),
+    /// `text` is the text from the first offset to the last.
     Offsets32 {
         offsets: &'a [i32],
-        bytes: &'a [u8],
+        text: &'a str,
     },
+    /// As `Offsets32`.
     Offsets64 {
         offsets: &'a [i64],
-        bytes: &'a [u8],
+        text: &'a str,
     },
     Views {
         views: &'a [u8],
         buffers: Arc<[&'a [u8]]>,
     },
-    Owned(Arc<Vec<String>>),
+    Owned(Arc<PackedText>),
+    Shared(Arc<dyn SharedText>),
+}
+
+/// Text that a column reads and did not allocate: the string array of
+/// another library, kept alive by the reference count the column holds.
+///
+/// The library vouches that every value is UTF-8 by giving it as a `&str`,
+/// so a column over it checks nothing. The owner gives the same text at
+/// every call; what it gives for a null row is unspecified.
+/// [`as_any`](Self::as_any) gives the owner back, as
+/// [`SharedSlice::as_any`](crate::SharedSlice::as_any) does.
+///
+/// ```
+/// use std::any::Any;
+/// use std::sync::Arc;
+/// use epistat_core::column::{SharedText, TextCol};
+///
+/// struct Names(Vec<String>);
+///
+/// impl SharedText for Names {
+///     fn len(&self) -> usize {
+///         self.0.len()
+///     }
+///     fn value(&self, row: usize) -> &str {
+///         &self.0[row]
+///     }
+///     fn as_any(&self) -> &dyn Any {
+///         self
+///     }
+/// }
+///
+/// let col = TextCol::shared(Arc::new(Names(vec!["a".into(), "bc".into()])), None)?;
+/// assert_eq!(col.get(1), Some("bc"));
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+#[expect(
+    clippy::len_without_is_empty,
+    reason = "a column asks for the length alone"
+)]
+pub trait SharedText: Send + Sync + 'static {
+    /// The number of rows.
+    fn len(&self) -> usize;
+
+    /// The text of row `row`, which is below [`len`](Self::len).
+    fn value(&self, row: usize) -> &str;
+
+    /// The owner itself, to be recognised by its type.
+    fn as_any(&self) -> &dyn Any;
+}
+
+/// The memory behind a text column, for a writer that hands it on, as
+/// [`Memory`] is that of numbers.
+pub enum TextMemory {
+    /// Text borrowed from the caller, which a writer reads row by row.
+    Borrowed,
+    /// Text the column owns.
+    Owned(Arc<PackedText>),
+    /// Text of another library.
+    Shared(Arc<dyn SharedText>),
+}
+
+impl fmt::Debug for TextMemory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Borrowed => "Borrowed",
+            Self::Owned(_) => "Owned",
+            Self::Shared(_) => "Shared",
+        })
+    }
 }
 
 /// The length of an Arrow string view, and the bytes of an inline value
@@ -535,33 +739,90 @@ impl<'a> TextCol<'a> {
         }
     }
 
-    /// A column that owns `values`, with no null row. The vector is moved
-    /// in, not copied.
+    /// A column that owns the text of `values`, with no null row, packed
+    /// into one string.
     #[must_use]
     pub fn from_vec(values: Vec<String>) -> Self {
-        let len = values.len();
+        Self::packed(values.into_iter().collect())
+    }
+
+    /// A column that owns `text`, with no null row.
+    #[must_use]
+    pub fn packed(text: PackedText) -> Self {
+        Self::owned_with(text, Validity::all())
+    }
+
+    fn owned_with(text: PackedText, validity: Validity<'a>) -> Self {
         Self {
-            text: Text::Owned(Arc::new(values)),
-            validity: Validity::all(),
+            len: text.len(),
+            text: Text::Owned(Arc::new(text)),
+            validity,
+        }
+    }
+
+    /// A column over text another library owns, with the nulls of a bitmap it
+    /// owns, `None` when no row is null, as [`Col::shared`] takes it. Nothing
+    /// is copied or checked, and the column borrows nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Length`] when the bitmap holds fewer bits than its
+    /// offset and the number of rows.
+    pub fn shared(
+        text: Arc<dyn SharedText>,
+        validity: Option<SharedBits>,
+    ) -> Result<Self, InputError> {
+        let len = text.len();
+        Ok(Self {
+            text: Text::Shared(text),
+            validity: Validity::shared(validity, len)?,
             len,
+        })
+    }
+
+    /// The memory behind the text, for a writer that hands it on.
+    #[must_use]
+    pub fn memory(&self) -> TextMemory {
+        match &self.text {
+            Text::Owned(text) => TextMemory::Owned(Arc::clone(text)),
+            Text::Shared(text) => TextMemory::Shared(Arc::clone(text)),
+            _ => TextMemory::Borrowed,
+        }
+    }
+
+    /// The memory behind the validity bitmap and the position of row 0's bit
+    /// in it, `None` when no row is null.
+    #[must_use]
+    pub fn validity_memory(&self) -> Option<(Memory<'_, u8>, usize)> {
+        self.validity.memory()
+    }
+
+    /// The same column free of any borrow: borrowed text is packed into one
+    /// string, owned and shared text kept.
+    #[must_use]
+    pub fn into_static(self) -> TextCol<'static> {
+        let text = match self.text {
+            Text::Owned(text) => Text::Owned(text),
+            Text::Shared(text) => Text::Shared(text),
+            _ => Text::Owned(Arc::new(
+                self.iter().map(Option::unwrap_or_default).collect(),
+            )),
+        };
+        TextCol {
+            text,
+            validity: self.validity.into_static(),
+            len: self.len,
         }
     }
 
     /// A column of `rows`, copied, nulls where a row is `None`.
     #[must_use]
     pub fn from_options<S: AsRef<str>>(rows: &[Option<S>]) -> Self {
-        let values = rows
+        let text = rows
             .iter()
-            .map(|row| {
-                row.as_ref()
-                    .map_or_else(String::new, |s| s.as_ref().to_owned())
-            })
+            .map(|row| row.as_ref().map_or("", AsRef::as_ref))
             .collect();
-        Self {
-            text: Text::Owned(Arc::new(values)),
-            validity: Validity::from_flags(rows.iter().map(Option::is_some)),
-            len: rows.len(),
-        }
+        Self::owned_with(text, Validity::from_flags(rows.iter().map(Option::is_some)))
     }
 
     /// The same text with the nulls of Arrow's validity bitmap: row `i` has
@@ -596,9 +857,9 @@ impl<'a> TextCol<'a> {
         validity: Option<&'a [u8]>,
         validity_offset: usize,
     ) -> Result<Self, InputError> {
-        let len = check_offsets(offsets, bytes)?;
+        let (len, text) = check_offsets(offsets, bytes)?;
         Ok(Self {
-            text: Text::Offsets32 { offsets, bytes },
+            text: Text::Offsets32 { offsets, text },
             validity: Validity::from_arrow(validity, validity_offset, len)?,
             len,
         })
@@ -616,9 +877,9 @@ impl<'a> TextCol<'a> {
         validity: Option<&'a [u8]>,
         validity_offset: usize,
     ) -> Result<Self, InputError> {
-        let len = check_offsets(offsets, bytes)?;
+        let (len, text) = check_offsets(offsets, bytes)?;
         Ok(Self {
-            text: Text::Offsets64 { offsets, bytes },
+            text: Text::Offsets64 { offsets, text },
             validity: Validity::from_arrow(validity, validity_offset, len)?,
             len,
         })
@@ -732,20 +993,11 @@ impl<'a> TextCol<'a> {
         &self.validity
     }
 
-    /// The bytes of row `row` whether or not it is null. The bytes of a
-    /// valid row are UTF-8, checked when the column was made.
+    /// The bytes of row `row` whether or not it is null.
     pub(crate) fn raw_bytes(&self, row: usize) -> &[u8] {
         match &self.text {
-            Text::Strings(values) => values[row].as_bytes(),
-            Text::Strs(values) => values[row].as_bytes(),
-            Text::Offsets32 { offsets, bytes } => {
-                &bytes[offset_usize(offsets[row])..offset_usize(offsets[row + 1])]
-            }
-            Text::Offsets64 { offsets, bytes } => {
-                &bytes[offset_usize(offsets[row])..offset_usize(offsets[row + 1])]
-            }
             Text::Views { .. } => self.view_bytes(row).unwrap_or_default(),
-            Text::Owned(values) => values[row].as_bytes(),
+            _ => self.text_of(row).as_bytes(),
         }
     }
 
@@ -769,13 +1021,34 @@ impl<'a> TextCol<'a> {
         self.is_valid(row).then(|| self.text_of(row))
     }
 
+    /// The text of row `row` whether or not it is null; what a null row
+    /// holds is unspecified. For a loop that knows which rows are null.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn value(&self, row: usize) -> &str {
+        row_assert(row, self.len);
+        self.text_of(row)
+    }
+
     fn text_of(&self, row: usize) -> &str {
         match &self.text {
             Text::Strings(values) => &values[row],
             Text::Strs(values) => values[row],
-            Text::Owned(values) => &values[row],
+            Text::Offsets32 { offsets, text } => {
+                let first = offset_usize(offsets[0]);
+                &text[offset_usize(offsets[row]) - first..offset_usize(offsets[row + 1]) - first]
+            }
+            Text::Offsets64 { offsets, text } => {
+                let first = offset_usize(offsets[0]);
+                &text[offset_usize(offsets[row]) - first..offset_usize(offsets[row + 1]) - first]
+            }
             // Checked to be UTF-8 when the column was made.
-            _ => core::str::from_utf8(self.raw_bytes(row)).unwrap_or_default(),
+            Text::Views { .. } => core::str::from_utf8(self.raw_bytes(row)).unwrap_or_default(),
+            Text::Owned(text) => text.get(row),
+            Text::Shared(text) => text.value(row),
         }
     }
 
@@ -786,32 +1059,25 @@ impl<'a> TextCol<'a> {
 
     /// The rows `rows`, in their order, copied with their nulls.
     fn take(&self, rows: &[usize]) -> Self {
-        let (values, validity) = if self.validity.null_count() == 0 {
-            let values = rows
-                .iter()
-                .map(|&row| self.text_of(row).to_owned())
-                .collect();
-            (values, Validity::all())
+        let valid = |row: usize| self.validity.is_valid(row);
+        let text = rows
+            .iter()
+            .map(|&row| if valid(row) { self.text_of(row) } else { "" })
+            .collect();
+        let validity = if self.validity.null_count() == 0 {
+            Validity::all()
         } else {
-            let values = rows
-                .iter()
-                .map(|&row| {
-                    if self.validity.is_valid(row) {
-                        self.text_of(row).to_owned()
-                    } else {
-                        String::new()
-                    }
-                })
-                .collect();
-            let validity =
-                Validity::from_flags(rows.iter().map(|&row| self.validity.is_valid(row)));
-            (values, validity)
+            Validity::from_flags(rows.iter().map(|&row| valid(row)))
         };
-        Self {
-            text: Text::Owned(Arc::new(values)),
-            validity,
-            len: rows.len(),
-        }
+        Self::owned_with(text, validity)
+    }
+}
+
+/// Two columns are equal when they have the same rows, however each holds
+/// its text and whatever their null rows hold.
+impl PartialEq for TextCol<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.len == other.len && self.iter().eq(other.iter())
     }
 }
 
@@ -820,8 +1086,9 @@ fn offset_usize<O: TryInto<usize>>(offset: O) -> usize {
     offset.try_into().unwrap_or(0)
 }
 
-/// Checks Arrow offsets against their bytes and returns the number of rows.
-fn check_offsets<O>(offsets: &[O], bytes: &[u8]) -> Result<usize, InputError>
+/// Checks Arrow offsets against their bytes and returns the number of rows
+/// and the text from the first offset to the last.
+fn check_offsets<'a, O>(offsets: &[O], bytes: &'a [u8]) -> Result<(usize, &'a str), InputError>
 where
     O: Copy + TryInto<usize> + Into<i64>,
 {
@@ -866,7 +1133,7 @@ where
     {
         return Err(InputError::NotUtf8 { what: WHAT, row });
     }
-    Ok(rows)
+    Ok((rows, text))
 }
 
 impl<'a> From<&'a [String]> for TextCol<'a> {
@@ -910,6 +1177,36 @@ impl From<Vec<String>> for TextCol<'_> {
         Self::from_vec(values)
     }
 }
+
+macro_rules! collect_text {
+    ($($text:ty),*) => {
+        $(
+            /// Collects text into one string, with no null row.
+            impl<'s> FromIterator<$text> for TextCol<'_> {
+                fn from_iter<I: IntoIterator<Item = $text>>(rows: I) -> Self {
+                    Self::packed(rows.into_iter().collect())
+                }
+            }
+
+            /// Collects text into one string, a null where a row is `None`.
+            impl<'s> FromIterator<Option<$text>> for TextCol<'_> {
+                fn from_iter<I: IntoIterator<Item = Option<$text>>>(rows: I) -> Self {
+                    let rows = rows.into_iter();
+                    let mut valid = BitsBuilder::with_capacity(rows.size_hint().0);
+                    let text = rows
+                        .map(|row| {
+                            valid.push(row.is_some());
+                            row.unwrap_or_default()
+                        })
+                        .collect();
+                    Self::owned_with(text, valid.finish())
+                }
+            }
+        )*
+    };
+}
+
+collect_text!(&'s str, String);
 
 impl From<&[Option<&str>]> for TextCol<'_> {
     fn from(rows: &[Option<&str>]) -> Self {
@@ -988,10 +1285,7 @@ impl<'a> FactorCol<'a> {
         let codes = codes.into();
         let levels = levels.into();
         check_levels(&levels)?;
-        let k = levels.len();
-        if let Some(row) = codes.find_valid(|code| code as usize >= k) {
-            return Err(code_error(f64::from(codes.values()[row]), row));
-        }
+        check_codes(&codes, levels.len())?;
         Ok(Self {
             codes: Codes::U32(codes),
             levels,
@@ -1093,6 +1387,65 @@ impl<'a> FactorCol<'a> {
             codes: Codes::I32(codes),
             levels,
         })
+    }
+
+    /// A factor of `codes` into the levels of this one, which are shared and
+    /// not checked again.
+    ///
+    /// ```
+    /// use epistat_core::column::FactorCol;
+    ///
+    /// let person = FactorCol::new(&[0_u32, 1, 1], ["a1", "b2"])?;
+    /// let parent = person.with_codes(&[1_u32, 0])?;
+    /// assert_eq!(parent.label(0), Some("b2"));
+    /// assert!(parent.same_levels(&person));
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Domain`] at the first row whose code names no level.
+    pub fn with_codes(&self, codes: impl Into<Col<'a, u32>>) -> Result<Self, InputError> {
+        let codes = codes.into();
+        check_codes(&codes, self.levels.len())?;
+        Ok(Self {
+            codes: Codes::U32(codes),
+            levels: self.levels.clone(),
+        })
+    }
+
+    /// Whether the two factors have the same levels in the same order, so
+    /// that equal codes are equal labels. Levels held in the same memory are
+    /// not compared.
+    #[must_use]
+    pub fn same_levels(&self, other: &FactorCol<'_>) -> bool {
+        let same_memory = match (self.levels.memory(), other.levels.memory()) {
+            (TextMemory::Owned(a), TextMemory::Owned(b)) => Arc::ptr_eq(&a, &b),
+            (TextMemory::Shared(a), TextMemory::Shared(b)) => Arc::ptr_eq(&a, &b),
+            _ => false,
+        };
+        same_memory || self.levels == other.levels
+    }
+
+    /// The codes when the factor holds them as `i32`.
+    #[must_use]
+    pub const fn raw_i32(&self) -> Option<&Col<'a, i32>> {
+        match &self.codes {
+            Codes::U32(_) => None,
+            Codes::I32(codes) => Some(codes),
+        }
+    }
+
+    /// The same factor free of any borrow.
+    #[must_use]
+    pub fn into_static(self) -> FactorCol<'static> {
+        FactorCol {
+            codes: match self.codes {
+                Codes::U32(codes) => Codes::U32(codes.into_static()),
+                Codes::I32(codes) => Codes::I32(codes.into_static()),
+            },
+            levels: self.levels.into_static(),
+        }
     }
 
     /// The number of rows.
@@ -1199,6 +1552,24 @@ impl<'a> FactorCol<'a> {
             // Checked not negative when the factor was made.
             Codes::I32(codes) => codes.map_valid(i32::unsigned_abs),
         }
+    }
+}
+
+/// Every code of a row with a value is below `k`. The greatest code is
+/// looked at first, which settles a column that is right.
+fn check_codes(codes: &Col<'_, u32>, k: usize) -> Result<(), InputError> {
+    let in_range = |code: u32| (code as usize) < k;
+    if codes
+        .values()
+        .iter()
+        .max()
+        .is_none_or(|&code| in_range(code))
+    {
+        return Ok(());
+    }
+    match codes.find_valid(|code| !in_range(code)) {
+        None => Ok(()),
+        Some(row) => Err(code_error(f64::from(codes.values()[row]), row)),
     }
 }
 
@@ -1341,6 +1712,29 @@ impl<'a> DateCol<'a> {
         })
     }
 
+    /// The counts as given when the column holds them as `i32`, which are
+    /// days since 1970-01-01.
+    #[must_use]
+    pub const fn raw_i32(&self) -> Option<&Col<'a, i32>> {
+        match &self.days {
+            Days::I32(days) => Some(days),
+            Days::I64(_) | Days::Day(_) => None,
+        }
+    }
+
+    /// The same column free of any borrow.
+    #[must_use]
+    pub fn into_static(self) -> DateCol<'static> {
+        DateCol {
+            days: match self.days {
+                Days::I32(days) => Days::I32(days.into_static()),
+                Days::I64(days) => Days::I64(days.into_static()),
+                Days::Day(days) => Days::Day(days.into_static()),
+            },
+            epoch: self.epoch,
+        }
+    }
+
     /// The rows `rows`, in their order, copied with their nulls.
     fn take(&self, rows: &[usize]) -> Self {
         let days = match &self.days {
@@ -1465,7 +1859,7 @@ impl<'a> DateCol<'a> {
 /// the levels of a factor.
 impl<const N: usize> From<[&str; N]> for TextCol<'_> {
     fn from(values: [&str; N]) -> Self {
-        Self::from_vec(values.iter().map(|&value| value.to_owned()).collect())
+        values.into_iter().collect()
     }
 }
 
@@ -1628,9 +2022,7 @@ impl ColumnValue for &str {
     }
 
     fn owned<'a>(values: Vec<Self>) -> Column<'a> {
-        Column::Text(TextCol::from_vec(
-            values.into_iter().map(str::to_owned).collect(),
-        ))
+        Column::Text(values.into_iter().collect())
     }
 }
 
@@ -1669,7 +2061,8 @@ impl ColumnValue for Option<&str> {
 /// [`Table::with_column`](crate::Table::with_column).
 ///
 /// A slice, a borrowed vector or a borrowed array of a [`ColumnValue`] is
-/// borrowed; an owned vector or array is moved in; a column already made
+/// borrowed; an owned vector or array is moved in, its text packed into one
+/// string; a column already made
 /// ([`Col`], [`BoolCol`], [`TextCol`], [`FactorCol`], [`DateCol`],
 /// [`Column`]) is taken as it is.
 ///

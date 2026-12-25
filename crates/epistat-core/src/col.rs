@@ -28,7 +28,14 @@
 //! assert_eq!(col.get(1), None);
 //! # Ok::<(), InputError>(())
 //! ```
+//!
+//! A column can also share memory that another library allocated and counts
+//! the references of: the owner implements [`SharedSlice`], and the column
+//! is then `Col<'static, T>`, free of any borrow, cheap to clone and to send
+//! to another thread. [`Memory`] says which of the three a column holds, so
+//! that a writer can hand the memory on without a copy.
 
+use core::any::Any;
 use core::fmt;
 use core::iter::FusedIterator;
 use std::sync::Arc;
@@ -48,8 +55,9 @@ use crate::check::InputError;
 /// `Option<T>`. A loop that must go faster reads [`values`](Self::values)
 /// and [`validity`](Self::validity) separately.
 ///
-/// A column either borrows its buffers or owns them behind a reference
-/// count, so a clone never copies the values.
+/// A column borrows its buffers, owns them behind a reference count, or
+/// shares those of another library ([`SharedSlice`]), so a clone never copies
+/// the values.
 ///
 /// A view or an estimator takes a nullable column as `Col<'a, T>`, or as
 /// `impl Into<Col<'a, T>>`, where it would take `&'a [Option<T>]`. A call
@@ -70,12 +78,74 @@ use crate::check::InputError;
 pub struct Col<'a, T> {
     values: Buf<'a, T>,
     validity: Validity<'a>,
+    len: usize,
 }
 
-/// A slice borrowed from the caller, or owned and shared by reference count.
+/// Memory that a column reads and did not allocate: the buffer of another
+/// library, kept alive by the reference count the column holds on its owner.
+///
+/// The owner gives the same slice at every call; a column reads its length
+/// once, when it is made. [`as_any`](Self::as_any) gives the owner back, so
+/// the crate that wrapped a buffer can recognise it in a column and take it
+/// out again without a copy.
+///
+/// ```
+/// use std::any::Any;
+/// use std::sync::Arc;
+/// use epistat_core::{Col, SharedSlice};
+///
+/// /// A buffer that some other library allocated.
+/// struct Foreign(Box<[f64]>);
+///
+/// impl SharedSlice<f64> for Foreign {
+///     fn as_slice(&self) -> &[f64] {
+///         &self.0
+///     }
+///     fn as_any(&self) -> &dyn Any {
+///         self
+///     }
+/// }
+///
+/// let col: Col<'static, f64> = Col::shared(Arc::new(Foreign(Box::new([1.0, 2.0]))), None)?;
+/// assert_eq!(col.get(1), Some(2.0));
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+pub trait SharedSlice<T>: Send + Sync {
+    /// The values.
+    fn as_slice(&self) -> &[T];
+
+    /// The owner itself, to be recognised by its type.
+    fn as_any(&self) -> &dyn Any;
+}
+
+/// The memory behind a column's values or behind a bitmap, for a writer that
+/// hands it on: only [`Borrowed`](Self::Borrowed) memory has to be copied to
+/// outlive the column.
+pub enum Memory<'c, T> {
+    /// The caller's slice.
+    Borrowed(&'c [T]),
+    /// A vector the column owns.
+    Owned(Arc<Vec<T>>),
+    /// Memory of another library.
+    Shared(Arc<dyn SharedSlice<T>>),
+}
+
+impl<T> fmt::Debug for Memory<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Borrowed(_) => "Borrowed",
+            Self::Owned(_) => "Owned",
+            Self::Shared(_) => "Shared",
+        })
+    }
+}
+
+/// A slice borrowed from the caller, owned and shared by reference count, or
+/// shared with its owner in another library.
 pub(crate) enum Buf<'a, T> {
     Borrowed(&'a [T]),
     Owned(Arc<Vec<T>>),
+    Shared(Arc<dyn SharedSlice<T>>),
 }
 
 impl<T> Buf<'_, T> {
@@ -83,6 +153,27 @@ impl<T> Buf<'_, T> {
         match self {
             Self::Borrowed(values) => values,
             Self::Owned(values) => values,
+            Self::Shared(values) => values.as_slice(),
+        }
+    }
+
+    pub(crate) fn memory(&self) -> Memory<'_, T> {
+        match self {
+            Self::Borrowed(values) => Memory::Borrowed(values),
+            Self::Owned(values) => Memory::Owned(Arc::clone(values)),
+            Self::Shared(values) => Memory::Shared(Arc::clone(values)),
+        }
+    }
+}
+
+impl<T: Clone> Buf<'_, T> {
+    /// The same values free of the borrow: copied when borrowed, shared
+    /// otherwise.
+    pub(crate) fn into_static(self) -> Buf<'static, T> {
+        match self {
+            Self::Borrowed(values) => Buf::Owned(Arc::new(values.to_vec())),
+            Self::Owned(values) => Buf::Owned(values),
+            Self::Shared(values) => Buf::Shared(values),
         }
     }
 }
@@ -96,6 +187,7 @@ impl<T: Clone> Buf<'_, T> {
             Self::Owned(values) => {
                 Arc::try_unwrap(values).unwrap_or_else(|shared| (*shared).clone())
             }
+            Self::Shared(values) => values.as_slice().to_vec(),
         }
     }
 }
@@ -105,6 +197,7 @@ impl<T> Clone for Buf<'_, T> {
         match self {
             Self::Borrowed(values) => Self::Borrowed(values),
             Self::Owned(values) => Self::Owned(Arc::clone(values)),
+            Self::Shared(values) => Self::Shared(Arc::clone(values)),
         }
     }
 }
@@ -118,9 +211,9 @@ pub(crate) struct Bitmap<'a> {
 
 impl<'a> Bitmap<'a> {
     /// The bits of `bytes` from bit `offset` on, checked to hold `len` bits.
-    pub(crate) fn borrowed(
+    pub(crate) fn new(
         what: &'static str,
-        bytes: &'a [u8],
+        bytes: Buf<'a, u8>,
         offset: usize,
         len: usize,
     ) -> Result<Self, InputError> {
@@ -130,17 +223,26 @@ impl<'a> Bitmap<'a> {
             found: offset as u64,
         })?;
         let needed = end.div_ceil(8);
-        if bytes.len() < needed {
+        let found = bytes.as_slice().len();
+        if found < needed {
             return Err(InputError::Length {
                 what,
                 expected: needed,
-                found: bytes.len(),
+                found,
             });
         }
-        Ok(Self {
-            bytes: Buf::Borrowed(bytes),
-            offset,
-        })
+        Ok(Self { bytes, offset })
+    }
+
+    pub(crate) fn into_static(self) -> Bitmap<'static> {
+        Bitmap {
+            bytes: self.bytes.into_static(),
+            offset: self.offset,
+        }
+    }
+
+    pub(crate) fn memory(&self) -> (Memory<'_, u8>, usize) {
+        (self.bytes.memory(), self.offset)
     }
 
     /// The bits of `flags`, packed into an owned bitmap.
@@ -172,6 +274,10 @@ impl<'a> Bitmap<'a> {
     }
 }
 
+/// A bitmap that another library owns, and the position of row 0's bit in it:
+/// the validity [`Col::shared`] takes.
+pub type SharedBits = (Arc<dyn SharedSlice<u8>>, usize);
+
 /// Which of a column's rows have a value: no bitmap when every row does.
 #[derive(Clone)]
 pub(crate) struct Validity<'a> {
@@ -198,8 +304,28 @@ impl<'a> Validity<'a> {
         let Some(bytes) = bytes else {
             return Ok(Self::all());
         };
-        let bits = Bitmap::borrowed("validity", bytes, offset, len)?;
+        let bits = Bitmap::new("validity", Buf::Borrowed(bytes), offset, len)?;
         Ok(Self::from_bitmap(bits, len))
+    }
+
+    /// The validity of `len` rows read from a bitmap another library owns.
+    pub(crate) fn shared(bits: Option<SharedBits>, len: usize) -> Result<Self, InputError> {
+        let Some((bytes, offset)) = bits else {
+            return Ok(Self::all());
+        };
+        let bits = Bitmap::new("validity", Buf::Shared(bytes), offset, len)?;
+        Ok(Self::from_bitmap(bits, len))
+    }
+
+    pub(crate) fn into_static(self) -> Validity<'static> {
+        Validity {
+            bits: self.bits.map(Bitmap::into_static),
+            null_count: self.null_count,
+        }
+    }
+
+    pub(crate) fn memory(&self) -> Option<(Memory<'_, u8>, usize)> {
+        self.bits.as_ref().map(Bitmap::memory)
     }
 
     /// The validity a bitmap of `len` rows gives.
@@ -241,21 +367,19 @@ impl<'a> Validity<'a> {
 /// bytes hold them all.
 fn count_set(bytes: &[u8], offset: usize, len: usize) -> usize {
     let end = offset + len;
-    let mut bit = offset;
-    let mut set = 0;
-    while bit < end && !bit.is_multiple_of(8) {
-        set += usize::from(bytes[bit / 8] >> (bit % 8) & 1);
-        bit += 1;
-    }
-    while bit + 8 <= end {
-        set += bytes[bit / 8].count_ones() as usize;
-        bit += 8;
-    }
-    while bit < end {
-        set += usize::from(bytes[bit / 8] >> (bit % 8) & 1);
-        bit += 1;
-    }
-    set
+    let first = offset.next_multiple_of(8).min(end);
+    let bits = |from: usize, to: usize| {
+        (from..to)
+            .filter(|bit| bytes[bit / 8] >> (bit % 8) & 1 == 1)
+            .count()
+    };
+    let last = first.max(end / 8 * 8);
+    let whole: usize = bytes[first / 8..]
+        .iter()
+        .take((last - first) / 8)
+        .map(|byte| byte.count_ones() as usize)
+        .sum();
+    bits(offset, first) + whole + bits(last, end)
 }
 
 impl<'a, T> Col<'a, T> {
@@ -273,6 +397,7 @@ impl<'a, T> Col<'a, T> {
         Self {
             values: Buf::Borrowed(values),
             validity: Validity::all(),
+            len: values.len(),
         }
     }
 
@@ -288,14 +413,51 @@ impl<'a, T> Col<'a, T> {
     /// ```
     #[must_use]
     pub fn from_vec(values: Vec<T>) -> Self {
-        Self {
-            values: Buf::Owned(Arc::new(values)),
-            validity: Validity::all(),
-        }
+        Self::owned_with(values, Validity::all())
     }
 
-    pub(crate) const fn from_parts(values: Buf<'a, T>, validity: Validity<'a>) -> Self {
-        Self { values, validity }
+    /// A column over memory another library owns, with the nulls of a bitmap
+    /// it owns, `None` when no row is null. Row `i` has a value where bit
+    /// `offset + i` of the bitmap is set, `offset` being the bitmap's second
+    /// part. Nothing is copied, and the column borrows nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Length`] when the bitmap holds fewer bits than its
+    /// offset and the values' length, and [`InputError::TooLarge`] when their
+    /// sum overflows.
+    pub fn shared(
+        values: Arc<dyn SharedSlice<T>>,
+        validity: Option<SharedBits>,
+    ) -> Result<Self, InputError> {
+        let len = values.as_slice().len();
+        Ok(Self {
+            values: Buf::Shared(values),
+            validity: Validity::shared(validity, len)?,
+            len,
+        })
+    }
+
+    /// This column with the nulls of a bitmap another library owns, in place
+    /// of its own, as [`shared`](Self::shared) takes it.
+    ///
+    /// # Errors
+    ///
+    /// As [`shared`](Self::shared).
+    pub fn with_shared_validity(self, validity: Option<SharedBits>) -> Result<Self, InputError> {
+        Ok(Self {
+            validity: Validity::shared(validity, self.len)?,
+            ..self
+        })
+    }
+
+    pub(crate) fn from_parts(values: Buf<'a, T>, validity: Validity<'a>) -> Self {
+        let len = values.as_slice().len();
+        Self {
+            values,
+            validity,
+            len,
+        }
     }
 
     pub(crate) const fn validity_parts(&self) -> &Validity<'a> {
@@ -333,6 +495,7 @@ impl<'a, T> Col<'a, T> {
     /// A column that owns `values`, with `validity`.
     pub(crate) fn owned_with(values: Vec<T>, validity: Validity<'a>) -> Self {
         Self {
+            len: values.len(),
             values: Buf::Owned(Arc::new(values)),
             validity,
         }
@@ -386,19 +549,20 @@ impl<'a, T> Col<'a, T> {
         Ok(Self {
             values: Buf::Borrowed(values),
             validity: Validity::from_arrow(validity, offset, len)?,
+            len,
         })
     }
 
     /// The number of rows.
     #[must_use]
-    pub fn len(&self) -> usize {
-        self.values.as_slice().len()
+    pub const fn len(&self) -> usize {
+        self.len
     }
 
     /// Whether the column has no rows.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
     }
 
     /// The number of null rows, counted when the column was made.
@@ -434,8 +598,18 @@ impl<'a, T> Col<'a, T> {
     /// When `row` is not below [`len`](Self::len).
     #[must_use]
     pub fn is_valid(&self, row: usize) -> bool {
-        assert!(row < self.len(), "row {row} of a column of {}", self.len());
+        assert!(row < self.len, "row {row} of a column of {}", self.len);
         self.validity.is_valid(row)
+    }
+
+    /// Whether row `row` is null.
+    ///
+    /// # Panics
+    ///
+    /// When `row` is not below [`len`](Self::len).
+    #[must_use]
+    pub fn is_null(&self, row: usize) -> bool {
+        !self.is_valid(row)
     }
 
     /// The values, one per row. What a null row holds is unspecified: read
@@ -461,6 +635,19 @@ impl<'a, T> Col<'a, T> {
     pub fn validity(&self) -> Option<(&[u8], usize)> {
         self.validity.parts()
     }
+
+    /// The memory behind the values, for a writer that hands it on.
+    #[must_use]
+    pub fn memory(&self) -> Memory<'_, T> {
+        self.values.memory()
+    }
+
+    /// The memory behind the validity bitmap and the position of row 0's bit
+    /// in it, `None` when no row is null.
+    #[must_use]
+    pub fn validity_memory(&self) -> Option<(Memory<'_, u8>, usize)> {
+        self.validity.memory()
+    }
 }
 
 impl<T: Clone> Col<'_, T> {
@@ -476,6 +663,27 @@ impl<T: Clone> Col<'_, T> {
     #[must_use]
     pub fn into_values(self) -> Vec<T> {
         self.values.into_vec()
+    }
+
+    /// The same column free of any borrow: borrowed values and bitmaps are
+    /// copied, owned and shared ones kept.
+    ///
+    /// ```
+    /// use epistat_core::Col;
+    ///
+    /// let kept: Col<'static, f64> = {
+    ///     let local = vec![1.5, 2.0];
+    ///     Col::new(&local).into_static()
+    /// };
+    /// assert_eq!(kept.values(), [1.5, 2.0]);
+    /// ```
+    #[must_use]
+    pub fn into_static(self) -> Col<'static, T> {
+        Col {
+            values: self.values.into_static(),
+            validity: self.validity.into_static(),
+            len: self.len,
+        }
     }
 }
 
@@ -499,10 +707,7 @@ impl<'a, T: Copy> Col<'a, T> {
                 }
             })
             .collect::<Result<Vec<U>, InputError>>()?;
-        Ok(Col {
-            values: Buf::Owned(Arc::new(values)),
-            validity: self.validity.clone(),
-        })
+        Ok(Col::owned_with(values, self.validity.clone()))
     }
 
     /// A column of the same validity whose valid rows are `convert` of
@@ -520,10 +725,7 @@ impl<'a, T: Copy> Col<'a, T> {
                 }
             })
             .collect();
-        Col {
-            values: Buf::Owned(Arc::new(values)),
-            validity: self.validity.clone(),
-        }
+        Col::owned_with(values, self.validity.clone())
     }
 
     /// The first valid row, in row order, for which `refuse` is true.
@@ -582,9 +784,10 @@ impl<T: Copy> Col<'_, T> {
     #[must_use]
     pub fn iter(&self) -> Iter<'_, T> {
         Iter {
-            col: self,
+            values: self.values.as_slice(),
+            validity: self.validity.parts(),
             front: 0,
-            back: self.len(),
+            back: self.len,
         }
     }
 }
@@ -630,10 +833,10 @@ impl<T: Copy + Default> Col<'_, T> {
     #[must_use]
     pub fn from_options(rows: &[Option<T>]) -> Self {
         let values: Vec<T> = rows.iter().map(|row| row.unwrap_or_default()).collect();
-        Self {
-            values: Buf::Owned(Arc::new(values)),
-            validity: Validity::from_flags(rows.iter().map(Option::is_some)),
-        }
+        Self::owned_with(
+            values,
+            Validity::from_flags(rows.iter().map(Option::is_some)),
+        )
     }
 }
 
@@ -669,11 +872,119 @@ impl<T: Copy + Default, const N: usize> From<&[Option<T>; N]> for Col<'_, T> {
     }
 }
 
+/// Collects plain values into an owned column in which no row is null.
+///
+/// ```
+/// use epistat_core::Col;
+///
+/// let doubled: Col<f64> = [1.0, 2.5].iter().map(|x| 2.0 * x).collect();
+/// assert_eq!(doubled.values(), [2.0, 5.0]);
+/// ```
+impl<T> FromIterator<T> for Col<'_, T> {
+    fn from_iter<I: IntoIterator<Item = T>>(rows: I) -> Self {
+        Self::from_vec(rows.into_iter().collect())
+    }
+}
+
+/// Collects options into an owned column, a null where a row is `None`. A
+/// null row holds `T::default()` among the values.
+///
+/// ```
+/// use epistat_core::Col;
+///
+/// let col: Col<i64> = [Some(4), None].into_iter().collect();
+/// assert_eq!(col.null_count(), 1);
+/// ```
+impl<T: Default> FromIterator<Option<T>> for Col<'_, T> {
+    fn from_iter<I: IntoIterator<Item = Option<T>>>(rows: I) -> Self {
+        let rows = rows.into_iter();
+        let mut bits = BitsBuilder::with_capacity(rows.size_hint().0);
+        let values: Vec<T> = rows
+            .map(|row| {
+                bits.push(row.is_some());
+                row.unwrap_or_default()
+            })
+            .collect();
+        Self::owned_with(values, bits.finish())
+    }
+}
+
+/// Flags pushed one at a time into a bitmap, allocated at the first flag that
+/// is not set.
+pub(crate) struct BitsBuilder {
+    bytes: Vec<u8>,
+    capacity: usize,
+    len: usize,
+    unset: usize,
+}
+
+impl BitsBuilder {
+    pub(crate) const fn with_capacity(rows: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            capacity: rows,
+            len: 0,
+            unset: 0,
+        }
+    }
+
+    pub(crate) fn push(&mut self, set: bool) {
+        if !set && self.unset == 0 {
+            self.bytes
+                .reserve(self.capacity.max(self.len + 1).div_ceil(8));
+            self.bytes.resize(self.len.div_ceil(8), 0xff);
+            if !self.len.is_multiple_of(8)
+                && let Some(last) = self.bytes.last_mut()
+            {
+                *last = (1_u8 << (self.len % 8)) - 1;
+            }
+        }
+        self.unset += usize::from(!set);
+        if self.unset > 0 {
+            if self.len.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            if let Some(last) = self.bytes.last_mut() {
+                *last |= u8::from(set) << (self.len % 8);
+            }
+        }
+        self.len += 1;
+    }
+
+    /// The flags as a bitmap, and their number.
+    pub(crate) fn into_bitmap<'a>(mut self) -> (Bitmap<'a>, usize) {
+        if self.unset == 0 {
+            self.bytes = vec![0xff; self.len.div_ceil(8)];
+            if !self.len.is_multiple_of(8)
+                && let Some(last) = self.bytes.last_mut()
+            {
+                *last = (1_u8 << (self.len % 8)) - 1;
+            }
+        }
+        let bitmap = Bitmap {
+            bytes: Buf::Owned(Arc::new(self.bytes)),
+            offset: 0,
+        };
+        (bitmap, self.len)
+    }
+
+    pub(crate) fn finish<'a>(self) -> Validity<'a> {
+        Validity {
+            bits: (self.unset > 0).then(|| Bitmap {
+                bytes: Buf::Owned(Arc::new(self.bytes)),
+                offset: 0,
+            }),
+            null_count: self.unset,
+        }
+    }
+}
+
 impl<T> Clone for Col<'_, T> {
     fn clone(&self) -> Self {
         Self {
             values: self.values.clone(),
             validity: self.validity.clone(),
+            len: self.len,
         }
     }
 }
@@ -707,9 +1018,20 @@ impl<'c, T: Copy> IntoIterator for &'c Col<'_, T> {
 /// The rows of a [`Col`] in order, from [`Col::iter`].
 #[derive(Clone, Debug)]
 pub struct Iter<'c, T> {
-    col: &'c Col<'c, T>,
+    values: &'c [T],
+    validity: Option<(&'c [u8], usize)>,
     front: usize,
     back: usize,
+}
+
+impl<T: Copy> Iter<'_, T> {
+    fn row(&self, row: usize) -> Option<T> {
+        let valid = self.validity.is_none_or(|(bytes, offset)| {
+            let bit = offset + row;
+            bytes[bit / 8] >> (bit % 8) & 1 == 1
+        });
+        valid.then(|| self.values[row])
+    }
 }
 
 impl<T: Copy> Iterator for Iter<'_, T> {
@@ -718,7 +1040,7 @@ impl<T: Copy> Iterator for Iter<'_, T> {
     fn next(&mut self) -> Option<Self::Item> {
         (self.front < self.back).then(|| {
             self.front += 1;
-            self.col.get(self.front - 1)
+            self.row(self.front - 1)
         })
     }
 
@@ -732,7 +1054,7 @@ impl<T: Copy> DoubleEndedIterator for Iter<'_, T> {
     fn next_back(&mut self) -> Option<Self::Item> {
         (self.front < self.back).then(|| {
             self.back -= 1;
-            self.col.get(self.back)
+            self.row(self.back)
         })
     }
 }
@@ -800,6 +1122,60 @@ mod tests {
             col.iter().collect::<Vec<_>>(),
             [Some(1), None, Some(3), Some(4)]
         );
+    }
+
+    #[test]
+    fn collected_options_have_the_bitmap_of_the_flags() {
+        for len in 0..40_usize {
+            for first in 0..=len {
+                let rows: Vec<Option<usize>> = (0..len)
+                    .map(|row| (row < first || !row.is_multiple_of(3)).then_some(row))
+                    .collect();
+                let collected: Col<usize> = rows.iter().copied().collect();
+                assert_eq!(collected.iter().collect::<Vec<_>>(), rows, "{len} {first}");
+                let copied = Col::from_options(&rows);
+                assert_eq!(collected.null_count(), copied.null_count());
+                assert_eq!(collected.validity(), copied.validity(), "{len} {first}");
+            }
+        }
+    }
+
+    struct Foreign<T>(Box<[T]>);
+
+    impl<T: Send + Sync + 'static> SharedSlice<T> for Foreign<T> {
+        fn as_slice(&self) -> &[T] {
+            &self.0
+        }
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    #[test]
+    fn a_shared_column_reads_the_memory_of_its_owner_and_gives_it_back() {
+        let owner = Foreign::<i32>(Box::new([1, 2, 3, 4]));
+        let address = owner.0.as_ptr();
+        let bits: SharedBits = (Arc::new(Foreign::<u8>(Box::new([0b0001_1010]))), 1);
+        let col = Col::shared(Arc::new(owner), Some(bits)).unwrap();
+        assert_eq!(
+            col.iter().collect::<Vec<_>>(),
+            [Some(1), None, Some(3), Some(4)]
+        );
+        assert_eq!((col.get(1), col.get(2)), (None, Some(3)));
+        assert_eq!(col.first_null(), Some(1));
+        let kept = std::thread::spawn({
+            let col = col.clone();
+            move || col.into_static()
+        })
+        .join()
+        .unwrap();
+        assert_eq!(kept.values().as_ptr(), address);
+        let Memory::Shared(owner) = kept.memory() else {
+            panic!("{:?}", kept.memory());
+        };
+        assert!(owner.as_any().is::<Foreign<i32>>());
+        let short: SharedBits = (Arc::new(Foreign::<u8>(Box::new([0xff]))), 6);
+        assert!(kept.with_shared_validity(Some(short)).is_err());
     }
 
     #[test]

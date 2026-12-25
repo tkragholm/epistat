@@ -19,6 +19,7 @@ rustdoc-args = ["--cfg", "docsrs", "--html-in-header", "katex-header.html"]
 arrow-array = { version = "60", default-features = false }
 arrow-buffer = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
+bytes = "1.9"
 epistat-core = { path = "../epistat-core", version = "0.5.0" }
 
 [lints]

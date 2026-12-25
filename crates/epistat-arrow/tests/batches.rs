@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use arrow_array::cast::AsArray;
 use arrow_array::types::{Int8Type, Int32Type, UInt32Type};
 use arrow_array::{
     Array, ArrayRef, BooleanArray, Date32Array, Date64Array, DictionaryArray, Float32Array,
@@ -11,23 +12,31 @@ use arrow_array::{
     StringArray, StringViewArray, TimestampSecondArray, UInt8Array, UInt16Array, UInt32Array,
     UInt64Array,
 };
+use arrow_buffer::Buffer;
 use arrow_schema::DataType;
 use epistat_arrow::{Error, column, record_batch, table};
-use epistat_core::{Classify, Col, Column, ColumnKind, Concept, Day, InputError, Table};
+use epistat_core::{
+    BoolCol, Classify, Col, Column, ColumnKind, Concept, Day, InputError, PackedText, Table,
+    TextCol,
+};
 
 fn batch(columns: Vec<(&str, ArrayRef)>) -> RecordBatch {
     RecordBatch::try_from_iter(columns).expect("a batch")
 }
 
-/// The array as a column. The array is leaked so that the column, which
-/// borrows its buffers, can outlive this call.
-fn read(array: ArrayRef) -> Column<'static> {
-    let array: &'static ArrayRef = Box::leak(Box::new(array));
-    column("x", array.as_ref()).expect("a column")
+/// The array as a column, which shares its buffers.
+fn read(array: impl Array + 'static) -> Column<'static> {
+    column("x", &array).expect("a column")
+}
+
+/// The addresses of an array's value and offset buffers.
+fn addresses(array: &dyn Array) -> Vec<*const u8> {
+    let data = array.to_data();
+    data.buffers().iter().map(Buffer::as_ptr).collect()
 }
 
 #[test]
-fn each_type_reads_into_its_column_and_the_wide_ones_are_borrowed() {
+fn each_type_reads_into_its_column_and_the_wide_ones_share_its_memory() {
     let cases: Vec<(ArrayRef, ColumnKind)> = vec![
         (Arc::new(Float64Array::from(vec![1.5])), ColumnKind::F64),
         (Arc::new(Int32Array::from(vec![1])), ColumnKind::I32),
@@ -50,16 +59,8 @@ fn each_type_reads_into_its_column_and_the_wide_ones_are_borrowed() {
     ];
     for (array, kind) in cases {
         let data_type = array.data_type().clone();
-        let col = read(array);
+        let col = read(array.clone());
         assert_eq!(col.kind(), kind, "{data_type}");
-        let borrowed = match &col {
-            Column::F64(c) => Some(c.is_borrowed()),
-            Column::I32(c) => Some(c.is_borrowed()),
-            Column::I64(c) => Some(c.is_borrowed()),
-            Column::U32(c) => Some(c.is_borrowed()),
-            Column::U64(c) => Some(c.is_borrowed()),
-            _ => None,
-        };
         let copied = matches!(
             data_type,
             DataType::Float32
@@ -68,24 +69,27 @@ fn each_type_reads_into_its_column_and_the_wide_ones_are_borrowed() {
                 | DataType::UInt8
                 | DataType::UInt16
         );
-        if let Some(borrowed) = borrowed {
-            assert_eq!(borrowed, !copied, "{data_type}");
+        let back = epistat_arrow::array("x", &col).expect("an array");
+        let shares = addresses(&back) == addresses(&array);
+        assert_eq!(shares, !copied, "{data_type}");
+        if !copied {
+            assert_eq!(back.data_type(), &data_type);
         }
     }
 }
 
 #[test]
 fn widened_values_are_exact_and_keep_their_nulls() {
-    let Column::F64(f) = read(Arc::new(Float32Array::from(vec![Some(0.1_f32), None]))) else {
+    let Column::F64(f) = read(Float32Array::from(vec![Some(0.1_f32), None])) else {
         panic!("a number column");
     };
     assert_eq!(f.get(0), Some(f64::from(0.1_f32)));
     assert_eq!(f.get(1), None);
-    let Column::I32(i) = read(Arc::new(Int8Array::from(vec![None, Some(-128_i8)]))) else {
+    let Column::I32(i) = read(Int8Array::from(vec![None, Some(-128_i8)])) else {
         panic!("an integer column");
     };
     assert_eq!((i.get(0), i.get(1)), (None, Some(-128)));
-    let Column::U32(u) = read(Arc::new(UInt16Array::from(vec![Some(65_535_u16)]))) else {
+    let Column::U32(u) = read(UInt16Array::from(vec![Some(65_535_u16)])) else {
         panic!("an integer column");
     };
     assert_eq!(u.get(0), Some(65_535));
@@ -94,12 +98,12 @@ fn widened_values_are_exact_and_keep_their_nulls() {
 #[test]
 fn a_slice_of_an_array_reads_its_own_rows_and_nulls() {
     let ints = Int64Array::from(vec![Some(1), None, Some(3), Some(4), None]);
-    let Column::I64(c) = read(Arc::new(ints.slice(1, 3))) else {
+    let Column::I64(c) = read(ints.slice(1, 3)) else {
         panic!("an integer column");
     };
     assert_eq!(c.iter().collect::<Vec<_>>(), [None, Some(3), Some(4)]);
     let flags = BooleanArray::from(vec![Some(true), None, Some(false), Some(true)]);
-    let Column::Bool(b) = read(Arc::new(flags.slice(1, 3))) else {
+    let Column::Bool(b) = read(flags.slice(1, 3)) else {
         panic!("a flag column");
     };
     assert_eq!(
@@ -107,7 +111,7 @@ fn a_slice_of_an_array_reads_its_own_rows_and_nulls() {
         [None, Some(false), Some(true)]
     );
     let words = StringArray::from(vec![Some("a"), None, Some("cc"), Some("d")]);
-    let Column::Text(t) = read(Arc::new(words.slice(1, 2))) else {
+    let Column::Text(t) = read(words.slice(1, 2)) else {
         panic!("a text column");
     };
     assert_eq!(t.iter().collect::<Vec<_>>(), [None, Some("cc")]);
@@ -182,7 +186,7 @@ fn a_dictionary_with_repeated_or_null_levels_is_refused() {
 
 #[test]
 fn dates_are_unix_days_and_other_time_types_are_refused() {
-    let Column::Date(d) = read(Arc::new(Date32Array::from(vec![Some(19_000), None]))) else {
+    let Column::Date(d) = read(Date32Array::from(vec![Some(19_000), None])) else {
         panic!("a date column");
     };
     assert_eq!(d.day(0), Day::from_unix_days(19_000));
@@ -268,7 +272,7 @@ fn a_batch_survives_the_round_trip() {
         ),
     ];
     let data = batch(columns);
-    let back = record_batch(table(&data).expect("a table")).expect("a batch");
+    let back = record_batch(&table(&data).expect("a table")).expect("a batch");
     assert_eq!(back.schema().fields().len(), data.num_columns());
     for (i, field) in data.schema().fields().iter().enumerate() {
         let (want, got) = (data.column(i), back.column(i));
@@ -284,11 +288,11 @@ fn a_batch_survives_the_round_trip() {
 }
 
 #[test]
-fn an_owned_number_column_moves_into_the_batch() {
+fn an_owned_column_lends_its_memory_to_the_batch() {
     let values = vec![1.0_f64, 2.0, 3.0];
     let address = values.as_ptr();
     let data = Table::new(vec![("x", Column::F64(Col::from_vec(values)))]).expect("a table");
-    let back = record_batch(data).expect("a batch");
+    let back = record_batch(&data).expect("a batch");
     let written = back
         .column(0)
         .as_any()
@@ -296,13 +300,61 @@ fn an_owned_number_column_moves_into_the_batch() {
         .expect("f64");
     assert_eq!(written.values().as_ptr(), address);
     assert_eq!(written.values().as_ref(), [1.0, 2.0, 3.0]);
+    drop(data);
+    assert_eq!(written.value(2), 3.0);
+
+    let packed: PackedText = ["ab", "", "c"].into_iter().collect();
+    let text = Arc::new(TextCol::packed(packed));
+    let address = text.value(0).as_ptr();
+    let array = epistat_arrow::array("t", &Column::Text((*text).clone())).expect("an array");
+    assert_eq!(array.data_type(), &DataType::Utf8);
+    assert_eq!(addresses(&array)[1], address);
+    let read: Vec<Option<&str>> = array.as_string::<i32>().iter().collect();
+    assert_eq!(read, [Some("ab"), Some(""), Some("c")]);
+}
+
+#[test]
+fn borrowed_collected_and_empty_columns_write_their_rows() {
+    let days = [Day::from_unix_days(3), None];
+    let data = Table::builder()
+        .col("x", [1.5, 2.5])
+        .col("flag", [true, false])
+        .col("bits", [Some(true), None].into_iter().collect::<BoolCol>())
+        .col("name", ["a", "bc"])
+        .col("some", [None, Some("z")].into_iter().collect::<TextCol>())
+        .col("n", [Some(4_i64), None].into_iter().collect::<Col<i64>>())
+        .col("day", &days[..])
+        .build()
+        .expect("a table");
+    let back = table(&record_batch(&data).expect("a batch")).expect("a table");
+    assert_eq!(back.to_string(), data.to_string());
+    let empty = Table::builder()
+        .col("x", Vec::<f64>::new())
+        .col("name", Vec::<String>::new())
+        .col("bits", Vec::<bool>::new().into_iter().collect::<BoolCol>())
+        .build()
+        .expect("a table");
+    assert_eq!(record_batch(&empty).expect("a batch").num_rows(), 0);
+}
+
+#[test]
+fn text_given_other_nulls_is_written_with_them() {
+    let words = StringArray::from(vec![Some("a"), None, Some("c")]);
+    let Column::Text(text) = read(words) else {
+        panic!("a text column");
+    };
+    let bits = [0b011_u8];
+    let text = Column::Text(text.with_validity(&bits, 0).expect("nulls"));
+    let array = epistat_arrow::array("t", &text).expect("an array");
+    let read: Vec<Option<&str>> = array.as_string::<i32>().iter().collect();
+    assert_eq!(read, [Some("a"), Some(""), None]);
 }
 
 #[test]
 fn a_date_beyond_date32_is_refused() {
     let far = epistat_core::DateCol::of_days(vec![Day::MAX]);
     let data = Table::new(vec![("when", Column::Date(far))]).expect("a table");
-    let error = record_batch(data).expect_err("too far");
+    let error = record_batch(&data).expect_err("too far");
     let Error::Input(InputError::InColumn { name, error: inner }) = &error else {
         panic!("{error:?}");
     };

@@ -1,13 +1,16 @@
-//! Apache Arrow record batches as epistat [`Table`]s, and back.
+//! Apache Arrow record batches as epistat [`Table`]s, and back, without
+//! copying either way.
 //!
-//! [`table`] reads a [`RecordBatch`] into a table that borrows the arrays'
-//! value, offset and validity buffers, so the batch must outlive the table
-//! as a slice must outlive a borrow of it. [`record_batch`] writes a table,
-//! such as a result turned into one, into a batch, moving the columns it
-//! owns into Arrow buffers.
+//! [`table`] reads a [`RecordBatch`] into a table that shares the arrays'
+//! value, offset and validity buffers by their reference counts. The table
+//! borrows nothing: the batch may be dropped, and the table kept, cloned and
+//! sent to another thread. [`record_batch`] writes a table, such as a result
+//! turned into one, into a batch. A column read from Arrow gives its array
+//! back, and one that a table owns lends its memory to the array. [`column`]
+//! and [`array`] do the same for one column.
 //!
-//! This is the one epistat crate that depends on `arrow-array`, so that an
-//! Arrow major release touches this crate and no other.
+//! Text is not checked again on the way: Arrow vouches for the arrays it
+//! holds.
 //!
 //! # Types
 //!
@@ -28,9 +31,13 @@
 //! `Date64` or a timestamp is refused rather than truncated to days.
 //!
 //! A null stays a null: the role that reads the column refuses it or says
-//! what it means. Text and dictionaries are checked once, when read: offsets
-//! in order and within their bytes, every value UTF-8, every key a level,
-//! and the levels distinct and without nulls.
+//! what it means. Dictionaries are checked once, when read: every key a
+//! level, and the levels distinct and without nulls.
+//!
+//! Written back, a column has the Arrow type of its kind, and text the layout
+//! it was read in. Copied are only columns that borrow a caller's slice,
+//! booleans held one byte a row, dates that are not `i32` days since
+//! 1970-01-01, and factor codes held as `i32`.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -45,16 +52,18 @@
 //!     ("family", Arc::new(StringArray::from(vec!["b", "a", "b"])) as _),
 //! ])?;
 //! let data = epistat_arrow::table(&batch)?;
+//! drop(batch);
 //! let time = Role::new("time", "time").numeric(&data)?;
-//! assert!(time.is_borrowed());
+//! assert_eq!(time.values(), [5.0, 8.0, 2.5]);
 //! let family = Role::new("cluster", "family").code(&data, CodeOrder::Natural)?;
 //! assert_eq!(family.codes().values(), [1, 0, 1]);
 //!
-//! let back = epistat_arrow::record_batch(data)?;
+//! let back = epistat_arrow::record_batch(&data)?;
 //! assert_eq!(back.num_columns(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+use core::any::Any;
 use core::fmt;
 use std::sync::Arc;
 
@@ -64,17 +73,22 @@ use arrow_array::types::{
     Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
 };
 use arrow_array::{
-    Array, ArrayRef, BooleanArray, Date32Array, DictionaryArray, Float64Array, Int32Array,
-    Int64Array, PrimitiveArray, RecordBatch, RecordBatchOptions, StringArray, UInt32Array,
-    UInt64Array,
+    Array, ArrayRef, BooleanArray, Date32Array, DictionaryArray, GenericStringArray,
+    OffsetSizeTrait, PrimitiveArray, RecordBatch, RecordBatchOptions, StringArray, StringViewArray,
 };
-use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer, ScalarBuffer};
+use arrow_buffer::{
+    ArrowNativeType, BooleanBuffer, Buffer, NullBuffer, OffsetBuffer, ScalarBuffer, ToByteSlice,
+};
 use arrow_schema::{ArrowError, DataType, Field, Schema};
+use bytes::Bytes;
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
 pub use epistat_core::{Classify, Column, Concept, InputError, Table};
 
-use epistat_core::{BoolCol, Col, DateCol, FactorCol, TextCol};
+use epistat_core::{
+    BoolCol, Col, DateCol, FactorCol, Memory, PackedOffsets, PackedText, SharedBits, SharedSlice,
+    SharedText, TextCol, TextMemory,
+};
 
 /// Why a record batch could not be read, or a table not written.
 #[non_exhaustive]
@@ -141,8 +155,8 @@ impl From<InputError> for Error {
     }
 }
 
-/// The batch as a table of the same columns, in order, borrowing the
-/// arrays' buffers.
+/// The batch as a table of the same columns, in order, sharing the arrays'
+/// buffers.
 ///
 /// # Errors
 ///
@@ -150,7 +164,7 @@ impl From<InputError> for Error {
 /// list, and [`Error::Input`] with [`InputError::InColumn`] for a column
 /// whose text or dictionary does not check, or with
 /// [`InputError::DuplicateColumn`] for two columns of one name.
-pub fn table(batch: &RecordBatch) -> Result<Table<'_>, Error> {
+pub fn table(batch: &RecordBatch) -> Result<Table<'static>, Error> {
     let schema = batch.schema_ref();
     let mut columns = Vec::with_capacity(batch.num_columns());
     for (field, array) in schema.fields().iter().zip(batch.columns()) {
@@ -159,13 +173,13 @@ pub fn table(batch: &RecordBatch) -> Result<Table<'_>, Error> {
     Ok(Table::new(columns)?)
 }
 
-/// One array as a table column, borrowing its buffers; `name` is the
-/// column's name in errors.
+/// One array as a table column, sharing its buffers; `name` is the column's
+/// name in errors.
 ///
 /// # Errors
 ///
 /// As [`table`].
-pub fn column<'a>(name: &str, array: &'a dyn Array) -> Result<Column<'a>, Error> {
+pub fn column(name: &str, array: &dyn Array) -> Result<Column<'static>, Error> {
     read(array).map_err(|error| match error {
         Unread::Input(error) => Error::Input(InputError::InColumn {
             name: name.to_owned(),
@@ -190,7 +204,7 @@ impl From<InputError> for Unread {
     }
 }
 
-fn read(array: &dyn Array) -> Result<Column<'_>, Unread> {
+fn read(array: &dyn Array) -> Result<Column<'static>, Unread> {
     Ok(match array.data_type() {
         DataType::Float64 => Column::F64(primitive::<Float64Type>(array)?),
         DataType::Int32 => Column::I32(primitive::<Int32Type>(array)?),
@@ -232,36 +246,100 @@ fn read(array: &dyn Array) -> Result<Column<'_>, Unread> {
     })
 }
 
-/// The values of a primitive array with its nulls, borrowed.
-fn primitive<T: ArrowPrimitiveType>(array: &dyn Array) -> Result<Col<'_, T::Native>, InputError> {
-    let array: &PrimitiveArray<T> = array.as_primitive::<T>();
-    let values: &[T::Native] = array.values();
-    match array.nulls() {
-        None => Ok(Col::new(values)),
-        Some(nulls) => {
-            Col::from_arrow(values, Some(nulls.validity()), nulls.offset(), values.len())
-        }
+/// The buffer of a primitive array, as the owner of a column's values.
+struct Numbers<N: ArrowNativeType>(ScalarBuffer<N>);
+
+impl<N: ArrowNativeType> SharedSlice<N> for Numbers<N> {
+    fn as_slice(&self) -> &[N] {
+        &self.0
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
     }
 }
 
+/// An array's nulls, as the owner of a column's validity bitmap.
+struct Nulls(NullBuffer);
+
+impl SharedSlice<u8> for Nulls {
+    fn as_slice(&self) -> &[u8] {
+        self.0.validity()
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// The bits of a Boolean array, as the owner of a column's values.
+struct Flags(BooleanBuffer);
+
+impl SharedSlice<u8> for Flags {
+    fn as_slice(&self) -> &[u8] {
+        self.0.values()
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// A string array, as the owner of a column's text.
+struct Strings<A>(A);
+
+impl<O: OffsetSizeTrait> SharedText for Strings<GenericStringArray<O>> {
+    fn len(&self) -> usize {
+        Array::len(&self.0)
+    }
+    fn value(&self, row: usize) -> &str {
+        self.0.value(row)
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+impl SharedText for Strings<StringViewArray> {
+    fn len(&self) -> usize {
+        Array::len(&self.0)
+    }
+    fn value(&self, row: usize) -> &str {
+        self.0.value(row)
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+/// An array's nulls as a column takes them.
+fn validity(array: &dyn Array) -> Option<SharedBits> {
+    let nulls = array.nulls().filter(|nulls| nulls.null_count() > 0)?;
+    Some((Arc::new(Nulls(nulls.clone())), nulls.offset()))
+}
+
+/// The values of a primitive array with its nulls, shared.
+fn primitive<T: ArrowPrimitiveType>(
+    array: &dyn Array,
+) -> Result<Col<'static, T::Native>, InputError> {
+    let values = array.as_primitive::<T>().values().clone();
+    Col::shared(Arc::new(Numbers(values)), validity(array))
+}
+
 /// The values of a primitive array converted to a wider type, with the
-/// array's nulls borrowed.
+/// array's nulls shared.
 fn widened<T: ArrowPrimitiveType, U>(
     array: &dyn Array,
     widen: impl Fn(T::Native) -> U,
-) -> Result<Col<'_, U>, InputError> {
-    let array: &PrimitiveArray<T> = array.as_primitive::<T>();
-    let values: Vec<U> = array.values().iter().map(|&value| widen(value)).collect();
-    match array.nulls() {
-        None => Ok(Col::from_vec(values)),
-        Some(nulls) => Col::from_vec_with_validity(values, Some(nulls.validity()), nulls.offset()),
-    }
+) -> Result<Col<'static, U>, InputError> {
+    let values = array.as_primitive::<T>().values();
+    let widened: Vec<U> = values.iter().map(|&value| widen(value)).collect();
+    Col::from_vec(widened).with_shared_validity(validity(array))
 }
 
 /// A dictionary whose keys are not 32-bit, with its keys copied to `u32`.
 /// A key that does not fit becomes `u32::MAX`, which the factor refuses as
 /// naming no level.
-fn widened_factor<K: ArrowDictionaryKeyType>(array: &dyn Array) -> Result<FactorCol<'_>, Unread>
+fn widened_factor<K: ArrowDictionaryKeyType>(
+    array: &dyn Array,
+) -> Result<FactorCol<'static>, Unread>
 where
     K::Native: TryInto<u32>,
 {
@@ -270,23 +348,19 @@ where
     Ok(FactorCol::new(keys, levels(dictionary.values().as_ref())?)?)
 }
 
-fn boolean(array: &BooleanArray) -> Result<BoolCol<'_>, InputError> {
-    let values = array.values();
-    let (validity, validity_offset) = array
-        .nulls()
-        .map_or((None, 0), |nulls| (Some(nulls.validity()), nulls.offset()));
-    BoolCol::from_arrow(
-        values.values(),
-        values.offset(),
-        validity,
-        validity_offset,
+fn boolean(array: &BooleanArray) -> Result<BoolCol<'static>, InputError> {
+    let values = array.values().clone();
+    let offset = values.offset();
+    BoolCol::shared(
+        (Arc::new(Flags(values)), offset),
+        validity(array),
         array.len(),
     )
 }
 
 /// A dictionary's values as levels: text, or an error that keeps the
 /// dictionary's type out of a table.
-fn levels(values: &dyn Array) -> Result<TextCol<'_>, Unread> {
+fn levels(values: &dyn Array) -> Result<TextCol<'static>, Unread> {
     match values.data_type() {
         DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => Ok(text(values)?),
         other => Err(Unread::Type(DataType::Dictionary(
@@ -296,140 +370,78 @@ fn levels(values: &dyn Array) -> Result<TextCol<'_>, Unread> {
     }
 }
 
-/// A `Utf8`, `LargeUtf8` or `Utf8View` array as text, borrowed.
-fn text(array: &dyn Array) -> Result<TextCol<'_>, InputError> {
-    let (validity, offset) = array
-        .nulls()
-        .map_or((None, 0), |nulls| (Some(nulls.validity()), nulls.offset()));
-    match array.data_type() {
-        DataType::LargeUtf8 => {
-            let array = array.as_string::<i64>();
-            TextCol::from_arrow_large(
-                array.value_offsets(),
-                array.values().as_slice(),
-                validity,
-                offset,
-            )
-        }
-        DataType::Utf8View => {
-            let array = array.as_string_view();
-            let buffers = array.data_buffers().iter().map(Buffer::as_slice).collect();
-            TextCol::from_arrow_views(array.views().inner().as_slice(), buffers, validity, offset)
-        }
-        _ => {
-            let array = array.as_string::<i32>();
-            TextCol::from_arrow(
-                array.value_offsets(),
-                array.values().as_slice(),
-                validity,
-                offset,
-            )
-        }
-    }
+/// A `Utf8`, `LargeUtf8` or `Utf8View` array as text, shared.
+fn text(array: &dyn Array) -> Result<TextCol<'static>, InputError> {
+    let text: Arc<dyn SharedText> = match array.data_type() {
+        DataType::LargeUtf8 => Arc::new(Strings(array.as_string::<i64>().clone())),
+        DataType::Utf8View => Arc::new(Strings(array.as_string_view().clone())),
+        _ => Arc::new(Strings(array.as_string::<i32>().clone())),
+    };
+    TextCol::shared(text, validity(array))
 }
 
-/// The table as a record batch of the same columns, in order.
+/// The table as a record batch of the same columns, in order, sharing the
+/// memory of every column that does not borrow it; see [`array`].
 ///
-/// A number column that the table owns and that no clone shares moves its
-/// vector into the Arrow buffer; any other column is copied. Factors become
-/// dictionaries with `UInt32` keys over `Utf8` levels, text becomes `Utf8`
-/// and dates become `Date32` in Unix days.
+/// # Errors
+///
+/// As [`array`].
+pub fn record_batch(table: &Table<'_>) -> Result<RecordBatch, Error> {
+    let mut fields = Vec::with_capacity(table.n_columns());
+    let mut arrays: Vec<ArrayRef> = Vec::with_capacity(table.n_columns());
+    for (name, column) in table.iter() {
+        let array = array(name, column)?;
+        fields.push(Field::new(
+            name,
+            array.data_type().clone(),
+            column.null_count() > 0,
+        ));
+        arrays.push(array);
+    }
+    let options = RecordBatchOptions::new().with_row_count(Some(table.n_rows()));
+    RecordBatch::try_new_with_options(Arc::new(Schema::new(fields)), arrays, &options)
+        .map_err(Error::Arrow)
+}
+
+/// One table column as an Arrow array; `name` is the column's name in errors.
+///
+/// Numbers get the Arrow type of their kind, factors become dictionaries
+/// with `UInt32` keys over their levels, dates `Date32` in Unix days, and
+/// text `Utf8`, or the layout it was read in. Text a table owns that is
+/// longer than `i32::MAX` bytes becomes `LargeUtf8`.
 ///
 /// # Errors
 ///
 /// [`Error::Input`] with [`InputError::Domain`] for a date beyond the range
 /// of `Date32`, about 5.8 million years from 1970, and [`Error::Arrow`] if
-/// Arrow refuses the arrays.
-pub fn record_batch(table: Table<'_>) -> Result<RecordBatch, Error> {
-    let n_rows = table.n_rows();
-    let mut fields = Vec::with_capacity(table.n_columns());
-    let mut arrays: Vec<ArrayRef> = Vec::with_capacity(table.n_columns());
-    for (name, column) in table.into_columns() {
-        let nullable = column.null_count() > 0;
-        let array = write(&name, column)?;
-        fields.push(Field::new(&*name, array.data_type().clone(), nullable));
-        arrays.push(array);
-    }
-    let options = RecordBatchOptions::new().with_row_count(Some(n_rows));
-    RecordBatch::try_new_with_options(Arc::new(Schema::new(fields)), arrays, &options)
-        .map_err(Error::Arrow)
-}
-
-fn write(name: &str, column: Column<'_>) -> Result<ArrayRef, Error> {
+/// Arrow refuses the array.
+pub fn array(name: &str, column: &Column<'_>) -> Result<ArrayRef, Error> {
     Ok(match column {
-        Column::F64(col) => {
-            let nulls = nulls(&col);
-            Arc::new(Float64Array::new(
-                ScalarBuffer::from(col.into_values()),
-                nulls,
-            ))
-        }
-        Column::I32(col) => {
-            let nulls = nulls(&col);
-            Arc::new(Int32Array::new(
-                ScalarBuffer::from(col.into_values()),
-                nulls,
-            ))
-        }
-        Column::I64(col) => {
-            let nulls = nulls(&col);
-            Arc::new(Int64Array::new(
-                ScalarBuffer::from(col.into_values()),
-                nulls,
-            ))
-        }
-        Column::U32(col) => {
-            let nulls = nulls(&col);
-            Arc::new(UInt32Array::new(
-                ScalarBuffer::from(col.into_values()),
-                nulls,
-            ))
-        }
-        Column::U64(col) => {
-            let nulls = nulls(&col);
-            Arc::new(UInt64Array::new(
-                ScalarBuffer::from(col.into_values()),
-                nulls,
-            ))
-        }
-        Column::Bool(col) => Arc::new(col.iter().collect::<BooleanArray>()),
-        Column::Text(col) => Arc::new(col.iter().collect::<StringArray>()),
+        Column::F64(col) => numbers::<Float64Type>(col),
+        Column::I32(col) => numbers::<Int32Type>(col),
+        Column::I64(col) => numbers::<Int64Type>(col),
+        Column::U32(col) => numbers::<UInt32Type>(col),
+        Column::U64(col) => numbers::<UInt64Type>(col),
+        Column::Bool(col) => Arc::new(BooleanArray::new(
+            match col.bits_memory() {
+                Some((bits, offset)) => boolean_buffer(bits, offset, col.len()),
+                None => BooleanBuffer::from(col.to_col().values()),
+            },
+            nulls(col.validity_memory(), col.len()),
+        )),
+        Column::Text(col) => strings(col)?,
         Column::Factor(col) => {
             let codes = col.codes();
-            let nulls = nulls(&codes);
-            let keys = UInt32Array::new(ScalarBuffer::from(codes.into_values()), nulls);
-            let levels: StringArray = col.levels().iter().collect();
-            Arc::new(DictionaryArray::try_new(keys, Arc::new(levels)).map_err(Error::Arrow)?)
+            let keys = PrimitiveArray::<UInt32Type>::new(
+                scalars(codes.memory()),
+                nulls(codes.validity_memory(), codes.len()),
+            );
+            Arc::new(DictionaryArray::try_new(keys, strings(col.levels())?).map_err(Error::Arrow)?)
         }
-        Column::Date(col) => {
-            let days = col.unix_days();
-            let nulls = nulls(&days);
-            let mut values = Vec::with_capacity(days.len());
-            for (row, (&day, valid)) in days
-                .values()
-                .iter()
-                .zip((0..days.len()).map(|row| days.is_valid(row)))
-                .enumerate()
-            {
-                let day = if valid {
-                    i32::try_from(day).map_err(|_| {
-                        Error::Input(InputError::InColumn {
-                            name: name.to_owned(),
-                            error: Box::new(InputError::Domain {
-                                what: "days",
-                                value: day as f64,
-                                domain: "the days an Arrow Date32 holds",
-                                row: Some(row),
-                            }),
-                        })
-                    })?
-                } else {
-                    0
-                };
-                values.push(day);
-            }
-            Arc::new(Date32Array::new(ScalarBuffer::from(values), nulls))
-        }
+        Column::Date(col) => match col.raw_i32() {
+            Some(days) => numbers::<Date32Type>(days),
+            None => Arc::new(days(name, col)?),
+        },
         other => {
             return Err(Error::ColumnType {
                 column: name.to_owned(),
@@ -439,13 +451,168 @@ fn write(name: &str, column: Column<'_>) -> Result<ArrayRef, Error> {
     })
 }
 
-/// A column's nulls as an Arrow null buffer, its bits copied.
-fn nulls<T>(col: &Col<'_, T>) -> Option<NullBuffer> {
-    col.validity().map(|(bytes, offset)| {
-        NullBuffer::new(BooleanBuffer::new(
-            Buffer::from_slice_ref(bytes),
-            offset,
-            col.len(),
-        ))
-    })
+/// A vector or a string that a column owns, lent to an Arrow buffer.
+struct Lent<T>(T);
+
+impl<N: ArrowNativeType> AsRef<[u8]> for Lent<Arc<Vec<N>>> {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_slice().to_byte_slice()
+    }
+}
+
+impl<N: ArrowNativeType> AsRef<[u8]> for Lent<Arc<dyn SharedSlice<N>>> {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_slice().to_byte_slice()
+    }
+}
+
+/// The text of a [`PackedText`].
+struct LentText(Arc<PackedText>);
+
+impl AsRef<[u8]> for LentText {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_str().as_bytes()
+    }
+}
+
+/// The offsets of a [`PackedText`].
+struct LentOffsets(Arc<PackedText>);
+
+impl AsRef<[u8]> for LentOffsets {
+    fn as_ref(&self) -> &[u8] {
+        match self.0.offsets() {
+            PackedOffsets::I32(offsets) => offsets.to_byte_slice(),
+            PackedOffsets::I64(offsets) => offsets.to_byte_slice(),
+        }
+    }
+}
+
+fn lent(owner: impl AsRef<[u8]> + Send + Sync + 'static) -> Buffer {
+    Buffer::from(Bytes::from_owner(owner))
+}
+
+/// A column's values as an Arrow buffer: Arrow's own given back, a vector
+/// lent, a caller's slice copied.
+fn scalars<N: ArrowNativeType>(memory: Memory<'_, N>) -> ScalarBuffer<N> {
+    match memory {
+        Memory::Borrowed(values) => ScalarBuffer::from(values.to_vec()),
+        Memory::Owned(values) => ScalarBuffer::from(lent(Lent(values))),
+        Memory::Shared(owner) => match owner.as_any().downcast_ref::<Numbers<N>>() {
+            Some(numbers) => numbers.0.clone(),
+            None => ScalarBuffer::from(lent(Lent(owner))),
+        },
+    }
+}
+
+/// A number column as an array of the Arrow type `T`.
+fn numbers<T: ArrowPrimitiveType>(col: &Col<'_, T::Native>) -> ArrayRef {
+    Arc::new(PrimitiveArray::<T>::new(
+        scalars(col.memory()),
+        nulls(col.validity_memory(), col.len()),
+    ))
+}
+
+/// The `len` bits of `memory` from bit `offset` on.
+fn boolean_buffer(memory: Memory<'_, u8>, offset: usize, len: usize) -> BooleanBuffer {
+    let bytes = match memory {
+        Memory::Borrowed(bytes) => Buffer::from_slice_ref(bytes),
+        Memory::Owned(bytes) => lent(Lent(bytes)),
+        Memory::Shared(owner) => match owner.as_any().downcast_ref::<Flags>() {
+            Some(flags) => flags.0.inner().clone(),
+            None => lent(Lent(owner)),
+        },
+    };
+    BooleanBuffer::new(bytes, offset, len)
+}
+
+/// A column's validity as Arrow's nulls.
+fn nulls(memory: Option<(Memory<'_, u8>, usize)>, len: usize) -> Option<NullBuffer> {
+    let (memory, offset) = memory?;
+    if let Memory::Shared(owner) = &memory
+        && let Some(Nulls(nulls)) = owner.as_any().downcast_ref::<Nulls>()
+        && (nulls.offset(), nulls.len()) == (offset, len)
+    {
+        return Some(nulls.clone());
+    }
+    Some(NullBuffer::new(boolean_buffer(memory, offset, len)))
+}
+
+/// A text column as a string array.
+fn strings(col: &TextCol<'_>) -> Result<ArrayRef, Error> {
+    let nulls = nulls(col.validity_memory(), col.len());
+    match col.memory() {
+        TextMemory::Shared(owner) => {
+            let any = owner.as_any();
+            let read = if let Some(Strings(array)) = any.downcast_ref::<Strings<StringArray>>() {
+                same_nulls(array, nulls.as_ref())
+            } else if let Some(Strings(array)) =
+                any.downcast_ref::<Strings<GenericStringArray<i64>>>()
+            {
+                same_nulls(array, nulls.as_ref())
+            } else if let Some(Strings(array)) = any.downcast_ref::<Strings<StringViewArray>>() {
+                same_nulls(array, nulls.as_ref())
+            } else {
+                None
+            };
+            Ok(read.unwrap_or_else(|| Arc::new(col.iter().collect::<StringArray>())))
+        }
+        TextMemory::Owned(text) => {
+            let bytes = lent(LentText(Arc::clone(&text)));
+            let offsets = lent(LentOffsets(Arc::clone(&text)));
+            Ok(match text.offsets() {
+                PackedOffsets::I32(_) => Arc::new(packed::<i32>(offsets, bytes, nulls)?),
+                PackedOffsets::I64(_) => Arc::new(packed::<i64>(offsets, bytes, nulls)?),
+            })
+        }
+        TextMemory::Borrowed => Ok(Arc::new(col.iter().collect::<StringArray>())),
+    }
+}
+
+/// `array` when its nulls are `nulls`, which they are unless the column was
+/// given others after it was read.
+fn same_nulls<A: Array + Clone + 'static>(
+    array: &A,
+    nulls: Option<&NullBuffer>,
+) -> Option<ArrayRef> {
+    let same = match (array.nulls(), nulls) {
+        (Some(own), Some(nulls)) => {
+            own.offset() == nulls.offset() && own.buffer().ptr_eq(nulls.buffer())
+        }
+        (own, None) => own.is_none_or(|own| own.null_count() == 0),
+        (None, Some(_)) => false,
+    };
+    same.then(|| Arc::new(array.clone()) as ArrayRef)
+}
+
+/// The string array of a packed text's two buffers, which Arrow checks.
+fn packed<O: OffsetSizeTrait>(
+    offsets: Buffer,
+    bytes: Buffer,
+    nulls: Option<NullBuffer>,
+) -> Result<GenericStringArray<O>, Error> {
+    let offsets = OffsetBuffer::new(ScalarBuffer::from(offsets));
+    GenericStringArray::try_new(offsets, bytes, nulls).map_err(Error::Arrow)
+}
+
+/// Dates that are not already `i32` Unix days, as `Date32`.
+fn days(name: &str, col: &DateCol<'_>) -> Result<Date32Array, Error> {
+    let days = col.unix_days();
+    let mut values = Vec::with_capacity(days.len());
+    for (row, day) in days.iter().enumerate() {
+        values.push(i32::try_from(day.unwrap_or_default()).map_err(|_| {
+            Error::Input(InputError::InColumn {
+                name: name.to_owned(),
+                error: Box::new(InputError::Domain {
+                    what: "days",
+                    value: day.unwrap_or_default() as f64,
+                    domain: "the days an Arrow Date32 holds",
+                    row: Some(row),
+                }),
+            })
+        })?);
+    }
+    Ok(Date32Array::new(
+        ScalarBuffer::from(values),
+        nulls(days.validity_memory(), days.len()),
+    ))
 }
