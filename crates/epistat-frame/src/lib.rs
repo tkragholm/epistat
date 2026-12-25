@@ -1,5 +1,5 @@
 //! Joins, grouping, sorting, expressions and files on epistat's
-//! [`Table`](epistat_core::Table), so that the table a file gives is the
+//! [`Table`], so that the table a file gives is the
 //! table a method reads.
 //!
 //! ```

@@ -44,7 +44,7 @@ thread_local! {
     static ON_CALLING_THREAD: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Run `f` with the parquet writes it makes on this thread encoded here, one
+/// Runs `f` with the parquet writes it makes on this thread encoded here, one
 /// column after another, and not on the rayon pool. For a thread outside the
 /// pool while the pool runs long tasks: its writes would wait for them. The
 /// bytes written are the same.
@@ -59,7 +59,7 @@ pub fn on_calling_thread<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// A file written through a buffer of at most [`WRITE_BUFFER_BYTES`], which
+/// A file written through a buffer of at most 16 MiB, which
 /// grows with what is written, so a small file holds no more memory than its
 /// size while many are written at once.
 pub struct BufferedFile {
@@ -96,8 +96,7 @@ impl Write for BufferedFile {
     }
 }
 
-/// Create `path` for writing, behind a buffer of at most
-/// [`WRITE_BUFFER_BYTES`].
+/// Creates `path` for writing, behind a buffer of at most 16 MiB.
 ///
 /// # Errors
 ///
@@ -122,10 +121,10 @@ pub fn finish_buffered(mut writer: BufferedFile) -> std::io::Result<File> {
 }
 
 /// Writes the bytes still buffered of the parquet file at `path` and declares
-/// the order of its float columns type-defined, as [`crate::files::footer`]
-/// describes. The footer is rewritten in the buffer when the buffer holds it
+/// the order of its float columns type-defined, which every reader of Parquet
+/// knows, and not IEEE 754's total order, which some refuse. The footer is rewritten in the buffer when the buffer holds it
 /// whole, which it does unless the file's last write was of
-/// [`WRITE_BUFFER_BYTES`] or more, and otherwise in the file once written.
+/// 16 MiB or more, and otherwise in the file once written.
 /// Returns whether the footer still declares an IEEE total order.
 ///
 /// # Errors

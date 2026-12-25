@@ -6,7 +6,7 @@
 //! borrows nothing: the batch may be dropped, and the table kept, cloned and
 //! sent to another thread. [`record_batch`] writes a table, such as a result
 //! turned into one, into a batch. A column read from Arrow gives its array
-//! back, and one that a table owns lends its memory to the array. [`column`]
+//! back, and one that a table owns lends its memory to the array. [`column()`]
 //! and [`array()`] do the same for one column.
 //!
 //! Text is not checked again on the way: Arrow vouches for the arrays it
