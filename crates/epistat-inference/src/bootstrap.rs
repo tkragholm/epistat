@@ -108,6 +108,7 @@ pub use refit::{Replicates, Resample, bootstrap, bootstrap_with};
 mod replicated;
 pub use replicated::{Replicated, p_value};
 
+pub mod arms;
 pub mod standardised;
 pub mod weighted;
 

@@ -298,6 +298,8 @@ pub fn weighted_type1(sorted: &[f64], weights: &[f64], p: f64) -> Option<f64> {
 /// first sorted value whose cumulative weight reaches the target $p$ times
 /// the total. See the [module documentation](self).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[non_exhaustive]
 pub enum QuantileSearch {
     /// The first cumulative weight that is at least the target as

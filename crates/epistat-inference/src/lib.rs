@@ -142,6 +142,7 @@ pub use sandwich::SandwichType;
 
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
+pub use epistat_core::spec::{List, Setter};
 pub use epistat_core::{Classify, Concept, ErrorKind, FitError, InputError, Refusal, SkippedCell};
 pub use epistat_core::{Intervention, Prediction, Setting};
 pub use epistat_linalg::basis::Basis;

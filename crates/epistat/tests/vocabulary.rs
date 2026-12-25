@@ -231,6 +231,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("can_be_case", ROLE),
     ("candidates", CHOICE),
     ("cap", CHOICE),
+    ("category", ROLE),
     ("cell_weights", CHOICE),
     ("censored", ROLE),
     ("censoring_strata", ROLE),
@@ -359,6 +360,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("mediator_level", CHOICE),
     ("method", CHOICE),
     ("methods", CHOICE),
+    ("min_draws", ALGORITHM),
     ("min_prevalence", CHOICE),
     ("min_treated", CHOICE),
     ("model", PART),
@@ -372,6 +374,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("omega", CHOICE),
     ("optimal_subset", CHOICE),
     ("outcome_bound", CHOICE),
+    ("outcomes", ROLE),
     ("overlap_design", CHOICE),
     ("p_threshold", CHOICE),
     ("packages", ROLE),
@@ -400,6 +403,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("quadrature", CHOICE),
     ("quadrature_nodes", CHOICE),
     ("qualifying", CHOICE),
+    ("quantile_search", ALGORITHM),
     ("quantity", ROLE),
     ("query_day", ROLE),
     ("query_key", ROLE),
@@ -441,6 +445,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("stability_types", CHOICE),
     ("stages", PART),
     ("standardise", ALGORITHM),
+    ("statistics", CHOICE),
     ("step", ALGORITHM),
     ("step_halving", ALGORITHM),
     ("step_max", ALGORITHM),
@@ -487,6 +492,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "weight_truncation",
         "the quantile truncation of the weights, as ipwtm's trunc, which is not a rule on the propensities",
     ),
+    ("windows", CHOICE),
 ];
 
 /// A specification's name and setters.
@@ -596,6 +602,9 @@ fn checked() -> Vec<Checked> {
         epistat::honestdid::Sensitivity,
         // impute
         epistat::impute::Impute,
+        // inference
+        epistat::inference::bootstrap::arms::ArmContrast,
+        epistat::inference::bootstrap::arms::TwoPartContrast,
         // linalg
         epistat::linalg::SolveOptions,
         // matching
