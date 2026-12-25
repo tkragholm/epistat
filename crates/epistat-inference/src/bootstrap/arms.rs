@@ -210,6 +210,24 @@ impl Windows {
         }
     }
 
+    /// The columns the windows read, to take only those of a wide table.
+    #[must_use]
+    pub fn columns(&self) -> Vec<&str> {
+        match self {
+            Self::All => Vec::new(),
+            Self::Values { column, .. } | Self::Levels { column } => vec![column],
+            Self::Marked { columns } => columns.iter().map(String::as_str).collect(),
+            Self::TreatedLevels { column, strata } => {
+                let strata = strata.iter().filter(|name| *name != column);
+                core::iter::once(column)
+                    .chain(strata)
+                    .map(String::as_str)
+                    .collect()
+            }
+            Self::Only { of, .. } => of.columns(),
+        }
+    }
+
     /// The label and the rows of each window of `table`, whose treated rows
     /// `treated` marks. The rows of a window are in increasing order.
     ///
