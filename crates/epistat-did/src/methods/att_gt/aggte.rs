@@ -96,14 +96,17 @@
 use epistat_core::{Acceptances, Diagnostics};
 use std::collections::{BTreeMap, BTreeSet};
 
-use epistat_core::{Bootstrap, Covariance, Estimate, EventStudy, InputError, Interval, Level};
+use epistat_core::{
+    Bootstrap, Covariance, Estimate, EventStudy, InputError, Interval, Level, check,
+};
 use epistat_inference::simultaneous::multiplier_bands;
-use epistat_inference::{ClusterRule, Clusters, Influence};
+use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 
 use crate::error::Error;
-use crate::inference::did_clusters::standard_error;
+use crate::inference::did_clusters::{did_cluster_sums, standard_error};
 use crate::inference::did_variance;
 use crate::inference::{estimate_from_parts, finite, normal_interval, z_score_for_confidence};
+use crate::methods::event_curve::EventCurve;
 use crate::util::usize_to_f64;
 
 use super::bands::by_unit;
@@ -326,6 +329,48 @@ struct Resolved {
     inference: Inference,
 }
 
+/// The treated and comparison units behind an aggregate, from the counts of
+/// its cells. A cohort's cells hold much the same units, so each cohort counts
+/// with its largest cell.
+///
+/// The cohorts' treated units are distinct, and their counts add up. Their
+/// comparison units may be shared, so the cells give the number of distinct
+/// ones only within bounds.
+#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UnitCounts {
+    /// The treated units: the largest cell of each cohort, summed over the
+    /// cohorts.
+    pub treated: usize,
+    /// The comparison units when the cohorts share them, as the never treated
+    /// are shared: the largest cell of any cohort. No fewer units are behind
+    /// the aggregate.
+    pub control_shared: usize,
+    /// The comparison units when each cohort has its own, as under
+    /// [`Comparison::MatchedNeverTreated`](super::Comparison::MatchedNeverTreated):
+    /// the largest cell of each cohort, summed over the cohorts.
+    pub control_summed: usize,
+}
+
+impl UnitCounts {
+    /// The counts of the cells `selected`.
+    pub(super) fn of(cells: &[Cell], selected: &[usize]) -> Self {
+        let mut cohorts = BTreeMap::<i64, (usize, usize)>::new();
+        for &c in selected {
+            let largest = cohorts.entry(cells[c].group).or_default();
+            largest.0 = largest.0.max(cells[c].treated_n);
+            largest.1 = largest.1.max(cells[c].control_n);
+        }
+        let mut counts = Self::default();
+        for (treated, control) in cohorts.into_values() {
+            counts.treated += treated;
+            counts.control_shared = counts.control_shared.max(control);
+            counts.control_summed += control;
+        }
+        counts
+    }
+}
+
 /// One point of a summary's path.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -340,6 +385,8 @@ pub struct AggtePoint {
     pub n_cells: usize,
     /// The sum of those cells' total weights.
     pub total_weight: f64,
+    /// The units behind it.
+    pub units: UnitCounts,
 }
 
 /// The overall effect of a summary.
@@ -352,6 +399,8 @@ pub struct AggteOverall {
     pub n_cells: usize,
     /// The sum of those cells' total weights.
     pub total_weight: f64,
+    /// The units behind it.
+    pub units: UnitCounts,
 }
 
 /// A summary of $\mathrm{ATT}(g,t)$: its path, its overall effect and their
@@ -519,6 +568,55 @@ impl Aggte {
         )?)
     }
 
+    /// The event curve of a dynamic summary, for the averages, bands and
+    /// cumulative sums of [`EventCurve`]: the points with a positive standard
+    /// error, each with the treated units behind it. `None` when no point has
+    /// one.
+    ///
+    /// The curve's influence function has one value per cluster, the cluster
+    /// sum of [`did_cluster_sums`](crate::engine::did_cluster_sums), so it does not hold on to the units.
+    /// Each cluster is a unit of its own there, and the multipliers of a
+    /// bootstrap follow the order of the cluster codes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for another summary.
+    pub fn curve(&self) -> Result<Option<EventCurve>, Error> {
+        if self.aggregation != AggteType::Dynamic {
+            return Err(Error::Unsupported {
+                what: "an event curve of a summary other than the dynamic one",
+            });
+        }
+        let kept: Vec<usize> = (0..self.points.len())
+            .filter(|&j| self.points[j].estimate.se.is_some_and(|se| se > 0.0))
+            .collect();
+        if kept.is_empty() {
+            return Ok(None);
+        }
+        let clusters = self.numbered_clusters()?;
+        let mut sums = Vec::with_capacity(kept.len() * clusters.count());
+        for &j in &kept {
+            sums.extend(did_cluster_sums(self.influence.column(j), &clusters)?);
+        }
+        let count = check::fits_u32("clusters", clusters.count())?;
+        let influence = Influence::from_values(
+            sums,
+            Keys::Units((0..count).collect()),
+            kept.len(),
+            InfluenceScale::Dfbeta,
+            ClusterRule::NoSmallSample,
+        )?;
+        let points = || kept.iter().map(|&j| &self.points[j]);
+        EventCurve::new(
+            points().map(|point| point.key).collect(),
+            points().map(|point| point.estimate.estimate).collect(),
+            points().map(|point| point.units.treated as u64).collect(),
+            influence,
+            None,
+        )
+        .map(Some)
+    }
+
     /// The cluster code of each unit of the influence function, when the
     /// fit was clustered.
     pub(crate) fn cluster_codes(&self) -> Option<&[u32]> {
@@ -548,6 +646,7 @@ pub(super) struct Cell {
     pub event_time: i64,
     pub att: f64,
     pub treated_n: usize,
+    pub control_n: usize,
     pub total_weight: f64,
 }
 
@@ -562,17 +661,19 @@ pub(super) struct Point {
     pub influence: Vec<f64>,
     pub n_cells: usize,
     pub total_weight: f64,
+    pub units: UnitCounts,
 }
 
 impl Point {
-    /// The point at `key` with the normal interval at `confidence_level`.
+    /// The point at `key` with the normal interval at `confidence_level`,
+    /// from the cells `selected`.
     pub(super) fn normal(
         key: i64,
         (att, influence): (f64, Vec<f64>),
         se: f64,
         confidence_level: f64,
-        n_cells: usize,
-        total_weight: f64,
+        cells: &[Cell],
+        selected: &[usize],
     ) -> Self {
         let (lower, upper) = normal_interval(att, se, confidence_level);
         Self {
@@ -581,8 +682,9 @@ impl Point {
             se: finite(se),
             interval: (finite(lower), finite(upper)),
             influence,
-            n_cells,
-            total_weight,
+            n_cells: selected.len(),
+            total_weight: compensated(selected.iter().map(|&c| cells[c].total_weight)),
+            units: UnitCounts::of(cells, selected),
         }
     }
 
@@ -762,14 +864,7 @@ fn finish(
     clusters: &Clusters,
 ) -> Point {
     let se = standard_error(&influence, clusters);
-    Point::normal(
-        key,
-        (att, influence),
-        se,
-        confidence_level,
-        selected.len(),
-        compensated(selected.iter().map(|&c| cells[c].total_weight)),
-    )
+    Point::normal(key, (att, influence), se, confidence_level, cells, selected)
 }
 
 /// Position of each period or cohort in the sorted list of those that occur
@@ -1133,6 +1228,7 @@ pub(super) fn aggregate(fit: &AttGtFit, options: &Aggregation) -> Result<Aggte, 
             event_time: cell.event_time,
             att: estimate.estimate,
             treated_n: cell.n_treated,
+            control_n: cell.n_control,
             total_weight: cell.total_weight,
         })
         .collect();
@@ -1201,6 +1297,7 @@ fn into_aggte(
                 estimate: path_estimate(point)?,
                 n_cells: point.n_cells,
                 total_weight: point.total_weight,
+                units: point.units,
             })
         })
         .collect::<Result<_, Error>>()?;
@@ -1208,6 +1305,7 @@ fn into_aggte(
         estimate: estimate(point),
         n_cells: point.n_cells,
         total_weight: point.total_weight,
+        units: point.units,
     });
     let n_columns = summary.points.len() + usize::from(summary.overall.is_some());
     // Only a fixed-weight event study whose restrictions keep no cell gets here

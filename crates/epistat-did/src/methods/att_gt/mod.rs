@@ -109,7 +109,9 @@ mod rows;
 mod tests;
 
 pub use crate::methods::two_period::{NuisanceOptions, RepeatedCrossSection};
-pub use aggte::{Aggregation, Aggte, AggteBand, AggteOverall, AggtePoint, AggteType, CellWeights};
+pub use aggte::{
+    Aggregation, Aggte, AggteBand, AggteOverall, AggtePoint, AggteType, CellWeights, UnitCounts,
+};
 pub use bands::{AttGtBand, AttGtBands};
 pub use pretest::PretrendWald;
 

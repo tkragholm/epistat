@@ -277,6 +277,59 @@ fn a_combination_of_points_has_the_standard_error_of_its_influence() {
 }
 
 #[test]
+fn a_point_counts_each_cohort_with_its_largest_cell() {
+    let cell = |group, time, treated_n, control_n| aggte::Cell {
+        group,
+        time,
+        event_time: time - group,
+        att: 0.0,
+        treated_n,
+        control_n,
+        total_weight: 0.0,
+    };
+    let cells = [cell(3, 4, 5, 40), cell(4, 5, 7, 30), cell(4, 6, 6, 32)];
+    let counts = UnitCounts::of(&cells, &[0, 1, 2]);
+    assert_eq!(counts.treated, 12);
+    assert_eq!((counts.control_shared, counts.control_summed), (40, 72));
+}
+
+/// The event curve of a dynamic summary has the summary's estimates and
+/// standard errors, from one influence value per cluster.
+#[test]
+fn the_curve_of_a_dynamic_summary_has_its_points() {
+    let mut data = staggered(0.4);
+    for cluster in &mut data.cluster {
+        *cluster /= 3;
+    }
+    let fit = data.fit(true, &universal()).expect("fit");
+    for weights in [CellWeights::Estimated, CellWeights::TotalWeight] {
+        let summary = fit
+            .aggregate(&Aggregation::dynamic().cell_weights(weights))
+            .expect("summary");
+        let curve = summary.curve().expect("curve").expect("points");
+        let mut distinct = data.cluster.clone();
+        distinct.dedup();
+        assert_eq!(curve.influence().n_units(), distinct.len());
+        let points: Vec<&AggtePoint> = summary
+            .points()
+            .iter()
+            .filter(|point| point.estimate.se.is_some_and(|se| se > 0.0))
+            .collect();
+        assert_eq!(curve.event_times().len(), points.len());
+        let errors = curve.standard_errors().expect("errors");
+        for (j, point) in points.iter().enumerate() {
+            assert_eq!(curve.event_times()[j], point.key);
+            assert_eq!(curve.estimates()[j], point.estimate.estimate);
+            assert_eq!(curve.treated()[j], point.units.treated as u64);
+            let (got, want) = (errors[j].expect("se"), point.estimate.se.expect("se"));
+            assert!((got - want).abs() < 1e-14 * want, "{got} {want}");
+        }
+    }
+    let group = fit.aggregate(&Aggregation::group()).expect("summary");
+    assert!(matches!(group.curve(), Err(Error::Unsupported { .. })));
+}
+
+#[test]
 fn singleton_clusters_reproduce_the_cells_own_standard_errors() {
     let data = staggered(0.3);
     let plain = data.fit(false, &universal()).unwrap();

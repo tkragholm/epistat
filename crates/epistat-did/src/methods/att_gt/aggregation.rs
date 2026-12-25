@@ -58,11 +58,9 @@ pub(super) fn by_event_time(
         let raw_total = compensated(bucket.iter().map(|&c| raw_weight(&cells[c], weights)));
         let mut estimate = 0.0;
         let mut total_influence = vec![0.0; n];
-        let mut total_weight = 0.0;
         for &c in &bucket {
             let normalized_weight = raw_weight(&cells[c], weights) / raw_total;
             estimate += normalized_weight * cells[c].att;
-            total_weight += cells[c].total_weight;
             for (dst, src) in total_influence.iter_mut().zip(influence[c]) {
                 *dst += normalized_weight * *src;
             }
@@ -76,8 +74,8 @@ pub(super) fn by_event_time(
             (estimate, total_influence),
             se,
             confidence_level,
-            bucket.len(),
-            total_weight,
+            cells,
+            &bucket,
         ));
     }
     points
@@ -106,14 +104,7 @@ pub(super) fn by_key(
             let normalised = raw.iter().map(|w| w / raw_total).collect::<Vec<_>>();
             let (att, combined) = combine_fixed(&bucket, &normalised, cells, influence, n_units);
             let se = standard_error(&combined, clusters);
-            Point::normal(
-                key,
-                (att, combined),
-                se,
-                confidence_level,
-                bucket.len(),
-                compensated(bucket.iter().map(|&c| cells[c].total_weight)),
-            )
+            Point::normal(key, (att, combined), se, confidence_level, cells, &bucket)
         })
         .collect()
 }
