@@ -818,8 +818,7 @@ impl ArmContrast {
                             }
                             Statistic::SumOfMeans => continue,
                         };
-                        found
-                            .push(self.contrast(name, &labels[w], statistic, arms, difference, 1)?);
+                        found.push(self.contrast(name, &labels[w], statistic, arms, difference, 1));
                     }
                     Ok(found)
                 })
@@ -849,7 +848,7 @@ impl ArmContrast {
                     arms,
                     difference,
                     summed.len(),
-                )?);
+                ));
             }
         }
         Ok(ArmContrastFit {
@@ -867,16 +866,16 @@ impl ArmContrast {
         arms: [Arm; 2],
         difference: Replicated,
         n_windows: usize,
-    ) -> Result<Contrast, Error> {
-        Ok(Contrast {
+    ) -> Contrast {
+        Contrast {
             outcome: outcome.to_owned(),
             window: window.to_owned(),
             statistic: statistic.to_string(),
             arms,
-            interval: difference.percentile_interval(self.level, self.min_draws)?,
+            interval: difference.percentile_interval(self.level, self.min_draws),
             difference,
             n_windows,
-        })
+        }
     }
 
     fn read_outcomes(&self, table: &Table<'_>) -> Result<(Vec<String>, Outcomes), Error> {
@@ -1091,7 +1090,7 @@ impl TwoPartContrast {
                     difference: of.difference.clone(),
                     interval: of
                         .difference
-                        .percentile_interval(self.level, self.min_draws)?,
+                        .percentile_interval(self.level, self.min_draws),
                     n_windows: 1,
                 })
             };
@@ -1299,7 +1298,7 @@ impl ArmContrastFit {
             window: label.to_owned(),
             statistic: Statistic::SumOfMeans.to_string(),
             arms,
-            interval: difference.percentile_interval(self.level, self.min_draws)?,
+            interval: difference.percentile_interval(self.level, self.min_draws),
             difference,
             n_windows: windows.len(),
         })

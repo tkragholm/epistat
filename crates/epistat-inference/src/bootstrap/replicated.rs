@@ -95,22 +95,16 @@ impl Replicated {
         self.defined().filter(|draw| draw.is_finite())
     }
 
-    /// The percentile interval of the defined draws, by linear interpolation,
-    /// or `None` with fewer than `min_draws` of them.
-    ///
-    /// # Errors
-    ///
-    /// [`InputError::NotFinite`] for a NaN among the defined draws.
-    pub fn percentile_interval(
-        &self,
-        level: Level,
-        min_draws: usize,
-    ) -> Result<Option<Interval>, Error> {
+    /// The percentile interval of the defined draws, by linear interpolation.
+    /// `None` with fewer than `min_draws` of them, and with a NaN among them,
+    /// whose place in their order is unknown.
+    #[must_use]
+    pub fn percentile_interval(&self, level: Level, min_draws: usize) -> Option<Interval> {
         let mut draws: Vec<f64> = self.defined().collect();
-        if draws.is_empty() || draws.len() < min_draws {
-            return Ok(None);
+        if draws.len() < min_draws {
+            return None;
         }
-        percentile(&mut draws, level, Percentile::Type7).map(Some)
+        percentile(&mut draws, level, Percentile::Type7).ok()
     }
 
     /// `rule` of this estimate and `other`, point by point and replicate by
@@ -255,6 +249,8 @@ pub fn p_value(draws: &[f64], null: f64) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    use epistat_core::Level;
+
     use super::{Replicated, p_value};
 
     fn bits(estimate: &Replicated) -> (Option<u64>, Vec<Option<u64>>) {
@@ -266,6 +262,23 @@ mod tests {
                 .map(|d| d.map(f64::to_bits))
                 .collect(),
         )
+    }
+
+    #[test]
+    fn an_interval_needs_enough_draws_and_no_nan() {
+        let estimate = |draws: &[f64]| Replicated::with_draws(Some(0.0), draws);
+        let interval = |draws: &[f64], fewest| {
+            let found = estimate(draws).percentile_interval(Level::P95, fewest);
+            found.map(|i| (i.lower.unwrap(), i.upper.unwrap()))
+        };
+        // Between draws 0 and 1 the limits are the two probabilities, exact
+        // but for the rounding of the interpolation.
+        let (lower, upper) = interval(&[0.0, 1.0], 2).unwrap();
+        assert!((lower - 0.025).abs() <= f64::EPSILON);
+        assert!((upper - 0.975).abs() <= f64::EPSILON);
+        assert_eq!(interval(&[0.0, 1.0], 3), None);
+        assert_eq!(interval(&[0.0, f64::NAN, 1.0], 2), None);
+        assert_eq!(interval(&[], 0), None);
     }
 
     #[test]
