@@ -310,6 +310,8 @@ pub use methods::synthdid::{
     StaggeredSynthDidFit, SynthCohort, SynthDid, SynthDidFit, SynthDraws, SynthFit,
     SynthReplicates, SynthTrace, SynthUndefined, SynthVariance, SynthWeights,
 };
+pub use methods::term_screen;
+pub use methods::term_screen::TermScreen;
 pub use methods::triple_did;
 pub use methods::triple_did::TripleDid;
 pub use methods::twfe;

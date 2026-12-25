@@ -91,7 +91,7 @@ use epistat_linalg::design::Terms;
 use crate::error::{Error, ORIGIN};
 use crate::inference::did_clusters::standard_error;
 use crate::inference::normal_interval;
-use crate::methods::bind::{BoundPanel, PanelRoles};
+use crate::methods::bind::{BoundPanel, NO_EXTRA, PanelRoles};
 use crate::methods::staggered::StaggeredPanel;
 use crate::types::DrDidConfig;
 
@@ -915,13 +915,76 @@ impl AttGt {
     /// written as a design matrix; otherwise as
     /// [`fit_data`](Self::fit_data).
     pub fn fit(&self, table: &Table<'_>) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
-        let bound = BoundPanel::read(&self.panel_roles(), table, &[])?;
+        let bound = BoundPanel::read(&self.panel_roles(), table, NO_EXTRA)?;
         let fit = bound.dropped.record(self.fit_data(&bound.view()?));
         let labels = bound.unit_labels;
         match fit {
             Ok(fit) => Ok(fit.with_unit_labels(labels)),
             Err(error) => Err(error.map_fit(|fit| fit.with_unit_labels(labels))),
         }
+    }
+
+    /// The fit of each of the columns `outcomes` of `table` on the panel the
+    /// other roles name, in order, each as [`fit`](Self::fit) gives it with
+    /// that [`outcome`](Self::outcome), bit for bit. The outcome role is not
+    /// read.
+    ///
+    /// The units of a cell, its overlap check and its propensity score do not
+    /// depend on the outcome, so on a panel they are computed once for all
+    /// outcomes. Under [`Missing::DropRows`] a row is left out of every fit
+    /// when any of the outcomes is null.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_did::att_gt::{AttGt, Comparison, SmallNeverTreated};
+    ///
+    /// let table = Table::builder()
+    ///     .col("id", vec![0_u32, 0, 1, 1, 2, 2, 3, 3])
+    ///     .col("year", vec![1_i64, 2, 1, 2, 1, 2, 1, 2])
+    ///     .col("first", vec![Some(2_i64), Some(2), Some(2), Some(2), None, None, None, None])
+    ///     .col("wage", vec![1.0, 4.0, 2.0, 5.5, 1.0, 1.5, 2.0, 2.0])
+    ///     .col("tax", vec![0.5, 1.0, 0.5, 1.5, 0.5, 0.5, 1.0, 1.5])
+    ///     .build()?;
+    /// let fits = AttGt::new(Comparison::NeverTreated)
+    ///     .small_never_treated(SmallNeverTreated::Accept)
+    ///     .id("id")
+    ///     .period("year")
+    ///     .first_treated("first")
+    ///     .fit_outcomes(&table, &["wage", "tax"])?;
+    /// let effects: Vec<f64> = fits
+    ///     .iter()
+    ///     .map(|fit| fit.as_ref().unwrap().cells()[0].estimate.unwrap().estimate)
+    ///     .collect();
+    /// assert!((effects[0] - 3.0).abs() < 1e-12);
+    /// assert!((effects[1] - 0.5).abs() < 1e-12);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`fit`](Self::fit) for the columns and the options. The errors of
+    /// one outcome's fit are in its place in the list.
+    pub fn fit_outcomes(&self, table: &Table<'_>, outcomes: &[&str]) -> Result<OutcomeFits, Error> {
+        let Some(first) = outcomes.first() else {
+            return Ok(Vec::new());
+        };
+        // Each fit reads its own outcome, so the panel's may be any of them.
+        let first = (*first).to_owned();
+        let roles = PanelRoles {
+            outcome: Some(&first),
+            ..self.panel_roles()
+        };
+        let bound = BoundPanel::read(&roles, table, ("outcome", outcomes))?;
+        let columns: Vec<&[f64]> = bound.extra.iter().map(Vec::as_slice).collect();
+        let fits = self.fit_data_outcomes(&bound.view()?, &columns)?;
+        let labels = &bound.unit_labels;
+        Ok(fits
+            .into_iter()
+            .map(|fit| match bound.dropped.record(fit) {
+                Ok(fit) => Ok(fit.with_unit_labels(labels.clone())),
+                Err(error) => Err(error.map_fit(|fit| fit.with_unit_labels(labels.clone()))),
+            })
+            .collect())
     }
 
     /// The columns the roles name.
@@ -1024,29 +1087,7 @@ impl AttGt {
     /// is not finite, and the errors of [`fit_data`](Self::fit_data) that
     /// concern the options and the panel. Those of one outcome's fit are in
     /// its place in the list.
-    ///
-    /// ```
-    /// use epistat_did::engine::StaggeredPanel;
-    /// use epistat_did::att_gt::{AttGt, Comparison, SmallNeverTreated};
-    ///
-    /// let unit = [0_u32, 0, 1, 1, 2, 2, 3, 3];
-    /// let period = [1_i64, 2, 1, 2, 1, 2, 1, 2];
-    /// let cohort = [Some(2_i64), Some(2), Some(2), Some(2), None, None, None, None];
-    /// let wage = [1.0, 4.0, 2.0, 5.5, 1.0, 1.5, 2.0, 2.0];
-    /// let tax = [0.5, 1.0, 0.5, 1.5, 0.5, 0.5, 1.0, 1.5];
-    /// let panel = StaggeredPanel::builder(&unit, &period, &cohort, &wage).build()?;
-    /// let fits = AttGt::new(Comparison::NeverTreated)
-    ///     .small_never_treated(SmallNeverTreated::Accept)
-    ///     .fit_outcomes(&panel, &[&wage, &tax])?;
-    /// let effects: Vec<f64> = fits
-    ///     .iter()
-    ///     .map(|fit| fit.as_ref().unwrap().cells()[0].estimate.unwrap().estimate)
-    ///     .collect();
-    /// assert!((effects[0] - 3.0).abs() < 1e-12);
-    /// assert!((effects[1] - 0.5).abs() < 1e-12);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn fit_outcomes(
+    pub fn fit_data_outcomes(
         &self,
         panel: &StaggeredPanel<'_>,
         outcomes: &[&[f64]],
@@ -1058,7 +1099,7 @@ impl AttGt {
         self.fit_each(panel, outcomes)
     }
 
-    /// [`fit_outcomes`](Self::fit_outcomes) of checked outcomes.
+    /// [`fit_data_outcomes`](Self::fit_data_outcomes) of finite outcomes.
     fn fit_each(
         &self,
         panel: &StaggeredPanel<'_>,
@@ -1155,7 +1196,7 @@ impl Estimator for AttGt {
         data: &Table<'_>,
         counts: &[u32],
     ) -> Result<AttGtFit, FitError<AttGtFit, Error>> {
-        let bound = BoundPanel::read_resampled(&self.panel_roles(), data, &[], counts)?;
+        let bound = BoundPanel::read_resampled(&self.panel_roles(), data, NO_EXTRA, counts)?;
         bound.dropped.record(self.fit_data(&bound.view()?))
     }
 }

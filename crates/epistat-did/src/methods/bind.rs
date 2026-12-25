@@ -442,6 +442,12 @@ impl PanelRoles<'_> {
     }
 }
 
+/// The role and the names of further numeric columns read with a panel.
+pub(crate) type Extra<'n> = (&'static str, &'n [&'n str]);
+
+/// No further columns.
+pub(crate) const NO_EXTRA: Extra<'static> = ("", &[]);
+
 /// The columns of a staggered panel's roles, owned, in panel order: by unit
 /// and then period, or in table order for repeated cross-sections.
 #[derive(Clone, Debug)]
@@ -474,9 +480,9 @@ impl BoundPanel {
     pub(crate) fn read(
         roles: &PanelRoles<'_>,
         table: &Table<'_>,
-        extra: &[&str],
+        extra: Extra<'_>,
     ) -> Result<Self, Error> {
-        let kept = Kept::rows(table, &roles.null_free(extra), roles.missing, None, None)?;
+        let kept = Kept::rows(table, &roles.null_free(extra.1), roles.missing, None, None)?;
         let mut bound = Self::read_rows(roles, kept.table(table), extra)?;
         bound.dropped = kept.dropped();
         bound.sorted()
@@ -488,12 +494,12 @@ impl BoundPanel {
     pub(crate) fn read_resampled(
         roles: &PanelRoles<'_>,
         table: &Table<'_>,
-        extra: &[&str],
+        extra: Extra<'_>,
         counts: &[u32],
     ) -> Result<Self, Error> {
         let kept = Kept::rows(
             table,
-            &roles.null_free(extra),
+            &roles.null_free(extra.1),
             roles.missing,
             Some(counts),
             None,
@@ -504,7 +510,11 @@ impl BoundPanel {
     }
 
     /// The columns of `roles` in table order.
-    fn read_rows(roles: &PanelRoles<'_>, table: &Table<'_>, extra: &[&str]) -> Result<Self, Error> {
+    fn read_rows(
+        roles: &PanelRoles<'_>,
+        table: &Table<'_>,
+        extra: Extra<'_>,
+    ) -> Result<Self, Error> {
         let period_role = Role::new("period", required(roles.period, "period")?);
         let period = present(integers(&period_role, table)?);
         let first_role = Role::new(
@@ -533,8 +543,9 @@ impl BoundPanel {
             .transpose()?
             .unzip();
         let extra = extra
+            .1
             .iter()
-            .map(|name| numeric("target weights", name, table))
+            .map(|name| numeric(extra.0, name, table))
             .collect::<Result<Vec<_>, _>>()?;
         let n = period.len();
         epistat_core::check::fits_u32("rows", n)?;

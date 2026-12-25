@@ -108,7 +108,7 @@ fn a_window_over_the_post_period_is_the_dynamic_overall_effect() {
     let window = windows.averages()[0];
     close("window estimate", window.estimate, r.overall_att, TOLERANCE);
     close("window se", window.se.expect("se"), r.overall_se, 1e-9);
-    let pointwise = windows.pointwise(&window).expect("interval");
+    let pointwise = window.interval.expect("interval");
     let z = 1.959_963_984_540_054;
     close(
         "window lower limit",
@@ -124,7 +124,10 @@ fn a_window_over_the_post_period_is_the_dynamic_overall_effect() {
 fn the_cumulative_sum_adds_the_estimates_and_their_influence() {
     let (curve, r) = curve();
     let start = r.egt.iter().position(|&e| e == 0).expect("event time 0");
-    let sum = curve.cumulative(2).expect("horizon").expect("a sum");
+    let sum = curve
+        .cumulative(2, Level::P95)
+        .expect("horizon")
+        .expect("a sum");
     assert_eq!((sum.start, sum.end), (start, start + 3));
     close(
         "sum",
@@ -144,7 +147,12 @@ fn the_cumulative_sum_adds_the_estimates_and_their_influence() {
         .expect("se")
         .expect("clusters");
     close("sum se", sum.se.expect("se"), se, TOLERANCE);
-    assert_eq!(curve.cumulative(i64::from(u8::MAX)).expect("horizon"), None);
+    assert_eq!(
+        curve
+            .cumulative(i64::from(u8::MAX), Level::P95)
+            .expect("horizon"),
+        None
+    );
 }
 
 /// The bands are the same for the same seed, and their critical value is

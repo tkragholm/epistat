@@ -11,22 +11,33 @@
 //! [`EventCurve`].
 //!
 //! ```
-//! use epistat_did::fixed_baseline::{BaselinePanel, FixedBaseline};
+//! use epistat_core::Table;
+//! use epistat_did::FixedBaseline;
 //!
 //! // Eight units over event times -1, 0 and 1: four treated whose outcome
 //! // rises by 2 from event time 0, four comparators.
 //! let (mut unit, mut time, mut treated, mut y) = (vec![], vec![], vec![], vec![]);
-//! for u in 0..8_u64 {
+//! for u in 0..8_u32 {
 //!     for e in -1..=1_i64 {
 //!         unit.push(u);
 //!         time.push(e);
 //!         treated.push(u < 4);
 //!         let effect = if u < 4 && e >= 0 { 2.0 } else { 0.0 };
-//!         y.push(u as f64 + 0.5 * e as f64 + effect);
+//!         y.push(f64::from(u) + 0.5 * e as f64 + effect);
 //!     }
 //! }
-//! let data = BaselinePanel::builder(&unit, &time, &treated, &y).build()?;
-//! let fit = FixedBaseline::new(-1).fit_data(&data, &[-1, 0, 1])?;
+//! let table = Table::builder()
+//!     .col("id", unit)
+//!     .col("since", time)
+//!     .col("exposed", treated)
+//!     .col("wage", y)
+//!     .build()?;
+//! let fit = FixedBaseline::new(-1)
+//!     .id("id")
+//!     .event_time("since")
+//!     .treated("exposed")
+//!     .outcome("wage")
+//!     .fit(&table)?;
 //! let contrast = fit.contrasts()[0].result.as_ref().expect("estimated");
 //! assert!((contrast.estimate - 2.0).abs() < 1e-9);
 //! assert_eq!(fit.curve()?.map(|c| c.event_times().to_vec()), Some(vec![0, 1]));
@@ -98,15 +109,22 @@
 //!    doi:10.1016/j.jeconom.2021.03.014
 
 use std::collections::HashMap;
+use std::fmt;
 
-use epistat_core::{CaseWeights, InputError, Interval, check};
+use epistat_core::{
+    CaseWeights, CodeOrder, InputError, Interval, Role, Table, WeightKind, Weights, check,
+};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
+use epistat_linalg::design::Terms;
 use epistat_linalg::{MatRef, serial};
 use epistat_stats::sum::lanes;
 use rayon::prelude::*;
 
 use crate::error::Error;
 use crate::inference::did_clusters::did_standard_error;
+use crate::methods::bind::{
+    binary, codes, covariates, integers, numeric, present, required, weights_column,
+};
 use crate::methods::event_curve::EventCurve;
 use crate::methods::two_period::nuisance::{Pruning, independent_columns};
 use crate::methods::two_period::{PanelNuisance, TwoPeriod, TwoPeriodData, TwoPeriodEstimator};
@@ -132,7 +150,7 @@ pub enum CovariateScreen {
 
 epistat_core::spec! {
     /// The event study of two-period contrasts against a fixed baseline
-    /// event time, on a [`BaselinePanel`]. See the
+    /// event time, on a table of one row per unit and event time. See the
     /// [module documentation](self).
     #[derive(Debug, Clone, PartialEq)]
     pub struct FixedBaseline {
@@ -150,6 +168,32 @@ epistat_core::spec! {
             min_treated / get_min_treated: usize = 1, r _;
             /// Which covariates each fit is given.
             screen / get_screen: CovariateScreen = CovariateScreen::All, r _;
+        }
+        maybe {
+            /// The column of the unit.
+            id / get_id: String as into, r _;
+            /// The column of the time since the unit's event, its treated
+            /// unit's for a comparator.
+            event_time / get_event_time: String as into, r _;
+            /// The column of whether the row's unit is treated, read at the
+            /// baseline.
+            treated / get_treated: String as into, r _;
+            /// The column of the outcome.
+            outcome / get_outcome: String as into, r _;
+            /// The covariates, without the intercept, which the estimators
+            /// add, read at the baseline.
+            terms / get_terms: Terms as into, r _;
+            /// The prior weights, `Weights::prior(column)`, positive and
+            /// read at the baseline; weights of another kind are refused.
+            weights / get_weights: Weights, r _;
+            /// The column of the clusters, read at the baseline; without it
+            /// each unit is its own.
+            cluster / get_cluster: String as into, r _;
+            /// The event times to estimate; the baseline and repeats are
+            /// ignored. Unset, every event time of the data. One the data
+            /// lack is a contrast skipped for want of units, so that
+            /// samples with different event times give the same rows.
+            event_times / get_event_times: Vec<i64> as list, r _;
         }
     }
 }
@@ -342,6 +386,15 @@ pub enum ContrastSkip {
     Failed(Error),
 }
 
+impl fmt::Display for ContrastSkip {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooFew => f.write_str("too few treated units, or no comparator"),
+            Self::Failed(error) => error.fmt(f),
+        }
+    }
+}
+
 /// The contrasts of a [`FixedBaseline`].
 #[non_exhaustive]
 #[derive(Debug)]
@@ -365,6 +418,54 @@ impl FixedBaselineFit {
     #[must_use]
     pub fn contrasts(&self) -> &[BaselineContrast] {
         &self.contrasts
+    }
+
+    /// One row per contrast, with the columns `event_time`, `estimate`,
+    /// `se`, `lower`, `upper`, `se_unclustered`, `n_treated`, `n_control`,
+    /// `n_clusters`, `total_weight` and `skipped`, which says why a contrast
+    /// was not estimated and is null for one that was.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
+    #[must_use]
+    pub fn to_table(&self) -> Table<'static> {
+        let rows = &self.contrasts;
+        let real = |of: fn(&Contrast) -> Option<f64>| {
+            rows.iter()
+                .map(|row| row.result.as_ref().ok().and_then(of))
+                .collect::<Vec<_>>()
+        };
+        let count = |of: fn(&BaselineContrast) -> usize| {
+            rows.iter().map(|row| of(row) as u64).collect::<Vec<_>>()
+        };
+        Table::builder()
+            .col(
+                "event_time",
+                rows.iter().map(|row| row.event_time).collect::<Vec<_>>(),
+            )
+            .col("estimate", real(|c| Some(c.estimate)))
+            .col("se", real(|c| c.se))
+            .col("lower", real(|c| c.interval?.lower))
+            .col("upper", real(|c| c.interval?.upper))
+            .col("se_unclustered", real(|c| c.se_unclustered))
+            .col("n_treated", count(|row| row.n_treated))
+            .col("n_control", count(|row| row.n_control))
+            .col(
+                "n_clusters",
+                rows.iter()
+                    .map(|row| row.result.as_ref().ok().map(|c| c.n_clusters as u64))
+                    .collect::<Vec<_>>(),
+            )
+            .col("total_weight", real(|c| Some(c.total_weight)))
+            .col(
+                "skipped",
+                rows.iter()
+                    .map(|row| row.result.as_ref().err().map(ToString::to_string))
+                    .collect::<Vec<_>>(),
+            )
+            .build()
+            .expect("columns of one length")
     }
 
     /// The estimated contrasts as one curve over the union of their units,
@@ -471,25 +572,24 @@ struct SampleDesign {
 }
 
 impl FixedBaseline {
-    /// The contrast of each of `event_times` other than the baseline with
-    /// the baseline. Event times are sorted and repeats ignored.
+    /// The contrasts of the columns of `table` that the roles name.
     ///
     /// # Errors
     ///
-    /// None for the data, which the panel's builder has checked; an event
-    /// time that cannot be estimated is a [`ContrastSkip`].
-    pub fn fit_data(
-        &self,
-        data: &BaselinePanel<'_>,
-        event_times: &[i64],
-    ) -> Result<FixedBaselineFit, Error> {
-        let mut fits = self.fit_each(data, &[data.outcome], event_times)?;
-        Ok(fits.remove(0))
+    /// [`Error::Input`] for a role that is not set, a column that is
+    /// missing, of the wrong kind or null, and the checks of
+    /// [`BaselinePanel`]; [`Error::WeightKind`] for weights that are not
+    /// prior weights; [`Error::Design`] for covariates that cannot be
+    /// written as a design matrix. An event time that cannot be estimated is
+    /// a [`ContrastSkip`].
+    pub fn fit(&self, table: &Table<'_>) -> Result<FixedBaselineFit, Error> {
+        let outcome = required(self.outcome.as_ref(), "outcome")?;
+        Ok(self.fit_outcomes(table, &[outcome])?.remove(0))
     }
 
-    /// The contrasts of each of `outcomes` on the rows of `data`, in order,
-    /// each as [`fit_data`](Self::fit_data) gives them for a panel with that
-    /// outcome, bit for bit. The panel's own outcome is not read.
+    /// The contrasts of each of the columns `outcomes` of `table`, in order,
+    /// each as [`fit`](Self::fit) gives them with that
+    /// [`outcome`](Self::outcome), bit for bit. The outcome role is not read.
     ///
     /// The covariates and the propensity score of an event time do not depend
     /// on the outcome, so they are computed once for all outcomes and for the
@@ -497,29 +597,93 @@ impl FixedBaseline {
     ///
     /// # Errors
     ///
+    /// As [`fit`](Self::fit).
+    pub fn fit_outcomes(
+        &self,
+        table: &Table<'_>,
+        outcomes: &[&str],
+    ) -> Result<Vec<FixedBaselineFit>, Error> {
+        let id = required(self.id.as_ref(), "id")?;
+        let (unit, _) = codes("id", id, table, CodeOrder::Natural)?;
+        let unit: Vec<u64> = unit.into_iter().map(u64::from).collect();
+        let time = required(self.event_time.as_ref(), "event_time")?;
+        let event_time = present(integers(&Role::new("event_time", time), table)?);
+        let treated = binary(
+            "treated",
+            required(self.treated.as_ref(), "treated")?,
+            table,
+        )?;
+        let weights = weights_column(self.weights.as_ref(), WeightKind::Prior, "FixedBaseline")?
+            .map(|name| numeric("weights", name, table))
+            .transpose()?;
+        let clusters = self
+            .cluster
+            .as_ref()
+            .map(|name| codes("cluster", name, table, CodeOrder::Natural))
+            .transpose()?;
+        let covariates = covariates(self.terms.as_ref(), table)?;
+        let columns = outcomes
+            .iter()
+            .map(|name| numeric("outcome", name, table))
+            .collect::<Result<Vec<_>, _>>()?;
+        let columns: Vec<&[f64]> = columns.iter().map(Vec::as_slice).collect();
+        let Some(first) = columns.first() else {
+            return Ok(Vec::new());
+        };
+        let mut panel = BaselinePanel::builder(&unit, &event_time, &treated, first);
+        if let Some(weights) = &weights {
+            panel = panel.weights(CaseWeights::new(weights)?);
+        }
+        if let Some((codes, _)) = &clusters {
+            panel = panel.clusters(codes);
+        }
+        if let Some((x, _)) = covariates.as_ref().filter(|(x, _)| x.ncols() > 0) {
+            panel = panel.covariates(x.as_ref());
+        }
+        self.fit_data_outcomes(&panel.build()?, &columns)
+    }
+
+    /// The contrasts of `data`; the roles are not read.
+    ///
+    /// # Errors
+    ///
+    /// None for the data, which the panel's builder has checked; an event
+    /// time that cannot be estimated is a [`ContrastSkip`].
+    pub fn fit_data(&self, data: &BaselinePanel<'_>) -> Result<FixedBaselineFit, Error> {
+        let mut fits = self.fit_each(data, &[data.outcome])?;
+        Ok(fits.remove(0))
+    }
+
+    /// The contrasts of each of `outcomes` on the rows of `data`, in order,
+    /// each as [`fit_data`](Self::fit_data) gives them for a panel with that
+    /// outcome, bit for bit. The panel's own outcome is not read.
+    ///
+    /// # Errors
+    ///
     /// [`Error::Input`] for an outcome of the wrong length or with a value that
     /// is not finite.
-    pub fn fit_outcomes(
+    pub fn fit_data_outcomes(
         &self,
         data: &BaselinePanel<'_>,
         outcomes: &[&[f64]],
-        event_times: &[i64],
     ) -> Result<Vec<FixedBaselineFit>, Error> {
         for outcome in outcomes {
             check::same_length("outcome", data.len(), outcome.len())?;
             check::finite("outcome", outcome)?;
         }
-        self.fit_each(data, outcomes, event_times)
+        self.fit_each(data, outcomes)
     }
 
-    /// [`fit_outcomes`](Self::fit_outcomes) of checked outcomes.
+    /// [`fit_data_outcomes`](Self::fit_data_outcomes) of checked outcomes.
     fn fit_each(
         &self,
         data: &BaselinePanel<'_>,
         outcomes: &[&[f64]],
-        event_times: &[i64],
     ) -> Result<Vec<FixedBaselineFit>, Error> {
-        let mut times: Vec<i64> = event_times
+        let mut times: Vec<i64> = self
+            .event_times
+            .as_deref()
+            .unwrap_or(data.event_time)
             .iter()
             .copied()
             .filter(|&e| e != self.baseline)

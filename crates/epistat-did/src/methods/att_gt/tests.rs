@@ -1103,6 +1103,48 @@ fn digits(fit: &Result<AttGtFit, Error>) -> String {
     }
 }
 
+/// Several outcomes read by name have the cells of their own fits, and an
+/// outcome that is not finite is refused by its column's name.
+#[test]
+fn outcomes_by_name_have_their_own_fits() {
+    let n_units = 12_u32;
+    let n = 48_usize;
+    let wage: Vec<f64> = (0..n).map(|i| ((i * 37) % 23) as f64).collect();
+    let tax: Vec<f64> = (0..n).map(|i| ((i * 11) % 17) as f64).collect();
+    let mut broken = wage.clone();
+    broken[5] = f64::INFINITY;
+    let table = Table::builder()
+        .col("id", (0..n_units).flat_map(|u| [u; 4]).collect::<Vec<_>>())
+        .col(
+            "year",
+            (0..n_units).flat_map(|_| 1..=4_i64).collect::<Vec<_>>(),
+        )
+        .col(
+            "first",
+            (0..n)
+                .map(|i| (i < n / 2).then_some(3_i64))
+                .collect::<Vec<_>>(),
+        )
+        .col("wage", wage)
+        .col("tax", tax)
+        .col("broken", broken)
+        .build()
+        .unwrap();
+    let spec = AttGt::new(Comparison::NeverTreated)
+        .small_never_treated(SmallNeverTreated::Accept)
+        .id("id")
+        .period("year")
+        .first_treated("first");
+    let fits = spec.fit_outcomes(&table, &["tax", "wage"]).unwrap();
+    for (fit, name) in fits.iter().zip(["tax", "wage"]) {
+        let alone = spec.clone().outcome(name).fit(&table).unwrap();
+        assert_eq!(fit.as_ref().unwrap().cells(), alone.cells());
+    }
+    let error = spec.fit_outcomes(&table, &["wage", "broken"]).unwrap_err();
+    assert!(error.to_string().contains("broken"), "{error}");
+    assert_eq!(spec.fit_outcomes(&table, &[]).unwrap().len(), 0);
+}
+
 /// Fitting outcomes together gives the bits of fitting them apart, for every
 /// estimator, comparison group and treatment of an unbalanced panel.
 #[test]
@@ -1154,7 +1196,7 @@ fn outcomes_fitted_together_equal_their_own_fits() {
                     .build()
                     .expect("panel");
                     let together: Vec<String> = options
-                        .fit_outcomes(&panel, &[&first, &second])
+                        .fit_data_outcomes(&panel, &[&first, &second])
                         .expect("fits")
                         .into_iter()
                         .map(|fit| digits(&fit.map_err(Error::from)))

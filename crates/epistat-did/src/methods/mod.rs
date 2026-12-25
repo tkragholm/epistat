@@ -115,7 +115,7 @@ macro_rules! panel_spec {
             ) -> Result<$crate::methods::bind::BoundPanel, $crate::error::Error> {
                 let roles = self.panel_roles();
                 $crate::methods::bind::required(roles.id, "id")?;
-                $crate::methods::bind::BoundPanel::read(&roles, table, &[])
+                $crate::methods::bind::BoundPanel::read(&roles, table, $crate::methods::bind::NO_EXTRA)
             }
 
             /// The panel of [`bind`](Self::bind) with row `i` counted
@@ -127,7 +127,12 @@ macro_rules! panel_spec {
             ) -> Result<$crate::methods::bind::BoundPanel, $crate::error::Error> {
                 let roles = self.panel_roles();
                 $crate::methods::bind::required(roles.id, "id")?;
-                $crate::methods::bind::BoundPanel::read_resampled(&roles, table, &[], counts)
+                $crate::methods::bind::BoundPanel::read_resampled(
+                    &roles,
+                    table,
+                    $crate::methods::bind::NO_EXTRA,
+                    counts,
+                )
             }
         }
     };
@@ -222,6 +227,7 @@ pub mod staggered;
 pub mod standard;
 pub mod sunab;
 pub mod synthdid;
+pub mod term_screen;
 mod tidy;
 pub mod triple_did;
 pub mod twfe;

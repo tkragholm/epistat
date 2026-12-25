@@ -558,7 +558,7 @@ impl Imputation {
         } else {
             let roles = self.panel_roles();
             required(roles.id, "id").map_err(Error::from)?;
-            BoundPanel::read(&roles, table, &names)?
+            BoundPanel::read(&roles, table, ("target weights", &names))?
         };
         let fit = estimate(&bound.view()?, self, &bound.extra)?;
         bound.dropped.record(Ok(fit.in_table_order(&bound.rows)))
@@ -985,7 +985,7 @@ impl epistat_core::Estimator for Imputation {
         } else {
             let roles = self.panel_roles();
             required(roles.id, "id").map_err(Error::from)?;
-            BoundPanel::read_resampled(&roles, data, &names, counts)?
+            BoundPanel::read_resampled(&roles, data, ("target weights", &names), counts)?
         };
         bound
             .dropped

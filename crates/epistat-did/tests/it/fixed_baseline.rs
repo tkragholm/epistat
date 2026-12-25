@@ -6,7 +6,7 @@
 //! The others check the pairing, the skipped event times, the covariate
 //! screen and the curve the contrasts make.
 
-use epistat_core::{CaseWeights, Seed};
+use epistat_core::{CaseWeights, Seed, Table, Weights};
 use epistat_did::Clusters;
 use epistat_did::engine::{TwoPeriodData, did_standard_error};
 use epistat_did::fixed_baseline::{
@@ -104,7 +104,8 @@ fn pairs(rows: &Long, e: i64) -> (Vec<bool>, Vec<f64>, Vec<f64>, Vec<u32>) {
 fn without_covariates_a_contrast_is_the_difference_in_mean_changes() {
     let rows = long();
     let fit = FixedBaseline::new(-1)
-        .fit_data(&panel(&rows, false), &[-2, -1, 0, 1, 2])
+        .event_times([-2_i64, -1, 0, 1, 2])
+        .fit_data(&panel(&rows, false))
         .expect("fit");
     assert_eq!(
         fit.contrasts()
@@ -148,7 +149,10 @@ fn without_covariates_a_contrast_is_the_difference_in_mean_changes() {
 fn a_contrast_is_the_two_period_fit_of_its_pairs() {
     let rows = long();
     let spec = FixedBaseline::new(-1);
-    let fit = spec.fit_data(&panel(&rows, true), &[1]).expect("fit");
+    let fit = spec
+        .event_times([1_i64])
+        .fit_data(&panel(&rows, true))
+        .expect("fit");
     let got = fit.contrasts()[0].result.as_ref().expect("estimated");
     let (treated, change, weight, cluster) = pairs(&rows, 1);
     let n = treated.len();
@@ -186,7 +190,8 @@ fn an_event_time_with_too_few_treated_is_skipped() {
     let rows = long();
     let fit = FixedBaseline::new(-1)
         .min_treated(12)
-        .fit_data(&panel(&rows, false), &[0, 2])
+        .event_times([0_i64, 2])
+        .fit_data(&panel(&rows, false))
         .expect("fit");
     // 14 treated units at event time 0, 11 at event time 2.
     assert_eq!(fit.contrasts()[0].n_treated, 14);
@@ -217,7 +222,8 @@ fn the_screen_keeps_covariates_that_vary_in_both_arms() {
     let rows = long();
     let screened = FixedBaseline::new(-1)
         .screen(CovariateScreen::ArmVariation { tolerance: 1e-8 })
-        .fit_data(&panel(&rows, true), &[0])
+        .event_times([0_i64])
+        .fit_data(&panel(&rows, true))
         .expect("fit");
     assert_eq!(
         screened.contrasts()[0]
@@ -244,7 +250,8 @@ fn the_screen_drops_a_column_dependent_on_the_intercept() {
         .expect("panel");
     let fit = FixedBaseline::new(-1)
         .screen(CovariateScreen::ArmVariation { tolerance: 1e-8 })
-        .fit_data(&data, &[1])
+        .event_times([1_i64])
+        .fit_data(&data)
         .expect("fit");
     let contrast = fit.contrasts()[0].result.as_ref().expect("estimated");
     assert_eq!(contrast.covariates, [0, 1]);
@@ -273,7 +280,8 @@ fn without_clusters_each_unit_is_a_cluster() {
         .build()
         .expect("panel");
     let fit = FixedBaseline::new(-1)
-        .fit_data(&data, &[0, 1, 2])
+        .event_times([0_i64, 1, 2])
+        .fit_data(&data)
         .expect("fit");
     let curve = fit.curve().expect("curve").expect("estimated");
     assert!(curve.clusters().is_none());
@@ -306,7 +314,8 @@ fn the_curve_keeps_each_contrast_s_standard_error() {
     let rows = long();
     let fit = FixedBaseline::new(-1)
         .min_treated(12)
-        .fit_data(&panel(&rows, true), &[-2, 0, 1, 2])
+        .event_times([-2_i64, 0, 1, 2])
+        .fit_data(&panel(&rows, true))
         .expect("fit");
     let curve = fit.curve().expect("curve").expect("estimated");
     assert!(curve.clusters().is_some());
@@ -330,18 +339,17 @@ fn outcomes_fitted_together_equal_their_own_fits() {
         ] {
             let spec = FixedBaseline::new(-1)
                 .estimator(TwoPeriod::new().estimator(estimator))
-                .screen(screen);
+                .screen(screen)
+                .event_times([-2_i64, 0, 1, 2]);
             let mut apart = Vec::new();
             for outcome in [&first, &second] {
                 rows.y.clone_from(outcome);
-                let fit = spec
-                    .fit_data(&panel(&rows, true), &[-2, 0, 1, 2])
-                    .expect("fit");
+                let fit = spec.fit_data(&panel(&rows, true)).expect("fit");
                 assert!(fit.contrasts().iter().all(|c| c.result.is_ok()));
                 apart.push(format!("{fit:?}"));
             }
             let together: Vec<String> = spec
-                .fit_outcomes(&panel(&rows, true), &[&first, &second], &[-2, 0, 1, 2])
+                .fit_data_outcomes(&panel(&rows, true), &[&first, &second])
                 .expect("fits")
                 .iter()
                 .map(|fit| format!("{fit:?}"))
@@ -349,4 +357,49 @@ fn outcomes_fitted_together_equal_their_own_fits() {
             assert_eq!(together, apart);
         }
     }
+}
+
+/// The columns by name give the bits of the slices, for one outcome and for
+/// several, and an event time that the data lack is a skipped contrast.
+#[test]
+fn the_columns_by_name_give_the_fit_of_the_slices() {
+    let rows = long();
+    let n = rows.unit.len();
+    let squares: Vec<f64> = rows.y.iter().map(|y| y * y).collect();
+    let table = Table::builder()
+        .col("id", rows.unit.clone())
+        .col("since", rows.time.clone())
+        .col("exposed", rows.treated.clone())
+        .col("wage", rows.y.clone())
+        .col("wage2", squares.clone())
+        .col("w", rows.weight.clone())
+        .col("family", rows.cluster.clone())
+        .col("a", rows.x[..n].to_vec())
+        .col("b", rows.x[n..].to_vec())
+        .build()
+        .expect("table");
+    let spec = FixedBaseline::new(-1)
+        .id("id")
+        .event_time("since")
+        .treated("exposed")
+        .outcome("wage")
+        .terms(["a", "b"])
+        .weights(Weights::prior("w"))
+        .cluster("family")
+        .event_times([-2_i64, 0, 1, 2, 7]);
+    let sliced = spec
+        .fit_data_outcomes(&panel(&rows, true), &[&rows.y, &squares])
+        .expect("fits");
+    let named = spec.fit_outcomes(&table, &["wage", "wage2"]).expect("fits");
+    assert_eq!(format!("{named:?}"), format!("{sliced:?}"));
+    let one = spec.fit(&table).expect("fit");
+    assert_eq!(format!("{one:?}"), format!("{:?}", sliced[0]));
+
+    let out = one.to_table();
+    assert_eq!(out.n_rows(), 5);
+    assert_eq!(out.i64("event_time").expect("column").get(4), Some(7));
+    assert_eq!(out.f64("estimate").expect("column").get(4), None);
+    assert_eq!(out.u64("n_treated").expect("column").get(4), Some(0));
+    assert!(out.text("skipped").expect("column").get(4).is_some());
+    assert_eq!(out.text("skipped").expect("column").get(0), None);
 }

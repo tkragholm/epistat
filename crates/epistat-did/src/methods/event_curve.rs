@@ -35,7 +35,7 @@
 //! )?;
 //! // Weights 1/4 and 3/4.
 //! assert_eq!(windows.averages()[0].estimate, -2.5);
-//! assert_eq!(curve.cumulative(1)?.map(|sum| sum.estimate), Some(-4.0));
+//! assert_eq!(curve.cumulative(1, Level::P95)?.map(|sum| sum.estimate), Some(-4.0));
 //! # Ok::<(), epistat_did::Error>(())
 //! ```
 //!
@@ -85,7 +85,8 @@
 //!    theory, implementation, and an application to SVARs. J Appl Econom
 //!    2019;34(1):1-17. doi:10.1002/jae.2656
 
-use epistat_core::{Bootstrap, Covariance, InputError, Interval, Level, check};
+use epistat_core::{Bootstrap, Covariance, EventStudy, InputError, Interval, Level, Table, check};
+use epistat_inference::interval::try_normal;
 use epistat_inference::simultaneous::multiplier_bands;
 use epistat_inference::{Clusters, Influence};
 use epistat_linalg::MatRef;
@@ -136,9 +137,14 @@ pub struct WindowAverage {
     pub estimate: f64,
     /// Its cluster-robust standard error, `None` when the variance has none.
     pub se: Option<f64>,
-    /// The bootstrap standard error the simultaneous band is a multiple of,
-    /// `None` when the window's draws are degenerate.
-    pub band_se: Option<f64>,
+    /// The pointwise normal interval at the windows' level, `None` without a
+    /// standard error.
+    pub interval: Option<Interval>,
+    /// The simultaneous band over the windows, `None` when the window's
+    /// draws are degenerate.
+    pub band: Option<Interval>,
+    /// The largest treated count among the event times averaged.
+    pub n_treated: u64,
 }
 
 /// The window averages of a curve and the critical value of their bands.
@@ -164,22 +170,35 @@ impl Windows {
         self.critical
     }
 
-    /// The pointwise normal interval of `average` at the windows' level,
-    /// `None` without a standard error.
+    /// One row per average, with the columns `window` (its position in the
+    /// list given), `estimate`, `se`, `lower`, `upper`, `band_lower`,
+    /// `band_upper`, `n_event_times` and `n_treated`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the columns have one length and distinct names.
     #[must_use]
-    pub fn pointwise(&self, average: &WindowAverage) -> Option<Interval> {
-        epistat_inference::interval::try_normal(average.estimate, average.se?, self.level).ok()
-    }
-
-    /// The simultaneous band of `average`, `None` when it has none.
-    #[must_use]
-    pub fn simultaneous(&self, average: &WindowAverage) -> Option<(f64, f64)> {
-        let critical = self.critical?;
-        let se = average.band_se?;
-        Some((
-            average.estimate - critical * se,
-            average.estimate + critical * se,
-        ))
+    pub fn to_table(&self) -> Table<'static> {
+        let rows = &self.averages;
+        let real = |of: fn(&WindowAverage) -> Option<f64>| rows.iter().map(of).collect::<Vec<_>>();
+        let count = |of: fn(&WindowAverage) -> usize| {
+            rows.iter().map(|row| of(row) as u64).collect::<Vec<_>>()
+        };
+        Table::builder()
+            .col("window", count(|row| row.window))
+            .col("estimate", real(|row| Some(row.estimate)))
+            .col("se", real(|row| row.se))
+            .col("lower", real(|row| row.interval?.lower))
+            .col("upper", real(|row| row.interval?.upper))
+            .col("band_lower", real(|row| row.band?.lower))
+            .col("band_upper", real(|row| row.band?.upper))
+            .col("n_event_times", count(|row| row.end - row.start))
+            .col(
+                "n_treated",
+                rows.iter().map(|row| row.n_treated).collect::<Vec<_>>(),
+            )
+            .build()
+            .expect("columns of one length")
     }
 }
 
@@ -197,6 +216,10 @@ pub struct CumulativeSum {
     pub estimate: f64,
     /// Its cluster-robust standard error, `None` when the variance has none.
     pub se: Option<f64>,
+    /// The pointwise normal interval, `None` without a standard error.
+    pub interval: Option<Interval>,
+    /// The smallest treated count among the event times summed.
+    pub n_treated: u64,
 }
 
 impl EventCurve {
@@ -295,6 +318,45 @@ impl EventCurve {
         Ok(self.covariance()?.standard_errors())
     }
 
+    /// The curve as an event study whose coefficients are relative to the
+    /// event time `reference`, at which the curve has no estimate.
+    ///
+    /// A curve may lack an event time that could not be estimated. The
+    /// HonestDiD restrictions compare neighbouring periods and refuse such a
+    /// study; [`EventStudy::is_consecutive`] tells.
+    ///
+    /// ```
+    /// use epistat_did::EventCurve;
+    /// use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
+    ///
+    /// let influence = Influence::from_values(
+    ///     vec![1.0, -1.0, 0.5, -0.5],
+    ///     Keys::Units(vec![0, 1]),
+    ///     2,
+    ///     InfluenceScale::PerUnit,
+    ///     ClusterRule::NoSmallSample,
+    /// )?;
+    /// let curve = EventCurve::new(vec![-2, 0], vec![0.1, 1.5], vec![1, 1], influence, None)?;
+    /// let study = curve.event_study(-1)?;
+    /// assert_eq!(study.pre_periods(), [-2]);
+    /// assert_eq!(study.post_periods(), [0]);
+    /// assert!(curve.event_study(0).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a reference the curve has an estimate at, and as
+    /// [`Influence::variance`].
+    pub fn event_study(&self, reference: i64) -> Result<EventStudy, Error> {
+        Ok(EventStudy::new(
+            self.estimates.clone(),
+            self.covariance()?,
+            self.event_times.clone(),
+            reference,
+        )?)
+    }
+
     /// The positions `start..end` of the event times in `first..=last`.
     fn span(&self, first: i64, last: i64) -> (usize, usize) {
         let start = self.event_times.partition_point(|&t| t < first);
@@ -367,13 +429,16 @@ impl EventCurve {
                 .map(|&n| n as f64 / total)
                 .collect();
             let (estimate, combined) = self.combination(start, end, &weights)?;
+            let se = self.se(&combined)?;
             averages.push(WindowAverage {
                 window: index,
                 start,
                 end,
                 estimate,
-                se: self.se(&combined)?,
-                band_se: None,
+                se,
+                interval: normal(estimate, se, level)?,
+                band: None,
+                n_treated: self.treated[start..end].iter().copied().max().unwrap_or(0),
             });
             columns.extend_from_slice(combined.column(0));
         }
@@ -391,7 +456,13 @@ impl EventCurve {
         let alpha = Level::alpha(level.alpha_value())?;
         let bands = multiplier_bands(matrix, self.clusters.as_ref(), alpha, bootstrap)?;
         for (average, &se) in averages.iter_mut().zip(&bands.se) {
-            average.band_se = se;
+            let Some(se) = se else { continue };
+            average.band = Some(Interval::simultaneous(
+                Some(average.estimate - bands.critical * se),
+                Some(average.estimate + bands.critical * se),
+                level,
+                bands.critical,
+            )?);
         }
         Ok(Windows {
             averages,
@@ -400,13 +471,14 @@ impl EventCurve {
         })
     }
 
-    /// The sum of the estimates over event times 0 to `horizon`, `None` when
-    /// any of them has no estimate.
+    /// The sum of the estimates over event times 0 to `horizon` with its
+    /// pointwise interval at `level`, `None` when any of them has no
+    /// estimate.
     ///
     /// # Errors
     ///
     /// [`Error::Input`] for a negative horizon.
-    pub fn cumulative(&self, horizon: i64) -> Result<Option<CumulativeSum>, Error> {
+    pub fn cumulative(&self, horizon: i64, level: Level) -> Result<Option<CumulativeSum>, Error> {
         if horizon < 0 {
             return Err(InputError::Domain {
                 what: "horizon",
@@ -421,14 +493,22 @@ impl EventCurve {
             return Ok(None);
         }
         let (estimate, combined) = self.combination(start, end, &vec![1.0; end - start])?;
+        let se = self.se(&combined)?;
         Ok(Some(CumulativeSum {
             horizon,
             start,
             end,
             estimate,
-            se: self.se(&combined)?,
+            se,
+            interval: normal(estimate, se, level)?,
+            n_treated: self.treated[start..end].iter().copied().min().unwrap_or(0),
         }))
     }
+}
+
+/// The normal interval of an estimate that has a standard error.
+fn normal(estimate: f64, se: Option<f64>, level: Level) -> Result<Option<Interval>, Error> {
+    Ok(se.map(|se| try_normal(estimate, se, level)).transpose()?)
 }
 
 // Exact comparisons: the values are sums of a few exactly representable
@@ -494,8 +574,16 @@ mod tests {
         let variance = column.iter().map(|v| v * v).sum::<f64>() / 16.0;
         assert_eq!(window.se, Some(variance.sqrt()));
         assert!(out.critical_value().is_some_and(f64::is_finite));
-        let (low, high) = out.simultaneous(&window).unwrap();
-        assert!(low < window.estimate && window.estimate < high);
+        assert_eq!(window.n_treated, 3);
+        let band = window.band.unwrap();
+        assert!(band.coverage.is_simultaneous());
+        assert_eq!(band.contains(window.estimate), Some(true));
+        let interval = window.interval.unwrap();
+        assert!(!interval.coverage.is_simultaneous());
+        assert_eq!(interval.contains(window.estimate), Some(true));
+        let table = out.to_table();
+        assert_eq!(table.f64("band_lower").unwrap().get(0), band.lower);
+        assert_eq!(table.u64("n_event_times").unwrap().get(0), Some(2));
     }
 
     #[test]
@@ -582,9 +670,8 @@ mod tests {
                 Bootstrap::new(50, Seed(17_431)),
             )
             .unwrap();
-        assert!(out.averages()[0].band_se.is_some());
-        assert_eq!(out.averages()[1].band_se, None);
-        assert_eq!(out.simultaneous(&out.averages()[1]), None);
+        assert!(out.averages()[0].band.is_some());
+        assert_eq!(out.averages()[1].band, None);
     }
 
     #[test]
@@ -592,16 +679,18 @@ mod tests {
         let curve = EventCurve::new(
             vec![0, 1],
             vec![-1.0, -3.0],
-            vec![1, 1],
+            vec![5, 4],
             influence(vec![2.0, -2.0, 0.0, 0.0, 0.0, 0.0, 2.0, -2.0], 4),
             None,
         )
         .unwrap();
-        let whole = curve.cumulative(1).unwrap().unwrap();
+        let whole = curve.cumulative(1, Level::P95).unwrap().unwrap();
         assert_eq!(whole.estimate, -4.0);
         assert_eq!(whole.se, Some(1.0));
-        assert_eq!(curve.cumulative(2).unwrap(), None);
-        assert!(curve.cumulative(-1).is_err());
+        assert_eq!(whole.n_treated, 4);
+        assert_eq!(whole.interval.unwrap().contains(-4.0), Some(true));
+        assert_eq!(curve.cumulative(2, Level::P95).unwrap(), None);
+        assert!(curve.cumulative(-1, Level::P95).is_err());
     }
 
     #[test]
