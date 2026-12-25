@@ -71,8 +71,8 @@
 use std::collections::HashMap;
 
 use epistat_core::{
-    Bootstrap, CodeOrder, Col, Column, InputError, Interval, Level, Role, Seed, Table, Weights,
-    check,
+    Bootstrap, CodeOrder, Coded, Col, Column, InputError, Interval, Level, Role, Seed, Table,
+    Weights, check,
 };
 use epistat_stats::quantile::{QuantileSearch, WeightedRule, weighted_quantiles};
 use epistat_stats::sum::{Exact, exact};
@@ -82,8 +82,7 @@ use super::Replicated;
 use super::weighted::{
     ArmMean, ArmRows, MeanContrast, level_contrasts, mean_contrasts, quantile_differences,
 };
-use crate::Error;
-use crate::interval::{Percentile, percentile};
+use crate::{Error, check_length};
 
 /// The windows of rows in which two arms are compared. A row may be in
 /// several windows or in none.
@@ -114,6 +113,18 @@ pub enum Windows {
     Marked {
         /// The binary columns; each names its window.
         columns: Vec<String>,
+    },
+    /// One window for each label of `column` among the treated rows, in the
+    /// order of the labels: the treated rows with that label, and the
+    /// comparison rows of the strata they are in. It compares a subgroup
+    /// that only the treated have, such as a diagnosis, with the rows it is
+    /// standardised against. A row with a null in a column of `strata` is in
+    /// no stratum. Without `strata` every comparison row is in every window.
+    TreatedLevels {
+        /// The column of labels, read among the treated rows.
+        column: String,
+        /// The columns whose values together are a stratum.
+        strata: Vec<String>,
     },
 }
 
@@ -167,8 +178,32 @@ impl Windows {
         }
     }
 
-    /// The labels and the rows of each window.
-    fn read(&self, table: &Table<'_>) -> Result<(Vec<String>, Vec<Vec<u32>>), Error> {
+    /// One window for each label of `column` among the treated rows, with the
+    /// comparison rows of the strata its treated rows are in.
+    #[must_use]
+    pub fn treated_levels(
+        column: impl Into<String>,
+        strata: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        Self::TreatedLevels {
+            column: column.into(),
+            strata: strata.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// The label and the rows of each window of `table`, whose treated rows
+    /// `treated` marks. The rows of a window are in increasing order.
+    ///
+    /// # Errors
+    ///
+    /// The errors of the columns' [`Role`]s, and [`InputError::Length`] when
+    /// `treated` is not as long as the table.
+    pub fn rows(
+        &self,
+        table: &Table<'_>,
+        treated: &[bool],
+    ) -> Result<(Vec<String>, Vec<Vec<u32>>), Error> {
+        check_length("treated", table.n_rows(), treated.len())?;
         let n = row_count(table.n_rows())?;
         Ok(match self {
             Self::All => (vec!["all".to_owned()], vec![(0..n).collect()]),
@@ -222,8 +257,85 @@ impl Windows {
                     .collect::<Result<_, Error>>()?;
                 (columns.clone(), rows)
             }
+            Self::TreatedLevels { column, strata } => {
+                let coded = Role::new("windows", column)
+                    .keep_nulls()
+                    .code(table, CodeOrder::Natural)?;
+                let stratum = strata_codes(strata, table)?;
+                treated_levels(&coded, &stratum, treated)
+            }
         })
     }
+}
+
+/// The stratum of each row, a code of its values of all `columns`, `None`
+/// where one is null. Without columns every row is in stratum 0.
+fn strata_codes(columns: &[String], table: &Table<'_>) -> Result<Vec<Option<u32>>, Error> {
+    let mut strata = vec![Some(0_u32); table.n_rows()];
+    for column in columns {
+        let coded = Role::new("windows", column)
+            .keep_nulls()
+            .code(table, CodeOrder::Natural)?;
+        let mut pairs: HashMap<(u32, u32), u32> = HashMap::new();
+        for (stratum, code) in strata.iter_mut().zip(coded.codes().iter()) {
+            let next = row_count(pairs.len())?;
+            *stratum = stratum
+                .zip(code)
+                .map(|pair| *pairs.entry(pair).or_insert(next));
+        }
+    }
+    Ok(strata)
+}
+
+/// The windows of [`Windows::TreatedLevels`].
+fn treated_levels(
+    coded: &Coded<'_>,
+    stratum: &[Option<u32>],
+    treated: &[bool],
+) -> (Vec<String>, Vec<Vec<u32>>) {
+    let n_strata = stratum
+        .iter()
+        .flatten()
+        .max()
+        .map_or(0, |&s| s as usize + 1);
+    // The comparison rows of each stratum, and the treated rows of each level.
+    let mut comparison = vec![Vec::new(); n_strata];
+    let mut of_level = vec![Vec::new(); coded.n_codes()];
+    for (((row, &treated), stratum), code) in (0_u32..)
+        .zip(treated)
+        .zip(stratum)
+        .zip(coded.codes().iter())
+    {
+        match (treated, stratum, code) {
+            (true, _, Some(code)) => of_level[code as usize].push(row),
+            (false, Some(stratum), _) => comparison[*stratum as usize].push(row),
+            _ => {}
+        }
+    }
+    let mut labels = Vec::new();
+    let mut windows = Vec::new();
+    for (code, mut rows) in (0_u32..).zip(of_level) {
+        if rows.is_empty() {
+            continue;
+        }
+        let mut occupied: Vec<u32> = rows
+            .iter()
+            .filter_map(|&row| stratum[row as usize])
+            .collect();
+        occupied.sort_unstable();
+        occupied.dedup();
+        for stratum in occupied {
+            rows.extend_from_slice(&comparison[stratum as usize]);
+        }
+        rows.sort_unstable();
+        labels.push(
+            coded
+                .label(code)
+                .map_or_else(String::new, |l| l.to_string()),
+        );
+        windows.push(rows);
+    }
+    (labels, windows)
 }
 
 /// A statistic of [`ArmContrast`].
@@ -256,8 +368,11 @@ impl core::fmt::Display for Statistic {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Arm {
-    /// The statistic, `None` where undefined and for a sum of means.
+    /// The statistic, `None` where undefined and for a
+    /// [`SumOfMeans`](Statistic::SumOfMeans).
     pub value: Option<f64>,
+    /// The rows, with or without an outcome.
+    pub rows: usize,
     /// The rows with an outcome.
     pub observed: usize,
     /// The observed rows with a positive weight, which the estimate reads.
@@ -268,6 +383,16 @@ pub struct Arm {
     /// The distinct ids among the observed rows, `None` without an id
     /// column.
     pub people: Option<usize>,
+    /// The distinct ids among the rows counted in `nonzero`.
+    pub nonzero_people: Option<usize>,
+    /// The sum of each usable row's outcome times its weight.
+    pub total: f64,
+    /// The sum of the usable rows' weights.
+    pub weight: f64,
+    /// The positive weight of the arm's rows in the window, with or without
+    /// an outcome, over that of all its rows in the table. `None` where the
+    /// arm has no weight and for a sum of means.
+    pub weight_share: Option<f64>,
 }
 
 /// One statistic of one outcome in one window.
@@ -310,11 +435,16 @@ epistat_core::spec! {
         maybe {
             /// The binary column of the treated arm.
             treated / get_treated: String as into, r _;
-            /// The numeric outcome columns.
+            /// The outcome columns, of numbers or of true and false.
             outcomes / get_outcomes: Vec<String> as list, r _;
             /// A column of labels whose levels are the outcomes: the share
             /// of each level among the rows with one.
             category / get_category: String as into, r _;
+            /// The levels of [`category`](Self::category) that are reported,
+            /// in this order, whether or not a row has them. Another level is
+            /// not reported and its rows still count among those with a
+            /// label. Without it every level present is reported.
+            category_levels / get_category_levels: Vec<String> as list, r _;
             /// The column of the weights; without it every row weighs 1.
             weights / get_weights: Weights as into, r "weights";
             /// The column of the clusters the bootstrap draws; without it
@@ -325,6 +455,9 @@ epistat_core::spec! {
             /// The replicates and the seed; without it there are no
             /// intervals.
             bootstrap / get_bootstrap: Bootstrap, r _;
+            /// The seed of each replicate, in place of those that
+            /// [`bootstrap`](Self::bootstrap) gives.
+            replicate_seeds / get_replicate_seeds: Vec<Seed> as list, r _;
         }
     }
 }
@@ -394,8 +527,12 @@ fn row_count(n: usize) -> Result<u32, Error> {
     })
 }
 
-/// A numeric column with NaN for a null.
+/// A numeric column with NaN for a null, or a binary one as 0 and 1.
 fn numbers(role: &'static str, column: &str, table: &Table<'_>) -> Result<Vec<f64>, Error> {
+    if let Column::Bool(col) = table.column(role, column)? {
+        let value = |mark: Option<bool>| mark.map_or(f64::NAN, |m| f64::from(u8::from(m)));
+        return Ok(col.iter().map(value).collect());
+    }
     let values = Role::new(role, column).keep_nulls().numeric(table)?;
     Ok(values.iter().map(|v| v.unwrap_or(f64::NAN)).collect())
 }
@@ -456,6 +593,47 @@ impl Rows {
         ArmRows::new(&self.weight, &self.cluster, &self.treated)
     }
 
+    /// Each arm's positive weight in the table.
+    fn weights(&self) -> [f64; 2] {
+        self.weight_of(0..self.weight.len())
+    }
+
+    /// Each arm's positive weight over `rows`, exactly summed.
+    fn weight_of(&self, rows: impl Iterator<Item = usize>) -> [f64; 2] {
+        let mut sums = [Exact::new(), Exact::new()];
+        for row in rows {
+            if self.weight[row] > 0.0 {
+                sums[usize::from(!self.treated[row])].add(self.weight[row]);
+            }
+        }
+        sums.map(|sum| sum.value())
+    }
+
+    /// The arms' rows in a window, their share of the arms' weights `whole`
+    /// and their people.
+    fn window(
+        &self,
+        rows: &[u32],
+        whole: [f64; 2],
+        observed: impl Fn(usize) -> bool,
+        nonzero: impl Fn(usize) -> bool,
+    ) -> [Arm; 2] {
+        let mut n = [0; 2];
+        for &row in rows {
+            n[usize::from(!self.treated[row as usize])] += 1;
+        }
+        let weight = self.weight_of(rows.iter().map(|&row| row as usize));
+        let people = self.people(rows.iter().copied(), observed);
+        let nonzero_people = self.people(rows.iter().copied(), nonzero);
+        [0, 1].map(|a| Arm {
+            rows: n[a],
+            people: people[a],
+            nonzero_people: nonzero_people[a],
+            weight_share: (whole[a] > 0.0).then(|| weight[a] / whole[a]),
+            ..Arm::default()
+        })
+    }
+
     /// The distinct ids of each arm among the `rows` that `counted` keeps.
     fn people(
         &self,
@@ -477,27 +655,17 @@ impl Rows {
     }
 }
 
-fn arm(mean: &ArmMean, people: Option<usize>) -> Arm {
+/// The arm of a window with its mean.
+fn with_mean(arm: Arm, mean: &ArmMean) -> Arm {
     Arm {
         value: mean.mean,
         observed: mean.observed,
         usable: mean.usable,
         nonzero: mean.nonzero,
-        people,
+        total: mean.total,
+        weight: mean.weight,
+        ..arm
     }
-}
-
-/// The interval of the defined draws, `None` with fewer than `fewest`.
-fn interval_of(
-    difference: &Replicated,
-    level: Level,
-    fewest: usize,
-) -> Result<Option<Interval>, Error> {
-    let mut draws: Vec<f64> = difference.defined().collect();
-    if draws.is_empty() || draws.len() < fewest {
-        return Ok(None);
-    }
-    percentile(&mut draws, level, Percentile::Type7).map(Some)
 }
 
 fn seeds_of(bootstrap: Option<&Bootstrap>) -> Vec<Seed> {
@@ -518,12 +686,24 @@ impl Outcomes {
             Self::Levels(codes) => codes[row].is_some(),
         }
     }
+
+    fn nonzero(&self, outcome: usize, row: usize) -> bool {
+        match self {
+            Self::Columns(values) => {
+                let value = values[outcome][row];
+                !value.is_nan() && value != 0.0
+            }
+            Self::Levels(codes) => codes[row].is_some_and(|code| code as usize == outcome),
+        }
+    }
 }
 
 /// The contrasts of an [`ArmContrast`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArmContrastFit {
     rows: Vec<Contrast>,
+    level: Level,
+    min_draws: usize,
 }
 
 /// The contrasts of a [`TwoPartContrast`].
@@ -562,9 +742,13 @@ impl ArmContrast {
     pub fn fit(&self, table: &Table<'_>) -> Result<ArmContrastFit, Error> {
         let rows = Rows::read(&self.names(), table)?;
         let arms = rows.arms()?;
-        let (labels, windows) = self.windows.read(table)?;
+        let (labels, windows) = self.windows.rows(table, &rows.treated)?;
         let slices: Vec<&[u32]> = windows.iter().map(Vec::as_slice).collect();
-        let seeds = seeds_of(self.bootstrap.as_ref());
+        let seeds = match &self.replicate_seeds {
+            Some(seeds) => seeds.clone(),
+            None => seeds_of(self.bootstrap.as_ref()),
+        };
+        let whole = rows.weights();
         let probabilities: Vec<f64> = self
             .statistics
             .iter()
@@ -601,8 +785,6 @@ impl ArmContrast {
         };
         let mut out = Vec::new();
         for (k, name) in names.iter().enumerate() {
-            let of_window =
-                |w: usize| rows.people(windows[w].iter().copied(), |row| outcomes.observed(k, row));
             let quantiles = match &outcomes {
                 Outcomes::Columns(values) if !probabilities.is_empty() => {
                     self.quantiles(&arms, &values[k], &slices, &probabilities, &seeds)?
@@ -612,23 +794,26 @@ impl ArmContrast {
             let per_window: Vec<Vec<Contrast>> = (0..windows.len())
                 .into_par_iter()
                 .map(|w| {
-                    let people = of_window(w);
+                    let arms = rows.window(
+                        &windows[w],
+                        whole,
+                        |row| outcomes.observed(k, row),
+                        |row| outcomes.nonzero(k, row),
+                    );
                     let mut next = quantiles.get(w).into_iter().flatten();
                     let mut found = Vec::with_capacity(self.statistics.len());
                     for statistic in &self.statistics {
                         let (arms, difference) = match statistic {
                             Statistic::Mean => {
                                 let mean = &means[k * windows.len() + w];
-                                let arms = [0, 1].map(|a| arm(&mean.arms[a], people[a]));
+                                let arms = [0, 1].map(|a| with_mean(arms[a], &mean.arms[a]));
                                 (arms, mean.difference.clone())
                             }
                             Statistic::Quantile(_) => {
-                                let Some((arms, difference)) = next.next() else {
+                                let Some((quantile, difference)) = next.next() else {
                                     continue;
                                 };
-                                let mut arms = *arms;
-                                arms[0].people = people[0];
-                                arms[1].people = people[1];
+                                let arms = [0, 1].map(|a| with_mean(arms[a], &quantile[a]));
                                 (arms, difference.clone())
                             }
                             Statistic::SumOfMeans => continue,
@@ -645,11 +830,18 @@ impl ArmContrast {
                 let summed: Vec<usize> = (0..of.len())
                     .filter(|&w| of[w].difference.point().is_some())
                     .collect();
-                let people = rows.people(
-                    summed.iter().flat_map(|&w| windows[w].iter().copied()),
-                    |row| outcomes.observed(k, row),
-                );
-                let (arms, difference) = sum_of_means(of, &summed, people, seeds.len());
+                let of_sum = || summed.iter().flat_map(|&w| windows[w].iter().copied());
+                let people = rows.people(of_sum(), |row| outcomes.observed(k, row));
+                let nonzero_people = rows.people(of_sum(), |row| outcomes.nonzero(k, row));
+                let counted = [0, 1].map(|a| Arm {
+                    rows: of_sum()
+                        .filter(|&row| usize::from(!rows.treated[row as usize]) == a)
+                        .count(),
+                    people: people[a],
+                    nonzero_people: nonzero_people[a],
+                    ..Arm::default()
+                });
+                let (arms, difference) = sum_of_means(of, &summed, counted, seeds.len());
                 out.push(self.contrast(
                     name,
                     "all",
@@ -660,7 +852,11 @@ impl ArmContrast {
                 )?);
             }
         }
-        Ok(ArmContrastFit { rows: out })
+        Ok(ArmContrastFit {
+            rows: out,
+            level: self.level,
+            min_draws: self.min_draws,
+        })
     }
 
     fn contrast(
@@ -677,7 +873,7 @@ impl ArmContrast {
             window: window.to_owned(),
             statistic: statistic.to_string(),
             arms,
-            interval: interval_of(&difference, self.level, self.min_draws)?,
+            interval: difference.percentile_interval(self.level, self.min_draws)?,
             difference,
             n_windows,
         })
@@ -696,11 +892,28 @@ impl ArmContrast {
                 let coded = Role::new("category", column)
                     .keep_nulls()
                     .code(table, CodeOrder::Natural)?;
-                let names = (0..coded.n_codes())
+                let present: Vec<String> = (0..coded.n_codes())
                     .filter_map(|code| u32::try_from(code).ok())
                     .filter_map(|code| coded.label(code).map(|label| label.to_string()))
                     .collect();
-                Ok((names, Outcomes::Levels(coded.codes().iter().collect())))
+                let Some(levels) = &self.category_levels else {
+                    return Ok((present, Outcomes::Levels(coded.codes().iter().collect())));
+                };
+                // A level that is not reported has the code after the last.
+                let place: Vec<u32> = present
+                    .iter()
+                    .map(|label| {
+                        row_count(
+                            levels
+                                .iter()
+                                .position(|l| l == label)
+                                .unwrap_or(levels.len()),
+                        )
+                    })
+                    .collect::<Result<_, _>>()?;
+                let found = coded.codes().iter();
+                let placed = found.map(|code| code.map(|code| place[code as usize]));
+                Ok((levels.clone(), Outcomes::Levels(placed.collect())))
             }
             _ => Err(unset("outcomes or category, one of the two")),
         }
@@ -715,7 +928,7 @@ impl ArmContrast {
         windows: &[&[u32]],
         probabilities: &[f64],
         seeds: &[Seed],
-    ) -> Result<Vec<Vec<([Arm; 2], Replicated)>>, Error> {
+    ) -> Result<Vec<Vec<([ArmMean; 2], Replicated)>>, Error> {
         let search = self.quantile_search;
         let rule = WeightedRule::InverseCdf(search);
         let draws = quantile_differences(arms, value, windows, probabilities, seeds, search)?;
@@ -724,10 +937,11 @@ impl ArmContrast {
             .zip(draws)
             .map(|(rows, draws)| {
                 let mut points = [Vec::new(), Vec::new()];
-                let mut counts = [Arm::default(); 2];
+                let mut counts = [ArmMean::default(); 2];
                 for (side, point) in points.iter_mut().enumerate() {
                     let mut values = Vec::new();
                     let mut weights = Vec::new();
+                    let mut total = [Exact::new(), Exact::new()];
                     for &row in *rows {
                         let i = row as usize;
                         let (y, w) = (value[i], arms.weight[i]);
@@ -740,8 +954,12 @@ impl ArmContrast {
                             counts[side].usable += 1;
                             values.push(Some(y));
                             weights.push(Some(w));
+                            total[0].add(y * w);
+                            total[1].add(w);
                         }
                     }
+                    counts[side].total = total[0].value();
+                    counts[side].weight = total[1].value();
                     *point = weighted_quantiles(&values, Some(&weights), probabilities, rule)
                         .map_err(Error::Sum)?;
                 }
@@ -750,8 +968,8 @@ impl ArmContrast {
                     .enumerate()
                     .map(|(q, draws)| {
                         let values = [points[0][q], points[1][q]];
-                        let arms = [0, 1].map(|side| Arm {
-                            value: values[side],
+                        let arms = [0, 1].map(|side| ArmMean {
+                            mean: values[side],
                             ..counts[side]
                         });
                         let point = values[0].zip(values[1]).map(|(a, b)| a - b);
@@ -767,18 +985,20 @@ impl ArmContrast {
 fn sum_of_means(
     of: &[MeanContrast],
     summed: &[usize],
-    people: [Option<usize>; 2],
+    counted: [Arm; 2],
     replicates: usize,
 ) -> ([Arm; 2], Replicated) {
     let arms = [0, 1].map(|a| {
-        let total =
+        let count =
             |count: fn(&ArmMean) -> usize| summed.iter().map(|&w| count(&of[w].arms[a])).sum();
+        let total = |sum: fn(&ArmMean) -> f64| exact(summed.iter().map(|&w| sum(&of[w].arms[a])));
         Arm {
-            value: None,
-            observed: total(|m| m.observed),
-            usable: total(|m| m.usable),
-            nonzero: total(|m| m.nonzero),
-            people: people[a],
+            observed: count(|m| m.observed),
+            usable: count(|m| m.usable),
+            nonzero: count(|m| m.nonzero),
+            total: total(|m| m.total),
+            weight: total(|m| m.weight),
+            ..counted[a]
         }
     });
     if summed.is_empty() {
@@ -826,7 +1046,8 @@ impl TwoPartContrast {
                 }
             })
             .collect();
-        let (labels, windows) = self.windows.read(table)?;
+        let (labels, windows) = self.windows.rows(table, &rows.treated)?;
+        let whole = rows.weights();
         let some: Vec<Vec<u32>> = windows
             .iter()
             .map(|rows| {
@@ -846,25 +1067,35 @@ impl TwoPartContrast {
             counts: Vec::new(),
         };
         for w in 0..n {
-            let people =
-                |rows_of: &[u32]| rows.people(rows_of.iter().copied(), |row| !amount[row].is_nan());
-            let (all, positive) = (people(&windows[w]), people(&some[w]));
+            let of = |rows_of: &[u32], nonzero: fn(f64) -> bool| {
+                rows.window(
+                    rows_of,
+                    whole,
+                    |row| !amount[row].is_nan(),
+                    |row| nonzero(amount[row]),
+                )
+            };
+            let without = of(&windows[w], |y| y <= 0.0);
+            let all = of(&windows[w], |y| !y.is_nan() && y != 0.0);
+            let positive = of(&some[w], |y| y > 0.0);
             let counts = [0, 1].map(|a| {
                 let some_rows = found[width + n + w].arms[a].observed;
                 [found[w].arms[a].observed - some_rows, some_rows]
             });
-            let contrast = |statistic: &str, of: &MeanContrast, people: [Option<usize>; 2]| {
+            let contrast = |statistic: &str, of: &MeanContrast, arms: [Arm; 2]| {
                 Ok::<_, Error>(Contrast {
                     outcome: outcome.clone(),
                     window: labels[w].clone(),
                     statistic: statistic.to_owned(),
-                    arms: [0, 1].map(|a| arm(&of.arms[a], people[a])),
+                    arms: [0, 1].map(|a| with_mean(arms[a], &of.arms[a])),
                     difference: of.difference.clone(),
-                    interval: interval_of(&of.difference, self.level, self.min_draws)?,
+                    interval: of
+                        .difference
+                        .percentile_interval(self.level, self.min_draws)?,
                     n_windows: 1,
                 })
             };
-            let zero_share = contrast("zero_share", &found[w], all)?;
+            let zero_share = contrast("zero_share", &found[w], without)?;
             let mean_positive = contrast("mean_positive", &found[width + n + w], positive)?;
             let mean_all = contrast("mean_all", &found[width + w], all)?;
             let parts = match (zero_share.arms[0].value, mean_positive.arms[1].value) {
@@ -983,6 +1214,95 @@ impl ArmContrastFit {
     #[must_use]
     pub fn rows(&self) -> &[Contrast] {
         &self.rows
+    }
+
+    /// The difference in means of `outcome` in `window`.
+    #[must_use]
+    pub fn mean(&self, outcome: &str, window: &str) -> Option<&Contrast> {
+        let mean = Statistic::Mean.to_string();
+        self.rows
+            .iter()
+            .find(|row| row.statistic == mean && row.outcome == outcome && row.window == window)
+    }
+
+    /// The means of `outcome` summed over the windows `over`, such as the
+    /// expected years in a state from the shares at each age of a band. The
+    /// sum has the window `label`.
+    ///
+    /// Each arm's value is the sum of its means, and it and the difference
+    /// are defined only where every window has a mean in both arms, unlike
+    /// [`Statistic::SumOfMeans`], which leaves the other windows out. A draw
+    /// is the sum of the windows' draws of that replicate. The counts are the
+    /// smallest of the windows'.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::Domain`] when a window of `over` has no mean of `outcome`
+    /// in the fit.
+    pub fn sum_of_means(
+        &self,
+        outcome: &str,
+        label: &str,
+        over: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Result<Contrast, Error> {
+        let windows: Vec<&Contrast> = over
+            .into_iter()
+            .map(|window| {
+                self.mean(outcome, window.as_ref()).ok_or_else(|| {
+                    InputError::Domain {
+                        what: "a window of a sum of means",
+                        value: f64::NAN,
+                        domain: "the windows with a mean in the fit",
+                        row: None,
+                    }
+                    .into()
+                })
+            })
+            .collect::<Result<_, Error>>()?;
+        let values = |arm: usize| -> Option<Vec<f64>> {
+            windows.iter().map(|row| row.arms[arm].value).collect()
+        };
+        let sums = values(0)
+            .zip(values(1))
+            .map(|(treated, comparison)| [exact(treated), exact(comparison)]);
+        let fewest = |arm: usize, count: fn(&Arm) -> Option<usize>| {
+            let counts = windows.iter().map(|row| count(&row.arms[arm]));
+            counts.min().flatten()
+        };
+        let arms = [0, 1].map(|arm| Arm {
+            value: sums.map(|sums| sums[arm]),
+            rows: fewest(arm, |a| Some(a.rows)).unwrap_or(0),
+            observed: fewest(arm, |a| Some(a.observed)).unwrap_or(0),
+            usable: fewest(arm, |a| Some(a.usable)).unwrap_or(0),
+            nonzero: fewest(arm, |a| Some(a.nonzero)).unwrap_or(0),
+            people: fewest(arm, |a| a.people),
+            nonzero_people: fewest(arm, |a| a.nonzero_people),
+            total: exact(windows.iter().map(|row| row.arms[arm].total)),
+            weight: exact(windows.iter().map(|row| row.arms[arm].weight)),
+            weight_share: None,
+        });
+        let replicates = windows
+            .first()
+            .map_or(0, |row| row.difference.draws().len());
+        let difference = sums.map_or_else(Replicated::undefined, |[treated, comparison]| {
+            let draws = (0..replicates).map(|r| {
+                let mut total = Exact::new();
+                for row in &windows {
+                    total.add(row.difference.draws()[r]?);
+                }
+                Some(total.value())
+            });
+            Replicated::new(Some(treated - comparison), draws.collect())
+        });
+        Ok(Contrast {
+            outcome: outcome.to_owned(),
+            window: label.to_owned(),
+            statistic: Statistic::SumOfMeans.to_string(),
+            arms,
+            interval: difference.percentile_interval(self.level, self.min_draws)?,
+            difference,
+            n_windows: windows.len(),
+        })
     }
 
     /// One row per contrast: `outcome`, `window`, `statistic`, `estimate`
@@ -1239,7 +1559,7 @@ mod tests {
             .col("y", &[false, true, false, true][..])
             .build()
             .unwrap();
-        let read = |windows: Windows| windows.read(&table).unwrap();
+        let read = |windows: Windows| windows.rows(&table, &[true, true, false, false]).unwrap();
         let (labels, rows) = read(Windows::bands(
             "age",
             [("young", 18..=19), ("all", 18..=20)],
@@ -1253,6 +1573,82 @@ mod tests {
         assert_eq!(labels, ["x", "y"]);
         assert_eq!(rows, [vec![0, 1], vec![1, 3]]);
         assert_eq!(read(Windows::All).1, [vec![0, 1, 2, 3]]);
+        // Only the first row is treated and has a site; its stratum is x.
+        let (labels, rows) = read(Windows::treated_levels("site", ["y"]));
+        assert_eq!((labels, rows), (vec!["b".to_owned()], vec![vec![0, 2]]));
+        let (_, rows) = read(Windows::treated_levels("site", [] as [&str; 0]));
+        assert_eq!(rows, [vec![0, 2, 3]]);
+        assert!(Windows::All.rows(&table, &[true]).is_err());
+    }
+
+    #[test]
+    fn the_levels_asked_for_are_reported_whether_or_not_they_are_there() {
+        let all = contrast().category("state").fit(&panel()).unwrap();
+        let fit = contrast()
+            .category("state")
+            .category_levels(["work", "abroad"])
+            .fit(&panel())
+            .unwrap();
+        assert_eq!(fit.rows().len(), 4);
+        assert_eq!(fit.mean("work", "25"), all.mean("work", "25"));
+        let abroad = fit.mean("abroad", "30").unwrap();
+        assert_eq!(abroad.arms[0].value, Some(0.0));
+        assert_eq!(abroad.arms[0].nonzero_people, Some(0));
+    }
+
+    #[test]
+    fn a_sum_of_means_needs_every_window() {
+        let fit = contrast()
+            .outcomes(["wage"])
+            .windows(Windows::each("age", [25, 30, 99]))
+            .fit(&panel())
+            .unwrap();
+        let [at_25, at_30, _] = fit.rows() else {
+            panic!("one mean an age");
+        };
+        let sum = fit.sum_of_means("wage", "both", ["25", "30"]).unwrap();
+        for arm in 0..2 {
+            let parts = [at_25, at_30].map(|row| row.arms[arm]);
+            let total = parts[0].value.unwrap() + parts[1].value.unwrap();
+            assert!((sum.arms[arm].value.unwrap() - total).abs() < 1e-12);
+            assert_eq!(
+                sum.arms[arm].observed,
+                parts[0].observed.min(parts[1].observed)
+            );
+        }
+        assert!(sum.interval.is_some());
+        let short = fit.sum_of_means("wage", "all", ["25", "99"]).unwrap();
+        assert_eq!(short.difference, Replicated::undefined());
+        assert!(fit.sum_of_means("wage", "none", ["31"]).is_err());
+    }
+
+    #[test]
+    fn a_window_counts_its_rows_and_its_share_of_the_weight() {
+        let fit = contrast().outcomes(["wage"]).fit(&panel()).unwrap();
+        let [at_25, at_30] = fit.rows() else {
+            panic!("one mean an age");
+        };
+        for arm in 0..2 {
+            assert_eq!(at_25.arms[arm].rows + at_30.arms[arm].rows, N / 2);
+            assert!(at_25.arms[arm].rows > at_25.arms[arm].observed);
+            let shares = at_25.arms[arm]
+                .weight_share
+                .zip(at_30.arms[arm].weight_share);
+            assert!((shares.map(|(a, b)| a + b).unwrap() - 1.0).abs() < 1e-12);
+            let mean = at_25.arms[arm].total / at_25.arms[arm].weight;
+            assert_eq!(at_25.arms[arm].value, Some(mean));
+        }
+    }
+
+    #[test]
+    fn the_seeds_of_the_replicates_can_be_given() {
+        let own = epistat_rng::replicate_seeds(Bootstrap::new(50, Seed(11)));
+        let fit = |spec: ArmContrast| spec.outcomes(["wage"]).fit(&panel()).unwrap();
+        assert_eq!(fit(contrast().replicate_seeds(own)), fit(contrast()));
+        assert_ne!(
+            fit(contrast().replicate_seeds([Seed(1), Seed(2), Seed(3)])),
+            fit(contrast())
+        );
     }
 
     #[test]

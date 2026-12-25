@@ -40,10 +40,11 @@
 //! 1. Davison AC, Hinkley DV. Bootstrap methods and their application.
 //!    Cambridge: Cambridge University Press; 1997. Section 4.4.
 
-use epistat_core::InputError;
+use epistat_core::{InputError, Interval, Level};
 use epistat_stats::sum::Compensated;
 
 use crate::Error;
+use crate::interval::{Percentile, percentile};
 
 /// A point estimate and its draws, one per bootstrap replicate, each `None`
 /// where undefined. No draws means the estimate was not bootstrapped.
@@ -92,6 +93,24 @@ impl Replicated {
     /// The defined draws that are finite, in replicate order.
     pub fn finite(&self) -> impl Iterator<Item = f64> + '_ {
         self.defined().filter(|draw| draw.is_finite())
+    }
+
+    /// The percentile interval of the defined draws, by linear interpolation,
+    /// or `None` with fewer than `min_draws` of them.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::NotFinite`] for a NaN among the defined draws.
+    pub fn percentile_interval(
+        &self,
+        level: Level,
+        min_draws: usize,
+    ) -> Result<Option<Interval>, Error> {
+        let mut draws: Vec<f64> = self.defined().collect();
+        if draws.is_empty() || draws.len() < min_draws {
+            return Ok(None);
+        }
+        percentile(&mut draws, level, Percentile::Type7).map(Some)
     }
 
     /// `rule` of this estimate and `other`, point by point and replicate by

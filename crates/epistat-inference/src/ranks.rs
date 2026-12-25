@@ -64,6 +64,7 @@ use epistat_core::{InputError, Level};
 use epistat_stats::moments::{Divisor, mean, variance};
 
 use crate::Error;
+use crate::bootstrap::Replicated;
 use crate::interval::{Percentile, percentile};
 
 /// The rank of one estimate and its confidence set.
@@ -295,6 +296,55 @@ pub fn ranking(
     Ok((sets.critical, rows))
 }
 
+/// The ranks of those of several bootstrapped estimates that can be ranked,
+/// from [`rank_replicated`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ranking {
+    /// The critical value of the joint sets.
+    pub critical: f64,
+    /// The place of each ranked estimate among those given, with its row.
+    pub rows: Vec<(usize, Ranked)>,
+}
+
+/// [`ranking`] of the `estimates` with a point and a draw in every replicate.
+/// The others have no rank and are left out. `None` when fewer than two can be
+/// ranked or there are fewer than `min_draws` replicates.
+///
+/// The estimates must come from one bootstrap, so that a draw of each belongs
+/// to the same replicate.
+///
+/// # Errors
+///
+/// As [`rank_sets`].
+pub fn rank_replicated(
+    estimates: &[&Replicated],
+    level: Level,
+    min_draws: usize,
+) -> Result<Option<Ranking>, Error> {
+    let mut places = Vec::new();
+    let mut points = Vec::new();
+    let mut draws: Vec<Vec<f64>> = Vec::new();
+    for (place, estimate) in estimates.iter().enumerate() {
+        let complete: Option<Vec<f64>> = estimate.draws().iter().copied().collect();
+        if let Some((point, series)) = estimate.point().zip(complete)
+            && series.len() >= min_draws.max(1)
+        {
+            places.push(place);
+            points.push(point);
+            draws.push(series);
+        }
+    }
+    if places.len() < 2 {
+        return Ok(None);
+    }
+    let series: Vec<&[f64]> = draws.iter().map(Vec::as_slice).collect();
+    let (critical, rows) = ranking(&points, &series, level)?;
+    Ok(Some(Ranking {
+        critical,
+        rows: places.into_iter().zip(rows).collect(),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,6 +375,29 @@ mod tests {
         let ranks: Vec<(usize, usize, usize)> =
             got.sets.iter().map(|s| (s.rank, s.low, s.high)).collect();
         assert_eq!(ranks, vec![(3, 3, 3), (1, 1, 1), (2, 2, 2)]);
+    }
+
+    #[test]
+    fn an_estimate_without_every_draw_is_not_ranked() {
+        let d = draws(&[3.0, 1.0, 2.0], 0.1, 50);
+        let whole: Vec<Replicated> = [3.0, 1.0, 2.0]
+            .iter()
+            .zip(&d)
+            .map(|(&point, series)| Replicated::with_draws(Some(point), series))
+            .collect();
+        let mut short = whole[1].draws().to_vec();
+        short[4] = None;
+        let short = Replicated::new(Some(1.0), short);
+        let ranked = |estimates: [&Replicated; 3], min| {
+            rank_replicated(&estimates, Level::P95, min).unwrap()
+        };
+        let got = ranked([&whole[0], &short, &whole[2]], 3).unwrap();
+        let refs = [d[0].as_slice(), d[2].as_slice()];
+        let (critical, rows) = ranking(&[3.0, 2.0], &refs, Level::P95).unwrap();
+        assert_eq!(got.critical, critical);
+        assert_eq!(got.rows, vec![(0, rows[0]), (2, rows[1])]);
+        assert_eq!(ranked([&whole[0], &short, &short], 3), None);
+        assert_eq!(ranked([&whole[0], &whole[1], &whole[2]], 51), None);
     }
 
     #[test]
