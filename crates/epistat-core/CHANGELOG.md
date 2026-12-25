@@ -5,6 +5,7 @@
 The shared surface every crate builds on.
 
 - `Table` and `Table::builder()` with one `col` method, `unix_days` for dates and typed reads of columns back.
+- `role::joint_codes` gives one code for each combination of values of several columns.
 - `Specification` and the `spec!` macro, whose `SETTERS` list each setter with its type, R argument and default.
 - `Estimator`, `Fitted`, `Tidy` and `Predict`; `Fitted::to_table` turns any result into a table.
 - `FitError`, `Refusal`, `FitPolicy` and `Acceptances`: a refused fit holds the fit, and a policy accepts non-convergence or separation ahead of time.

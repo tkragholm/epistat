@@ -59,6 +59,8 @@
 //! # Ok::<(), epistat_core::InputError>(())
 //! ```
 
+use std::collections::HashMap;
+
 use crate::check::InputError;
 use crate::codes::{self, CodeOrder, Coded, Labels};
 use crate::col::Col;
@@ -476,6 +478,52 @@ impl<'n> Role<'n> {
             labels,
         ))
     }
+}
+
+/// One code for each combination of values that the rows of `columns` have,
+/// such as the stratum of a matching on several variables. The codes are
+/// numbered from 0 in the order the combinations are first seen, and without
+/// columns every row has code 0. Under [`Nulls::Keep`] a row with a null in
+/// any of the columns has none.
+///
+/// ```
+/// use epistat_core::Table;
+/// use epistat_core::role::{Nulls, joint_codes};
+///
+/// let table = Table::builder()
+///     .col("sex", &["f", "m", "f", "f"][..])
+///     .col("year", &[1990, 1990, 1991, 1990][..])
+///     .build()?;
+/// let strata = joint_codes("strata", &["sex", "year"], &table, Nulls::Error)?;
+/// assert_eq!(strata, [Some(0), Some(1), Some(2), Some(0)]);
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+///
+/// # Errors
+///
+/// Those of [`Role::code`] of the role `role` for each column.
+pub fn joint_codes(
+    role: &'static str,
+    columns: &[impl AsRef<str>],
+    table: &Table<'_>,
+    nulls: Nulls,
+) -> Result<Vec<Option<u32>>, InputError> {
+    let mut joint = vec![Some(0_u32); table.n_rows()];
+    for column in columns {
+        let role = Role {
+            nulls,
+            ..Role::new(role, column.as_ref())
+        };
+        let coded = role.code(table, CodeOrder::FirstSeen)?;
+        let mut pairs: HashMap<(u32, u32), u32> = HashMap::new();
+        for (joint, code) in joint.iter_mut().zip(coded.codes().iter()) {
+            let next = codes::check_count(role.name, pairs.len())?;
+            *joint = joint
+                .zip(code)
+                .map(|pair| *pairs.entry(pair).or_insert(next));
+        }
+    }
+    Ok(joint)
 }
 
 /// The codes of a `u32` column with no null that already holds `0..k` in

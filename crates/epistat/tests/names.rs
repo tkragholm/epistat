@@ -195,6 +195,7 @@ fn specifications() -> Vec<Listed> {
         epistat::survival::Brier => Some("riskRegression::Score"),
         epistat::survival::Calibration => Some("riskRegression::Score"),
         epistat::survival::CaseCohort => Some("cch"),
+        epistat::survival::CaseMixContrast => None,
         epistat::survival::Clogit => Some("clogit"),
         epistat::survival::CloneCensorWeight => None,
         epistat::survival::CmpRel => Some("relsurv::cmp.rel"),

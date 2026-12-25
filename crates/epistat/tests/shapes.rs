@@ -144,6 +144,7 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
         epistat::survival::AipwSurvival,
         epistat::survival::ArmIncidence,
         epistat::survival::CaseCohort,
+        epistat::survival::CaseMixContrast,
         epistat::survival::Clogit,
         epistat::survival::Cox,
         epistat::survival::FineGray,

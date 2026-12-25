@@ -70,6 +70,7 @@
 
 use std::collections::HashMap;
 
+use epistat_core::role::{Nulls, joint_codes};
 use epistat_core::{
     Bootstrap, CodeOrder, Coded, Col, Column, InputError, Interval, Level, Role, Seed, Table,
     Weights, check,
@@ -125,6 +126,14 @@ pub enum Windows {
         column: String,
         /// The columns whose values together are a stratum.
         strata: Vec<String>,
+    },
+    /// The windows of `of` with one of `labels`, in the order of `labels`. A
+    /// label `of` does not have gives a window without rows.
+    Only {
+        /// The windows chosen from.
+        of: Box<Windows>,
+        /// The labels, in order.
+        labels: Vec<String>,
     },
 }
 
@@ -188,6 +197,16 @@ impl Windows {
         Self::TreatedLevels {
             column: column.into(),
             strata: strata.into_iter().map(Into::into).collect(),
+        }
+    }
+
+    /// The windows of these with one of `labels`, in the order of `labels`,
+    /// such as the two levels of a contrast.
+    #[must_use]
+    pub fn only(self, labels: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::Only {
+            of: Box::new(self),
+            labels: labels.into_iter().map(Into::into).collect(),
         }
     }
 
@@ -261,30 +280,19 @@ impl Windows {
                 let coded = Role::new("windows", column)
                     .keep_nulls()
                     .code(table, CodeOrder::Natural)?;
-                let stratum = strata_codes(strata, table)?;
+                let stratum = joint_codes("windows", strata, table, Nulls::Keep)?;
                 treated_levels(&coded, &stratum, treated)
+            }
+            Self::Only { of, labels } => {
+                let (found, rows) = of.rows(table, treated)?;
+                let chosen = labels.iter().map(|label| {
+                    let at = found.iter().position(|of| of == label);
+                    at.map_or_else(Vec::new, |at| rows[at].clone())
+                });
+                (labels.clone(), chosen.collect())
             }
         })
     }
-}
-
-/// The stratum of each row, a code of its values of all `columns`, `None`
-/// where one is null. Without columns every row is in stratum 0.
-fn strata_codes(columns: &[String], table: &Table<'_>) -> Result<Vec<Option<u32>>, Error> {
-    let mut strata = vec![Some(0_u32); table.n_rows()];
-    for column in columns {
-        let coded = Role::new("windows", column)
-            .keep_nulls()
-            .code(table, CodeOrder::Natural)?;
-        let mut pairs: HashMap<(u32, u32), u32> = HashMap::new();
-        for (stratum, code) in strata.iter_mut().zip(coded.codes().iter()) {
-            let next = row_count(pairs.len())?;
-            *stratum = stratum
-                .zip(code)
-                .map(|pair| *pairs.entry(pair).or_insert(next));
-        }
-    }
-    Ok(strata)
 }
 
 /// The windows of [`Windows::TreatedLevels`].

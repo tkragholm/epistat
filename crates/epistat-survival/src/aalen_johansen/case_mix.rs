@@ -18,6 +18,8 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 
 pub(crate) mod engine;
+mod table;
+pub use table::{CaseMixContrast, CaseMixFit};
 
 /// Whether and why a level has the standardised estimates.
 #[non_exhaustive]

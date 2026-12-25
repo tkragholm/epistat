@@ -180,14 +180,14 @@ use crate::timefix::TimeFix;
 
 mod arms;
 pub(crate) mod engine;
-pub use arms::{ArmIncidence, ArmIncidenceFit, ArmIncidenceRow};
+pub use arms::{ArmIncidence, ArmIncidenceFit, IncidenceArm, IncidenceContrast};
 pub(crate) use engine::*;
 
 const CENSORED: i32 = 0;
 
 pub(crate) mod case_mix;
 pub(crate) mod stratum_weights;
-pub use case_mix::{CaseMix, CaseMixRow, Group, Standardisation};
+pub use case_mix::{CaseMix, CaseMixContrast, CaseMixFit, CaseMixRow, Group, Standardisation};
 pub use stratum_weights::StratumWeightDraws;
 
 /// Advances the estimator over one distinct time.
@@ -1707,6 +1707,21 @@ impl RowWindows {
         })
     }
 
+    /// The rows of each window of a frame of `n_rows` rows.
+    pub(crate) fn of(windows: &[Vec<u32>], n_rows: usize) -> Result<Self> {
+        let mut offsets = Vec::with_capacity(windows.len() + 1);
+        offsets.push(0);
+        let mut end = 0;
+        for window in windows {
+            end += window.len();
+            offsets.push(
+                u32::try_from(end)
+                    .map_err(|_| Error::out_of_range("the windows hold over u32::MAX rows"))?,
+            );
+        }
+        Self::new(windows.concat(), offsets, n_rows, "window")
+    }
+
     /// The number of windows.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -1776,7 +1791,7 @@ fn bootstrap_core(
     frame: &Frame<'_>,
     n_families: usize,
     cells: &RowWindows,
-    root: Seed,
+    seeds: &[Seed],
     ages: Vec<f64>,
     cause: i32,
     n_replicates: usize,
@@ -1829,7 +1844,7 @@ fn bootstrap_core(
                 let Some(cell) = cell else {
                     return;
                 };
-                let seed = replicate_seed(root, c as u64);
+                let seed = seeds[c];
                 // One replicate per task: the draws of a cell's weights cost
                 // about as much as the pass over its rows, so replicates in
                 // lanes would leave fewer tasks than threads to draw them.
@@ -1862,7 +1877,7 @@ fn bootstrap_core(
         // which reads the rows of every cell once for the group; it holds
         // `LANES + 1` weight vectors over the families while it runs.
         Draw::Shared => {
-            let seed = replicate_seed(root, 0);
+            let seed = seeds[0];
             // Per group, per cell, the arms of each replicate of the group.
             let groups = replicate_groups(n_replicates);
             let per_group: Vec<Vec<Option<Vec<ArmLevels>>>> = groups

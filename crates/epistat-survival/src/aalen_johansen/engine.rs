@@ -149,14 +149,53 @@ pub fn bootstrap(
     cause: u32,
     opts: &BootstrapOptions,
 ) -> Result<ArmDraws> {
+    let replicates = Replicates::of(bootstrap, cells);
+    draws(data, exposed, cells, &replicates, ages, cause, opts)
+}
+
+/// Why a start column is refused.
+const NO_ENTRY: &str =
+    "the arm incidences take no start times, everyone is at risk from a common origin";
+
+/// The replicates of each cell: how many, and the seed each cell's are
+/// derived from. Under [`Draw::Shared`] every cell takes the first.
+pub(crate) struct Replicates {
+    pub(crate) count: usize,
+    pub(crate) seeds: Vec<Seed>,
+}
+
+impl Replicates {
+    fn of(bootstrap: Bootstrap, cells: &RowWindows) -> Self {
+        Self {
+            count: bootstrap.replicates,
+            seeds: window_seeds(bootstrap.seed, cells.len()),
+        }
+    }
+}
+
+/// The seed of each of `n` cells under the root seed `root`.
+pub(crate) fn window_seeds(root: Seed, n: usize) -> Vec<Seed> {
+    (0..n as u64)
+        .map(|cell| replicate_seed(root, cell))
+        .collect()
+}
+
+/// [`bootstrap`] with the seed of each cell given.
+fn draws(
+    data: &SurvData<'_>,
+    exposed: &[bool],
+    cells: &RowWindows,
+    replicates: &Replicates,
+    ages: &[f64],
+    cause: u32,
+    opts: &BootstrapOptions,
+) -> Result<ArmDraws> {
     let data = data.clone().with_timefix(opts.timefix)?;
     let code = i32::try_from(data.cause(cause)?.code())
         .map_err(|_| Error::out_of_range("the cause must fit an i32 status"))?;
     let surv = data.followup();
     if surv.start().is_some() {
-        return Err(Error::not_applicable(
-            "the bootstrap takes no start times, everyone is at risk from a common origin",
-        ));
+        return Err(Error::not_applicable(NO_ENTRY));
     }
     let Some(cluster) = data.cluster() else {
         return Err(Error::missing("the bootstrap needs a cluster column"));
@@ -175,10 +214,10 @@ pub fn bootstrap(
         },
         data.n_clusters(),
         cells,
-        bootstrap.seed,
+        &replicates.seeds,
         ages.to_vec(),
         code,
-        bootstrap.replicates,
+        replicates.count,
         opts.draw,
     )
 }
@@ -205,19 +244,40 @@ pub fn cell_incidences(
     cause: u32,
     opts: &BootstrapOptions,
 ) -> Result<Vec<CellIncidence>> {
+    let replicates = Replicates::of(bootstrap, cells);
+    incidences(data, exposed, cells, Some(&replicates), ages, cause, opts)
+}
+
+/// [`cell_incidences`] with the seed of each cell given, and without draws
+/// when there are no replicates, which need no clusters.
+pub(crate) fn incidences(
+    data: &SurvData<'_>,
+    exposed: &[bool],
+    cells: &RowWindows,
+    replicates: Option<&Replicates>,
+    ages: &[f64],
+    cause: u32,
+    opts: &BootstrapOptions,
+) -> Result<Vec<CellIncidence>> {
+    if data.followup().start().is_some() {
+        return Err(Error::not_applicable(NO_ENTRY));
+    }
     let mut sorted = ages.to_vec();
     sorted.sort_by(f64::total_cmp);
-    let (on, off, estimable) =
-        self::bootstrap(data, exposed, cells, bootstrap, &sorted, cause, opts)?;
+    let (on, off, estimable) = match replicates {
+        Some(replicates) => draws(data, exposed, cells, replicates, &sorted, cause, opts)?,
+        None => (Vec::new(), Vec::new(), vec![false; cells.len()]),
+    };
     let at: Vec<usize> = ages
         .iter()
         .map(|age| sorted.partition_point(|a| a.total_cmp(age).is_lt()))
         .collect();
-    let n = bootstrap.replicates;
+    let n = replicates.map_or(0, |replicates| replicates.count);
     let curve_opts = AalenJohansenOptions {
         timefix: opts.timefix,
     };
     (0..cells.len())
+        .into_par_iter()
         .map(|cell| {
             let rows = cells.get(cell)?;
             let arm_draws = |arm: &[f64]| -> Vec<Vec<f64>> {
