@@ -94,6 +94,7 @@ fn specifications() -> Vec<Listed> {
         epistat::epi::balance::KolmogorovSmirnov => Some("ks.test"),
         epistat::epi::bias::ProbOptions => None,
         epistat::epi::exact_logistic::ExactLogistic => None,
+        epistat::epi::excess_contrast::ExcessContrast => None,
         epistat::epi::fisher::Fisher => Some("fisher.test"),
         epistat::epi::rosenbaum::MScore => None,
 

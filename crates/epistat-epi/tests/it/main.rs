@@ -8,6 +8,7 @@ mod bounds_intersection_checks;
 mod bounds_ratio_checks;
 mod common;
 mod exact_logistic;
+mod excess_contrast;
 mod golden_bias;
 mod golden_bounds;
 mod golden_exact_logistic;

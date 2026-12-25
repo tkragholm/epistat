@@ -244,6 +244,28 @@ fn sorted_bounds(sorted: &[f64], level: Level, rule: Percentile) -> Result<Inter
     Ok(Interval::new(Some(lower), Some(upper), level))
 }
 
+/// The type 7 percentile limits of `draws`, `None` when there are fewer than
+/// `fewest` or one is NaN: the draws then do not support an interval.
+///
+/// ```
+/// use epistat_core::Level;
+/// use epistat_inference::interval::percentile_limits;
+///
+/// let draws = [30.0, 5.0, 20.0, 1.0, 10.0];
+/// let half = Level::confidence(0.5)?;
+/// assert_eq!(percentile_limits(&draws, half, 5), Some((5.0, 20.0)));
+/// assert_eq!(percentile_limits(&draws, half, 6), None);
+/// # Ok::<(), epistat_core::InputError>(())
+/// ```
+#[must_use]
+pub fn percentile_limits(draws: &[f64], level: Level, fewest: usize) -> Option<(f64, f64)> {
+    if draws.len() < fewest {
+        return None;
+    }
+    let interval = percentile(&mut draws.to_vec(), level, Percentile::Type7).ok()?;
+    interval.lower.zip(interval.upper)
+}
+
 /// [`percentile`] after dropping $\lfloor n \cdot \text{trim} \rfloor$ replicates from each tail.
 /// A trim that drops nothing gives the untrimmed interval.
 ///

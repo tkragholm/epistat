@@ -8,6 +8,7 @@
 //! | [`standardisation`] | the weights of direct standardisation onto the exposed, or of any group onto the mix of another | `MatchIt` |
 //! | [`agreement`] | sensitivity, specificity, predictive values and Cohen's kappa of a classification against a reference | `epiR`, `irr` |
 //! | [`decomposition`] | the Kitagawa decomposition of a difference in rates, with the variances of its parts | `DasGuptR` |
+//! | [`excess_contrast`] | the excess of the exposed in one group against that in another: the difference and the ratio, crude and standardised, with standard errors under one clustering or two crossed ones | |
 //! | [`evalue`] | E-values for risk, odds and hazard ratios and differences, and for selection | `EValue` |
 //! | [`bias`] | quantitative bias analysis, simple and probabilistic, of misclassification, selection and confounding | `episensr` |
 //! | [`rosenbaum`] | Rosenbaum bounds for matched designs | `rbounds`, `sensitivitymv`, `sensitivitymw`, `sensitivity2x2xk` |
@@ -122,6 +123,7 @@ mod error;
 pub mod evalue;
 mod exact;
 pub mod exact_logistic;
+pub mod excess_contrast;
 pub mod fisher;
 mod limits;
 pub mod mantel_haenszel;

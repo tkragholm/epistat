@@ -446,6 +446,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("scaling", ALGORITHM),
     ("score", ROLE),
     ("screen", CHOICE),
+    ("second_cluster", ROLE),
     ("shape", CHOICE),
     ("shrink", ALGORITHM),
     ("simulated", CHOICE),
@@ -584,6 +585,7 @@ fn checked() -> Vec<Checked> {
         epistat::epi::balance::KolmogorovSmirnov,
         epistat::epi::bias::ProbOptions,
         epistat::epi::exact_logistic::ExactLogistic,
+        epistat::epi::excess_contrast::ExcessContrast,
         epistat::epi::fisher::Fisher,
         epistat::epi::rosenbaum::MScore,
         // glm
