@@ -52,6 +52,11 @@
 //! [`attendance`] builds LPR3 stays from attended contacts and tells which
 //! contacts belong to a stay long enough to be an admission.
 //!
+//! # Record numbers
+//!
+//! [`record_numbers`] joins the tables of LPR2 by a contact's record number,
+//! which is unique within one year's files only.
+//!
 //! # Hospitals and departments
 //!
 //! [`shak`] reads the SHAK hospital and department codes of LPR2 and
@@ -74,6 +79,7 @@ use epistat_core::Day;
 use crate::labels::labelled_enum;
 
 pub mod attendance;
+pub mod record_numbers;
 pub mod shak;
 
 /// The action diagnosis position.
