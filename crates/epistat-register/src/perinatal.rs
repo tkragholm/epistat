@@ -74,6 +74,44 @@ pub const PARITY: Bands = Bands {
     labels: &["0", "1", "2", "3", "4_plus"],
 };
 
+/// What a register counts as the parity of a birth.
+///
+/// Registers differ by one for the same birth. The Danish Medical Birth
+/// Register's `PARITET` counts the mother's deliveries with this one, so a
+/// first delivery is 1 \[3\], while a count of earlier births, or the order of
+/// [`delivery_order`](crate::pedigree::delivery_order), is 0 for it. A study
+/// that joins such sources puts them on one scale first.
+///
+/// ```
+/// use epistat_register::perinatal::ParityCount;
+///
+/// // One second delivery, from two registers.
+/// assert_eq!(ParityCount::WithThisDelivery.with_this_delivery(2), Some(2));
+/// assert_eq!(ParityCount::EarlierOnly.with_this_delivery(1), Some(2));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ParityCount {
+    /// The mother's deliveries up to and including this one.
+    WithThisDelivery,
+    /// What came before this delivery.
+    EarlierOnly,
+}
+
+impl ParityCount {
+    /// `count` as the number of deliveries including this one, `None` for a
+    /// negative count, which is no parity.
+    #[must_use]
+    pub const fn with_this_delivery(self, count: i64) -> Option<i64> {
+        if count < 0 {
+            return None;
+        }
+        Some(match self {
+            Self::WithThisDelivery => count,
+            Self::EarlierOnly => count + 1,
+        })
+    }
+}
+
 /// Maternal age in completed years: below 25, 25 to 29, 30 to 34, and 35 or
 /// more. Zero or less is invalid.
 pub const MATERNAL_AGE_YEARS: Bands = Bands {
@@ -139,6 +177,15 @@ pub fn mfr_era(year: Option<i32>) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_negative_count_is_no_parity() {
+        for count in [ParityCount::WithThisDelivery, ParityCount::EarlierOnly] {
+            assert_eq!(count.with_this_delivery(-1), None);
+        }
+        assert_eq!(ParityCount::WithThisDelivery.with_this_delivery(0), Some(0));
+        assert_eq!(ParityCount::EarlierOnly.with_this_delivery(0), Some(1));
+    }
 
     #[test]
     fn values_fall_in_their_bands() {
