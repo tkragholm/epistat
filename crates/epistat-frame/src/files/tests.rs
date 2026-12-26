@@ -4,7 +4,9 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
+use arrow_array::{
+    ArrayRef, BooleanArray, Float64Array, Int32Array, Int64Array, RecordBatch, StringArray,
+};
 use arrow_schema::{DataType, Field, Schema};
 use epistat_core::column::FactorCol;
 use epistat_core::{BoolCol, Col, Column, DateCol, Table, TextCol};
@@ -13,6 +15,7 @@ use parquet::arrow::arrow_reader::{
     RowSelector,
 };
 use parquet::arrow::{ArrowWriter, ProjectionMask};
+use parquet::basic::Encoding;
 use parquet::file::metadata::PageIndexPolicy;
 use parquet::file::properties::WriterProperties;
 
@@ -20,7 +23,8 @@ use super::chunked::{ChunkedFile, is_kept};
 use super::footer::declares_total_order;
 use crate::tests::held;
 use crate::{
-    Domain, Error, Frame, ParquetFile, ParquetWriter, ReadSpec, Rows, read_parquet, write_parquet,
+    Domain, Error, Frame, ParquetFile, ParquetWriter, ReadSpec, Rows, read_parquet, stack,
+    write_parquet,
 };
 
 const ROWS: usize = 50_000;
@@ -397,9 +401,7 @@ fn the_rows_kept_are_those_of_the_filter() {
     for keep in keeps {
         for spec in [
             ReadSpec::new(),
-            ReadSpec::new()
-                .columns(&["text", "i32", "person", "factor"])
-                .repeated(&["text", "factor"]),
+            ReadSpec::new().columns(&["text", "i32", "person", "factor"]),
             ReadSpec::new().columns(&["person", "i32"]),
         ] {
             for group in 0..2 {
@@ -449,6 +451,125 @@ fn the_rows_kept_of_a_large_row_group_are_those_of_the_filter() {
             .unwrap();
         let kept: BoolCol<'_> = rows.iter().map(|&row| keep(row)).collect();
         assert_eq!(held(&read), held(&stored.filter(&kept).unwrap()));
+    }
+}
+
+/// Row groups of [`GROUP_ROWS`] rows whose columns begin in pages of dictionary
+/// codes and go on in plain ones, with nulls in the ids and text on both sides
+/// of what a view holds itself.
+fn mixed_pages() -> (tempfile::TempDir, PathBuf, RecordBatch) {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("mixed.parquet");
+    let rows = 0..i32::try_from(4 * GROUP_ROWS).unwrap();
+    let one_in = |of: i32| rows.clone().map(move |row| (row % of != 1).then_some(row));
+    let id = one_in(23).map(|row| row.map(|row| format!("p{:06}", row * 7919 % 100_003)));
+    let long = one_in(4).map(|row| row.map(|row| "xy".repeat(usize::try_from(row % 9).unwrap())));
+    let columns: Vec<(&str, ArrayRef)> = vec![
+        ("id", Arc::new(id.collect::<StringArray>())),
+        ("row", Arc::new(rows.clone().collect::<Int32Array>())),
+        ("long", Arc::new(long.collect::<StringArray>())),
+        ("none", Arc::new(StringArray::new_null(rows.len()))),
+        (
+            "cost",
+            Arc::new(
+                one_in(5)
+                    .map(|row| row.map(f64::from))
+                    .collect::<Float64Array>(),
+            ),
+        ),
+        (
+            "flag",
+            Arc::new(
+                one_in(6)
+                    .map(|row| row.map(|row| row % 4 == 0))
+                    .collect::<BooleanArray>(),
+            ),
+        ),
+    ];
+    let batch = RecordBatch::try_from_iter_with_nullable(
+        columns
+            .into_iter()
+            .map(|(name, column)| (name, column, true)),
+    )
+    .unwrap();
+    let properties = WriterProperties::builder()
+        .set_max_row_group_row_count(Some(GROUP_ROWS))
+        .set_data_page_row_count_limit(700)
+        .set_write_batch_size(100)
+        .set_dictionary_page_size_limit(8_000)
+        .build();
+    let mut writer = ArrowWriter::try_new(
+        File::create(&path).unwrap(),
+        batch.schema(),
+        Some(properties),
+    )
+    .unwrap();
+    writer.write(&batch).unwrap();
+    let footer = writer.close().unwrap();
+    let encodings: Vec<_> = footer.row_group(0).column(0).encodings().collect();
+    assert!(encodings.contains(&Encoding::PLAIN) && encodings.contains(&Encoding::RLE_DICTIONARY));
+    (folder, path, batch)
+}
+
+/// Whether a row is kept, by its number and whether it has an id.
+type KeepRow = fn(usize, bool) -> bool;
+
+#[test]
+fn the_rows_kept_do_not_depend_on_how_they_are_reached() {
+    let (_folder, path, stored) = mixed_pages();
+    let file = ParquetFile::open(&path).unwrap();
+    assert_eq!(file.n_row_groups(), 4);
+    let keeps: [(&str, KeepRow); 10] = [
+        ("no row", |_, _| false),
+        ("every row", |_, _| true),
+        ("one row", |row, _| row == 11_999),
+        ("the last row of each row group", |row, _| {
+            row % GROUP_ROWS == GROUP_ROWS - 1
+        }),
+        ("one row group whole and none of the rest", |row, _| {
+            row / GROUP_ROWS == 2
+        }),
+        ("one run", |row, _| (3_000..3_900).contains(&row)),
+        ("runs far apart", |row, _| row % 1_500 < 40),
+        ("few rows", |row, _| row * 31 % 97 < 3),
+        ("most rows", |row, _| row * 31 % 97 > 3),
+        ("the rows without an id", |_, id| !id),
+    ];
+    let whole = file.read(&ReadSpec::new()).unwrap();
+    for (what, keep) in keeps {
+        let kept: Vec<bool> = (0..whole.n_rows())
+            .map(|row| keep(row, whole.text("id").unwrap().is_valid(row)))
+            .collect();
+        // By the ids and the row, which are then read before the rest.
+        let read: Vec<Table<'_>> = (0..4)
+            .map(|group| {
+                let first = group * GROUP_ROWS;
+                file.read_row_group_where(group, &ReadSpec::new(), &["id", "row"], |keys| {
+                    let id = keys.text("id")?;
+                    let mask = (0..id.len()).map(|row| keep(first + row, id.is_valid(row)));
+                    Ok::<_, Error>(mask.collect())
+                })
+                .unwrap()
+            })
+            .collect();
+        let expected = whole.filter(&BoolCol::new(&kept)).unwrap();
+        assert_eq!(held(&stack(&read).unwrap()), held(&expected), "{what}");
+        // The arrays are those of the writer, of its types.
+        let arrow = arrow_select::filter::filter_record_batch(&stored, &kept.clone().into());
+        let (arrow, mut from) = (arrow.unwrap(), 0);
+        for group in 0..4 {
+            let of = GROUP_ROWS * group..GROUP_ROWS * (group + 1);
+            let mask: BoolCol<'_> = kept[of].iter().copied().collect();
+            let columns = file
+                .kept_rows(group, &[5, 0, 2, 3, 4], &[0], |_| Ok::<_, Error>(mask))
+                .unwrap();
+            for (column, at) in columns.iter().zip([5, 0, 2, 3, 4]) {
+                let expected = arrow.column(at).slice(from, column.len());
+                assert_eq!(column.as_ref(), expected.as_ref(), "{what}");
+            }
+            from += columns[0].len();
+        }
+        assert_eq!(from, arrow.num_rows());
     }
 }
 

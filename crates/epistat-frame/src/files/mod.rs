@@ -9,6 +9,7 @@
 //! every read and write is a round trip.
 
 pub(crate) mod chunked;
+mod column;
 pub(crate) mod csv;
 pub(crate) mod footer;
 pub(crate) mod parquet;

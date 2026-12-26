@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow_array::types::UInt32Type;
-use arrow_array::{Array, ArrayRef, BooleanArray, DictionaryArray, RecordBatch, new_empty_array};
+use arrow_array::{Array, ArrayRef, BooleanArray, RecordBatch, new_empty_array};
+use arrow_buffer::BooleanBuffer;
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use arrow_select::filter::FilterBuilder;
 use epistat_core::{BoolCol, Column, InputError, Table};
@@ -19,22 +19,26 @@ use parquet::file::properties::WriterProperties;
 use rayon::prelude::*;
 
 use super::chunked::ChunkedFile;
+use super::column::{Taken, column};
 use super::sink::{BufferedFile, ParquetSink, create_buffered, finish_parquet};
 use super::{failed, refused};
 use crate::arrays;
 use crate::domain::Domain;
 use crate::error::{Error, Result, check_rows};
-use crate::gather::{Picks, gather, stacked};
+use crate::gather::stacked;
 use crate::ops::truths;
 use crate::parallel::split;
 use crate::stack::stack;
 
-/// The most rows of a row group decoded at a time.
-const BATCH_ROWS: usize = 1 << 22;
+/// The rows of a column decoded at a time, so that little is held beside what
+/// is taken of them; fewer in the tests so that a small row group is several.
+const BATCH_ROWS: usize = if cfg!(test) { 1 << 10 } else { 1 << 16 };
 
-/// The rows decoded at a time where some are dropped afterwards, so that those
-/// dropped are held for a few batches only.
-const FILTERED_ROWS: usize = 1 << 16;
+/// The runs of rows kept and dropped are skipped from one to the next when
+/// they average at least this many rows, and else decoded whole. With a file
+/// of people in random order, skipping took 8 % fewer instructions with 1 %
+/// of them kept, runs of 50 rows, and 3 % more with 2 %.
+const SKIPPED_RUN: usize = 32;
 
 /// The rows of a row group written, $2^{18}$.
 pub const ROW_GROUP_ROWS: usize = 1 << 18;
@@ -75,7 +79,6 @@ pub struct ReadSpec<'a> {
     /// Whether a column named may be missing.
     present: bool,
     ids: Vec<(String, &'a Domain)>,
-    repeated: Vec<String>,
 }
 
 impl<'a> ReadSpec<'a> {
@@ -109,15 +112,6 @@ impl<'a> ReadSpec<'a> {
     #[must_use]
     pub fn ids(mut self, column: impl Into<String>, domain: &'a Domain) -> Self {
         self.ids.push((column.into(), domain));
-        self
-    }
-
-    /// Text columns of few distinct values, which
-    /// [`ParquetFile::read_row_group_where`] then reads by way of the
-    /// dictionary the file stores them with. What is read is the same.
-    #[must_use]
-    pub fn repeated<S: AsRef<str>>(mut self, names: &[S]) -> Self {
-        self.repeated = names.iter().map(|name| name.as_ref().to_owned()).collect();
         self
     }
 
@@ -237,13 +231,13 @@ impl ParquetFile {
         let file = self.planned(&at)?;
         let decoded = |&group: &usize| -> Result<Vec<ArrayRef>> {
             let columns = if split(rows).is_none() || at.len() < 2 {
-                self.decode(&file, group, &at, &Rows::All, &[])?
+                self.decode(&file, group, &at)?
             } else {
                 file.load_row_group(group)
                     .map_err(|error| failed(&self.path, error))?;
                 let columns: Vec<Vec<ArrayRef>> = at
                     .par_iter()
-                    .map(|&column| self.decode(&file, group, &[column], &Rows::All, &[]))
+                    .map(|&column| self.decode(&file, group, &[column]))
                     .collect::<Result<_>>()?;
                 columns.concat()
             };
@@ -285,8 +279,9 @@ impl ParquetFile {
     /// whether it is kept; a null drops it. The table is the row group read
     /// whole and then filtered.
     ///
-    /// The other columns are not decoded when no row is kept, and by skipping
-    /// what lies between the rows kept when they are few.
+    /// The other columns are not decoded when no row is kept. Else they are
+    /// decoded one at a time, and the rows dropped go as they come, so that a
+    /// column is held for the rows kept only.
     ///
     /// # Errors
     ///
@@ -317,12 +312,6 @@ impl ParquetFile {
                 })
         };
         let key_at: Vec<usize> = keys.iter().map(place).collect::<Result<_>>()?;
-        let repeated: Vec<usize> = names
-            .iter()
-            .zip(&at)
-            .filter(|(name, _)| spec.repeated.contains(name))
-            .map(|(_, &at)| at)
-            .collect();
         let as_table = |names: &mut dyn Iterator<Item = &str>, arrays: &[ArrayRef]| {
             let columns: Vec<(&str, Column<'static>)> = names
                 .zip(arrays)
@@ -334,7 +323,7 @@ impl ParquetFile {
                 .collect::<Result<_>>()?;
             Ok::<_, Error>(Table::new(columns)?)
         };
-        let arrays = self.kept_rows(group, &at, &key_at, &repeated, |found| {
+        let arrays = self.kept_rows(group, &at, &key_at, |found| {
             keep(&as_table(&mut keys.iter().copied(), found)?)
         })?;
         Ok(as_table(&mut names.iter().map(String::as_str), &arrays)?)
@@ -390,8 +379,7 @@ impl ParquetFile {
     /// columns as Arrow arrays of the types of the [`schema`](Self::schema),
     /// for a program that copies columns of any type from one file to another:
     /// the columns at the places `columns` of the schema, of the rows `keep`
-    /// keeps by the columns at `keys`. `repeated` are the places of the
-    /// columns of [`ReadSpec::repeated`].
+    /// keeps by the columns at `keys`.
     ///
     /// # Errors
     ///
@@ -406,10 +394,9 @@ impl ParquetFile {
         group: usize,
         columns: &[usize],
         keys: &[usize],
-        repeated: &[usize],
         keep: impl FnOnce(&[ArrayRef]) -> Result<BoolCol<'static>, E>,
     ) -> Result<Vec<ArrayRef>, E> {
-        let key_columns = self.decode(&self.planned(keys)?, group, keys, &Rows::All, &[])?;
+        let key_columns = self.decode(&self.planned(keys)?, group, keys)?;
         let rows = self.row_group_rows(group);
         let mask = keep(&key_columns)?;
         if mask.len() != rows {
@@ -421,31 +408,31 @@ impl ParquetFile {
             .into());
         }
         let mask = BooleanArray::new(truths(&mask)?, None);
-        let kept = mask.true_count();
-        // The keys of the rows dropped go before the other columns come.
-        let filter = FilterBuilder::new(&mask).optimize().build();
-        let key_columns: Vec<ArrayRef> = key_columns
-            .into_iter()
-            .map(|column| filter.filter(&column))
-            .collect::<Result<_, _>>()
-            .map_err(Error::from)?;
+        // The keys of the rows dropped, and the filter, which holds the place
+        // of each row kept, go before the other columns come.
+        let key_columns: Vec<ArrayRef> = {
+            let filter = FilterBuilder::new(&mask).optimize().build();
+            let kept = key_columns.into_iter().map(|column| filter.filter(&column));
+            kept.collect::<Result<_, _>>().map_err(Error::from)?
+        };
         let rest: Vec<usize> = columns
             .iter()
             .copied()
             .filter(|column| !keys.contains(column))
             .collect();
-        let others = if kept == 0 || rest.is_empty() {
-            let schema = self.schema();
-            rest.iter()
-                .map(|&column| new_empty_array(schema.field(column).data_type()))
-                .collect()
-        } else {
-            let file = self.planned(&rest)?;
-            if 2 * kept > rows {
-                self.decode(&file, group, &rest, &Rows::Filtered(&mask), &[])?
-            } else {
-                let selected = Rows::Selected(RowSelection::from_filters(&[mask]));
-                self.decode(&file, group, &rest, &selected, repeated)?
+        let others = match mask.true_count() {
+            _ if rest.is_empty() => Vec::new(),
+            0 => {
+                let schema = self.schema();
+                let empty = |&column| new_empty_array(schema.field(column).data_type());
+                rest.iter().map(empty).collect()
+            }
+            kept if kept == rows => self.decode(&self.planned(&rest)?, group, &rest)?,
+            kept => {
+                let rows = self.rows_of(mask.values(), kept)?;
+                let file = self.planned(&rest)?;
+                let read = rest.iter().map(|&at| self.column(&file, group, at, &rows));
+                read.collect::<Result<_>>()?
             }
         };
         let mut others = others.into_iter();
@@ -566,105 +553,85 @@ impl ParquetFile {
         ProjectionMask::roots(self.metadata.parquet_schema(), at.iter().copied())
     }
 
-    /// The columns `at` of the rows `rows` of one row group, those of
-    /// `repeated` by way of a dictionary.
-    fn decode(
-        &self,
-        file: &ChunkedFile,
-        group: usize,
-        at: &[usize],
-        rows: &Rows<'_>,
-        repeated: &[usize],
-    ) -> Result<Vec<ArrayRef>> {
-        // A reader sets memory aside for a whole batch, so a batch is no
-        // larger than what comes of the row group.
-        let batch = match rows {
-            Rows::All => self.row_group_rows(group),
-            Rows::Filtered(_) => FILTERED_ROWS,
-            Rows::Selected(selection) => selection.row_count(),
+    /// The columns `at` of one row group.
+    fn decode(&self, file: &ChunkedFile, group: usize, at: &[usize]) -> Result<Vec<ArrayRef>> {
+        let rows = Rows {
+            len: self.row_group_rows(group),
+            places: None,
+            runs: None,
+            metadata: self.metadata.clone(),
         };
-        let batch = batch.clamp(1, BATCH_ROWS);
-        let metadata = self.through_dictionaries(at, repeated)?;
-        let mut builder =
-            ParquetRecordBatchReaderBuilder::new_with_metadata(file.clone(), metadata)
-                .with_row_groups(vec![group])
-                .with_projection(self.mask(at))
-                .with_batch_size(batch);
-        if let Rows::Selected(selection) = rows {
-            builder = builder
-                .with_row_selection(selection.clone())
-                .with_row_selection_policy(SELECTION);
-        }
-        let reader = builder.build().map_err(|error| failed(&self.path, error))?;
-        // A batch has the columns in the file's order, each once.
-        let mut order: Vec<usize> = at.to_vec();
-        order.sort_unstable();
-        order.dedup();
-        let mut parts: Vec<Vec<ArrayRef>> = vec![Vec::new(); order.len()];
-        let mut from = 0;
-        for batch in reader {
-            let batch = batch.map_err(|error| failed(&self.path, error))?;
-            let filter = match rows {
-                Rows::Filtered(mask) => {
-                    let mask = BooleanArray::slice(mask, from, batch.num_rows());
-                    Some(FilterBuilder::new(&mask).optimize().build())
-                }
-                _ => None,
-            };
-            from += batch.num_rows();
-            for (parts, column) in parts.iter_mut().zip(batch.columns()) {
-                let column = match &filter {
-                    Some(filter) => filter.filter(column)?,
-                    None => column.clone(),
-                };
-                parts.push(undictionaried(&column)?);
-            }
-        }
-        let columns: Vec<ArrayRef> = parts
-            .into_iter()
-            .zip(&order)
-            .map(|(parts, &column)| {
-                if parts.is_empty() {
-                    return Ok(new_empty_array(self.schema().field(column).data_type()));
-                }
-                stacked(&parts)
-            })
-            .collect::<Result<_>>()?;
-        let place = |column| order.binary_search(column).unwrap_or(0);
-        Ok(at
-            .iter()
-            .map(|column| columns[place(column)].clone())
-            .collect())
+        at.iter()
+            .map(|&column| self.column(file, group, column, &rows))
+            .collect()
     }
 
-    /// The metadata that has the text columns `at` that are among `repeated`
-    /// decoded as dictionaries.
-    fn through_dictionaries(
-        &self,
-        at: &[usize],
-        repeated: &[usize],
-    ) -> Result<ArrowReaderMetadata> {
-        let schema = self.schema();
-        let through = |place: usize| {
-            at.contains(&place)
-                && repeated.contains(&place)
-                && schema.field(place).data_type() == &DataType::Utf8
+    /// The `kept` rows of a row group where `mask` is true.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a table has at most u32::MAX rows"
+    )]
+    fn rows_of(&self, mask: &BooleanBuffer, kept: usize) -> Result<Rows> {
+        check_rows(mask.len())?;
+        let skips = mask.len() >= 2 * SKIPPED_RUN * mask.set_slices().count();
+        Ok(Rows {
+            len: kept,
+            places: (!skips).then(|| {
+                let mut places = Vec::with_capacity(kept);
+                places.extend(mask.set_indices().map(|row| row as u32));
+                places
+            }),
+            runs: skips.then(|| {
+                let runs = mask.set_slices().map(|(start, end)| start..end);
+                RowSelection::from_consecutive_ranges(runs, mask.len())
+            }),
+            metadata: if skips {
+                self.metadata.clone()
+            } else {
+                self.with_views()?
+            },
+        })
+    }
+
+    /// The rows `rows` of the column `at` of one row group.
+    fn column(&self, file: &ChunkedFile, group: usize, at: usize, rows: &Rows) -> Result<ArrayRef> {
+        let (file, metadata) = (file.clone(), rows.metadata.clone());
+        // A reader sets memory aside for a whole batch, so a batch is no
+        // larger than what comes.
+        let batch = match rows.places {
+            Some(_) => BATCH_ROWS,
+            None => rows.len.clamp(1, BATCH_ROWS),
         };
-        if !repeated.iter().any(|&place| through(place)) {
-            return Ok(self.metadata.clone());
+        let mut builder = ParquetRecordBatchReaderBuilder::new_with_metadata(file, metadata)
+            .with_row_groups(vec![group])
+            .with_projection(self.mask(&[at]))
+            .with_batch_size(batch);
+        if let Some(runs) = &rows.runs {
+            builder = builder
+                .with_row_selection(runs.clone())
+                .with_row_selection_policy(RowSelectionPolicy::Selectors);
         }
+        let reader = builder.build().map_err(|error| failed(&self.path, error))?;
+        let batches = reader.map(|batch| match batch {
+            Ok(batch) => Ok(Arc::clone(batch.column(0))),
+            Err(error) => Err(failed(&self.path, error)),
+        });
+        let taken = Taken {
+            len: rows.len,
+            places: rows.places.as_deref(),
+        };
+        column(self.schema().field(at).data_type(), batches, taken)
+    }
+
+    /// The metadata that has text decoded as views.
+    fn with_views(&self) -> Result<ArrowReaderMetadata> {
+        let schema = self.schema();
         let fields: Vec<Field> = schema
             .fields()
             .iter()
-            .enumerate()
-            .map(|(place, field)| {
-                let field = field.as_ref().clone();
-                if through(place) {
-                    let (codes, text) = (DataType::UInt32, DataType::Utf8);
-                    field.with_data_type(DataType::Dictionary(codes.into(), text.into()))
-                } else {
-                    field
-                }
+            .map(|field| match field.data_type() {
+                DataType::Utf8 => field.as_ref().clone().with_data_type(DataType::Utf8View),
+                _ => field.as_ref().clone(),
             })
             .collect();
         let schema = Schema::new_with_metadata(fields, schema.metadata().clone());
@@ -674,27 +641,16 @@ impl ParquetFile {
     }
 }
 
-/// Which rows of a row group are decoded.
-enum Rows<'a> {
-    All,
-    /// Those of a mask: every row is decoded, and each batch filtered.
-    Filtered(&'a BooleanArray),
-    /// Those of a selection: the others are skipped as [`SELECTION`] says.
-    Selected(RowSelection),
-}
-
-/// How the rows between the rows kept are passed over: skipped when the runs
-/// kept and dropped average at least 8 rows, else decoded and filtered. With
-/// 5 % of the people of a file kept, 8 took 12 % fewer instructions than the
-/// default of 32, and as many with 1 and 20 %.
-const SELECTION: RowSelectionPolicy = RowSelectionPolicy::Auto { threshold: 8 };
-
-/// A dictionary of text as the text, and any other array as it is.
-fn undictionaried(array: &ArrayRef) -> Result<ArrayRef> {
-    match array.as_any().downcast_ref::<DictionaryArray<UInt32Type>>() {
-        Some(coded) => gather(coded.values(), &Picks::codes(coded.keys())),
-        None => Ok(array.clone()),
-    }
+/// The rows taken of a row group.
+struct Rows {
+    len: usize,
+    /// Their places when every row is decoded, `None` when all that comes is
+    /// taken.
+    places: Option<Vec<u32>>,
+    /// The runs of them, when the rows between are skipped.
+    runs: Option<RowSelection>,
+    /// The metadata that has the text decoded as [`column`] takes it.
+    metadata: ArrowReaderMetadata,
 }
 
 /// A column of ids as its codes in `domain`, and any other as it is.
