@@ -480,11 +480,8 @@ pub(crate) fn kmedoids_unrefused(
     )
 }
 
-/// The medoids whose distances a [`MedoidTable`] adds side by side.
-const LANES: usize = 8;
-
 /// The costs from every symbol at every position to a set of medoids, in
-/// groups of [`LANES`] medoids: lane `r` of row `t * alphabet + a` of group
+/// groups of `LANES` medoids: lane `r` of row `t * alphabet + a` of group
 /// `g` is $c_t(a, m_t)$ for the medoid $m$ at `medoids[g * LANES + r]`, and
 /// `+0.0` where $a$ is the medoid's own symbol or the lane has no medoid.
 ///
@@ -493,12 +490,12 @@ const LANES: usize = 8;
 /// [`SequenceSet::distance`] in the same order, with `+0.0` in place of the
 /// terms it skips. A sum that starts at `+0.0` is never `-0.0`, so adding
 /// `+0.0` changes no bit of it, and each lane is that distance exactly.
-struct MedoidTable {
+struct MedoidTable<const LANES: usize> {
     groups: Vec<Vec<[f64; LANES]>>,
     medoids: usize,
 }
 
-impl MedoidTable {
+impl<const LANES: usize> MedoidTable<LANES> {
     fn new(panel: &SequenceSet<'_>, costs: &[f64], medoids: &[u32]) -> Self {
         let alphabet = panel.alphabet;
         let groups = medoids
@@ -546,6 +543,19 @@ impl MedoidTable {
         }
         best
     }
+
+    /// `f` of every sequence `0..count` of `panel` and its nearest medoid.
+    fn each_nearest<T: Send>(
+        &self,
+        panel: &SequenceSet<'_>,
+        count: usize,
+        f: impl Fn(usize, (usize, f64)) -> T + Sync,
+    ) -> Vec<T> {
+        (0..count)
+            .into_par_iter()
+            .map(|index| f(index, self.nearest(panel.alphabet, panel.at(index))))
+            .collect()
+    }
 }
 
 impl FitDistance for SequenceSet<'_> {
@@ -554,9 +564,10 @@ impl FitDistance for SequenceSet<'_> {
     }
 
     // Under a cost table, the costs to the medoids are laid out once per call
-    // as a `MedoidTable`, so a sequence's distances to eight medoids are one
-    // pass over its positions with no branch. Plain Hamming counts mismatches
-    // eight bytes at a time and needs no table.
+    // as a `MedoidTable`, so a sequence's distances to eight medoids, or to
+    // the one the seeding added, are one pass over its positions with no
+    // branch. Plain Hamming counts mismatches eight bytes at a time and needs
+    // no table.
     fn each_nearest<T: Send>(
         &self,
         count: usize,
@@ -569,11 +580,13 @@ impl FitDistance for SequenceSet<'_> {
                 .map(|index| f(index, Self::nearest(self, index, medoids)))
                 .collect();
         };
-        let table = MedoidTable::new(self, costs, medoids);
-        (0..count)
-            .into_par_iter()
-            .map(|index| f(index, table.nearest(self.alphabet, self.at(index))))
-            .collect()
+        if medoids.len() == 1 {
+            let table = MedoidTable::<1>::new(self, costs, medoids);
+            table.each_nearest(self, count, f)
+        } else {
+            let table = MedoidTable::<8>::new(self, costs, medoids);
+            table.each_nearest(self, count, f)
+        }
     }
 
     // Parallel over clusters, serial within one. The candidate scan takes the

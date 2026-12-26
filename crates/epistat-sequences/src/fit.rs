@@ -142,11 +142,18 @@ fn seed_medoids<D: FitDistance>(
     let mut medoids: Vec<u32> = vec![0];
     let mut chosen = vec![false; count];
     chosen[0] = true;
+    // The distance of each sequence to its nearest medoid so far: the smaller
+    // of the one held and the one to the medoid added last.
+    let mut nearest = vec![f64::INFINITY; count];
 
     while medoids.len() < k {
-        let scores: Vec<f64> = distance.each_nearest(count, &medoids, |index, (_, nearest)| {
-            nearest * nearest * weights[index]
-        });
+        let added = &medoids[medoids.len() - 1..];
+        nearest = distance.each_nearest(count, added, |index, (_, to)| to.min(nearest[index]));
+        let scores: Vec<f64> = nearest
+            .iter()
+            .zip(weights)
+            .map(|(nearest, weight)| nearest * nearest * weight)
+            .collect();
         let total: f64 = scores.iter().sum();
 
         if total <= 0.0 {
@@ -191,11 +198,20 @@ fn one_fit<D: FitDistance>(
 ) -> KMedoidsFit {
     let mut medoids = seed_medoids(distance, count, weights, k, stream);
     let mut iterations = 0usize;
-    let mut converged = false;
+    let assign = |medoids: &[u32]| -> (Vec<u32>, Vec<f64>) {
+        distance
+            .each_nearest(count, medoids, |_, (rank, nearest)| (rank as u32, nearest))
+            .into_iter()
+            .unzip()
+    };
+    // The assignment to the medoids the loop settled on. A run that stops at
+    // `max_iterations` moved its medoids after its last assignment, so it has
+    // none.
+    let mut settled = None;
 
     for iteration in 1..=max_iterations {
         iterations = iteration;
-        let labels: Vec<u32> = distance.each_nearest(count, &medoids, |_, (rank, _)| rank as u32);
+        let (labels, nearest) = assign(&medoids);
 
         let mut moved = false;
         for (cluster, choice) in distance
@@ -209,24 +225,18 @@ fn one_fit<D: FitDistance>(
             }
         }
         if !moved {
-            converged = true;
+            settled = Some((labels, nearest));
             break;
         }
     }
 
-    // Assigned once more against the medoids the loop settled on, because a
-    // run that stopped at `max_iterations` moved its medoids after the last
-    // assignment. The distance to the chosen medoid is kept for the
-    // objective, summed in index order.
-    let assigned: Vec<(u32, f64)> =
-        distance.each_nearest(count, &medoids, |_, (rank, nearest)| (rank as u32, nearest));
-    let objective = assigned
+    let converged = settled.is_some();
+    let (labels, nearest) = settled.unwrap_or_else(|| assign(&medoids));
+    // Summed in index order.
+    let objective = nearest
         .iter()
-        .zip(weights.iter())
-        .fold(0.0f64, |total, ((_, nearest), weight)| {
-            total + nearest * weight
-        });
-    let labels: Vec<u32> = assigned.into_iter().map(|(rank, _)| rank).collect();
+        .zip(weights)
+        .fold(0.0f64, |total, (nearest, weight)| total + nearest * weight);
     KMedoidsFit {
         medoids,
         labels,
