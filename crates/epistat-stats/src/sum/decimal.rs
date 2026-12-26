@@ -22,6 +22,9 @@
 //! a sum of $k$ terms is within $0.5 \thinspace k \times 10^{-\text{places}}$ of the exact sum of the
 //! terms as given.
 //!
+//! A [`FixedSum`] is one such running total whose number of decimals is known
+//! when the program is compiled.
+//!
 //! ```
 //! use epistat_stats::sum::decimal::FixedPoint;
 //!
@@ -178,9 +181,86 @@ impl FixedPoint {
     }
 }
 
+/// A running fixed-point sum to `PLACES` decimals, 16 bytes a sum: for a
+/// total per group, where the scale is the same for all of them.
+///
+/// The total stays within what [`FixedPoint::value`] reads, so
+/// [`value`](Self::value) does not fail. `PLACES` above [`MAX_PLACES`] does
+/// not compile.
+///
+/// ```
+/// use epistat_stats::sum::decimal::FixedSum;
+///
+/// let mut sums: [FixedSum<2>; 2] = Default::default();
+/// for (group, amount) in [(0, 0.1), (1, 5.0), (0, 0.2)] {
+///     sums[group].add(amount)?;
+/// }
+/// assert_eq!(sums[0].value(), 0.3);
+/// let [mut all, second] = sums;
+/// all.merge(second)?;
+/// assert_eq!(all.value(), 5.3);
+/// # Ok::<(), epistat_stats::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FixedSum<const PLACES: u32>(i128);
+
+impl<const PLACES: u32> FixedSum<PLACES> {
+    const POINT: FixedPoint = {
+        assert!(PLACES <= MAX_PLACES, "a scale that an f64 does not hold");
+        FixedPoint {
+            places: PLACES,
+            scale: POWERS_OF_TEN[PLACES as usize],
+        }
+    };
+
+    /// The sum of `value` alone.
+    ///
+    /// # Errors
+    ///
+    /// As [`FixedPoint::term`].
+    pub fn of(value: f64) -> Result<Self, Error> {
+        Self::POINT.term(value).map(Self)
+    }
+
+    /// Add `value`.
+    ///
+    /// # Errors
+    ///
+    /// As [`FixedPoint::term`], and [`Error::FixedPointOverflow`] when the
+    /// total reaches $10^{38}$ units of the last decimal.
+    pub fn add(&mut self, value: f64) -> Result<(), Error> {
+        self.merge(Self::of(value)?)
+    }
+
+    /// Add the total of `other`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::FixedPointOverflow`] as in [`add`](Self::add).
+    pub const fn merge(&mut self, other: Self) -> Result<(), Error> {
+        // Two totals below 10^38 add up to less than 2^127.
+        let total = self.0 + other.0;
+        if total.unsigned_abs() >= LIMIT {
+            return Err(Self::POINT.overflow());
+        }
+        self.0 = total;
+        Ok(())
+    }
+
+    /// The total, as [`FixedPoint::value`] reads it.
+    #[must_use]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "the conversion rounds to the nearest f64, as FixedPoint's does"
+    )]
+    pub const fn value(self) -> f64 {
+        self.0 as f64 / Self::POINT.scale
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{FixedPoint, MAX_PLACES};
+    use super::{FixedPoint, FixedSum, MAX_PLACES};
     use crate::Error;
 
     fn at(value: f64, places: u32) -> Result<i128, Error> {
@@ -245,5 +325,36 @@ mod tests {
         assert_eq!(nine.sum([6.0e28; 4]), Err(overflow.clone()));
         let mut total = i128::MAX - 1;
         assert_eq!(nine.add(&mut total, 1.0), Err(overflow));
+    }
+
+    #[test]
+    fn a_running_sum_is_the_sum_of_its_terms() {
+        let terms = [0.1, 1.005, -2.5e9, 0.35, 7.0e-7, 1.0e15];
+        let (first, second) = terms.split_at(3);
+        let mut whole = FixedSum::<6>::default();
+        for &term in first {
+            whole.add(term).unwrap();
+        }
+        let mut rest = FixedSum::default();
+        for &term in second {
+            rest.add(term).unwrap();
+        }
+        whole.merge(rest).unwrap();
+        let six = FixedPoint::new(6).unwrap();
+        assert_eq!(whole.value().to_bits(), six.sum(terms).unwrap().to_bits());
+        assert_eq!(
+            FixedSum::<6>::default().value().to_bits(),
+            0.0_f64.to_bits()
+        );
+    }
+
+    #[test]
+    fn a_running_sum_that_overflows_keeps_its_total() {
+        let overflow = Error::FixedPointOverflow { places: 9 };
+        let mut sum = FixedSum::<9>::of(6.0e28).unwrap();
+        assert_eq!(sum.add(6.0e28), Err(overflow.clone()));
+        assert_eq!(sum.value(), 6.0e28);
+        assert_eq!(FixedSum::<9>::of(1.0e30), Err(overflow));
+        assert!(sum.add(f64::NAN).is_err());
     }
 }
