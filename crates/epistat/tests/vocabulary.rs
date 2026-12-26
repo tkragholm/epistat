@@ -532,6 +532,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "the quantile truncation of the weights, as ipwtm's trunc, which is not a rule on the propensities",
     ),
     ("windows", CHOICE),
+    ("within", ROLE),
     ("year", ROLE),
     ("years_before", CHOICE),
 ];

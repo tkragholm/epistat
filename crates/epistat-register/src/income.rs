@@ -21,7 +21,7 @@
 
 mod table;
 
-pub use table::{IncomeBefore, IncomeBeforeRows, RealIncome, RealIncomeRows};
+pub use table::{ClippedTo, IncomeBefore, IncomeBeforeRows, RealIncome, RealIncomeRows};
 
 /// The e-income income type (`VMO_INDKOMST_ART_KODE`) of compensation for
 /// lost earnings under Serviceloven §42, as the register writes it.

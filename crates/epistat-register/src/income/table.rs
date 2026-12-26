@@ -1,8 +1,9 @@
 //! Income read by column name: amounts in the prices of one year, and a
 //! person's mean income over the years before an index year.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use epistat_core::role::{Nulls, joint_codes};
 use epistat_core::{Column, InputError, Role, Table};
 
 use crate::Error;
@@ -32,7 +33,8 @@ epistat_core::spec! {
     /// $x_0 \le \dots \le x_{n-1}$ is the amount at $q (n - 1)$ rounded to the
     /// nearest place, a half away from zero, so it is an amount somebody has.
     /// Clipping within the year keeps a year of high amounts from losing more
-    /// of them than the others.
+    /// of them than the others. Where income also rises with age, the ages can
+    /// be kept apart as well ([`within`](Self::within)).
     ///
     /// A missing amount stays missing.
     ///
@@ -73,6 +75,14 @@ epistat_core::spec! {
             /// The two probabilities whose quantiles each year's amounts are
             /// clipped to, the lower first. Nothing is clipped without it.
             clip / get_clip: (f64, f64), r _;
+            /// Further columns whose values, with the year, make the cells the
+            /// quantiles are taken in. A row with a null in one is in no cell
+            /// and is not clipped.
+            within / get_within: Vec<String> as list, r _;
+            /// The column of whether a row's amounts count in the quantiles,
+            /// true or false. Every row is clipped to them, and a cell with no
+            /// row that counts is not clipped. Every row counts without it.
+            include / get_include: String as into, r _;
         }
     }
 }
@@ -189,19 +199,27 @@ fn quantile(amounts: &mut [f64], q: f64) -> f64 {
     *amounts.select_nth_unstable_by(place, f64::total_cmp).1
 }
 
+/// The limit of its cell that an amount was moved to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ClippedTo {
+    /// The amount was below the lower quantile.
+    Lower,
+    /// The amount was above the upper quantile.
+    Upper,
+}
+
 impl RealIncome {
     /// The amounts of each row of `incomes` in the prices of the price year.
     ///
     /// # Errors
     ///
     /// [`Error::Input`] for a missing column or one that is not a number, a
-    /// null year, an amount that is not finite, a unit of zero kroner or
+    /// null in the year or the `include` column, an amount that is not finite, a unit of zero kroner or
     /// fewer, and probabilities that are not an increasing pair in `[0, 1]`;
     /// [`Error::MissingYears`] with the years outside the price index, and
     /// [`Error::MissingReferenceYear`] when the price year is.
     pub fn apply(&self, incomes: &Table<'_>) -> Result<RealIncomeRows, Error> {
-        let role = Role::new("year", self.get_year());
-        role.column(incomes)?;
+        Role::new("year", self.get_year()).column(incomes)?;
         let years: Vec<i32> = years("year", self.get_year(), incomes)?
             .into_iter()
             .flatten()
@@ -233,37 +251,76 @@ impl RealIncome {
         if !missing.is_empty() {
             return Err(Error::MissingYears(missing));
         }
-        let mut by_year: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
-        for (row, &year) in years.iter().enumerate() {
-            by_year.entry(year).or_default().push(row);
-        }
-        let mut amounts = Vec::with_capacity(self.get_amounts().len());
-        for name in self.get_amounts() {
-            let nominal = Role::new("amounts", name).keep_nulls().numeric(incomes)?;
-            let mut real: Vec<Option<f64>> = vec![None; years.len()];
-            for (&year, rows) in &by_year {
-                let factor = index.adjustment_factor(year, *self.get_price_year())?;
-                for &row in rows {
-                    real[row] = nominal.get(row).map(|amount| amount * factor * unit);
-                }
-                let Some(&(low, high)) = self.get_clip() else {
+        let factors: BTreeMap<i32, f64> = years
+            .iter()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|&year| Ok((year, index.adjustment_factor(year, *self.get_price_year())?)))
+            .collect::<Result<_, Error>>()?;
+        let mut cells: Vec<Vec<usize>> = Vec::new();
+        if self.get_clip().is_some() {
+            let columns: Vec<&String> = std::iter::once(self.get_year())
+                .chain(self.get_within().into_iter().flatten())
+                .collect();
+            for (row, cell) in joint_codes("within", &columns, incomes, Nulls::Keep)?
+                .into_iter()
+                .enumerate()
+            {
+                let Some(cell) = cell.map(|cell| cell as usize) else {
                     continue;
                 };
-                let mut known: Vec<f64> = rows.iter().filter_map(|&row| real[row]).collect();
-                if known.is_empty() {
-                    continue;
+                if cell == cells.len() {
+                    cells.push(Vec::new());
                 }
-                let (low, high) = (quantile(&mut known, low), quantile(&mut known, high));
-                for &row in rows {
-                    real[row] = real[row].map(|amount| amount.max(low).min(high));
+                cells[cell].push(row);
+            }
+        }
+        let include = self
+            .get_include()
+            .map(|name| Role::new("include", name).binary(incomes))
+            .transpose()?;
+        let counts = |row: usize| {
+            include
+                .as_ref()
+                .is_none_or(|include| include.get(row) == Some(true))
+        };
+        let mut found = RealIncomeRows {
+            names: self.get_amounts().clone(),
+            amounts: Vec::new(),
+            clipped: Vec::new(),
+        };
+        for name in self.get_amounts() {
+            let nominal = Role::new("amounts", name).keep_nulls().numeric(incomes)?;
+            let mut real: Vec<Option<f64>> = nominal
+                .iter()
+                .zip(&years)
+                .map(|(amount, year)| Some(amount? * factors[year] * unit))
+                .collect();
+            let mut clipped = vec![None; real.len()];
+            if let Some(&(low, high)) = self.get_clip() {
+                for rows in &cells {
+                    let mut known: Vec<f64> = rows
+                        .iter()
+                        .filter_map(|&row| real[row].filter(|_| counts(row)))
+                        .collect();
+                    if known.is_empty() {
+                        continue;
+                    }
+                    let (low, high) = (quantile(&mut known, low), quantile(&mut known, high));
+                    for &row in rows {
+                        let Some(amount) = real[row] else { continue };
+                        if amount < low {
+                            (real[row], clipped[row]) = (Some(low), Some(ClippedTo::Lower));
+                        } else if amount > high {
+                            (real[row], clipped[row]) = (Some(high), Some(ClippedTo::Upper));
+                        }
+                    }
                 }
             }
-            amounts.push(real);
+            found.amounts.push(real);
+            found.clipped.push(clipped);
         }
-        Ok(RealIncomeRows {
-            names: self.get_amounts().clone(),
-            amounts,
-        })
+        Ok(found)
     }
 }
 
@@ -272,6 +329,7 @@ impl RealIncome {
 pub struct RealIncomeRows {
     names: Vec<String>,
     amounts: Vec<Vec<Option<f64>>>,
+    clipped: Vec<Vec<Option<ClippedTo>>>,
 }
 
 impl RealIncomeRows {
@@ -279,6 +337,13 @@ impl RealIncomeRows {
     #[must_use]
     pub fn amounts(&self) -> &[Vec<Option<f64>>] {
         &self.amounts
+    }
+
+    /// For each column of amounts, the limit each amount was moved to, `None`
+    /// for one that was not clipped.
+    #[must_use]
+    pub fn clipped(&self) -> &[Vec<Option<ClippedTo>>] {
+        &self.clipped
     }
 
     /// The columns of amounts under their own names.
@@ -462,8 +527,38 @@ mod tests {
             clipped.to_table().unwrap().names().collect::<Vec<_>>(),
             ["wage"]
         );
+        assert_eq!(
+            clipped.clipped()[0][..3],
+            [Some(ClippedTo::Upper), None, Some(ClippedTo::Lower)]
+        );
         assert!(spec.clone().clip((0.9, 0.1)).apply(&incomes).is_err());
         assert!(spec.clip((0.0, 1.5)).apply(&incomes).is_err());
+    }
+
+    #[test]
+    fn the_quantiles_are_those_of_the_rows_that_count_in_the_cell() {
+        let incomes = Table::builder()
+            .col("year", [2015_i32; 7])
+            .col(
+                "age",
+                [Some(30), Some(30), Some(30), Some(40), Some(40), None, None].to_vec(),
+            )
+            .col("counts", [true, true, false, false, false, true, true])
+            .col("wage", [10.0, 20.0, 90.0, 5.0, 500.0, 1.0, 900.0])
+            .build()
+            .unwrap();
+        let real = RealIncome::new(["wage"], "year", 2015)
+            .clip((0.0, 1.0))
+            .within(["age"])
+            .include("counts")
+            .apply(&incomes)
+            .unwrap();
+        // Nobody of 40 counts, and two rows are in no cell.
+        assert_eq!(
+            real.amounts()[0],
+            [10.0, 20.0, 20.0, 5.0, 500.0, 1.0, 900.0].map(Some)
+        );
+        assert_eq!(real.clipped()[0].iter().flatten().count(), 1);
     }
 
     #[test]
