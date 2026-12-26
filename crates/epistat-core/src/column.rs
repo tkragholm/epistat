@@ -1818,6 +1818,21 @@ impl<'a> DateCol<'a> {
         }
     }
 
+    /// The days in order, each `None` where it is null.
+    ///
+    /// ```
+    /// use epistat_core::Day;
+    /// use epistat_core::column::DateCol;
+    ///
+    /// let exit = DateCol::sas(&[3_653_i64, 3_654])?;
+    /// let days: Vec<Day> = exit.iter().flatten().collect();
+    /// assert_eq!(days, [Day::civil(1970, 1, 1)?, Day::civil(1970, 1, 2)?]);
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = Option<Day>> + '_ {
+        (0..self.len()).map(|row| self.day(row))
+    }
+
     /// The counts as given, in the column's epoch, when they are `i64`.
     #[must_use]
     pub const fn raw_i64(&self) -> Option<&Col<'a, i64>> {
