@@ -173,6 +173,8 @@ impl ResidentAt {
             out.first_departure
                 .push(as_day(answer.and_then(|answer| answer.departure)));
             out.resident_before.push(answer.map(|answer| answer.before));
+            out.recorded
+                .push(person.is_some_and(|person| !layout.of(person).is_empty()));
         }
         Ok(out)
     }
@@ -296,6 +298,7 @@ pub struct ResidenceRows {
     resident_since: Vec<Option<Day>>,
     first_departure: Vec<Option<Day>>,
     resident_before: Vec<Option<bool>>,
+    recorded: Vec<bool>,
 }
 
 impl ResidenceRows {
@@ -329,6 +332,13 @@ impl ResidenceRows {
         &self.resident_before
     }
 
+    /// Whether the person has a spell. A person without one counts as resident
+    /// throughout, and this tells that answer from one that a spell gives.
+    #[must_use]
+    pub fn recorded(&self) -> &[bool] {
+        &self.recorded
+    }
+
     /// The number of rows.
     #[must_use]
     pub const fn len(&self) -> usize {
@@ -342,7 +352,8 @@ impl ResidenceRows {
     }
 
     /// One row per row of the persons table: `resident`, `resident_since`,
-    /// `first_departure` and `resident_before`.
+    /// `first_departure` and `resident_before`. [`Self::recorded`] is not a
+    /// column.
     ///
     /// # Panics
     ///
@@ -396,6 +407,18 @@ mod tests {
 
     fn at(kind: SpellEnd) -> ResidentAt {
         ResidentAt::new("id", "day", "from", "to", kind)
+    }
+
+    #[test]
+    fn a_person_without_a_spell_is_resident_and_not_recorded() {
+        let spells = spells(&["a"], &[Some(5)], &[None]);
+        let persons = persons(
+            &[Some("a"), Some("b"), None, Some("a")],
+            &[Some(7), Some(7), Some(7), None],
+        );
+        let rows = at(SpellEnd::Inclusive).apply(&persons, &spells).unwrap();
+        assert_eq!(rows.resident(), [Some(true), Some(true), None, None]);
+        assert_eq!(rows.recorded(), [true, false, false, true]);
     }
 
     #[test]
