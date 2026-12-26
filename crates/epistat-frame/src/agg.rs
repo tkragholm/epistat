@@ -7,6 +7,7 @@
 //! | `First`, `Last` | the value at the group's first or last row, null or not | the column's |
 //! | `Min`, `Max` | nulls and NaN skipped, -0.0 below 0.0; NaN when all are NaN | the column's |
 //! | `Sum` | the exact sum; 0 for no values | `F64`, `I64` or `U64`; `U32` for booleans |
+//! | `FixedSum` | the sum of the values rounded to `places` decimals each | `F64` |
 //! | `Mean` | the exact sum over the count; null for no values | `F64` |
 //! | `Any` | whether a value is true; false for no values | `Bool` |
 //! | `Quantile`, `Median` | below; null for no values | `F64` |
@@ -26,6 +27,10 @@
 //! that no sum of an `i32` or a `u32` column overflows, and a sum that 64 bits
 //! do not hold is an error. The mean of integers is the exact sum over the
 //! count, rounded once.
+//!
+//! [`Agg::FixedSum`] is the sum of [`FixedPoint`]: a value is the whole number
+//! of $10^{-p}$ nearest to it, ties to even, and the whole numbers are added.
+//! An amount published to $p$ decimals is then the sum of its published parts.
 //!
 //! The quantile $q$ sorts the $n$ values, NaN greatest, as
 //! $x_0 \le \dots \le x_{n-1}$ and takes the place $h = q (n - 1)$. `Nearest`
@@ -59,6 +64,7 @@ use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, SortOptions};
 use epistat_core::{BoolCol, Col, Column};
 use epistat_stats::sum::Exact;
+use epistat_stats::sum::decimal::FixedPoint;
 use hashbrown::HashTable;
 
 use crate::arrays;
@@ -97,6 +103,12 @@ pub enum Agg {
     Max,
     /// The exact sum.
     Sum,
+    /// The sum of the values of a float column, each rounded to `places`
+    /// decimals.
+    FixedSum {
+        /// The decimals a value is rounded to.
+        places: u32,
+    },
     /// The exact sum over the number of values.
     Mean,
     /// Whether any value is true.
@@ -146,6 +158,12 @@ pub(crate) fn aggregate(
         Agg::Last => at_rows(name, column, members, |rows| rows.next_back()),
         Agg::Min | Agg::Max => extreme(name, column, members, agg == Agg::Min),
         Agg::Sum => sum(name, column, members)?.ok_or_else(undefined),
+        Agg::FixedSum { places } => {
+            let Column::F64(values) = column else {
+                return Err(undefined());
+            };
+            fixed_sum(name, values, members, places)
+        }
         Agg::Mean => mean(name, column, members)?.ok_or_else(undefined),
         Agg::Any => {
             let Column::Bool(flags) = column else {
@@ -393,6 +411,33 @@ fn sum(name: &str, column: &Column<'_>, members: &Members) -> Result<Option<Colu
         // The rows of a table are counted in a `u32`.
         _ => Column::U32(fit(sums, name)?),
     }))
+}
+
+fn fixed_sum(
+    name: &str,
+    values: &Col<'_, f64>,
+    members: &Members,
+    places: u32,
+) -> Result<Column<'static>> {
+    let refused = |error: epistat_stats::Error| {
+        Error::OutOfRange(format!("the sum of the column {name}: {error}"))
+    };
+    let fixed = FixedPoint::new(places).map_err(refused)?;
+    let (slice, nulls) = (values.values(), values.null_count() > 0);
+    let sums = members.map(
+        || (),
+        |(), group| {
+            let mut total = 0;
+            for row in members.rows(group) {
+                if !(nulls && values.is_null(row)) {
+                    fixed.add(&mut total, slice[row])?;
+                }
+            }
+            fixed.value(total)
+        },
+    );
+    let sums: std::result::Result<Vec<f64>, _> = sums.into_iter().collect();
+    Ok(Column::F64(Col::from_vec(sums.map_err(refused)?)))
 }
 
 fn mean(name: &str, column: &Column<'_>, members: &Members) -> Result<Option<Column<'static>>> {

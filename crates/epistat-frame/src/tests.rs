@@ -934,3 +934,29 @@ fn keys_of_kinds_that_meet_join() {
         }
     }
 }
+
+/// Values are rounded before they are added, a null is left out, and a value
+/// that is no number is refused.
+#[test]
+fn a_fixed_sum_adds_rounded_values() {
+    let table = |cost: Vec<Option<f64>>| {
+        Table::builder()
+            .col("id", ["a", "b", "a", "a"])
+            .col("cost", cost)
+            .build()
+            .unwrap()
+    };
+    let sums = |cost, places| {
+        table(cost).group_by(
+            &["id"],
+            &[col("cost").agg(Agg::FixedSum { places }).alias("cost")],
+        )
+    };
+    let cost = vec![Some(0.14), None, Some(0.14), Some(0.14)];
+    let made = sums(cost.clone(), 1).unwrap();
+    assert_eq!(made.f64("cost").unwrap().values(), [0.3, 0.0]);
+    let made = sums(cost, 6).unwrap();
+    assert_eq!(made.f64("cost").unwrap().values(), [0.42, 0.0]);
+    let refused = sums(vec![Some(f64::NAN), None, None, None], 6).unwrap_err();
+    assert!(refused.to_string().contains("cost"), "{refused}");
+}
