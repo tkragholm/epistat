@@ -17,10 +17,13 @@
 //! arms. The rule is greedy in column order, so which of a dependent set
 //! survives depends on the caller's column order and not on the rows.
 //!
-//! Dropping such a column changes nothing the fit could have estimated. A
-//! column constant within a group carries no information about that group's
-//! outcome, and a column that is a combination of kept ones gives the same
-//! fitted values without it. R's `did` returns `NA` for the cell instead.
+//! Within a group where a column is a combination of the kept ones, the
+//! outcome regression has the same fitted values without it. The estimate can
+//! still depend on which column of a dependent set is dropped when the set is
+//! dependent in one arm alone: the regression is then carried to an arm where
+//! the columns differ, and the propensity is fitted without a column that
+//! tells the arms apart. Put the covariates that matter most first. R's `did`
+//! returns `NA` for the cell instead.
 //!
 //! [`crate::engine::nuisance::independent_columns`] applies the same rule
 //! for a caller, either per arm, as the panel estimator does, or on the pooled
