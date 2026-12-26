@@ -7,7 +7,7 @@
 //! on the numbers.
 
 use std::fmt;
-use std::hash::BuildHasher;
+use std::hash::{BuildHasher, Hasher};
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
@@ -34,7 +34,9 @@ const BUILD_ROWS: usize = if cfg!(test) { 1 << 14 } else { 1 << 20 };
 
 #[inline]
 fn hash_id(id: &str) -> u64 {
-    FixedState::default().hash_one(id.as_bytes())
+    let mut hasher = FixedState::default().build_hasher();
+    hasher.write(id.as_bytes());
+    hasher.finish()
 }
 
 /// The part of a hash: bits below the top seven, which a hash table keeps as
