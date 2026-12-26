@@ -27,6 +27,7 @@ use crate::error::{Error, Result, check_rows};
 use crate::gather::{Picks, gather, stacked};
 use crate::ops::truths;
 use crate::parallel::split;
+use crate::stack::stack;
 
 /// The most rows of a row group decoded at a time.
 const BATCH_ROWS: usize = 1 << 22;
@@ -333,6 +334,52 @@ impl ParquetFile {
             keep(&as_table(&mut keys.iter().copied(), found)?)
         })?;
         Ok(as_table(&mut names.iter().map(String::as_str), &arrays)?)
+    }
+
+    /// Reads the rows of the whole file that `keep` keeps, as `spec` asks: the
+    /// tables of [`read_row_group_where`](Self::read_row_group_where) for
+    /// every row group, read side by side, put one under another. `keep` is
+    /// given one row group at a time, so it takes each row on its own.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_frame::{Error, ParquetFile, ReadSpec, write_parquet};
+    ///
+    /// let dir = tempfile::tempdir()?;
+    /// let path = dir.path().join("visits.parquet");
+    /// let visits = Table::builder()
+    ///     .col("person", ["a", "b", "a"])
+    ///     .col("cost", [1.0, 2.0, 4.0])
+    ///     .build()?;
+    /// write_parquet(&visits, &path, 2)?;
+    ///
+    /// let file = ParquetFile::open(&path)?;
+    /// let of_a = file.read_where(&ReadSpec::new(), &["person"], |found| {
+    ///     let person = found.text("person")?;
+    ///     Ok::<_, Error>(person.iter().map(|id| id == Some("a")).collect())
+    /// })?;
+    /// assert_eq!(of_a.f64("cost")?.values(), [1.0, 4.0]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`read_row_group_where`](Self::read_row_group_where), the first in
+    /// the order of the row groups.
+    pub fn read_where<E: From<Error> + Send>(
+        &self,
+        spec: &ReadSpec<'_>,
+        keys: &[&str],
+        keep: impl Fn(&Table<'static>) -> Result<BoolCol<'static>, E> + Sync,
+    ) -> Result<Table<'static>, E> {
+        let parts: Vec<Result<Table<'static>, E>> = (0..self.n_row_groups())
+            .into_par_iter()
+            .map(|group| self.read_row_group_where(group, spec, keys, &keep))
+            .collect();
+        if parts.is_empty() {
+            return Ok(self.read(spec)?);
+        }
+        Ok(stack(&parts.into_iter().collect::<Result<Vec<_>, E>>()?)?)
     }
 
     /// As [`read_row_group_where`](Self::read_row_group_where), with the

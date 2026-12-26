@@ -581,3 +581,29 @@ fn the_columns_a_file_has_are_read_in_the_order_named() {
     assert_eq!(read.n_rows(), ROWS);
     assert!(read_parquet(&path, &spec.columns(&names)).is_err());
 }
+
+/// The kept rows of every row group in file order, as the file read whole
+/// and filtered; a file without rows has its columns.
+#[test]
+fn the_rows_kept_of_a_whole_file_are_those_of_a_filter() {
+    let (dir, path) = written();
+    let file = ParquetFile::open(&path).unwrap();
+    let spec = ReadSpec::new().columns(&["d", "b", "a"]);
+    let keep = |found: &Table<'static>| {
+        let kept = found.text("b")?.iter().map(|text| text == Some("value 3"));
+        Ok::<_, Error>(kept.collect::<BoolCol<'static>>())
+    };
+    let whole = file.read(&spec).unwrap();
+    let mask = keep(&whole).unwrap();
+    let kept = file.read_where(&spec, &["b"], keep).unwrap();
+    assert!(kept.n_rows() > 100);
+    assert_eq!(held(&kept), held(&whole.filter(&mask).unwrap()));
+    assert!(file.read_where(&spec, &["c"], keep).is_err());
+
+    let empty = dir.path().join("empty.parquet");
+    write_parquet(&whole.take(&[]).unwrap(), &empty, 4).unwrap();
+    let empty = ParquetFile::open(&empty).unwrap();
+    let none = empty.read_where(&spec, &["b"], keep).unwrap();
+    assert!(none.names().eq(["d", "b", "a"]));
+    assert_eq!(none.n_rows(), 0);
+}
