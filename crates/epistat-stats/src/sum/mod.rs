@@ -377,6 +377,36 @@ impl Exact {
         }
     }
 
+    /// Adds the terms of `other`: the sum is that of all terms, rounded once,
+    /// so sums made side by side give what one sum over every term gives.
+    ///
+    /// ```
+    /// use epistat_stats::sum::Exact;
+    ///
+    /// let (mut first, mut second) = (Exact::new(), Exact::new());
+    /// first.add(1e16);
+    /// first.add(1.0);
+    /// second.add(-1e16);
+    /// first.merge(&second);
+    /// assert_eq!(first.value(), 1.0);
+    /// ```
+    pub fn merge(&mut self, other: &Self) {
+        self.special += other.special;
+        for &partial in &other.partials {
+            self.add(partial);
+        }
+        if other.in_wide
+            && let Some(theirs) = &other.wide
+        {
+            if !self.in_wide {
+                self.enter_wide();
+            }
+            if let Some(wide) = &mut self.wide {
+                wide.merge(theirs);
+            }
+        }
+    }
+
     /// Shewchuk's step: `value` through the partials.
     fn add_partial(&mut self, value: f64) {
         let partials = &mut self.partials;
@@ -531,6 +561,17 @@ impl Wide {
         if self.pending == CARRY_EVERY {
             self.carry();
         }
+    }
+
+    /// Adds the number `other` holds.
+    fn merge(&mut self, other: &Self) {
+        let mut chunks = other.chunks;
+        carry_chunks(&mut chunks);
+        self.carry();
+        for (chunk, part) in self.chunks.iter_mut().zip(chunks) {
+            *chunk += part;
+        }
+        self.pending = 1;
     }
 
     /// Propagates the carries, leaving every chunk but the last in
@@ -1144,6 +1185,32 @@ mod tests {
             sum.add(t);
         }
         assert_eq!(sum.value().to_bits(), shewchuk(&terms).to_bits());
+    }
+
+    #[test]
+    fn merged_exact_sums_have_the_bits_of_one_sum() {
+        let of = |terms: &[f64]| {
+            let mut sum = Exact::new();
+            for &term in terms {
+                sum.add(term);
+            }
+            sum
+        };
+        let terms = hard_terms(300, 11);
+        // Few terms are partials, many a fixed-point number, on either side.
+        for cut in [0, 5, 20, 150, 290, 300] {
+            let mut sum = of(&terms[..cut]);
+            sum.merge(&of(&terms[cut..]));
+            assert_eq!(sum.value().to_bits(), shewchuk(&terms).to_bits());
+            sum.merge(&of(&[-0.75, 3.5]));
+            sum.add(-2.75);
+            assert_eq!(sum.value().to_bits(), shewchuk(&terms).to_bits());
+        }
+        let mut sum = of(&terms);
+        sum.merge(&of(&[f64::INFINITY]));
+        assert_eq!(sum.value(), f64::INFINITY);
+        sum.merge(&of(&[f64::NEG_INFINITY]));
+        assert!(sum.value().is_nan());
     }
 
     /// The four-lane order written out term by term with [`Compensated`].
