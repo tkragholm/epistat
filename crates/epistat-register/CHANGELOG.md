@@ -27,6 +27,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - `municipality`, behind the feature `denmark`: the municipality of 2007 that a municipality code from before the reforms of 2003, 2006 and 2007 belongs to, every successor of the 13 that were divided, whether a code was in use in a year, and the province and region of a municipality, from Statistics Denmark's classifications and correspondence table.
 - `age::completed_years` and `completed_months`: whole years and calendar months from a birth to a day, negative for a day before it.
 - `asof::AsOf::tie_break`: columns that order the records of one day, so that the choice does not hang on the order of delivery.
+- `pedigree::birth_interval`: the days since the first birth of the mother's previous delivery.
 - `income::RealIncome` and `IncomeBefore`, behind the feature `denmark`: amounts in the prices of one year, optionally in another unit and clipped to quantiles within the year and further cells, and a person's mean income over the years before an index year.
 - `lpr::record_numbers`: the join of the LPR2 tables by record number, which is unique within a year's files only, and a code for each contact that is its own over the years.
 - `perinatal::ParityCount`: parities from registers that count the present delivery and from those that do not, on one scale.

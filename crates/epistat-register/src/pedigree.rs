@@ -491,6 +491,62 @@ pub fn delivery_order(
     Ok(out)
 }
 
+/// The days from the first birth of the mother's previous delivery to each
+/// row's birth: the birth interval. `None` for a first delivery and when the
+/// mother or the day is missing. Rows of one delivery, as in
+/// [`multiple_birth_groups`], look back to the same earlier delivery.
+///
+/// With $d_{m,1} \lt d_{m,2} \lt \dots$ the first birth days of the deliveries
+/// of mother $m$, a birth on day $d$ in delivery $k \ge 2$ has the interval
+/// $d - d_{m,k-1}$, a delivery-to-delivery interval; the length of the
+/// pregnancy is not taken from it.
+///
+/// The rows must hold every birth of every mother present, or an interval is
+/// too long or missing. Where the parity is recorded, `None` at a parity
+/// above one shows a delivery that is not among the rows.
+///
+/// ```
+/// use epistat_core::DateCol;
+/// use epistat_register::pedigree::birth_interval;
+///
+/// // Mother 1 had twins on day 400 after a child on day 0.
+/// let mother = [Some(1), Some(1), Some(1), Some(2)];
+/// let day = DateCol::unix(&[400_i64, 0, 400, 50][..])?;
+/// assert_eq!(birth_interval(&mother, &day, 0)?, [Some(400), None, Some(400), None]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Input`] when the columns differ in length or there are more
+/// than `u32::MAX` rows.
+pub fn birth_interval(
+    mother: &[Option<u64>],
+    birth_day: &DateCol<'_>,
+    tolerance_days: u32,
+) -> Result<Vec<Option<i64>>, Error> {
+    let birth_day = dates::nullable(birth_day);
+    let n = mother.len();
+    check_rows(n, birth_day.len())?;
+    let (rows, delivery) = deliveries(mother, &birth_day, tolerance_days);
+    let mut out = vec![None; n];
+    // The first day of the delivery at hand and of the one before it.
+    let (mut first_day, mut previous) = (None, None);
+    for (k, &r) in rows.iter().enumerate() {
+        let r = r as usize;
+        if k == 0 || mother[rows[k - 1] as usize] != mother[r] {
+            (first_day, previous) = (birth_day.get(r), None);
+        } else if delivery[k] != delivery[k - 1] {
+            (first_day, previous) = (birth_day.get(r), first_day);
+        }
+        out[r] = birth_day
+            .get(r)
+            .zip(previous)
+            .map(|(day, before)| day.saturating_sub(before));
+    }
+    Ok(out)
+}
+
 fn check_rows(n: usize, other: usize) -> Result<(), Error> {
     length("columns", n, other)?;
     row_count("columns", n)?;
@@ -1763,6 +1819,11 @@ mod tests {
         assert_eq!(
             b.size,
             [Some(2), Some(2), Some(1), Some(2), Some(2), Some(1), None]
+        );
+        // The intervals run from the first birth of the previous delivery.
+        assert_eq!(
+            birth_interval(&mother, &uocol(day), 1).unwrap(),
+            [None, None, Some(366), None, None, Some(2), None]
         );
         // Groups are numbered by first row, also when rows are not in day order.
         let b = multiple_birth_groups(
