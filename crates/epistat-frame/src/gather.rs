@@ -120,11 +120,7 @@ fn picked_bits(values: &BooleanBuffer, rows: &[u32]) -> BooleanBuffer {
             word | (u64::from(values.value(row as usize)) << at)
         })
     };
-    let words: Vec<u64> = rows
-        .par_chunks(64)
-        .with_min_len(1024)
-        .map(word)
-        .collect();
+    let words: Vec<u64> = rows.par_chunks(64).with_min_len(1024).map(word).collect();
     BooleanBuffer::new(Buffer::from_vec(words), 0, rows.len())
 }
 
