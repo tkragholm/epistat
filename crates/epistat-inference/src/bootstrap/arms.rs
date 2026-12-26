@@ -68,7 +68,7 @@
 //! counted as observed. A null treatment, cluster or id is refused, since
 //! each reading of it would be a guess.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use epistat_core::role::{Nulls, joint_codes};
 use epistat_core::{
@@ -245,7 +245,7 @@ impl Windows {
         Ok(match self {
             Self::All => (vec!["all".to_owned()], vec![(0..n).collect()]),
             Self::Values { column, sets } => {
-                let mut of_value: HashMap<i64, Vec<usize>> = HashMap::new();
+                let mut of_value: BTreeMap<i64, Vec<usize>> = BTreeMap::new();
                 for (window, (_, values)) in sets.iter().enumerate() {
                     for &value in values {
                         let windows = of_value.entry(value).or_default();
