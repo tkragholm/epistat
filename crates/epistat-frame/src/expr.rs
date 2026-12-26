@@ -40,6 +40,13 @@
 //! A constant takes the kind of what it meets when that kind holds it, so
 //! that `i32 + 1` is an `i32`, and widens it otherwise: `i32 + 0.5` is an
 //! `f64`. On its own an integer is an `i32`, or an `i64` when it is larger.
+//!
+//! [`Agg::Sum`] over rows gives an `i64` of a signed column and a `u64` of an
+//! unsigned one, whatever their width, so that a total over many rows does
+//! not overflow the kind of its terms. `a + b` of one row keeps the kind the
+//! two meet in, and a value it does not hold is an error. The sum of a `u32`
+//! column is cast before it meets a signed number.
+//!
 //! A factor is read as its labels, except that a column named on its own and
 //! what [`Agg::First`], [`Agg::Last`], [`Agg::Min`] and [`Agg::Max`] take from
 //! it stay a factor.

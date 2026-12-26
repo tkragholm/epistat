@@ -6,7 +6,7 @@
 //! | `NUnique` | the distinct values, a null one of them | `U32` |
 //! | `First`, `Last` | the value at the group's first or last row, null or not | the column's |
 //! | `Min`, `Max` | nulls and NaN skipped, -0.0 below 0.0; NaN when all are NaN | the column's |
-//! | `Sum` | the exact sum; 0 for no values | the column's, `U32` for booleans |
+//! | `Sum` | the exact sum; 0 for no values | `F64`, `I64` or `U64`; `U32` for booleans |
 //! | `Mean` | the exact sum over the count; null for no values | `F64` |
 //! | `Any` | whether a value is true; false for no values | `Bool` |
 //! | `Quantile`, `Median` | below; null for no values | `F64` |
@@ -22,8 +22,9 @@
 //! order, so it is the same at every number of threads.
 //!
 //! A sum of floats is [exact](epistat_stats::sum::Exact): the sum of the
-//! terms rounded once, whatever their order. A sum of integers that its type
-//! does not hold is an error. The mean of integers is the exact sum over the
+//! terms rounded once, whatever their order. A sum of integers has 64 bits, so
+//! that no sum of an `i32` or a `u32` column overflows, and a sum that 64 bits
+//! do not hold is an error. The mean of integers is the exact sum over the
 //! count, rounded once.
 //!
 //! The quantile $q$ sorts the $n$ values, NaN greatest, as
@@ -370,7 +371,7 @@ fn sum(name: &str, column: &Column<'_>, members: &Members) -> Result<Option<Colu
             .map(|(sum, _)| {
                 T::try_from(sum).map_err(|_| {
                     Error::OutOfRange(format!(
-                        "a sum of the column {name} is {sum}, which its type does not hold"
+                        "a sum of the column {name} is {sum}, which 64 bits do not hold"
                     ))
                 })
             })
@@ -387,9 +388,9 @@ fn sum(name: &str, column: &Column<'_>, members: &Members) -> Result<Option<Colu
         return Ok(None);
     };
     Ok(Some(match column {
-        Column::I32(_) => Column::I32(fit(sums, name)?),
-        Column::I64(_) => Column::I64(fit(sums, name)?),
-        Column::U64(_) => Column::U64(fit(sums, name)?),
+        Column::I32(_) | Column::I64(_) => Column::I64(fit(sums, name)?),
+        Column::U32(_) | Column::U64(_) => Column::U64(fit(sums, name)?),
+        // The rows of a table are counted in a `u32`.
         _ => Column::U32(fit(sums, name)?),
     }))
 }

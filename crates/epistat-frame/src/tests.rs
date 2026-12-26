@@ -601,13 +601,6 @@ fn an_integer_that_does_not_fit_is_an_error() {
         table.evaluate(&(col("x") + 1)),
         Err(Error::OutOfRange(_))
     ));
-    assert!(matches!(
-        table
-            .group_by(&["x"], &[len()])
-            .unwrap()
-            .select_columns(&[col("x").agg(Agg::Sum)]),
-        Err(Error::OutOfRange(_))
-    ));
     // A larger constant widens the sum.
     let wide = table.evaluate(&(col("x") + 3_000_000_000_i64)).unwrap();
     assert_eq!(wide.kind().as_str(), "i64");
@@ -619,6 +612,45 @@ fn an_integer_that_does_not_fit_is_an_error() {
         cells(&nulls.evaluate(&(col("x") + 1)).unwrap()),
         [Cell::Null, Cell::Int(2)]
     );
+}
+
+#[test]
+fn a_sum_of_integers_has_64_bits() {
+    let top = i64::from(i32::MAX);
+    let table = Table::builder()
+        .col("k", vec!["a", "a", "a", "b"])
+        .col("signed", vec![i32::MAX, i32::MAX, 1, 2])
+        .col("below", vec![i32::MIN, i32::MIN, 0, -2])
+        .col("count", vec![u32::MAX, u32::MAX, 1, 2])
+        .col("known", vec![true, true, false, true])
+        .build()
+        .unwrap();
+    let sum = |name: &str| col(name).agg(Agg::Sum);
+    let sums = [sum("signed"), sum("below"), sum("count"), sum("known")];
+    let groups = table.group_by(&["k"], &sums).unwrap();
+    assert_eq!(groups.i64("signed").unwrap().values(), [2 * top + 1, 2]);
+    assert_eq!(groups.i64("below").unwrap().values(), [-2 * top - 2, -2]);
+    let count = u64::from(u32::MAX) * 2 + 1;
+    assert_eq!(groups.u64("count").unwrap().values(), [count, 2]);
+    assert_eq!(groups.u32("known").unwrap().values(), [2, 1]);
+    let whole = table.select_columns(&sums).unwrap();
+    assert_eq!(whole.i64("signed").unwrap().values(), [2 * top + 3]);
+    let over = [sum("signed").over(&["k"])];
+    let over = table.select_columns(&over).unwrap();
+    let every = [2 * top + 1, 2 * top + 1, 2 * top + 1, 2];
+    assert_eq!(over.i64("signed").unwrap().values(), every);
+
+    let table = Table::builder()
+        .col("signed", vec![i64::MAX, 1])
+        .col("count", vec![u64::MAX, 1])
+        .build()
+        .unwrap();
+    for name in ["signed", "count"] {
+        assert!(matches!(
+            table.select_columns(&[sum(name)]),
+            Err(Error::OutOfRange(_))
+        ));
+    }
 }
 
 #[test]
