@@ -54,8 +54,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use epistat_core::{DateCol, Day, InputError};
+use epistat_core::{Column, DateCol, Day, FactorCol, InputError, Role, Table, TextCol};
 
+use crate::Error;
 use crate::icd10::{Icd10Chapter, NormalisedDiagnosis, normalise_diagnosis_code};
 
 /// The clinical disease categories of the SCD definition, following the
@@ -276,6 +277,205 @@ where
     Ok((cases.into_iter().collect(), counts))
 }
 
+epistat_core::spec! {
+    /// The diagnoses on the list, one row per person, code and day, from a
+    /// table of diagnoses with one row per record.
+    ///
+    /// A register repeats a diagnosis for every contact it was given at, and
+    /// at one contact it can stand in more than one position. Which records
+    /// count, by the position of the diagnosis or the kind of contact, is the
+    /// definition of a study, so it is a column of the caller's
+    /// ([`include`](Self::include)).
+    ///
+    /// Rows without a person or a code are not read. A diagnosis without a
+    /// day is kept as a row of its own, since it shows that the person has
+    /// the disease but not since when.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_register::phenotype::severe_chronic_disease::ListedDiagnoses;
+    ///
+    /// // Asthma (J45) is not on the list.
+    /// let records = Table::builder()
+    ///     .col("person", &["bo", "anna", "anna", "anna"])
+    ///     .col("code", &["DC910", "DE10", "DE10", "DJ45"])
+    ///     .unix_days("day", vec![9_i64, 5, 5, 3])
+    ///     .build()?;
+    /// let found = ListedDiagnoses::new("person", "code", "day").apply(&records)?;
+    /// assert_eq!(found.rows(), [1, 0]);
+    /// assert_eq!(found.category()[1].as_str(), "neoplasms");
+    /// # Ok::<(), epistat_register::Error>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+    pub struct ListedDiagnoses {
+        required {
+            /// The column of the person, text or a factor.
+            id / get_id: String as into, r _;
+            /// The column of the diagnosis code, text or a factor, with or
+            /// without the leading `D` of the Danish registers.
+            code / get_code: String as into, r _;
+            /// The column of the day of the diagnosis.
+            day / get_day: String as into, r _;
+        }
+        maybe {
+            /// The column of whether a record counts, true or false. Every
+            /// record counts without it.
+            include / get_include: String as into, r _;
+        }
+    }
+}
+
+impl ListedDiagnoses {
+    /// The diagnoses of `records` on the list, in order of person, day and
+    /// code, a missing day first. Persons and codes are in the order of their
+    /// text.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a missing column or one of a kind its role does
+    /// not read, and for a null in the `include` column.
+    pub fn apply(&self, records: &Table<'_>) -> Result<DiagnosisRows, Error> {
+        let person = Texts::read("id", self.get_id(), records)?;
+        let code = Texts::read("code", self.get_code(), records)?;
+        let day = Role::new("day", self.get_day())
+            .keep_nulls()
+            .date(records)?;
+        let include = self
+            .get_include()
+            .map(|name| Role::new("include", name).binary(records))
+            .transpose()?;
+        // A register repeats each code many times, so each distinct code is
+        // classified once.
+        let mut classified: HashMap<&str, Option<DiseaseCategory>> = HashMap::new();
+        let mut first: HashMap<(&str, Option<i64>, &str), (usize, DiseaseCategory)> =
+            HashMap::new();
+        for row in 0..records.n_rows() {
+            if include
+                .as_ref()
+                .is_some_and(|include| include.get(row) != Some(true))
+            {
+                continue;
+            }
+            let (Some(person), Some(code)) = (person.get(row), code.get(row)) else {
+                continue;
+            };
+            let category = *classified.entry(code).or_insert_with(|| category_of(code));
+            if let Some(category) = category {
+                first
+                    .entry((person, day.get(row), code))
+                    .or_insert((row, category));
+            }
+        }
+        let mut kept: Vec<_> = first.into_iter().collect();
+        kept.sort_unstable_by_key(|(key, _)| *key);
+        let mut found = DiagnosisRows {
+            names: [
+                self.get_id().clone(),
+                self.get_code().clone(),
+                self.get_day().clone(),
+            ],
+            ..DiagnosisRows::default()
+        };
+        for ((person, day, code), (row, category)) in kept {
+            found.rows.push(row);
+            found.person.push(person.to_owned());
+            found.code.push(code.to_owned());
+            found.day.push(day.and_then(Day::from_unix_days));
+            found.category.push(category);
+            found.chapter.push(Icd10Chapter::from_diagnosis_code(code));
+        }
+        Ok(found)
+    }
+}
+
+/// A column of text or of a factor's labels.
+enum Texts<'t, 'a> {
+    Text(&'t TextCol<'a>),
+    Factor(&'t FactorCol<'a>),
+}
+
+impl<'t, 'a> Texts<'t, 'a> {
+    fn read(role: &'static str, name: &str, table: &'t Table<'a>) -> Result<Self, Error> {
+        match Role::new(role, name).keep_nulls().column(table)? {
+            Column::Text(column) => Ok(Self::Text(column)),
+            Column::Factor(column) => Ok(Self::Factor(column)),
+            other => Err(InputError::ColumnKind {
+                role,
+                name: name.to_owned(),
+                found: other.kind(),
+                expected: "text or a factor",
+            }
+            .into()),
+        }
+    }
+
+    fn get(&self, row: usize) -> Option<&'t str> {
+        match self {
+            Self::Text(column) => column.get(row),
+            Self::Factor(column) => column.label(row),
+        }
+    }
+}
+
+/// The diagnoses a [`ListedDiagnoses`] finds, one row per person, code and
+/// day.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiagnosisRows {
+    /// The names of the person, the code and the day.
+    names: [String; 3],
+    rows: Vec<usize>,
+    person: Vec<String>,
+    code: Vec<String>,
+    day: Vec<Option<Day>>,
+    category: Vec<DiseaseCategory>,
+    chapter: Vec<Option<Icd10Chapter>>,
+}
+
+impl DiagnosisRows {
+    /// The first record of each diagnosis, as its row in the table.
+    #[must_use]
+    pub fn rows(&self) -> &[usize] {
+        &self.rows
+    }
+
+    /// The category of each diagnosis.
+    #[must_use]
+    pub fn category(&self) -> &[DiseaseCategory] {
+        &self.category
+    }
+
+    /// The ICD-10 chapter of each diagnosis.
+    #[must_use]
+    pub fn chapter(&self) -> &[Option<Icd10Chapter>] {
+        &self.chapter
+    }
+
+    /// One row per diagnosis: the person, the code and the day under their
+    /// own names, `chapter` with the label of the ICD-10 chapter and
+    /// `category` with the key of the category.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError`] when a column of the records is itself named `chapter`
+    /// or `category`.
+    pub fn to_table(&self) -> Result<Table<'static>, InputError> {
+        let [person, code, day] = self.names.clone();
+        let chapter: Vec<Option<&str>> = self
+            .chapter
+            .iter()
+            .map(|chapter| chapter.map(Icd10Chapter::as_label))
+            .collect();
+        let category: Vec<&str> = self.category.iter().map(|c| c.as_str()).collect();
+        Table::builder()
+            .col(person, self.person.clone())
+            .col(code, self.code.clone())
+            .col(day, self.day.clone())
+            .col("chapter", chapter)
+            .col("category", category)
+            .build()
+    }
+}
+
 /// The codes not on the list with how often each occurs, most frequent first
 /// and then by code, leaving out blank codes. A check for codes the list may
 /// be expected to hold, and for malformed codes.
@@ -442,6 +642,52 @@ fn congenital(d3: &str, d4: &str) -> Option<DiseaseCategory> {
 mod tests {
     use super::*;
     use crate::test_days::*;
+
+    #[test]
+    fn a_diagnosis_is_listed_once_per_person_and_day_and_undated_ones_first() {
+        let records = Table::builder()
+            .col(
+                "person",
+                [
+                    Some("b"),
+                    Some("a"),
+                    Some("a"),
+                    Some("a"),
+                    None,
+                    Some("a"),
+                    Some("b"),
+                ]
+                .map(|id| id.map(str::to_owned))
+                .to_vec(),
+            )
+            .col(
+                "code",
+                ["DE10", "DE10", "DE10", "DC910", "DE10", "DJ45", "DE10"],
+            )
+            .col(
+                "day",
+                uodays(&[Some(4), Some(9), None, Some(9), Some(1), Some(1), Some(4)]),
+            )
+            .col("keep", [false, true, true, true, true, true, true])
+            .build()
+            .unwrap();
+        let spec = ListedDiagnoses::new("person", "code", "day");
+        let found = spec.apply(&records).unwrap();
+        assert_eq!(found.rows(), [2, 3, 1, 0]);
+        let found = spec.include("keep").apply(&records).unwrap();
+        assert_eq!(found.rows(), [2, 3, 1, 6]);
+        assert_eq!(found.chapter()[1], Some(Icd10Chapter::Neoplasms));
+        let table = found.to_table().unwrap();
+        assert_eq!(
+            table.names().collect::<Vec<_>>(),
+            ["person", "code", "day", "chapter", "category"]
+        );
+        assert_eq!(
+            table.text("category").unwrap().get(0),
+            Some("endocrine_metabolic")
+        );
+        assert_eq!(table.date("day").unwrap().day(0), None);
+    }
 
     /// A representative positive code for each included condition, with the
     /// category it must classify into. Codes are in raw register form (`D` + ICD).
