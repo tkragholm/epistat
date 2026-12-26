@@ -240,6 +240,28 @@ fn what_is_read_as_null_is_counted_without_the_blanks() {
 }
 
 #[test]
+fn an_absent_column_is_nulls_of_any_kind_only_when_asked_for() {
+    let losses = Losses::new();
+    let table = Table::new([("age", text(["1", "x"]))]).unwrap();
+    let columns = Columns::lenient("people", &table, &losses);
+    assert!(columns.i32("n").is_err());
+    let columns = columns.absent_as_null();
+    assert_eq!(columns.i32("n").unwrap().null_count(), 2);
+    assert_eq!(columns.days("n").unwrap().null_count(), 2);
+    assert!(columns.text("n").unwrap().iter().all(|text| text.is_none()));
+    assert!(
+        columns
+            .bool("n")
+            .unwrap()
+            .iter()
+            .all(|value| value.is_none())
+    );
+    assert_eq!(losses.take(), []);
+    assert_eq!(columns.i32("age").unwrap().get(0), Some(1));
+    assert_eq!(losses.take().len(), 1);
+}
+
+#[test]
 fn a_loss_is_of_every_value_read_also_in_parts_that_lost_none() {
     let count = |parts: &[&[f64]]| {
         let losses = Losses::new();

@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::{Mutex, PoisonError};
 
 use arrow_array::cast::AsArray;
-use arrow_array::{Array, ArrayRef};
+use arrow_array::{Array, ArrayRef, new_null_array};
 use epistat_core::{BoolCol, Col, Column, ColumnKind, Table, TextCol};
 
 use crate::arrays;
@@ -42,6 +42,7 @@ pub struct Columns<'t> {
     table: &'t Table<'t>,
     what: &'t str,
     losses: Option<&'t Losses>,
+    absent_as_null: bool,
 }
 
 impl<'t> Columns<'t> {
@@ -53,6 +54,7 @@ impl<'t> Columns<'t> {
             table,
             what,
             losses: None,
+            absent_as_null: false,
         }
     }
 
@@ -65,7 +67,28 @@ impl<'t> Columns<'t> {
             table,
             what,
             losses: Some(losses),
+            absent_as_null: false,
         }
+    }
+
+    /// The same columns, where one the table does not have is read as nulls
+    /// and is no error, for a table whose columns differ from file to file.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_frame::Columns;
+    ///
+    /// let table = Table::builder().col("age", vec![41, 7]).build()?;
+    /// let columns = Columns::strict("people", &table);
+    /// assert!(columns.f64("height").is_err());
+    /// let heights = columns.absent_as_null().f64("height")?;
+    /// assert_eq!(heights.iter().collect::<Vec<_>>(), [None, None]);
+    /// # Ok::<(), epistat_frame::Error>(())
+    /// ```
+    #[must_use]
+    pub const fn absent_as_null(mut self) -> Self {
+        self.absent_as_null = true;
+        self
     }
 
     /// Whether the table has a column `name`.
@@ -111,11 +134,16 @@ impl<'t> Columns<'t> {
     ///
     /// # Errors
     ///
-    /// [`Error::NoColumn`] when the table has no such column,
-    /// [`Error::Undefined`] when its kind does not convert to `to`, and
+    /// [`Error::NoColumn`] when the table has no such column, unless it is
+    /// read [as nulls](Self::absent_as_null), [`Error::Undefined`] when its
+    /// kind does not convert to `to`, and
     /// [`Error::OutOfRange`] for a value that does not under
     /// [`Columns::strict`].
     pub fn read(&self, name: &str, to: ColumnKind) -> Result<Column<'t>> {
+        if self.absent_as_null && !self.has(name) {
+            let nulls = new_null_array(&data_type(to)?, self.table.n_rows());
+            return Ok(epistat_arrow::column(name, nulls.as_ref())?);
+        }
         let column = self.column(name)?;
         if column.kind() == to {
             return Ok(column.clone());
