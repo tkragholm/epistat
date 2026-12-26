@@ -590,10 +590,61 @@ impl<D: DayColumn + ?Sized> Sides for Lookup<'_, D> {
 
 #[cfg(test)]
 mod tests {
+    use epistat_core::Table;
+
     use super::*;
     use crate::person_time::days_from_civil;
     use crate::test_days::*;
     use epistat_core::{Classify, Concept};
+
+    #[test]
+    fn columns_break_a_tie_and_the_row_order_only_what_they_leave() {
+        let records = |rows: [usize; 6]| {
+            let text = ["7", "10", "7", "", "9", "9"].map(str::to_owned);
+            let source = [Some(2.0), Some(f64::NAN), Some(1.0), None, None, Some(0.0)];
+            Table::builder()
+                .col("person", [0_u32; 6])
+                .col(
+                    "from",
+                    uodays(&[Some(5), Some(5), Some(5), Some(5), None, None]),
+                )
+                .col("code", text.to_vec())
+                .col("source", source.to_vec())
+                .build()
+                .unwrap()
+                .select(&rows)
+                .unwrap()
+        };
+        let queries = Table::builder()
+            .col("person", [0_u32, 0])
+            .col("from", udays(&[6, 4]))
+            .build()
+            .unwrap();
+        let spec = AsOf::new("person", "from").undated(Undated::Earliest);
+        // Text is ordered as text, a null below and a NaN above any number.
+        for rows in [[0, 1, 2, 3, 4, 5], [5, 4, 3, 2, 1, 0], [2, 5, 0, 3, 4, 1]] {
+            let records = records(rows);
+            let chosen = |spec: AsOf| -> Vec<Option<usize>> {
+                let found = spec.apply(&records, &queries).unwrap();
+                found
+                    .rows()
+                    .iter()
+                    .map(|row| row.map(|row| rows[row as usize]))
+                    .collect()
+            };
+            let by = |columns: &[&str]| spec.clone().tie_break(columns.iter().copied());
+            assert_eq!(chosen(by(&["code", "source"])), [Some(0), Some(5)]);
+            assert_eq!(chosen(by(&["source"])), [Some(1), Some(5)]);
+            assert_eq!(
+                chosen(by(&["code", "source"]).ties(AsofTies::First)),
+                [Some(3), Some(4)]
+            );
+        }
+        let missing = spec
+            .tie_break(["level"])
+            .apply(&records([0, 1, 2, 3, 4, 5]), &queries);
+        assert!(matches!(missing, Err(Error::Input(_))));
+    }
 
     #[test]
     fn a_scan_of_unsorted_rows_picks_what_a_stable_sort_and_the_search_pick() {

@@ -484,6 +484,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("theta_interval", CHOICE),
     ("theta_rule", CHOICE),
     ("time_effects", CHOICE),
+    ("tie_break", ROLE),
     ("time_weight", CHOICE),
     ("timefix", CHOICE),
     ("to", ROLE),

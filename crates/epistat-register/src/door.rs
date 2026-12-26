@@ -6,9 +6,10 @@
 //! Person and key columns are `u32` codes; the operation sorts a copy of the
 //! rows it needs sorted and leaves the table as it is.
 
+use std::cmp::Ordering;
 use std::fmt;
 
-use epistat_core::{DateCol, Day, InputError, Table};
+use epistat_core::{Column, DateCol, Day, InputError, Role, Table};
 
 use crate::Error;
 use crate::age::{AgeRule, ages_at};
@@ -190,6 +191,14 @@ epistat_core::spec! {
             /// The largest distance of a candidate from the query in calendar
             /// years, for [`Granularity::Year`]; no limit when unset.
             max_gap_years / get_max_gap_years: u32, r "roll";
+            /// Columns of the records that order the records of one date
+            /// before `ties` takes the last or the first of them: by the
+            /// first column, then the second, and so on, and in row order
+            /// where all are equal. A null is below every value, a NaN above
+            /// every number, and text and the labels of a factor are in the
+            /// order of their bytes. A choice that does not hang on the order
+            /// the records were delivered in names columns here.
+            tie_break / get_tie_break: Vec<String> as list, r _;
         }
     }
 }
@@ -240,7 +249,18 @@ impl AsOf {
         let day = records.date(self.get_day())?;
         length("day", key.len(), day.len())?;
         let mut order: Vec<usize> = (0..key.len()).collect();
-        order.sort_by_key(|&row| (key[row], day.day(row).map(Day::unix_days)));
+        let tie_break = self
+            .get_tie_break()
+            .into_iter()
+            .flatten()
+            .map(|name| Role::new("tie break", name).keep_nulls().column(records))
+            .collect::<Result<Vec<_>, _>>()?;
+        order.sort_by(|&a, &b| {
+            let at = |row: usize| (key[row], day.day(row));
+            tie_break.iter().fold(at(a).cmp(&at(b)), |order, column| {
+                order.then_with(|| compare(column, a, b))
+            })
+        });
         let (unique, key_offsets) = runs(key, &order);
         let sorted: Vec<Option<Day>> = order.iter().map(|&row| day.day(row)).collect();
         let sorted = DateCol::of_optional_days(&sorted);
@@ -285,6 +305,30 @@ impl AsOf {
             }
         }
         Ok(AsOfRows { rows })
+    }
+}
+
+/// The cells of rows `a` and `b` of a column in order: a null first and a NaN
+/// last.
+fn compare(column: &Column<'_>, a: usize, b: usize) -> Ordering {
+    let floats = |a: Option<f64>, b: Option<f64>| match (a, b) {
+        (Some(a), Some(b)) => a
+            .partial_cmp(&b)
+            .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan())),
+        _ => a.is_some().cmp(&b.is_some()),
+    };
+    match column {
+        Column::F64(col) => floats(col.get(a), col.get(b)),
+        Column::I32(col) => col.get(a).cmp(&col.get(b)),
+        Column::I64(col) => col.get(a).cmp(&col.get(b)),
+        Column::U32(col) => col.get(a).cmp(&col.get(b)),
+        Column::U64(col) => col.get(a).cmp(&col.get(b)),
+        Column::Bool(col) => col.get(a).cmp(&col.get(b)),
+        Column::Text(col) => col.get_bytes(a).cmp(&col.get_bytes(b)),
+        Column::Factor(col) => col.label(a).cmp(&col.label(b)),
+        Column::Date(col) => col.day(a).cmp(&col.day(b)),
+        // The column kinds may grow; one that is not known here breaks no tie.
+        _ => Ordering::Equal,
     }
 }
 
