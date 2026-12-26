@@ -5,7 +5,7 @@ use epistat_core::{Col, Column, DateCol, Table, TextCol};
 
 use super::{Cell, cells, everywhere, float};
 use crate::{
-    Columns, Domain, DomainBuilder, Error, Frame, Losses, Rows, Subset, col, csv, float_text,
+    Columns, Domain, DomainBuilder, Error, Frame, Losses, Rows, Subset, col, csv, float_text, lit,
 };
 
 /// The values of `column` as `kind`, and the message of the strict reading.
@@ -414,4 +414,13 @@ fn the_logarithm_is_null_where_there_is_none() {
     assert_eq!(of("n")[..2], [Some(0.0), Some(two)]);
     assert_eq!(of("n")[3], None);
     assert!(logs("name").is_err());
+}
+
+#[test]
+fn a_number_of_rows_is_an_integer_literal() {
+    let table = Table::builder().col("x", [1.0, 2.0]).build().unwrap();
+    let counted = table
+        .with_columns(&[lit(table.n_rows()).alias("n")])
+        .unwrap();
+    assert_eq!(counted.i32("n").unwrap().get(1), Some(2));
 }

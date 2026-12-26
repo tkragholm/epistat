@@ -109,6 +109,7 @@ literals! {
     i32 => value => Self::Int(value.into());
     u32 => value => Self::Int(value.into());
     i64 => value => Self::Int(value);
+    usize => value => Self::Int(i64::try_from(value).expect("a number of things in memory"));
     f64 => value => Self::Float(value);
     &str => value => Self::Text(value.to_owned());
     String => value => Self::Text(value);
