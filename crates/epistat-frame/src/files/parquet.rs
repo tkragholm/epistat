@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow_array::types::UInt32Type;
-use arrow_array::{Array, ArrayRef, BooleanArray, DictionaryArray, new_empty_array};
+use arrow_array::{Array, ArrayRef, BooleanArray, DictionaryArray, RecordBatch, new_empty_array};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use arrow_select::filter::FilterBuilder;
 use epistat_core::{BoolCol, Column, InputError, Table};
@@ -19,7 +19,7 @@ use parquet::file::properties::WriterProperties;
 use rayon::prelude::*;
 
 use super::chunked::ChunkedFile;
-use super::sink::{ParquetSink, create_buffered, finish_parquet};
+use super::sink::{BufferedFile, ParquetSink, create_buffered, finish_parquet};
 use super::{failed, refused};
 use crate::arrays;
 use crate::domain::Domain;
@@ -710,6 +710,11 @@ pub fn write_parquet(
         .collect();
     sink.write_row_groups(&groups)
         .map_err(|error| failed(path, error))?;
+    close(sink, path, leaves)
+}
+
+/// Writes the footer of the file at `path`.
+fn close(sink: ParquetSink<BufferedFile>, path: &Path, leaves: usize) -> Result<()> {
     let file = sink.into_inner().map_err(|error| failed(path, error))?;
     if finish_parquet(file, path, leaves).map_err(|error| failed(path, error))? {
         return Err(refused(
@@ -718,4 +723,136 @@ pub fn write_parquet(
         ));
     }
     Ok(())
+}
+
+/// A Parquet file written a table at a time, for rows that are not held at
+/// once.
+///
+/// The first table gives the file its columns, and every other table must have
+/// them too, by name, order and kind. A row group is cut where `row_group_rows`
+/// rows are reached, wherever the tables end.
+///
+/// ```
+/// use epistat_core::Table;
+/// use epistat_frame::{ParquetWriter, ReadSpec, read_parquet};
+///
+/// let folder = tempfile::tempdir()?;
+/// let path = folder.path().join("visits.parquet");
+/// let mut file = ParquetWriter::create(&path, 1 << 20)?;
+/// for year in [2019, 2020] {
+///     file.write(&Table::builder().col("year", vec![year; 3]).build()?)?;
+/// }
+/// file.finish()?;
+/// assert_eq!(read_parquet(&path, &ReadSpec::new())?.n_rows(), 6);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub struct ParquetWriter {
+    path: PathBuf,
+    state: State,
+}
+
+/// A file before and after its first table.
+enum State {
+    Created(BufferedFile, usize),
+    Started(Box<ParquetSink<BufferedFile>>, Schema),
+    Failed,
+}
+
+impl ParquetWriter {
+    /// Creates the file at `path`, compressed with zstd, for row groups of
+    /// `row_group_rows` rows.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when the file cannot be created, and
+    /// [`InputError::Empty`] for row groups of no rows.
+    pub fn create(path: impl AsRef<Path>, row_group_rows: usize) -> Result<Self> {
+        let path = path.as_ref();
+        if row_group_rows == 0 {
+            return Err(Error::Input(InputError::Empty {
+                what: "a row group",
+            }));
+        }
+        let file = create_buffered(path).map_err(|error| failed(path, error))?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            state: State::Created(file, row_group_rows),
+        })
+    }
+
+    /// Appends the rows of `table`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when `table` does not have the columns of the first
+    /// table, or the file cannot be written; it takes no more rows then.
+    pub fn write(&mut self, table: &Table<'_>) -> Result<()> {
+        let path = &self.path;
+        let columns: Vec<(Field, ArrayRef)> = table
+            .iter()
+            .map(|(name, column)| written(name, column))
+            .collect::<Result<_>>()?;
+        let (fields, arrays): (Vec<Field>, Vec<ArrayRef>) = columns.into_iter().unzip();
+        let own = Schema::new(fields);
+        let (mut sink, schema) = match std::mem::replace(&mut self.state, State::Failed) {
+            State::Created(file, row_group_rows) => {
+                let properties = WriterProperties::builder()
+                    .set_compression(Compression::ZSTD(ZstdLevel::default()))
+                    .set_max_row_group_row_count(Some(row_group_rows))
+                    .build();
+                let sink = ParquetSink::try_new(file, Arc::new(own.clone()), properties)
+                    .map_err(|error| failed(path, error))?;
+                (Box::new(sink), own)
+            }
+            State::Started(_, schema) if schema != own => {
+                return Err(refused(
+                    path,
+                    format!(
+                        "a table of {} follows one of {}",
+                        listed(&own),
+                        listed(&schema)
+                    ),
+                ));
+            }
+            State::Started(sink, schema) => (sink, schema),
+            State::Failed => return Err(refused(path, "an earlier write failed")),
+        };
+        if table.n_rows() > 0 {
+            let batch = RecordBatch::try_from_iter(
+                schema
+                    .fields()
+                    .iter()
+                    .zip(arrays)
+                    .map(|(field, array)| (field.name(), array)),
+            )
+            .map_err(|error| failed(path, error))?;
+            sink.write(&batch).map_err(|error| failed(path, error))?;
+        }
+        self.state = State::Started(sink, schema);
+        Ok(())
+    }
+
+    /// Closes the file.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::File`] when the file cannot be written, an earlier write
+    /// failed, or no table was given, so that the file has no columns.
+    pub fn finish(self) -> Result<()> {
+        match self.state {
+            State::Started(sink, schema) => close(*sink, &self.path, schema.fields().len()),
+            State::Created(..) => Err(refused(&self.path, "no table was written")),
+            State::Failed => Err(refused(&self.path, "an earlier write failed")),
+        }
+    }
+}
+
+/// The columns of `schema`, for an error.
+fn listed(schema: &Schema) -> String {
+    let columns: Vec<String> = schema
+        .fields()
+        .iter()
+        .map(|field| format!("{} ({})", field.name(), field.data_type()))
+        .collect();
+    columns.join(", ")
 }

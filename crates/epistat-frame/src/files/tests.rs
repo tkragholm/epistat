@@ -19,7 +19,9 @@ use parquet::file::properties::WriterProperties;
 use super::chunked::{ChunkedFile, is_kept};
 use super::footer::declares_total_order;
 use crate::tests::held;
-use crate::{Domain, Error, Frame, ParquetFile, ReadSpec, read_parquet, write_parquet};
+use crate::{
+    Domain, Error, Frame, ParquetFile, ParquetWriter, ReadSpec, read_parquet, write_parquet,
+};
 
 const ROWS: usize = 50_000;
 const GROUP_ROWS: usize = 12_000;
@@ -515,4 +517,56 @@ fn a_file_that_cannot_be_read_is_named() {
     assert!(error.to_string().contains("not-parquet"), "{error}");
     assert!(write_parquet(&small(1), Path::new("/no/such/folder/x"), 10).is_err());
     assert!(write_parquet(&small(1), &path, 0).is_err());
+}
+
+/// Tables written one after another are the rows of one file, a factor as
+/// text, cut into row groups wherever the tables end.
+#[test]
+fn a_file_is_written_a_table_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("parts.parquet");
+    let sexes = Domain::from_ids(["f", "m"]).unwrap();
+    let part = |codes: Vec<u32>, cost: Vec<Option<f64>>| {
+        Table::builder()
+            .col("sex", Column::Factor(sexes.factor(codes).unwrap()))
+            .col("cost", cost)
+            .build()
+            .unwrap()
+    };
+    let mut file = ParquetWriter::create(&path, 4).unwrap();
+    file.write(&part(vec![], vec![])).unwrap();
+    file.write(&part(vec![0, 1, 1], vec![Some(1.0), Some(2.0), Some(3.0)]))
+        .unwrap();
+    file.write(&part(vec![1, 0], vec![None, Some(5.0)]))
+        .unwrap();
+    file.finish().unwrap();
+    let file = ParquetFile::open(&path).unwrap();
+    assert_eq!((file.n_row_groups(), file.row_group_rows(0)), (2, 4));
+    let read = file.read(&ReadSpec::new()).unwrap();
+    let sex: Vec<_> = read.text("sex").unwrap().iter().collect();
+    assert_eq!(sex, [Some("f"), Some("m"), Some("m"), Some("m"), Some("f")]);
+    let cost: Vec<_> = read.f64("cost").unwrap().iter().collect();
+    assert_eq!(cost, [Some(1.0), Some(2.0), Some(3.0), None, Some(5.0)]);
+    assert!(!declares_total_order(&path).unwrap());
+}
+
+/// A table with other columns ends the file, and a file without a table is
+/// refused.
+#[test]
+fn a_file_written_in_parts_keeps_its_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("parts.parquet");
+    let mut file = ParquetWriter::create(&path, 4).unwrap();
+    file.write(&Table::builder().col("year", vec![2020]).build().unwrap())
+        .unwrap();
+    let other = Table::builder().col("year", vec![2020.5]).build().unwrap();
+    let message = file.write(&other).unwrap_err().to_string();
+    assert!(
+        message.contains("year (Float64) follows one of year (Int32)"),
+        "{message}"
+    );
+    assert!(file.finish().is_err());
+    let empty = ParquetWriter::create(&path, 4).unwrap();
+    assert!(empty.finish().is_err());
+    assert!(ParquetWriter::create(&path, 0).is_err());
 }

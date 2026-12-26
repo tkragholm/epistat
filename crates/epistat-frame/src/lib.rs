@@ -77,7 +77,9 @@ pub use domain::{Domain, DomainBuilder, Subset};
 pub use error::{Error, Result};
 pub use expr::{Expr, Literal, col, least, len, lit, null, when};
 pub use files::csv::{csv, write_csv};
-pub use files::parquet::{ParquetFile, ROW_GROUP_ROWS, ReadSpec, read_parquet, write_parquet};
+pub use files::parquet::{
+    ParquetFile, ParquetWriter, ROW_GROUP_ROWS, ReadSpec, read_parquet, write_parquet,
+};
 pub use groups::{Groups, Members};
 pub use join::Join;
 pub use ops::SortKey;
