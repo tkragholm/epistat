@@ -82,8 +82,23 @@ impl fmt::Display for ColumnKind {
 /// One column of a [`Table`](crate::Table).
 ///
 /// A clone shares the column's buffers, borrowed or owned, and copies none.
+///
+/// Two columns are equal when they are of one kind and have the same rows,
+/// however their buffers hold them. Values are compared as `==` compares
+/// them, so a column with a NaN is not equal to itself, and a null is equal
+/// to a null.
+///
+/// ```
+/// use epistat_core::IntoColumn;
+///
+/// let doses = vec![Some(1.0), None].into_column();
+/// assert_eq!(doses, vec![Some(1.0), None].into_column());
+/// assert_ne!(doses, vec![Some(1_i64), None].into_column());
+/// let undefined = vec![f64::NAN].into_column();
+/// assert_ne!(undefined, undefined.clone());
+/// ```
 #[non_exhaustive]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Column<'a> {
     /// 64-bit floating point.
     F64(Col<'a, f64>),
@@ -493,6 +508,14 @@ impl<'a> BoolCol<'a> {
                 Col::from_parts(Buf::Owned(Arc::new(values)), self.validity.clone())
             }
         }
+    }
+}
+
+/// Two columns are equal when they have the same rows, whether each holds
+/// bytes or bits.
+impl PartialEq for BoolCol<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.len == other.len && self.iter().eq(other.iter())
     }
 }
 
@@ -1555,6 +1578,17 @@ impl<'a> FactorCol<'a> {
     }
 }
 
+/// Two factors are equal when they have the same levels in the same order and
+/// the same level on every row. The order counts, since the first level is
+/// what a model compares the others with.
+impl PartialEq for FactorCol<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len()
+            && self.levels == other.levels
+            && (0..self.len()).all(|row| self.code(row) == other.code(row))
+    }
+}
+
 /// Every code of a row with a value is below `k`. The greatest code is
 /// looked at first, which settles a column that is right.
 fn check_codes(codes: &Col<'_, u32>, k: usize) -> Result<(), InputError> {
@@ -1864,6 +1898,14 @@ impl<'a> DateCol<'a> {
             Days::I32(days) => days.map_valid(|d| i64::from(d) - offset),
             Days::Day(days) => days.map_valid(Day::unix_days),
         }
+    }
+}
+
+/// Two columns are equal when they have the same days, whichever epoch each
+/// counts them from.
+impl PartialEq for DateCol<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && self.iter().eq(other.iter())
     }
 }
 

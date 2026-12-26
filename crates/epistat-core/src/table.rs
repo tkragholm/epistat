@@ -60,7 +60,10 @@ macro_rules! read {
 ///
 /// Column names are distinct and kept in the order given. A clone shares
 /// every column's buffers.
-#[derive(Clone)]
+///
+/// Two tables are equal when they have the same columns, by name and by
+/// value as [`Column`] says, in the same order.
+#[derive(Clone, PartialEq)]
 pub struct Table<'a> {
     columns: Vec<(Arc<str>, Column<'a>)>,
     n_rows: usize,
@@ -721,5 +724,56 @@ impl<'a> TableBuilder<'a> {
             return Err(error);
         }
         Table::new(self.columns)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::column::{DateCol, FactorCol, IntoColumn, TextCol};
+
+    fn of(column: impl IntoColumn<'static>) -> Table<'static> {
+        Table::builder().col("x", column).build().unwrap()
+    }
+
+    #[test]
+    fn tables_are_equal_by_value_and_not_by_how_a_column_is_held() {
+        let offsets = TextCol::from_arrow(&[1, 2, 2, 3], b"zac", None, 0).unwrap();
+        assert_eq!(of(vec!["a", "", "c"]), of(offsets));
+        // The null row holds no text either, and is still not the empty text.
+        let nulls = || TextCol::from_options(&[Some("a"), None, Some("c")]);
+        assert_ne!(of(vec!["a", "", "c"]), of(nulls()));
+        assert_eq!(of(nulls()), of(nulls()));
+
+        let bits = BoolCol::from_arrow(&[0b0000_0101], 0, None, 0, 3).unwrap();
+        assert_eq!(of(vec![true, false, true]), of(bits));
+
+        let unix = DateCol::unix(&[0, 1]).unwrap();
+        assert_eq!(of(unix), of(DateCol::sas(&[3_653, 3_654]).unwrap()));
+    }
+
+    #[test]
+    fn factors_are_equal_with_their_levels_in_one_order() {
+        let low_first = || of(FactorCol::new(&[0, 1], ["low", "high"]).unwrap());
+        let high_first = of(FactorCol::new(&[1, 0], ["high", "low"]).unwrap());
+        assert_eq!(low_first(), low_first());
+        assert_ne!(low_first(), high_first);
+        assert_ne!(low_first(), of(vec!["low", "high"]));
+    }
+
+    #[test]
+    fn tables_differ_by_name_order_kind_and_a_nan() {
+        let table = |names: [&str; 2], values: [f64; 2]| {
+            let columns = names.into_iter().zip(values);
+            let columns = columns.map(|(name, value)| (name, vec![value].into_column()));
+            Table::new(columns.collect::<Vec<_>>()).unwrap()
+        };
+        let ab = table(["a", "b"], [1.0, 2.0]);
+        assert_eq!(ab, table(["a", "b"], [1.0, 2.0]));
+        assert_ne!(ab, table(["b", "a"], [2.0, 1.0]));
+        assert_ne!(ab, table(["a", "c"], [1.0, 2.0]));
+        assert_ne!(of(vec![1.0]), of(vec![1_i64]));
+        assert_ne!(of(vec![1.0]), of(vec![1.0, 1.0]));
+        assert_ne!(of(vec![f64::NAN]), of(vec![f64::NAN]));
     }
 }
