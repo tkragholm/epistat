@@ -718,6 +718,19 @@ fn text_is_read_trimmed_and_looked_up() {
         read(col("s").trim().blank_as_null()),
         text([Some("ab"), Some("ß"), None, None, None])
     );
+    assert_eq!(
+        read(col("s").blank_as_null()),
+        text([Some(" ab "), Some("ß"), None, None, None])
+    );
+    // No blank around any text.
+    let table = Table::builder().col("s", ["ab", "", "ß"]).build().unwrap();
+    let kept = table
+        .select_columns(&[col("s").trim().blank_as_null()])
+        .unwrap();
+    assert_eq!(
+        kept.text("s").unwrap().iter().collect::<Vec<_>>(),
+        [Some("ab"), None, Some("ß")]
+    );
     let truths = |values: [Option<bool>; 5]| {
         values.map(|value| value.map_or(Cell::Null, |value| Cell::Int(value.into())))
     };

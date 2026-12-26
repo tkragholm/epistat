@@ -16,6 +16,7 @@ use arrow_array::{
     Array, ArrayRef, BooleanArray, Date32Array, Datum, Float64Array, Int32Array, Int64Array,
     Scalar, StringArray, new_null_array,
 };
+use arrow_buffer::NullBuffer;
 use arrow_ord::cmp;
 use arrow_schema::{ArrowError, DataType};
 use arrow_select::zip::zip;
@@ -639,16 +640,7 @@ fn no_nulls(mask: &BooleanArray) -> BooleanArray {
 
 #[expect(clippy::too_many_lines, reason = "one arm for each function")]
 fn called(function: &Fun, inputs: &[Value], rows: usize) -> Result<Value> {
-    let text = |f: &dyn Fn(&str) -> Option<String>| -> Result<Value> {
-        let what = format!("{function:?}");
-        let (array, single) = only(&what, &DataType::Utf8, &inputs[0])?;
-        let made: StringArray = array
-            .as_string::<i32>()
-            .iter()
-            .map(|text| text.and_then(f))
-            .collect();
-        Ok(wrapped((Arc::new(made), single)))
-    };
+    let text = || only(&format!("{function:?}"), &DataType::Utf8, &inputs[0]);
     let truth = |value: &Value| only(&format!("{function:?}"), &DataType::Boolean, value);
     Ok(match function {
         Fun::Add | Fun::Sub | Fun::Mul | Fun::Div => {
@@ -800,9 +792,34 @@ fn called(function: &Fun, inputs: &[Value], rows: usize) -> Result<Value> {
             }
             Value::Rows(least)
         }
-        Fun::Trim => text(&|text| Some(text.trim().to_owned()))?,
-        Fun::Upper => text(&|text| Some(text.to_uppercase()))?,
-        Fun::BlankAsNull => text(&|text| (!text.trim().is_empty()).then(|| text.to_owned()))?,
+        Fun::Trim => {
+            let (array, single) = text()?;
+            let held = array.as_string::<i32>();
+            // Text without blanks around it is handed on, not copied.
+            let blanks = |text: &str| text.trim().len() < text.len();
+            let made: ArrayRef = if held.iter().flatten().any(blanks) {
+                let trimmed = held.iter().map(|text| text.map(str::trim));
+                Arc::new(trimmed.collect::<StringArray>())
+            } else {
+                array
+            };
+            wrapped((made, single))
+        }
+        Fun::Upper => {
+            let (array, single) = text()?;
+            let upper = array.as_string::<i32>().iter();
+            let upper: StringArray = upper.map(|text| text.map(str::to_uppercase)).collect();
+            wrapped((Arc::new(upper), single))
+        }
+        Fun::BlankAsNull => {
+            let (array, single) = text()?;
+            let held = array.as_string::<i32>();
+            let filled = |text: Option<&str>| text.is_some_and(|text| !text.trim().is_empty());
+            let filled: NullBuffer = held.iter().map(filled).collect();
+            let (offsets, bytes) = (held.offsets().clone(), held.values().clone());
+            let made = StringArray::try_new(offsets, bytes, Some(filled))?;
+            wrapped((Arc::new(made), single))
+        }
         Fun::Contains(part) => {
             let (array, single) = only("contains", &DataType::Utf8, &inputs[0])?;
             let text = array.as_string::<i32>();
