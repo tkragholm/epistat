@@ -24,7 +24,7 @@ use rayon::prelude::*;
 
 use crate::canon::canonical;
 use crate::error::Result;
-use crate::parallel::{morsels, split};
+use crate::parallel::{map_rows, morsels, split};
 
 const SEED: u64 = 0x6570_6973_7461_7431;
 const NULL_HASH: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -277,14 +277,7 @@ impl Keys {
     /// The hashes of every key, by morsel across the pool when the keys are
     /// worth splitting.
     pub(crate) fn hashes(&self) -> Vec<u64> {
-        if split(self.len).is_some() {
-            (0..self.len)
-                .into_par_iter()
-                .map(|row| self.hash(row))
-                .collect()
-        } else {
-            (0..self.len).map(|row| self.hash(row)).collect()
-        }
+        map_rows(self.len, |row| self.hash(row))
     }
 
     /// Whether the key at `row` equals the key at `other_row` of `other`.

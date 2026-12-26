@@ -17,7 +17,7 @@ use crate::error::{Error, Result, check_rows};
 use crate::expr::{self, Expr};
 use crate::gather::{Picks, kept_rows};
 use crate::groups::Groups;
-use crate::parallel::{map_rows, morsels, split};
+use crate::parallel::{map_rows, morsels, split, split_copy};
 
 /// One key of a sort.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +77,7 @@ pub(crate) fn filter(table: &Table<'_>, mask: &BoolCol<'_>) -> Result<Table<'sta
     if kept == rows {
         return Ok(table.clone().into_static());
     }
-    if split(rows).is_some() {
+    if split_copy(rows).is_some() {
         return pick(table, &Picks::of(kept_rows(&keep)));
     }
     let predicate = FilterBuilder::new(&arrow_array::BooleanArray::new(keep, None))

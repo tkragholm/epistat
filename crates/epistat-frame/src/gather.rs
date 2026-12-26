@@ -5,6 +5,7 @@
 //! text in two passes, the lengths first and then the bytes, each morsel into
 //! its own part of the text. The arrays are those of one pass.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
@@ -20,7 +21,7 @@ use arrow_schema::DataType;
 use rayon::prelude::*;
 
 use crate::error::Result;
-use crate::parallel::{map_rows, split};
+use crate::parallel::{map_rows, split_copy};
 
 /// The index of no row: a table has at most `u32::MAX` rows, so none has it.
 pub(crate) const NO_ROW: u32 = u32::MAX;
@@ -48,11 +49,7 @@ impl Picks {
                 *row = 0;
             }
         };
-        if split(rows.len()).is_some() {
-            rows.par_iter_mut().for_each(clear);
-        } else {
-            rows.iter_mut().for_each(clear);
-        }
+        rows.iter_mut().for_each(clear);
         Self {
             rows,
             valid: Some(NullBuffer::new(valid)),
@@ -88,8 +85,11 @@ impl Picks {
         let in_place = |(at, &row): (usize, &u32)| row as usize == at;
         self.rows.len() == rows
             && self.valid.is_none()
-            && match split(rows) {
-                Some(_) => self.rows.par_iter().enumerate().all(in_place),
+            && match split_copy(rows) {
+                Some(morsel) => {
+                    let rows = self.rows.par_iter().with_min_len(morsel);
+                    rows.enumerate().all(in_place)
+                }
                 None => self.rows.iter().enumerate().all(in_place),
             }
     }
@@ -97,7 +97,7 @@ impl Picks {
 
 /// `len` bits, `bit(at)` each, across the pool when they are worth splitting.
 pub(crate) fn bits(len: usize, bit: impl Fn(usize) -> bool + Sync) -> BooleanBuffer {
-    if split(len).is_none() {
+    if split_copy(len).is_none() {
         return BooleanBuffer::collect_bool(len, bit);
     }
     let word = |index: usize| {
@@ -113,14 +113,27 @@ pub(crate) fn bits(len: usize, bit: impl Fn(usize) -> bool + Sync) -> BooleanBuf
     BooleanBuffer::new(Buffer::from_vec(words), 0, len)
 }
 
+/// The bits of `values` at `rows`, across the pool.
+fn picked_bits(values: &BooleanBuffer, rows: &[u32]) -> BooleanBuffer {
+    let word = |rows: &[u32]| {
+        rows.iter().enumerate().fold(0u64, |word, (at, &row)| {
+            word | (u64::from(values.value(row as usize)) << at)
+        })
+    };
+    let words: Vec<u64> = rows
+        .par_chunks(64)
+        .with_min_len(1024)
+        .map(word)
+        .collect();
+    BooleanBuffer::new(Buffer::from_vec(words), 0, rows.len())
+}
+
 /// The nulls of the picked rows of an array with `nulls`.
 fn picked_nulls(nulls: Option<&NullBuffer>, picks: &Picks) -> Option<NullBuffer> {
     let Some(nulls) = nulls.filter(|nulls| nulls.null_count() > 0) else {
         return picks.valid.clone();
     };
-    let own = NullBuffer::new(bits(picks.len(), |at| {
-        nulls.is_valid(picks.rows[at] as usize)
-    }));
+    let own = NullBuffer::new(picked_bits(nulls.inner(), &picks.rows));
     NullBuffer::union(Some(&own), picks.valid.as_ref())
 }
 
@@ -129,27 +142,26 @@ pub(crate) fn gather(array: &ArrayRef, picks: &Picks) -> Result<ArrayRef> {
     if array.is_empty() {
         return Ok(new_null_array(array.data_type(), picks.len()));
     }
-    if split(picks.len()).is_none() {
+    let Some(morsel) = split_copy(picks.len()) else {
         let rows = UInt32Array::new(ScalarBuffer::from(picks.rows.clone()), picks.valid.clone());
         return Ok(arrow_select::take::take(array, &rows, None)?);
-    }
+    };
     Ok(match array.data_type() {
-        DataType::Float64 => numbers::<Float64Type>(array, picks),
-        DataType::Int32 => numbers::<Int32Type>(array, picks),
-        DataType::Int64 => numbers::<Int64Type>(array, picks),
-        DataType::UInt32 => numbers::<UInt32Type>(array, picks),
-        DataType::UInt64 => numbers::<UInt64Type>(array, picks),
-        DataType::Date32 => numbers::<Date32Type>(array, picks),
+        DataType::Float64 => numbers::<Float64Type>(array, picks, morsel),
+        DataType::Int32 => numbers::<Int32Type>(array, picks, morsel),
+        DataType::Int64 => numbers::<Int64Type>(array, picks, morsel),
+        DataType::UInt32 => numbers::<UInt32Type>(array, picks, morsel),
+        DataType::UInt64 => numbers::<UInt64Type>(array, picks, morsel),
+        DataType::Date32 => numbers::<Date32Type>(array, picks, morsel),
         DataType::Boolean => {
             let flags = array.as_boolean();
-            let values = flags.values();
             Arc::new(BooleanArray::new(
-                bits(picks.len(), |at| values.value(picks.rows[at] as usize)),
+                picked_bits(flags.values(), &picks.rows),
                 picked_nulls(flags.nulls(), picks),
             ))
         }
-        DataType::Utf8 => text::<i32>(array.as_string(), picks)?,
-        DataType::LargeUtf8 => text::<i64>(array.as_string(), picks)?,
+        DataType::Utf8 => text::<i32>(array.as_string(), picks, morsel)?,
+        DataType::LargeUtf8 => text::<i64>(array.as_string(), picks, morsel)?,
         _ => {
             let rows =
                 UInt32Array::new(ScalarBuffer::from(picks.rows.clone()), picks.valid.clone());
@@ -158,83 +170,63 @@ pub(crate) fn gather(array: &ArrayRef, picks: &Picks) -> Result<ArrayRef> {
     })
 }
 
-fn numbers<T: ArrowPrimitiveType>(array: &ArrayRef, picks: &Picks) -> ArrayRef {
+fn numbers<T: ArrowPrimitiveType>(array: &ArrayRef, picks: &Picks, morsel: usize) -> ArrayRef {
     let array = array.as_primitive::<T>();
     let values: &[T::Native] = array.values();
-    let mut picked = Vec::new();
-    picks
-        .rows
-        .par_iter()
-        .with_min_len(1 << 12)
-        .map(|&row| values[row as usize])
-        .collect_into_vec(&mut picked);
+    let mut picked = vec![T::Native::default(); picks.len()];
+    picked
+        .par_chunks_mut(morsel)
+        .zip(picks.rows.par_chunks(morsel))
+        .for_each(|(slots, rows)| {
+            for (slot, &row) in slots.iter_mut().zip(rows) {
+                *slot = values[row as usize];
+            }
+        });
     Arc::new(PrimitiveArray::<T>::new(
         ScalarBuffer::from(picked),
         picked_nulls(array.nulls(), picks),
     ))
 }
 
-/// Copies the values and writes where each ends.
-fn fill<P: OffsetSizeTrait>(
-    parts: Vec<(usize, &mut [u8])>,
-    rows: usize,
-    morsel: usize,
-    bytes: &[u8],
-    span: impl Fn(usize) -> std::ops::Range<usize> + Sync,
-) -> OffsetBuffer<P> {
-    let mut offsets = vec![P::zero(); rows + 1];
-    offsets[1..]
-        .par_chunks_mut(morsel)
-        .zip(parts)
-        .enumerate()
-        .for_each(|(index, (ends, (base, part)))| {
-            let mut at = 0;
-            for (row, end) in ends.iter_mut().enumerate() {
-                let value = &bytes[span(index * morsel + row)];
-                part[at..at + value.len()].copy_from_slice(value);
-                at += value.len();
-                *end = P::usize_as(base + at);
-            }
-        });
-    OffsetBuffer::new(ScalarBuffer::from(offsets))
-}
-
 /// Picked text, with `i32` offsets while the picked text is under 2 GiB and
 /// `i64` offsets beyond.
-fn text<O: OffsetSizeTrait>(array: &GenericStringArray<O>, picks: &Picks) -> Result<ArrayRef> {
+fn text<O: OffsetSizeTrait>(
+    array: &GenericStringArray<O>,
+    picks: &Picks,
+    morsel: usize,
+) -> Result<ArrayRef> {
     let nulls = picked_nulls(array.nulls(), picks);
     let (from, bytes) = (array.value_offsets(), array.value_data());
-    let span = |at: usize| {
+    let span = |at: usize, row: u32| {
         if nulls.as_ref().is_some_and(|nulls| nulls.is_null(at)) {
             return 0..0;
         }
-        let row = picks.rows[at] as usize;
+        let row = row as usize;
         from[row].as_usize()..from[row + 1].as_usize()
     };
-    let morsel = split(picks.len()).unwrap_or(picks.len().max(1));
-    let sizes: Vec<usize> = (0..picks.len().div_ceil(morsel))
-        .into_par_iter()
-        .map(|part| {
-            let start = part * morsel;
-            (start..(start + morsel).min(picks.len()))
-                .map(|at| span(at).len())
-                .sum()
+    let sizes: Vec<usize> = picks
+        .rows
+        .par_chunks(morsel)
+        .enumerate()
+        .map(|(index, rows)| {
+            let start = index * morsel;
+            let spans = (start..).zip(rows).map(|(at, &row)| span(at, row));
+            spans.map(|span| span.len()).sum()
         })
         .collect();
-    let total: usize = sizes.iter().sum();
-    let mut picked = vec![0u8; total];
+    let mut picked = vec![0u8; sizes.iter().sum()];
     // Each morsel's place in the text, in morsel order.
     let mut parts = Vec::with_capacity(sizes.len());
     let mut rest = picked.as_mut_slice();
-    let mut start = 0;
+    let mut base = 0;
     for &size in &sizes {
         let (part, after) = rest.split_at_mut(size);
-        parts.push((start, part));
+        parts.push((base, part));
         rest = after;
-        start += size;
+        base += size;
     }
-    let rows = picks.len();
-    Ok(if i32::try_from(total).is_ok() {
+    let rows = picks.rows.as_slice();
+    Ok(if i32::try_from(base).is_ok() {
         let offsets = fill::<i32>(parts, rows, morsel, bytes, span);
         Arc::new(StringArray::try_new(
             offsets,
@@ -251,13 +243,41 @@ fn text<O: OffsetSizeTrait>(array: &GenericStringArray<O>, picks: &Picks) -> Res
     })
 }
 
+/// Copies the values and writes where each ends.
+fn fill<P: OffsetSizeTrait>(
+    parts: Vec<(usize, &mut [u8])>,
+    rows: &[u32],
+    morsel: usize,
+    bytes: &[u8],
+    span: impl Fn(usize, u32) -> Range<usize> + Sync,
+) -> OffsetBuffer<P> {
+    let mut offsets = vec![P::zero(); rows.len() + 1];
+    offsets[1..]
+        .par_chunks_mut(morsel)
+        .zip(rows.par_chunks(morsel))
+        .zip(parts)
+        .enumerate()
+        .for_each(|(index, ((ends, rows), (base, mut part)))| {
+            let mut end = base;
+            for (at, (slot, &row)) in (index * morsel..).zip(ends.iter_mut().zip(rows)) {
+                let value = &bytes[span(at, row)];
+                let (place, after) = part.split_at_mut(value.len());
+                place.copy_from_slice(value);
+                part = after;
+                end += value.len();
+                *slot = P::usize_as(end);
+            }
+        });
+    OffsetBuffer::new(ScalarBuffer::from(offsets))
+}
+
 /// The rows where `keep` is true, by morsel across the pool.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a table has at most u32::MAX rows"
 )]
 pub(crate) fn kept_rows(keep: &BooleanBuffer) -> Vec<u32> {
-    let Some(morsel) = split(keep.len()) else {
+    let Some(morsel) = split_copy(keep.len()) else {
         return keep.set_indices().map(|row| row as u32).collect();
     };
     let parts: Vec<Vec<u32>> = crate::parallel::morsels(keep.len(), morsel)
@@ -311,7 +331,7 @@ fn placed<T: Copy + Default + Send>(
         slots.push((part, slot));
         rest = after;
     }
-    if split(total).is_some() {
+    if split_copy(total).is_some() {
         slots
             .into_par_iter()
             .for_each(|(part, slot)| copy(part, slot));

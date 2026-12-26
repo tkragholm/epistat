@@ -47,6 +47,16 @@ pub(crate) fn split(rows: usize) -> Option<usize> {
     (rayon::current_num_threads() > 1 && rows > morsel).then_some(morsel)
 }
 
+/// Morsels a column must have before copying its rows is split. A row is
+/// copied in a few nanoseconds, so a shorter column is done before the pool
+/// has woken, and the columns of a table are tasks of their own.
+const COPY_MORSELS: usize = if cfg!(test) { 1 } else { 4 };
+
+/// As [`split`], for work of a few instructions a row.
+pub(crate) fn split_copy(rows: usize) -> Option<usize> {
+    split(rows).filter(|morsel| rows > COPY_MORSELS * morsel)
+}
+
 /// The ranges of `rows` rows cut into morsels of `morsel` rows.
 pub(crate) fn morsels(rows: usize, morsel: usize) -> Vec<Range<usize>> {
     (0..rows)
@@ -70,10 +80,10 @@ pub(crate) fn map_all<T: Sync, U: Send>(
 
 /// `0..len` mapped by `f`, across the pool when they are worth splitting.
 pub(crate) fn map_rows<U: Send>(len: usize, f: impl Fn(usize) -> U + Sync + Send) -> Vec<U> {
-    if split(len).is_some() {
+    if let Some(morsel) = split(len) {
         (0..len)
             .into_par_iter()
-            .with_min_len(1 << 12)
+            .with_min_len(morsel)
             .map(f)
             .collect()
     } else {
