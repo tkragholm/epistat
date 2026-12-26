@@ -129,7 +129,7 @@ out of the published packages.
 - `Matching` (matching): Abadie-Imbens matching and genetic matching, `Match` and `GenMatch`.
 - `MatchIt` (epi, matching): matching methods, matching weights and balance summaries.
 - `MatchThem` (matching): matching within multiply imputed data.
-- `metafor` (epi): Mantel-Haenszel pooled measures with the Breslow-Day and Tarone tests, `rma.mh`.
+- `metafor` (epi): Mantel-Haenszel pooled measures with the Breslow-Day and Tarone tests, `rma.mh`, and Cochran's test of heterogeneity, `rma`.
 - `mice` (impute, inference, matching): the imputation steps and Rubin's rules, `mice`, `pool`, `pool.scalar` and `D3`.
 - `MissingDiD` (did, Python): the authors' replication code of Testa, Kennedy and Reimherr for a missing pre-treatment outcome, run with numpy, pandas and statsmodels.
 - `mitml` (inference): the D1 and D2 pooled tests, `testModels`.

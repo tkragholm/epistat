@@ -13,6 +13,7 @@
 //! | [`sum`] | sums in the order Python and polars compute them, and over eight fixed lanes |
 //! | [`weighted`] | weighted means and variances with reliability weights, effective sample size, weight limits |
 //! | [`moments`] | the mean, variance and standard deviation over fixed lanes |
+//! | [`concentration`] | the Gini coefficient |
 //! | [`trimmed`] | the trimmed mean, its standard error from the winsorised variance and its influence function |
 //! | [`ttest`] | one-sample, paired and two-sample t-tests, pooled or Welch |
 //! | [`logistic`] | the logistic function, the logit and their logs |
@@ -75,6 +76,7 @@
 
 pub mod cluster;
 pub mod compat;
+pub mod concentration;
 pub mod cut;
 pub mod density;
 pub mod dist;
