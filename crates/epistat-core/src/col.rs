@@ -264,6 +264,19 @@ impl<'a> Bitmap<'a> {
         self.bytes.as_slice()[bit / 8] >> (bit % 8) & 1 == 1
     }
 
+    /// The bits of the rows from `row` on, that of `row` lowest, for as many
+    /// rows as the bitmap has and at most 64; the bits above are not set.
+    pub(crate) fn word(&self, row: usize) -> u64 {
+        let start = self.offset + row;
+        let bytes = self.bytes.as_slice().get(start / 8..).unwrap_or_default();
+        let mut first = [0; 8];
+        let read = bytes.len().min(8);
+        first[..read].copy_from_slice(&bytes[..read]);
+        let ninth = u64::from(bytes.get(8).copied().unwrap_or(0));
+        let past = start % 8;
+        u64::from_le_bytes(first) >> past | ninth << 1 << (63 - past)
+    }
+
     /// The number of bits set among the first `len`.
     pub(crate) fn count_set(&self, len: usize) -> usize {
         count_set(self.bytes.as_slice(), self.offset, len)
@@ -345,6 +358,11 @@ impl<'a> Validity<'a> {
 
     pub(crate) const fn null_count(&self) -> usize {
         self.null_count
+    }
+
+    /// Whether each row from `row` on has a value, as [`Bitmap::word`].
+    pub(crate) fn word(&self, row: usize) -> u64 {
+        self.bits.as_ref().map_or(u64::MAX, |bits| bits.word(row))
     }
 
     /// Whether `row` has a value; the caller checks `row` against the length.
@@ -909,13 +927,16 @@ impl<T: Default> FromIterator<Option<T>> for Col<'_, T> {
     }
 }
 
-/// Flags pushed one at a time into a bitmap, allocated at the first flag that
-/// is not set.
+/// Flags pushed one at a time into a bitmap, allocated once a flag that is
+/// not set has been pushed.
 pub(crate) struct BitsBuilder {
+    /// The flags of whole words, empty while all of them are set.
     bytes: Vec<u8>,
     capacity: usize,
+    /// The flags after the last whole word.
+    word: u64,
     len: usize,
-    unset: usize,
+    set: usize,
 }
 
 impl BitsBuilder {
@@ -923,58 +944,71 @@ impl BitsBuilder {
         Self {
             bytes: Vec::new(),
             capacity: rows,
+            word: 0,
             len: 0,
-            unset: 0,
+            set: 0,
         }
     }
 
+    #[inline]
     pub(crate) fn push(&mut self, set: bool) {
-        if !set && self.unset == 0 {
-            self.bytes
-                .reserve(self.capacity.max(self.len + 1).div_ceil(8));
-            self.bytes.resize(self.len.div_ceil(8), 0xff);
-            if !self.len.is_multiple_of(8)
-                && let Some(last) = self.bytes.last_mut()
-            {
-                *last = (1_u8 << (self.len % 8)) - 1;
-            }
-        }
-        self.unset += usize::from(!set);
-        if self.unset > 0 {
-            if self.len.is_multiple_of(8) {
-                self.bytes.push(0);
-            }
-            if let Some(last) = self.bytes.last_mut() {
-                *last |= u8::from(set) << (self.len % 8);
-            }
-        }
+        self.word |= u64::from(set) << (self.len % 64);
         self.len += 1;
+        if self.len.is_multiple_of(64) {
+            self.end_word();
+        }
+    }
+
+    /// Puts the word away after its last flag.
+    fn end_word(&mut self) {
+        let before = self.len - 64;
+        self.set += self.word.count_ones() as usize;
+        if self.bytes.is_empty() && self.set < self.len {
+            self.bytes
+                .reserve(self.capacity.max(self.len).div_ceil(64) * 8);
+            self.bytes.resize(before / 8, 0xff);
+        }
+        if self.set < self.len {
+            self.bytes.extend_from_slice(&self.word.to_le_bytes());
+        }
+        self.word = 0;
+    }
+
+    /// The flags in bytes, and how many are not set.
+    fn into_bytes(mut self) -> (Vec<u8>, usize) {
+        let rest = self.len % 64;
+        self.set += self.word.count_ones() as usize;
+        if self.bytes.is_empty() {
+            self.bytes.reserve_exact(self.len.div_ceil(8));
+            self.bytes.resize((self.len - rest) / 8, 0xff);
+        }
+        let last = self.word.to_le_bytes();
+        self.bytes.extend_from_slice(&last[..rest.div_ceil(8)]);
+        (self.bytes, self.len - self.set)
     }
 
     /// The flags as a bitmap, and their number.
-    pub(crate) fn into_bitmap<'a>(mut self) -> (Bitmap<'a>, usize) {
-        if self.unset == 0 {
-            self.bytes = vec![0xff; self.len.div_ceil(8)];
-            if !self.len.is_multiple_of(8)
-                && let Some(last) = self.bytes.last_mut()
-            {
-                *last = (1_u8 << (self.len % 8)) - 1;
-            }
-        }
+    pub(crate) fn into_bitmap<'a>(self) -> (Bitmap<'a>, usize) {
+        let len = self.len;
+        let (bytes, _) = self.into_bytes();
         let bitmap = Bitmap {
-            bytes: Buf::Owned(Arc::new(self.bytes)),
+            bytes: Buf::Owned(Arc::new(bytes)),
             offset: 0,
         };
-        (bitmap, self.len)
+        (bitmap, len)
     }
 
     pub(crate) fn finish<'a>(self) -> Validity<'a> {
+        if self.set + self.word.count_ones() as usize == self.len {
+            return Validity::all();
+        }
+        let (bytes, null_count) = self.into_bytes();
         Validity {
-            bits: (self.unset > 0).then(|| Bitmap {
-                bytes: Buf::Owned(Arc::new(self.bytes)),
+            bits: Some(Bitmap {
+                bytes: Buf::Owned(Arc::new(bytes)),
                 offset: 0,
             }),
-            null_count: self.unset,
+            null_count,
         }
     }
 }
@@ -1066,6 +1100,7 @@ impl<T: Copy> FusedIterator for Iter<'_, T> {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::column::{BoolCol, TextCol};
 
     #[test]
     fn bits_are_counted_across_byte_edges() {
@@ -1125,8 +1160,43 @@ mod tests {
     }
 
     #[test]
+    fn flags_and_text_are_iterated_as_they_are_read() {
+        let bytes: Vec<u8> = (0..40_u8).map(|byte| byte.wrapping_mul(151)).collect();
+        let bits = |offset: usize, row: usize| {
+            let bit = offset + row;
+            bytes[bit / 8] >> (bit % 8) & 1 == 1
+        };
+        let text = "abcdefghij".repeat(20);
+        let ends: Vec<i32> = (0..=200).collect();
+        for (offset, nulls, len) in [(0, 0, 200), (3, 0, 64), (5, 9, 200), (7, 1, 65), (0, 2, 0)] {
+            let flags = BoolCol::from_arrow(&bytes, offset, Some(&bytes), nulls, len).unwrap();
+            let expected: Vec<Option<bool>> = (0..len)
+                .map(|row| bits(nulls, row).then(|| bits(offset, row)))
+                .collect();
+            let of_bytes = BoolCol::from(&expected[..]);
+            for flags in [flags, of_bytes] {
+                assert_eq!(flags.iter().collect::<Vec<_>>(), expected);
+                let one_by_one: Vec<_> = (0..len).map(|row| flags.get(row)).collect();
+                assert_eq!(one_by_one, expected);
+                let of_true = expected.iter().filter(|&&flag| flag == Some(true));
+                assert_eq!(flags.count_true(), of_true.count());
+            }
+            let letters =
+                TextCol::from_arrow(&ends[..=len], text.as_bytes(), Some(&bytes), nulls).unwrap();
+            assert_eq!(letters.iter().len(), len);
+            assert!(letters.iter().eq((0..len).map(|row| letters.get(row))));
+            assert!(
+                letters
+                    .iter()
+                    .skip(70)
+                    .eq((70..len).map(|row| letters.get(row)))
+            );
+        }
+    }
+
+    #[test]
     fn collected_options_have_the_bitmap_of_the_flags() {
-        for len in 0..40_usize {
+        for len in (0..40_usize).chain([63, 64, 65, 127, 128, 200]) {
             for first in 0..=len {
                 let rows: Vec<Option<usize>> = (0..len)
                     .map(|row| (row < first || !row.is_multiple_of(3)).then_some(row))

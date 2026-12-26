@@ -479,7 +479,46 @@ impl<'a> BoolCol<'a> {
 
     /// The rows in order, each `None` where it is null.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Option<bool>> + '_ {
-        (0..self.len).map(|row| self.validity.is_valid(row).then(|| self.raw(row)))
+        let (mut values, mut valid) = (0, 0);
+        (0..self.len).map(move |row| {
+            if row % 64 == 0 {
+                (values, valid) = (self.word(row), self.validity.word(row));
+            }
+            let at = row % 64;
+            (valid >> at & 1 == 1).then_some(values >> at & 1 == 1)
+        })
+    }
+
+    /// The number of rows that are true.
+    ///
+    /// ```
+    /// use epistat_core::BoolCol;
+    ///
+    /// let col: BoolCol = [Some(true), None, Some(false)].into_iter().collect();
+    /// assert_eq!(col.count_true(), 1);
+    /// ```
+    #[must_use]
+    pub fn count_true(&self) -> usize {
+        (0..self.len)
+            .step_by(64)
+            .map(|row| {
+                let past = (row + 64).saturating_sub(self.len);
+                let word = self.word(row) & self.validity.word(row) & (u64::MAX >> past);
+                word.count_ones() as usize
+            })
+            .sum()
+    }
+
+    /// The values of the rows from `row` on whether or not they are null, as
+    /// [`Bitmap::word`].
+    fn word(&self, row: usize) -> u64 {
+        match &self.values {
+            Bools::Bytes(values) => {
+                let rows = values.as_slice()[row..].iter().take(64).enumerate();
+                rows.fold(0, |word, (at, &value)| word | u64::from(value) << at)
+            }
+            Bools::Bits(bits) => bits.word(row),
+        }
     }
 
     /// The rows `rows`, in their order, copied with their nulls.
@@ -706,6 +745,15 @@ pub trait SharedText: Send + Sync + 'static {
 
     /// The text of row `row`, which is below [`len`](Self::len).
     fn value(&self, row: usize) -> &str;
+
+    /// Fills `values` with the text of the rows from `row` on, all of them
+    /// below [`len`](Self::len). A loop over a column asks for its text so,
+    /// in one call for many rows.
+    fn values<'a>(&'a self, row: usize, values: &mut [&'a str]) {
+        for (value, row) in values.iter_mut().zip(row..) {
+            *value = self.value(row);
+        }
+    }
 
     /// The owner itself, to be recognised by its type.
     fn as_any(&self) -> &dyn Any;
@@ -1077,7 +1125,27 @@ impl<'a> TextCol<'a> {
 
     /// The rows in order, each `None` where it is null.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Option<&str>> + '_ {
-        (0..self.len).map(|row| self.validity.is_valid(row).then(|| self.text_of(row)))
+        let mut held = [""; 64];
+        let mut valid = 0;
+        (0..self.len).map(move |row| {
+            let at = row % 64;
+            if at == 0 {
+                self.texts_of(row, &mut held[..(self.len - row).min(64)]);
+                valid = self.validity.word(row);
+            }
+            (valid >> at & 1 == 1).then_some(held[at])
+        })
+    }
+
+    /// Fills `texts` with the text of the rows from `row` on, as
+    /// [`text_of`](Self::text_of) gives it, the kind of column told once.
+    fn texts_of<'s>(&'s self, row: usize, texts: &mut [&'s str]) {
+        if let Text::Shared(text) = &self.text {
+            return text.values(row, texts);
+        }
+        for (text, row) in texts.iter_mut().zip(row..) {
+            *text = self.text_of(row);
+        }
     }
 
     /// The rows `rows`, in their order, copied with their nulls.
