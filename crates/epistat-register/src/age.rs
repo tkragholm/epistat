@@ -131,12 +131,42 @@ pub(crate) fn age_in_days(birth_day: i64, at_day: i64, rule: AgeRule) -> Option<
     if at_day < birth_day {
         return None;
     }
-    let years = match rule {
+    u32::try_from(years_in_days(birth_day, at_day, rule)).ok()
+}
+
+/// [`completed_years`] on days since 1970-01-01.
+fn years_in_days(birth_day: i64, at_day: i64, rule: AgeRule) -> i64 {
+    match rule {
         AgeRule::CivilYears(leap) => civil_years(birth_day, at_day, leap),
         // 4 * days / 1461 is floor(days / 365.25) in integers.
-        AgeRule::DaysOver365_25 => 4 * (at_day - birth_day) / 1461,
-    };
-    u32::try_from(years).ok()
+        AgeRule::DaysOver365_25 => (4 * (at_day - birth_day)).div_euclid(1461),
+    }
+}
+
+/// The whole years from `birth` to `at`, negative when `at` is the earlier
+/// day: [`age_at`] carried on to the days before the birth, where the years
+/// are counted down.
+///
+/// The number is the largest $k$ whose birthday has come, so on every day of
+/// the year before the birth it is -1. For days that are seen in relation to
+/// a birth without being an age, such as a diagnosis dated before it.
+///
+/// ```
+/// use epistat_core::Day;
+/// use epistat_register::age::completed_years;
+/// use epistat_register::{AgeRule, LeapBirthday};
+///
+/// let rule = AgeRule::CivilYears(LeapBirthday::February28);
+/// let birth = Day::civil(2000, 5, 10)?;
+/// assert_eq!(completed_years(birth, Day::civil(2010, 5, 9)?, rule), 9);
+/// assert_eq!(completed_years(birth, Day::civil(2000, 5, 9)?, rule), -1);
+/// assert_eq!(completed_years(birth, Day::civil(1999, 5, 10)?, rule), -1);
+/// assert_eq!(completed_years(birth, Day::civil(1999, 5, 9)?, rule), -2);
+/// # Ok::<(), epistat_register::InputError>(())
+/// ```
+#[must_use]
+pub fn completed_years(birth: Day, at: Day, rule: AgeRule) -> i64 {
+    years_in_days(birth.unix_days(), at.unix_days(), rule)
 }
 
 /// Completed calendar months of age on `at` for a person born on `birth`.
@@ -264,6 +294,26 @@ mod tests {
                 assert_eq!(months / 12, years);
             }
             assert_eq!(completed_months(day(birth), day(birth - 1)), None);
+        }
+    }
+
+    #[test]
+    fn years_before_the_birth_are_counted_down() {
+        let day = |days| Day::from_unix_days(days).unwrap();
+        for birth in [(2000, 2, 29), (2001, 2, 28), (2001, 3, 1), (2000, 12, 31)] {
+            let birth = days_from_civil(birth.0, birth.1, birth.2);
+            for rule in [MARCH1, FEB28, AgeRule::DaysOver365_25] {
+                let years = |at| completed_years(day(birth), day(at), rule);
+                assert_eq!((years(birth - 1), years(birth)), (-1, 0));
+                for at in birth - 3000..birth + 3000 {
+                    // A year passes on one day at a time, and never comes back.
+                    let step = years(at + 1) - years(at);
+                    assert!(step == 0 || step == 1, "{rule:?} {at}");
+                    if at >= birth {
+                        assert_eq!(Some(years(at)), age_in_days(birth, at, rule).map(i64::from));
+                    }
+                }
+            }
         }
     }
 
