@@ -275,6 +275,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("directions", CHOICE),
     ("dispensings", PART),
     ("distance", CHOICE),
+    ("distances", CHOICE),
     ("distribution", CHOICE),
     ("dose", ROLE),
     ("dose_rule", CHOICE),

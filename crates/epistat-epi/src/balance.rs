@@ -284,6 +284,10 @@ epistat_core::spec! {
             /// covariate alone, each covariate compared over the rows where
             /// it is known. `missing` then governs the other roles.
             available / get_available: bool = false, r _;
+            /// Whether a numeric covariate has the distances between the two
+            /// distributions and between their quantiles, which sort the
+            /// values of each group.
+            distances / get_distances: bool = true, r _;
         }
         maybe {
             /// The binary column that splits the rows into the treated and
@@ -423,6 +427,7 @@ impl BalanceTable {
                 units: units.as_ref().map(|units| units.codes().values()),
                 n_units: units.as_ref().map_or(treated.len(), Coded::n_codes),
                 reference: reference_arm.as_ref().map(Col::values),
+                distances: self.distances,
             },
         )?;
         let n_treated = treated.iter().filter(|&&t| t).count();

@@ -50,6 +50,8 @@ pub(super) struct Groups<'a> {
     pub(super) n_units: usize,
     /// The group of each row of the reference.
     pub(super) reference: Option<&'a [bool]>,
+    /// Whether a numeric covariate has its [`Distances`].
+    pub(super) distances: bool,
 }
 
 /// One row of the table to work out.
@@ -259,10 +261,10 @@ impl Groups<'_> {
             Some((a, b)) => defined(engine::variance_ratio(a, b))?,
             None => None,
         };
-        let (ecdf, eqq) = if level {
-            (None, None)
-        } else {
+        let (ecdf, eqq) = if self.distances && !level {
             distances(&treated, &untreated)?
+        } else {
+            (None, None)
         };
         Ok(CovariateRow {
             means: Some((first.mean, second.mean)),

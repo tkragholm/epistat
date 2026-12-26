@@ -275,6 +275,17 @@ fn units(rows: &[(Option<f64>, bool, &str)]) -> [[Option<usize>; 4]; 2] {
 }
 
 #[test]
+fn the_distances_can_be_left_out() {
+    let spec = BalanceTable::new().treatment("treated").terms("age");
+    let with = spec.clone().apply(&data()).unwrap();
+    let without = spec.distances(false).apply(&data()).unwrap();
+    let (with, without) = (with.get("age").unwrap(), without.get("age").unwrap());
+    assert!(with.ecdf_max().is_some() && with.eqq_max().is_some());
+    assert_eq!((without.ecdf_max(), without.eqq_max()), (None, None));
+    assert_eq!(with.smd(), without.smd());
+}
+
+#[test]
 fn units_are_counted_once_and_a_flag_on_both_sides() {
     let flag = units(&[
         (Some(1.0), true, "a"),
