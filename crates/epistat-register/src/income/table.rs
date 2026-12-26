@@ -94,7 +94,8 @@ epistat_core::spec! {
     /// The mean is over the years of the window with an amount, and the number
     /// of them is returned beside it. The years count back from the year
     /// before the index year, so that an income the index event changed is not
-    /// in it.
+    /// in it. The SEPLINE guideline averages
+    /// [`INCOME_YEARS`](crate::sep::INCOME_YEARS) of them.
     ///
     /// ```
     /// use epistat_core::Table;

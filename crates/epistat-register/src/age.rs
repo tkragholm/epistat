@@ -169,31 +169,30 @@ pub fn completed_years(birth: Day, at: Day, rule: AgeRule) -> i64 {
     years_in_days(birth.unix_days(), at.unix_days(), rule)
 }
 
-/// Completed calendar months of age on `at` for a person born on `birth`.
+/// The whole calendar months from `birth` to `at`, negative when `at` is the
+/// earlier day, as [`completed_years`] is for years: -1 on every day of the
+/// month before the birth.
 ///
 /// A birth on the 31st completes a month on the 30th of a month of 30 days and
-/// on 28 or 29 February. Returns [`None`] when `at` is before `birth`.
+/// on 28 or 29 February.
 ///
 /// ```
 /// use epistat_core::Day;
 /// use epistat_register::age::completed_months;
 ///
 /// let birth = Day::civil(2019, 1, 31)?;
-/// assert_eq!(completed_months(birth, Day::civil(2019, 2, 27)?), Some(0));
-/// assert_eq!(completed_months(birth, Day::civil(2019, 2, 28)?), Some(1));
-/// assert_eq!(completed_months(birth, Day::civil(2020, 1, 30)?), Some(11));
+/// assert_eq!(completed_months(birth, Day::civil(2019, 2, 27)?), 0);
+/// assert_eq!(completed_months(birth, Day::civil(2019, 2, 28)?), 1);
+/// assert_eq!(completed_months(birth, Day::civil(2020, 1, 30)?), 11);
+/// assert_eq!(completed_months(birth, Day::civil(2019, 1, 30)?), -1);
 /// # Ok::<(), epistat_register::InputError>(())
 /// ```
 #[must_use]
-pub fn completed_months(birth: Day, at: Day) -> Option<u32> {
-    if at < birth {
-        return None;
-    }
+pub fn completed_months(birth: Day, at: Day) -> i64 {
     let (birth_year, birth_month, birth_dom) = birth.to_civil();
     let (year, month, dom) = at.to_civil();
     let anniversary = birth_dom.min(days_in_month(year, month));
-    let months = 12 * (year - birth_year) + month - birth_month - i64::from(dom < anniversary);
-    u32::try_from(months).ok()
+    12 * (year - birth_year) + month - birth_month - i64::from(dom < anniversary)
 }
 
 /// The day on which a person born on `birth` reaches `age` whole years: the
@@ -286,14 +285,13 @@ mod tests {
     fn a_month_is_completed_on_the_day_that_adding_months_gives() {
         for birth in days_from_civil(2019, 12, 1)..days_from_civil(2020, 6, 1) {
             let day = |days| Day::from_unix_days(days).unwrap();
-            let completes = |months: u32| epistat_core::day::add_months(birth, i64::from(months));
-            for at in birth..birth + 800 {
-                let months = completed_months(day(birth), day(at)).unwrap();
+            let completes = |months: i64| epistat_core::day::add_months(birth, months);
+            for at in birth - 800..birth + 800 {
+                let months = completed_months(day(birth), day(at));
                 assert!(completes(months) <= at && at < completes(months + 1));
-                let years = age_in_days(birth, at, FEB28).unwrap();
-                assert_eq!(months / 12, years);
+                let years = completed_years(day(birth), day(at), FEB28);
+                assert_eq!(months.div_euclid(12), years);
             }
-            assert_eq!(completed_months(day(birth), day(birth - 1)), None);
         }
     }
 
