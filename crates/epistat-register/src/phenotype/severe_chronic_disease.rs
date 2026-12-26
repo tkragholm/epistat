@@ -2,10 +2,13 @@
 //! Kristensen et al. \[1\] as extended by Jensen et al. \[2, 3\], and the rule
 //! that turns a person's diagnoses into one case.
 //!
-//! A diagnosis code is upper-cased, the leading Danish register `D` is removed
-//! (see [`normalise_diagnosis_code`]), and its 3-character category and
-//! 4-character subcategory are tested against the list. Every code on the
-//! list falls in one [`DiseaseCategory`], aligned to the ICD-10 chapters.
+//! The list is data: [`CONDITIONS`] holds its 48 conditions with their codes,
+//! and [`condition_of`] and [`category_of`] classify from it. A code is
+//! upper-cased, the leading Danish register `D` is removed (see
+//! [`normalise_diagnosis_code`]) and its first four characters are looked up.
+//! Every code on the list falls in one condition and one [`DiseaseCategory`],
+//! aligned to the ICD-10 chapters. The rule reads nothing but the code: which
+//! contacts and diagnosis positions count is the caller's.
 //!
 //! ```
 //! use epistat_register::phenotype::severe_chronic_disease::{DiseaseCategory, category_of};
@@ -23,7 +26,8 @@
 //!
 //! Jensen et al. 2019 \[2\], S1 File, Table B, is the list as published. Of
 //! its 48 conditions, 42 are reproduced as they stand and six differ at a code
-//! boundary, each pinned by a test:
+//! boundary, each pinned by a test ([`Condition::beyond_published`] and
+//! [`Condition::left_out`] give the codes):
 //!
 //! | condition | published | here |
 //! | --- | --- | --- |
@@ -51,6 +55,8 @@
 //! 3. Jensen A, et al. Socioeconomic background affects mortality in Danish
 //!    children with severe chronic disease. Acta Paediatr
 //!    2022;111(12):2393-2399. doi:10.1111/apa.16540
+//!
+//! [`normalise_diagnosis_code`]: crate::icd10::normalise_diagnosis_code
 
 mod conditions;
 
@@ -59,7 +65,7 @@ use std::collections::{BTreeMap, HashMap};
 use epistat_core::{DateCol, Day, InputError, Role, Table};
 
 use crate::Error;
-use crate::icd10::{Icd10Chapter, NormalisedDiagnosis, normalise_diagnosis_code};
+use crate::icd10::Icd10Chapter;
 use crate::texts::Texts;
 
 pub use conditions::{CONDITIONS, Condition, ListedBy, MALFORMED_CODES, condition_of};
@@ -142,7 +148,7 @@ impl DiseaseCategory {
 /// The category of `code` on the list, or `None` when it is not on it.
 #[must_use]
 pub fn category_of(code: &str) -> Option<DiseaseCategory> {
-    normalise_diagnosis_code(code).and_then(|normalised| category_of_normalised(&normalised))
+    condition_of(code).map(|condition| condition.category)
 }
 
 /// Whether `code` is on the list.
@@ -471,149 +477,6 @@ pub fn codes_not_on_list<C: AsRef<str>>(codes: &[C]) -> Vec<(String, usize)> {
     entries
 }
 
-/// The SCD inclusion predicate.
-///
-/// The SCD criteria partition by ICD-10 chapter: the leading code letter selects
-/// at most one [`DiseaseCategory`] group, each implemented by a small helper
-/// below that returns `Some` when the code meets that group's criteria. `d3` is
-/// the 3-character ICD-10 category code and `d4` the 4-character subcategory (see
-/// [`NormalisedDiagnosis`]); every group is annotated with the clinical
-/// conditions and ICD-10 ranges it captures.
-fn category_of_normalised(normalised: &NormalisedDiagnosis) -> Option<DiseaseCategory> {
-    let d3 = normalised.category3();
-    let d4 = normalised.subcategory4();
-
-    // Dispatch on the ICD-10 chapter letter. `D` covers both the blood and the
-    // immune-disorder criteria, which share that chapter.
-    match d3.bytes().next()? {
-        b'C' => neoplasm(d3),
-        b'D' => blood(d4).or_else(|| immunodeficiency(d3)),
-        b'E' => metabolic(d3, d4),
-        b'G' => neurological(d3, d4),
-        b'I' => cardiac(d3),
-        b'J' => respiratory(d3, d4),
-        b'K' => gastrointestinal(d3),
-        b'M' => connective_tissue(d3),
-        b'N' => renal(d3),
-        b'P' => perinatal(d3, d4),
-        b'Q' => congenital(d3, d4),
-        _ => None,
-    }
-}
-
-/// Malignant neoplasms — `C00`–`C99`.
-fn neoplasm(d3: &str) -> Option<DiseaseCategory> {
-    ("C00"..="C99")
-        .contains(&d3)
-        .then_some(DiseaseCategory::Neoplasms)
-}
-
-/// Aplastic anaemias (`D610/3/8/9`) and infection-associated haemophagocytic
-/// syndrome (`D762`).
-fn blood(d4: &str) -> Option<DiseaseCategory> {
-    let hit = matches!(d4, "D610" | "D613" | "D618" | "D619") || d4 == "D762";
-    hit.then_some(DiseaseCategory::Blood)
-}
-
-/// Immunodeficiencies — `D80`–`D82`.
-fn immunodeficiency(d3: &str) -> Option<DiseaseCategory> {
-    matches!(d3, "D80" | "D81" | "D82").then_some(DiseaseCategory::Immunodeficiency)
-}
-
-/// Endocrine and metabolic disorders, including cystic fibrosis.
-fn metabolic(d3: &str, d4: &str) -> Option<DiseaseCategory> {
-    let hit = d3 == "E10" // insulin-dependent diabetes mellitus
-        || d3 == "E25" // adrenogenital disorders
-        || matches!(d3, "E70" | "E71" | "E72") || d4 == "E730" // amino-acid metabolism
-        || ("E74"..="E84").contains(&d3); // metabolism disorders incl. cystic fibrosis
-    hit.then_some(DiseaseCategory::Metabolic)
-}
-
-/// Chronic neurological disorders (selected chapter VI codes).
-fn neurological(d3: &str, d4: &str) -> Option<DiseaseCategory> {
-    let hit = d3 == "G12" // spinal muscular atrophy
-        || matches!(d4, "G310" | "G318" | "G319") || d3 == "G37" // degenerative/demyelinating
-        || d3 == "G40" // epilepsy
-        || d3 == "G60" // hereditary/idiopathic neuropathy
-        || d4 == "G702" // congenital/developmental myasthenia
-        || matches!(d4, "G710" | "G711" | "G712" | "G713") // mitochondrial myopathy
-        || d4 == "G736" // myopathy in metabolic diseases
-        || d3 == "G80" // cerebral palsy
-        || matches!(d4, "G811" | "G821" | "G824") // spastic conditions
-        || d3 == "G91" // hydrocephalus
-        || d4 == "G941"; // hydrocephalus in neoplastic disease
-    hit.then_some(DiseaseCategory::Neurological)
-}
-
-/// Chronic heart disease — `I12`, `I27`, `I30`–`I52`.
-fn cardiac(d3: &str) -> Option<DiseaseCategory> {
-    let hit = d3 == "I12" // hypertensive renal disease
-        || d3 == "I27" // pulmonary heart disease
-        || ("I30"..="I52").contains(&d3); // other forms of heart disease
-    hit.then_some(DiseaseCategory::Cardiac)
-}
-
-/// Chronic respiratory disease — `J448`, `J84`.
-fn respiratory(d3: &str, d4: &str) -> Option<DiseaseCategory> {
-    let hit = d4 == "J448" // other specified COPD
-        || d3 == "J84"; // other interstitial pulmonary disease
-    hit.then_some(DiseaseCategory::Respiratory)
-}
-
-/// Chronic gastrointestinal and liver disease.
-fn gastrointestinal(d3: &str) -> Option<DiseaseCategory> {
-    let hit = d3 == "K21" // gastro-oesophageal reflux disease
-        || matches!(d3, "K50" | "K51") // Crohn disease and ulcerative colitis
-        || matches!(d3, "K70" | "K71" | "K72" | "K73" | "K74" | "K75" | "K76" | "K77") // diseases of liver
-        || d3 == "K90"; // intestinal malabsorption
-    hit.then_some(DiseaseCategory::Gastrointestinal)
-}
-
-/// Systemic connective-tissue disease — `M30`–`M35`.
-fn connective_tissue(d3: &str) -> Option<DiseaseCategory> {
-    matches!(d3, "M30" | "M31" | "M32" | "M33" | "M34" | "M35")
-        .then_some(DiseaseCategory::ConnectiveTissue)
-}
-
-/// Chronic kidney disease and related nephropathy (selected chapter XIV codes).
-fn renal(d3: &str) -> Option<DiseaseCategory> {
-    let hit = matches!(d3, "N03" | "N04" | "N05") // nephritic syndrome
-        || d3 == "N07" // hereditary nephropathy, not elsewhere classified
-        || d3 == "N13" // obstructive and reflux uropathy
-        || matches!(d3, "N18" | "N19" | "N25" | "N26" | "N27"); // chronic kidney disease
-    hit.then_some(DiseaseCategory::Renal)
-}
-
-/// Chronic conditions originating in the perinatal period (selected chapter XVI
-/// codes). Matches the published list exactly — `P07` (short gestation / low
-/// birth weight) is deliberately excluded; see the module documentation.
-fn perinatal(d3: &str, d4: &str) -> Option<DiseaseCategory> {
-    let hit = d3 == "P27" // chronic respiratory disease originating perinatally
-        || d3 == "P57" // kernicterus
-        || matches!(d4, "P910" | "P911" | "P912") // disturbances of cerebral status of newborn
-        || ("P941"..="P949").contains(&d4); // disorders of muscle tone of newborns
-    hit.then_some(DiseaseCategory::Perinatal)
-}
-
-/// Congenital malformations and chromosomal abnormalities (selected chapter XVII
-/// codes).
-fn congenital(d3: &str, d4: &str) -> Option<DiseaseCategory> {
-    let hit = matches!(d3, "Q01" | "Q02" | "Q03" | "Q04" | "Q05" | "Q06" | "Q07") // nervous system
-        || matches!(d3, "Q20" | "Q21" | "Q22" | "Q23" | "Q24" | "Q25" | "Q26") // circulatory system
-        || matches!(d3, "Q30" | "Q31" | "Q32" | "Q33") // nose, larynx, trachea, bronchus and lung
-        || matches!(d3, "Q34" | "Q35" | "Q36" | "Q37") // other respiratory, cleft lip and palate
-        || d3 == "Q39"
-        || matches!(d3, "Q40" | "Q41" | "Q42" | "Q43" | "Q44")
-        || matches!(d4, "Q450" | "Q451" | "Q452" | "Q453") // upper alimentary tract, intestine, pancreas
-        || matches!(d3, "Q60" | "Q61" | "Q62" | "Q63" | "Q64") // urinary system
-        || d4 == "Q790" // congenital diaphragmatic hernia
-        || matches!(d4, "Q792" | "Q793") // exomphalos and gastroschisis
-        || d4 == "Q860" // fetal alcohol syndrome (dysmorphic)
-        || d3 == "Q87" // malformation syndromes (multiple systems)
-        || matches!(d3, "Q90" | "Q91" | "Q92" | "Q93" | "Q94" | "Q95" | "Q96" | "Q97" | "Q98" | "Q99"); // chromosomal abnormalities
-    hit.then_some(DiseaseCategory::Congenital)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,126 +528,10 @@ mod tests {
         assert_eq!(table.date("day").unwrap().day(0), None);
     }
 
-    /// A representative positive code for each included condition, with the
-    /// category it must classify into. Codes are in raw register form (`D` + ICD).
-    const SCD_POSITIVES: &[(&str, DiseaseCategory)] = &[
-        ("DC00", DiseaseCategory::Neoplasms),
-        ("DC509", DiseaseCategory::Neoplasms),
-        ("DC910", DiseaseCategory::Neoplasms),
-        ("DD610", DiseaseCategory::Blood),
-        ("DD619", DiseaseCategory::Blood),
-        ("DD762", DiseaseCategory::Blood),
-        ("DD80", DiseaseCategory::Immunodeficiency),
-        ("DD82", DiseaseCategory::Immunodeficiency),
-        ("DE10", DiseaseCategory::Metabolic),
-        ("DE25", DiseaseCategory::Metabolic),
-        ("DE70", DiseaseCategory::Metabolic),
-        ("DE730", DiseaseCategory::Metabolic),
-        ("DE74", DiseaseCategory::Metabolic),
-        ("DE84", DiseaseCategory::Metabolic),
-        ("DG12", DiseaseCategory::Neurological),
-        ("DG310", DiseaseCategory::Neurological),
-        ("DG37", DiseaseCategory::Neurological),
-        ("DG40", DiseaseCategory::Neurological),
-        ("DG60", DiseaseCategory::Neurological),
-        ("DG702", DiseaseCategory::Neurological),
-        ("DG711", DiseaseCategory::Neurological),
-        ("DG736", DiseaseCategory::Neurological),
-        ("DG80", DiseaseCategory::Neurological),
-        ("DG811", DiseaseCategory::Neurological),
-        ("DG91", DiseaseCategory::Neurological),
-        ("DG941", DiseaseCategory::Neurological),
-        ("DI12", DiseaseCategory::Cardiac),
-        ("DI27", DiseaseCategory::Cardiac),
-        ("DI30", DiseaseCategory::Cardiac),
-        ("DI52", DiseaseCategory::Cardiac),
-        ("DJ448", DiseaseCategory::Respiratory),
-        ("DJ84", DiseaseCategory::Respiratory),
-        ("DK21", DiseaseCategory::Gastrointestinal),
-        ("DK50", DiseaseCategory::Gastrointestinal),
-        ("DK70", DiseaseCategory::Gastrointestinal),
-        ("DK77", DiseaseCategory::Gastrointestinal),
-        ("DK90", DiseaseCategory::Gastrointestinal),
-        ("DM30", DiseaseCategory::ConnectiveTissue),
-        ("DM35", DiseaseCategory::ConnectiveTissue),
-        ("DN03", DiseaseCategory::Renal),
-        ("DN07", DiseaseCategory::Renal),
-        ("DN13", DiseaseCategory::Renal),
-        ("DN18", DiseaseCategory::Renal),
-        ("DN27", DiseaseCategory::Renal),
-        ("DP27", DiseaseCategory::Perinatal),
-        ("DP57", DiseaseCategory::Perinatal),
-        ("DP910", DiseaseCategory::Perinatal),
-        ("DP945", DiseaseCategory::Perinatal),
-        ("DQ01", DiseaseCategory::Congenital),
-        ("DQ20", DiseaseCategory::Congenital),
-        ("DQ30", DiseaseCategory::Congenital),
-        ("DQ35", DiseaseCategory::Congenital),
-        ("DQ39", DiseaseCategory::Congenital),
-        ("DQ452", DiseaseCategory::Congenital),
-        ("DQ60", DiseaseCategory::Congenital),
-        ("DQ790", DiseaseCategory::Congenital),
-        ("DQ792", DiseaseCategory::Congenital),
-        ("DQ860", DiseaseCategory::Congenital),
-        ("DQ87", DiseaseCategory::Congenital),
-        ("DQ90", DiseaseCategory::Congenital),
-        ("DQ99", DiseaseCategory::Congenital),
-    ];
-
-    /// Codes that must NOT be SCD, including near-miss codes just outside the
-    /// included ICD-10 ranges.
-    const NON_SCD_CODES: &[&str] = &[
-        "DJ45",  // asthma
-        "DJ44",  // COPD (only the specific J448 qualifies)
-        "DD55",  // sickle-cell / thalassaemia block (not in R)
-        "DD66",  // haemophilia (not in R)
-        "DM05",  // rheumatoid arthritis (not in R)
-        "DE11",  // type 2 diabetes
-        "DI83",  // varicose veins
-        "DK86",  // pancreas (not in R)
-        "DN20",  // calculus of kidney (not in R)
-        "DQ89",  // other congenital (just below the Q90 chromosomal block)
-        "DZ000", // general examination
-        "DR51",  // headache
-        "",      // empty
-    ];
-
-    #[test]
-    fn matches_known_positive_codes() {
-        for (code, expected) in SCD_POSITIVES {
-            assert_eq!(
-                category_of(code),
-                Some(*expected),
-                "{code} should classify as {expected:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn rejects_non_scd_codes() {
-        for code in NON_SCD_CODES {
-            assert!(!is_case_code(code), "{code} should not be SCD");
-        }
-    }
-
-    #[test]
-    fn every_category_is_reachable() {
-        for category in DiseaseCategory::ALL {
-            assert!(
-                SCD_POSITIVES
-                    .iter()
-                    .any(|(code, expected)| *expected == category
-                        && category_of(code) == Some(category)),
-                "no positive test code reaches {category:?}"
-            );
-        }
-    }
-
     #[test]
     fn p07_is_excluded_from_scd() {
-        // P07 (short gestation / low birth weight, NEC) is NOT part of the
-        // published Jensen 2019 code list and is deliberately excluded; including
-        // it would over-capture preterm/low-birth-weight infants. See REFERENCES.md.
+        // P07 (short gestation and low birth weight) is not on the published
+        // list. With it most preterm infants would count as cases.
         assert_eq!(category_of("DP07"), None);
         assert_eq!(category_of("DP070"), None);
         assert_eq!(category_of("DP073"), None);
@@ -793,21 +540,6 @@ mod tests {
         // The genuine perinatal codes still qualify.
         assert_eq!(category_of("DP27"), Some(DiseaseCategory::Perinatal));
         assert_eq!(category_of("DP57"), Some(DiseaseCategory::Perinatal));
-    }
-
-    #[test]
-    fn category_boundaries_are_respected() {
-        // I30–I52 range edges.
-        assert_eq!(category_of("DI29"), None);
-        assert_eq!(category_of("DI53"), None);
-        // Endocrine: only E730 qualifies in the E73 block, and the E74–E84
-        // range stops before E85.
-        assert_eq!(category_of("DE730"), Some(DiseaseCategory::Metabolic));
-        assert_eq!(category_of("DE739"), None);
-        assert_eq!(category_of("DE85"), None);
-        // Q90–Q99 vs Q89.
-        assert_eq!(category_of("DQ89"), None);
-        assert_eq!(category_of("DQ90"), Some(DiseaseCategory::Congenital));
     }
 
     fn day(y: i64, m: i64, d: i64) -> i64 {
@@ -890,21 +622,5 @@ mod tests {
     fn codes_not_on_the_list_are_tallied_by_frequency() {
         let tally = codes_not_on_list(&["DJ45", "DJ45", "DE10", " ", "DZ000"]);
         assert_eq!(tally, [("DJ45".to_owned(), 2), ("DZ000".to_owned(), 1)]);
-    }
-
-    #[test]
-    fn asthma_is_not_on_the_list_but_j448_is() {
-        assert!(!is_case_code("DJ45"));
-        assert!(!is_case_code("DJ44"));
-        assert!(is_case_code("DJ448"));
-    }
-
-    /// The six boundaries where the list differs from the published table.
-    #[test]
-    fn boundaries_differ_from_the_published_table_as_documented() {
-        for code in ["DC97", "DI270", "DI529", "DK779", "DQ330", "DQ325", "DP941"] {
-            assert!(is_case_code(code), "{code}");
-        }
-        assert!(!is_case_code("DP940"));
     }
 }
