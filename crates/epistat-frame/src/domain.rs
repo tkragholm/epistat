@@ -165,6 +165,28 @@ impl Domain {
         ((code as usize) < self.ids.len()).then(|| self.ids.value(code as usize))
     }
 
+    /// Whether the id of each row of `ids` is in the domain; a null is not.
+    /// For the rows of some people of a file:
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_frame::{Domain, Frame};
+    ///
+    /// let visits = Table::builder()
+    ///     .col("person", [Some("a"), None, Some("c")])
+    ///     .build()?;
+    /// let cohort = Domain::from_ids(["a", "b"])?;
+    /// let kept = visits.filter(&cohort.mask(visits.text("person")?))?;
+    /// assert_eq!(kept.n_rows(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn mask(&self, ids: &TextCol<'_>) -> BoolCol<'static> {
+        ids.iter()
+            .map(|id| id.is_some_and(|id| self.code(id).is_some()))
+            .collect()
+    }
+
     /// Whether `factor` holds codes of this domain.
     #[must_use]
     pub fn is_of(&self, factor: &FactorCol<'_>) -> bool {
