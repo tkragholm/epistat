@@ -84,6 +84,9 @@
 //! the ratios are; with random error it is shifted by a standard normal draw
 //! times its standard error $\sqrt{a b / (a + b)^3 + c d / (c + d)^3}$.
 //!
+//! [`false_exposure`] corrects an effect in the exposed for persons recorded
+//! as exposed who are not, from the positive predictive value of the record.
+//!
 //! [`probabilistic_missed_exposure`] draws the sensitivity of
 //! [`missed_exposure`] with replacement from a sample of it, such as the
 //! bootstrap replicates of a validation study, and draw $r$ gives
@@ -587,6 +590,68 @@ fn missed_exposure_values(
         implied_prevalence: implied,
         inflation: (implied < 1.0).then(|| (1.0 - observed_prevalence) / (1.0 - implied)),
     })
+}
+
+/// An effect in the exposed, as a mean or risk difference, corrected for
+/// persons recorded as exposed who are not.
+///
+/// With $\pi$ the positive predictive value of the record, the share of the
+/// recorded exposed who are exposed, and $\rho$ the effect that being
+/// recorded has on the falsely recorded relative to the effect $\tau$ in the
+/// truly exposed, the recorded exposed have the average effect
+///
+/// $$
+/// \tau_{\text{obs}} = \pi \tau + (1 - \pi) \rho \tau, \qquad\text{so}\qquad
+/// \tau = \frac{\tau_{\text{obs}}}{\pi + (1 - \pi) \rho}.
+/// $$
+///
+/// At $\rho = 0$ the falsely recorded are unaffected and the correction is
+/// $1 / \pi$, the largest for a $\rho$ in $[0, 1]$; at $\rho = 1$, or
+/// $\pi = 1$, there is none. The estimate, its standard error and its
+/// interval are divided by the same number, so the interval is conditional on
+/// $\pi$ and $\rho$ and the p-value does not change. The correction assumes
+/// that the falsely recorded are comparable with the comparators as the truly
+/// exposed are. Exposed persons among the comparators are the subject of
+/// [`missed_exposure`].
+///
+/// ```
+/// use epistat_core::{Estimate, Probability};
+/// use epistat_epi::bias::false_exposure;
+///
+/// let observed = Estimate::point(-10.0);
+/// let corrected = false_exposure(&observed, Probability::new(0.625)?, 0.0)?;
+/// assert_eq!(corrected.estimate, -16.0);
+/// # Ok::<(), epistat_epi::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`crate::Error`] when $\pi + (1 - \pi) \rho$ is not positive and finite,
+/// and for an estimate on another scale than [`Scale::Identity`].
+pub fn false_exposure(
+    observed: &Estimate,
+    predictive_value: Probability,
+    effect_ratio: f64,
+) -> Result<Estimate, Error> {
+    if observed.scale != Scale::Identity {
+        return Err(BiasError::Parameter("the effect must be a difference").into());
+    }
+    let share = predictive_value.value();
+    let share = share + (1.0 - share) * effect_ratio;
+    if !(share > 0.0 && share.is_finite()) {
+        return Err(BiasError::Parameter(
+            "the average effect must be a positive multiple of that in the truly exposed",
+        )
+        .into());
+    }
+    let mut corrected = *observed;
+    corrected.estimate /= share;
+    corrected.se = observed.se.map(|se| se / share);
+    if let Some(interval) = &mut corrected.interval {
+        interval.lower = interval.lower.map(|lower| lower / share);
+        interval.upper = interval.upper.map(|upper| upper / share);
+    }
+    Ok(corrected)
 }
 
 /// The measure of a confounding analysis.
@@ -2000,7 +2065,7 @@ pub fn probabilistic_missed_exposure(
 mod tests {
     use super::roles::Pairs;
     use super::*;
-    use epistat_core::Seed;
+    use epistat_core::{Interval, Seed};
     use epistat_testkit::Tolerance;
 
     const TRUE: Counts2x2 = Counts2x2 {
@@ -2217,6 +2282,30 @@ mod tests {
         let by_factor = missed.correct(rd_observed).unwrap();
         assert!(CLOSE.accepts(corrected.risk_difference.unwrap(), by_factor));
         assert!(CLOSE.accepts(by_factor, r1 - r0));
+    }
+
+    #[test]
+    fn false_exposure_divides_the_estimate_and_its_interval() {
+        let observed = Estimate::point(-9.0)
+            .with_se(Some(3.0))
+            .with_interval(Some(Interval::new(Some(-15.0), Some(-3.0), Level::P95)));
+        // Three quarters correct, and the others affected half as much:
+        // 0.75 + 0.25 / 2 = 0.875 of the effect.
+        let corrected = false_exposure(&observed, prob(0.75), 0.5).unwrap();
+        assert_eq!(corrected.estimate, -9.0 / 0.875);
+        assert_eq!(corrected.se, Some(3.0 / 0.875));
+        assert_eq!(corrected.lower(), Some(-15.0 / 0.875));
+        assert_eq!(corrected.upper(), Some(-3.0 / 0.875));
+        for (value, ratio) in [(1.0, 0.0), (0.5, 1.0)] {
+            assert_eq!(
+                false_exposure(&observed, prob(value), ratio).unwrap(),
+                observed
+            );
+        }
+        assert!(false_exposure(&observed, prob(0.0), 0.0).is_err());
+        assert!(false_exposure(&observed, prob(0.5), f64::NAN).is_err());
+        let ratio = observed.with_scale(Scale::Log);
+        assert!(false_exposure(&ratio, prob(0.5), 0.0).is_err());
     }
 
     #[test]
