@@ -15,7 +15,9 @@ use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::timefix::TimeFix;
 
+mod contrast;
 pub(crate) mod engine;
+pub use contrast::{StratumWeightContrast, StratumWeightRow};
 pub(crate) use engine::*;
 
 const CENSORED: i32 = 0;

@@ -60,6 +60,7 @@ use epistat_inference::bootstrap::cluster_totals;
 
 use crate::Error;
 use crate::error::columns;
+use crate::standardisation::clusters;
 
 /// A 2 x 2 table of a classification against a reference.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -300,9 +301,9 @@ pub fn cluster_bootstrap(
         .collect())
 }
 
-/// [`cluster_bootstrap`] of the columns of `table`: the `u32` column
-/// `cluster`, the binary column `reference` and the binary columns
-/// `classifications`, each a bool column or 0 and 1.
+/// [`cluster_bootstrap`] of the columns of `table`: `cluster`, whose labels
+/// are numbered in their natural order, the binary column `reference` and the
+/// binary columns `classifications`, each a bool column or 0 and 1.
 ///
 /// # Errors
 ///
@@ -312,30 +313,24 @@ pub fn cluster_bootstrap_from_table(
     table: &Table<'_>,
     cluster: &str,
     reference: &str,
-    classifications: &[&str],
+    classifications: &[impl AsRef<str>],
     bootstrap: Bootstrap,
 ) -> Result<Vec<ReplicatedTable>, Error> {
-    let column = table.u32(cluster)?;
-    if let Some(row) = column.first_null() {
-        return Err(InputError::Missing {
-            role: "cluster",
-            name: cluster.to_owned(),
-            row,
-        }
-        .into());
-    }
+    let cluster = clusters(Some(cluster), table)?;
     let reference = Role::new("reference", reference).binary(table)?;
     let held = classifications
         .iter()
-        .map(|name| Role::new("classification", name).binary(table))
+        .map(|name| Role::new("classification", name.as_ref()).binary(table))
         .collect::<Result<Vec<_>, _>>()?;
     let views: Vec<&[bool]> = held.iter().map(epistat_core::Col::values).collect();
-    cluster_bootstrap(column.values(), reference.values(), &views, bootstrap)
+    cluster_bootstrap(&cluster, reference.values(), &views, bootstrap)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Bootstrap, Classification, cluster_bootstrap};
+    use super::{
+        Bootstrap, Classification, Table, cluster_bootstrap, cluster_bootstrap_from_table,
+    };
 
     /// Cohen's example of two raters, written as a classification and a
     /// reference: 45 and 15 agreements, 25 and 15 disagreements, so
@@ -414,6 +409,22 @@ mod tests {
         assert_eq!(relabelled[0], alone[0]);
         let defined = both[0].draws(Classification::sensitivity);
         assert!(defined.len() <= 50 && !defined.is_empty());
+    }
+
+    #[test]
+    fn a_table_may_name_its_clusters() {
+        let found = [true, false, false, true];
+        let truth = [true, true, false, true];
+        let table = Table::builder()
+            .col("family", ["b", "a", "b", "c"].map(str::to_owned).to_vec())
+            .col("found", found.to_vec())
+            .col("true", truth.to_vec())
+            .build()
+            .unwrap();
+        let by_name =
+            cluster_bootstrap_from_table(&table, "family", "true", &["found"], bootstrap(9));
+        let by_code = cluster_bootstrap(&[1, 0, 1, 2], &truth, &[&found], bootstrap(9));
+        assert_eq!(by_name.unwrap(), by_code.unwrap());
     }
 
     #[test]

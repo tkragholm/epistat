@@ -63,8 +63,11 @@
 //! assert_eq!(levels[1].share_of_cases.point(), Some(1.0 / 3.0));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! [`StandardisedExcess`] reads the same from the columns of a table by name.
 
-use epistat_core::{Bootstrap, CaseWeights, InputError, check};
+use epistat_core::role::{Nulls, Role, Weights, joint_codes};
+use epistat_core::{Bootstrap, CaseWeights, CodeOrder, Col, Column, InputError, Table, check};
 use epistat_inference::bootstrap::{Replicated, cluster_totals};
 use epistat_stats::sum::{Exact, exact, exact_by_group};
 
@@ -242,6 +245,128 @@ pub fn standardised_excess(
     Ok((all, results))
 }
 
+epistat_core::spec! {
+    /// [`standardised_excess`] of the columns of a table, one row per person.
+    ///
+    /// ```
+    /// use epistat_core::{Bootstrap, Seed, Table, Weights};
+    /// use epistat_epi::standardisation::StandardisedExcess;
+    ///
+    /// let people = Table::builder()
+    ///     .col("ill", &[true, true, false, false])
+    ///     .col("case", &[true, true, true, false])
+    ///     .col("weight", &[1.0, 1.0, 1.0, 1.0])
+    ///     .col("diagnosis", &[Some("a"), Some("b"), None, None][..])
+    ///     .build()?;
+    /// let (all, diagnoses) = StandardisedExcess::new("case", ["a", "b"])
+    ///     .treated("ill")
+    ///     .by("diagnosis")
+    ///     .weights(Weights::sampling("weight"))
+    ///     .bootstrap(Bootstrap::new(0, Seed(1)))
+    ///     .fit(&people)?;
+    /// assert_eq!(all.excess.point(), Some(1.0));
+    /// assert_eq!(diagnoses[0].share_of_excess.point(), Some(0.5));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct StandardisedExcess {
+        required {
+            /// The numeric or binary column of the outcome.
+            outcome / get_outcome: String as into, r _;
+            /// The levels of [`by`](Self::by) that are estimated, in the
+            /// order of the results. An exposed person at another level, or
+            /// at none, counts among all the exposed alone.
+            levels / get_levels: Vec<String> as list, r _;
+        }
+        maybe {
+            /// The binary column of the exposed.
+            treated / get_treated: String as into, r _;
+            /// The column of the levels, read for the exposed.
+            by / get_by: String as into, r _;
+            /// The column of the strata the comparators are standardised
+            /// within; without it everyone is in one.
+            strata / get_strata: String as into, r _;
+            /// The weights of the comparators.
+            weights / get_weights: Weights as into, r "weights";
+            /// The column of the clusters the bootstrap draws; without it
+            /// every row is its own.
+            cluster / get_cluster: String as into, r "cluster";
+            /// The replicates and the seed.
+            bootstrap / get_bootstrap: Bootstrap, r _;
+        }
+    }
+}
+
+impl StandardisedExcess {
+    /// The excess of all the exposed of `data`, then one result per level;
+    /// the clusters are numbered in the natural order of their labels.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::RoleNotSet`] without `treated`, `by`, `weights` or
+    /// `bootstrap`, the errors of the role readers for a column that is
+    /// missing, of another kind or null, `by` excepted, and those of
+    /// [`standardised_excess`].
+    pub fn fit(&self, data: &Table<'_>) -> Result<(Excess, Vec<Excess>), Error> {
+        let unset = |role| InputError::RoleNotSet { role };
+        let treated = self.treated.as_deref().ok_or(unset("treated"))?;
+        let by = self.by.as_deref().ok_or(unset("by"))?;
+        let weights = self.weights.as_ref().ok_or(unset("weights"))?.read(data)?;
+        let bootstrap = self.bootstrap.ok_or(unset("bootstrap"))?;
+        let outcome = outcome(&self.outcome, data)?;
+        let exposed = Role::new("treated", treated).binary(data)?;
+        let level = Role::new("by", by)
+            .keep_nulls()
+            .code(data, CodeOrder::FirstSeen)?;
+        let asked: Vec<Option<u32>> = (0_u32..)
+            .map_while(|code| level.label(code))
+            .map(|label| {
+                let label = label.to_string();
+                let at = self.levels.iter().position(|asked| *asked == label)?;
+                u32::try_from(at).ok()
+            })
+            .collect();
+        let level: Vec<Option<u32>> = level
+            .codes()
+            .iter()
+            .map(|code| asked[code? as usize])
+            .collect();
+        let strata = joint_codes("strata", self.strata.as_slice(), data, Nulls::Error)?;
+        let strata: Vec<u32> = strata.into_iter().flatten().collect();
+        let cluster = clusters(self.cluster.as_deref(), data)?;
+        let rows = ExcessRows {
+            outcome: outcome.values(),
+            weight: weights.case_weights(),
+            exposed: exposed.values(),
+            level: &level,
+            stratum: &strata,
+            n_strata: strata.iter().max().map_or(0, |&last| last as usize + 1),
+            cluster: &cluster,
+        };
+        let levels: Vec<u32> = (0_u32..).take(self.levels.len()).collect();
+        standardised_excess(&rows, &levels, bootstrap)
+    }
+}
+
+/// The numbers of the outcome in `column`, a binary one as 0 and 1.
+pub(crate) fn outcome<'a>(column: &str, data: &Table<'a>) -> Result<Col<'a, f64>, Error> {
+    let role = Role::new("outcome", column);
+    Ok(match role.column(data)? {
+        Column::Bool(_) => role.binary_f64(data)?,
+        _ => role.numeric(data)?,
+    })
+}
+
+/// The codes of the clusters in the column `cluster` in the natural order of
+/// their labels; without a column every row is its own.
+pub(crate) fn clusters(cluster: Option<&str>, data: &Table<'_>) -> Result<Vec<u32>, Error> {
+    let Some(cluster) = cluster else {
+        return Ok((0_u32..).take(data.n_rows()).collect());
+    };
+    let coded = Role::new("cluster", cluster).code(data, CodeOrder::Natural)?;
+    Ok(coded.codes().values().to_vec())
+}
+
 /// $p(l \mid s)$ for each stratum and each of `levels`, at
 /// `s * levels.len() + k`: the exposed of the stratum at the level over all
 /// the exposed of the stratum, 0 for a stratum without exposed.
@@ -287,7 +412,8 @@ fn inference_error(error: epistat_inference::Error) -> Error {
 mod tests {
     use epistat_core::{Bootstrap, CaseWeights, Seed};
 
-    use super::{ExcessRows, standardised_excess};
+    use super::{ExcessRows, StandardisedExcess, standardised_excess};
+    use epistat_core::{Table, Weights};
 
     fn rows<'a>(outcome: &'a [f64], weight: &'a [f64]) -> ExcessRows<'a> {
         // Stratum 0: exposed at levels 0, 0 and 1, two comparators.
@@ -357,6 +483,44 @@ mod tests {
                 "{r}: {parts} {whole}"
             );
         }
+    }
+
+    #[test]
+    fn a_table_gives_the_excess_of_its_columns() {
+        let outcome = [1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0];
+        let weight = [1.0, 1.0, 1.0, 1.5, 1.5, 1.0, 1.0, 2.0];
+        let from_rows = standardised_excess(
+            &rows(&outcome, &weight),
+            &[0, 1],
+            Bootstrap::new(30, Seed(7)),
+        )
+        .unwrap();
+        // The level of a comparator is not read, and "c" is not asked for.
+        let level = ["a", "a", "b", "a", "a", "b", "c", "b"];
+        let data = Table::builder()
+            .col("y", outcome.to_vec())
+            .col("w", weight.to_vec())
+            .col("ill", rows(&outcome, &weight).exposed.to_vec())
+            .col("group", level.map(str::to_owned).to_vec())
+            .col(
+                "place",
+                ["x", "x", "x", "x", "x", "y", "y", "y"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            )
+            .col("id", vec![10_i64, 11, 12, 13, 14, 15, 16, 17])
+            .build()
+            .unwrap();
+        let spec = StandardisedExcess::new("y", ["a", "b"])
+            .treated("ill")
+            .by("group")
+            .strata("place")
+            .weights(Weights::sampling("w"))
+            .cluster("id")
+            .bootstrap(Bootstrap::new(30, Seed(7)));
+        assert_eq!(spec.fit(&data).unwrap(), from_rows);
+        assert!(spec.clone().cluster("absent").fit(&data).is_err());
+        assert!(StandardisedExcess::new("y", ["a"]).fit(&data).is_err());
     }
 
     #[test]

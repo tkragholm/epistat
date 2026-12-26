@@ -142,14 +142,18 @@
 //! 3. Efron B, Tibshirani RJ. An Introduction to the Bootstrap. New York:
 //!    Chapman & Hall; 1993.
 
-use epistat_core::{Bootstrap, Estimate, InputError, Level, Per, Table, TimeUnit, check};
+use epistat_core::role::{Role, Weights};
+use epistat_core::{
+    Bootstrap, CodeOrder, Estimate, InputError, Level, Per, Table, TimeUnit, check,
+};
 use epistat_inference::bootstrap::{Replicated, cluster_totals};
-use epistat_stats::sum::exact;
+use epistat_stats::sum::{exact, exact_by_group};
 use epistat_stats::wald;
 
 use crate::Error;
 use crate::error::undefined;
 use crate::rates::StrataPair;
+use crate::standardisation::{clusters, outcome};
 use crate::tables::numbers;
 
 /// A gap split into its two parts.
@@ -832,6 +836,149 @@ pub fn kitagawa_cluster_bootstrap(
     })
 }
 
+epistat_core::spec! {
+    /// The Kitagawa decomposition of the difference between the weighted mean
+    /// outcomes of two arms over the levels of a column, with its pairs
+    /// cluster bootstrap: [`kitagawa_cluster_bootstrap`] of the totals of a
+    /// table with one row per person.
+    ///
+    /// The treated are population A and the comparison rows population B. A
+    /// row of weight 0 is left out, and a cluster of such rows alone is not
+    /// drawn. The point is formed from correctly rounded sums over the rows,
+    /// and the replicates from correctly rounded sums over each cluster.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_epi::decomposition::KitagawaContrast;
+    ///
+    /// let people = Table::builder()
+    ///     .col("ill", &[true, true, false, false])
+    ///     .col("school", &["short", "long", "long", "long"][..])
+    ///     .col("income", &[1.0, 3.0, 3.0, 5.0])
+    ///     .build()?;
+    /// let fit = KitagawaContrast::new("income").treated("ill").by("school").fit(&people)?;
+    /// assert_eq!(fit.point.gap(), -2.0);
+    /// // Those with a long schooling differ by 1, and half the ill have it.
+    /// assert_eq!(fit.point.at_reference_rates().rate, -0.5);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct KitagawaContrast {
+        required {
+            /// The numeric or binary column of the outcome.
+            outcome / get_outcome: String as into, r _;
+        }
+        maybe {
+            /// The binary column of population A.
+            treated / get_treated: String as into, r _;
+            /// The column of the levels the difference is decomposed over.
+            by / get_by: String as into, r _;
+            /// The weights; without them every row weighs 1.
+            weights / get_weights: Weights as into, r "weights";
+            /// The column of the clusters the bootstrap draws; without it
+            /// every row is its own.
+            cluster / get_cluster: String as into, r "cluster";
+            /// The replicates and the seed; without it there are none.
+            bootstrap / get_bootstrap: Bootstrap, r _;
+        }
+    }
+}
+
+impl KitagawaContrast {
+    /// The decomposition of the rows of `data`.
+    ///
+    /// # Errors
+    ///
+    /// [`InputError::RoleNotSet`] without `treated` or `by`; the errors of
+    /// the role readers for a column that is missing, of another kind or
+    /// null; and [`Error::Undefined`] when an arm has no weight.
+    pub fn fit(&self, data: &Table<'_>) -> Result<LevelBootstrap, Error> {
+        let unset = |role| InputError::RoleNotSet { role };
+        let treated = self.treated.as_deref().ok_or(unset("treated"))?;
+        let by = self.by.as_deref().ok_or(unset("by"))?;
+        let kept = match &self.weights {
+            Some(weights) => {
+                let weights = weights.read(data)?;
+                Some(data.select(&row_positions(weights.values(), |w| w > 0.0))?)
+            }
+            None => None,
+        };
+        let data = kept.as_ref().unwrap_or(data);
+        let n = data.n_rows();
+        if n == 0 {
+            return Err(undefined("the decomposition", "a population has no weight"));
+        }
+        let outcome = outcome(&self.outcome, data)?;
+        let outcome = outcome.values();
+        let treated = Role::new("treated", treated).binary(data)?;
+        let treated = treated.values();
+        let level = Role::new("by", by).code(data, CodeOrder::Natural)?;
+        let strata = level.n_codes();
+        let level = level.codes().values();
+        let weights = self.weights.as_ref().map(|w| w.read(data)).transpose()?;
+        let weight = |row: usize| weights.as_ref().map_or(1.0, |w| w.values()[row]);
+
+        // Per level: A's weight and weighted sum, then B's.
+        let slot = |row: usize| 4 * level[row] as usize + if treated[row] { 0 } else { 2 };
+        let mut members: Vec<Vec<usize>> = vec![Vec::new(); 4 * strata];
+        for row in 0..n {
+            members[slot(row)].push(row);
+        }
+        let total = |part: usize, term: &dyn Fn(usize) -> f64| -> Vec<f64> {
+            let of = |level: usize| exact(members[4 * level + part].iter().map(|&row| term(row)));
+            (0..strata).map(of).collect()
+        };
+        let sum = |row: usize| weight(row) * outcome[row];
+        let (w, s) = (total(0, &weight), total(0, &sum));
+        let (rw, rs) = (total(2, &weight), total(2, &sum));
+        let point = LevelTotals {
+            weights: &w,
+            weighted_sums: &s,
+            reference_weights: &rw,
+            reference_weighted_sums: &rs,
+        };
+        let Some(bootstrap) = self.bootstrap else {
+            return Ok(LevelBootstrap {
+                point: kitagawa_totals(point)?,
+                replicates: Vec::new(),
+            });
+        };
+        let cluster = clusters(self.cluster.as_deref(), data)?;
+        let n_clusters = cluster.iter().max().map_or(0, |&last| last as usize + 1);
+        let sums = exact_by_group(&cluster, n_clusters, 4 * strata, |row, out| {
+            out.fill(0.0);
+            out[slot(row)] = weight(row);
+            out[slot(row) + 1] = sum(row);
+        })
+        .map_err(|error| match error {
+            epistat_stats::Error::Input(input) => Error::Input(input),
+            _ => Error::Invalid {
+                what: "cluster",
+                rule: "the cluster sums of the weighted outcome must be finite",
+            },
+        })?;
+        let (levels, _) = sums.as_chunks::<4>();
+        let totals: Vec<LevelTotals<'_>> = levels
+            .iter()
+            .map(|[w, s, rw, rs]| LevelTotals {
+                weights: w,
+                weighted_sums: s,
+                reference_weights: rw,
+                reference_weighted_sums: rs,
+            })
+            .collect();
+        kitagawa_cluster_bootstrap(point, &totals, bootstrap)
+    }
+}
+
+/// The positions of the values that `keep` keeps.
+fn row_positions(values: &[f64], keep: impl Fn(f64) -> bool) -> Vec<usize> {
+    let rows = values.iter().enumerate();
+    rows.filter(|(_, v)| keep(**v))
+        .map(|(row, _)| row)
+        .collect()
+}
+
 /// Which split of a gap a variance is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Split {
@@ -1123,6 +1270,71 @@ mod tests {
     const R: [f64; 2] = [8.0, 16.0];
     const B: [f64; 2] = [0.5, 0.5];
     const Q: [f64; 2] = [4.0, 12.0];
+
+    #[test]
+    fn a_table_gives_the_decomposition_of_its_totals() {
+        let ill = [true, true, true, false, false, false, false];
+        let school = ["s", "l", "l", "s", "l", "l", "s"];
+        let y = [2.0, 5.0, 3.0, 4.0, 6.0, 9.0, 1.0];
+        let w = [1.0, 1.0, 2.0, 0.5, 1.5, 1.0, 0.0];
+        let family = ["a", "b", "b", "a", "c", "d", "z"];
+        let data = Table::builder()
+            .col("ill", ill.to_vec())
+            .col("school", school.map(str::to_owned).to_vec())
+            .col("y", y.to_vec())
+            .col("w", w.to_vec())
+            .col("family", family.map(str::to_owned).to_vec())
+            .build()
+            .unwrap();
+        let contrast = KitagawaContrast::new("y")
+            .treated("ill")
+            .by("school")
+            .weights(Weights::sampling("w"))
+            .cluster("family")
+            .bootstrap(Bootstrap::new(40, epistat_core::Seed(3)));
+        // The levels in order are "l" and "s", and the clusters a, b, c, d:
+        // the row of weight 0 brings no cluster.
+        let point = LevelTotals {
+            weights: &[3.0, 1.0],
+            weighted_sums: &[11.0, 2.0],
+            reference_weights: &[2.5, 0.5],
+            reference_weighted_sums: &[18.0, 2.0],
+        };
+        let by_cluster = [
+            LevelTotals {
+                weights: &[0.0, 3.0, 0.0, 0.0],
+                weighted_sums: &[0.0, 11.0, 0.0, 0.0],
+                reference_weights: &[0.0, 0.0, 1.5, 1.0],
+                reference_weighted_sums: &[0.0, 0.0, 9.0, 9.0],
+            },
+            LevelTotals {
+                weights: &[1.0, 0.0, 0.0, 0.0],
+                weighted_sums: &[2.0, 0.0, 0.0, 0.0],
+                reference_weights: &[0.5, 0.0, 0.0, 0.0],
+                reference_weighted_sums: &[2.0, 0.0, 0.0, 0.0],
+            },
+        ];
+        let expected =
+            kitagawa_cluster_bootstrap(point, &by_cluster, *contrast.get_bootstrap().unwrap());
+        assert_eq!(contrast.fit(&data).unwrap(), expected.unwrap());
+        let one_arm = data.select(&[0, 1, 2]).unwrap();
+        assert!(matches!(
+            contrast.fit(&one_arm),
+            Err(Error::Undefined { .. })
+        ));
+        assert!(KitagawaContrast::new("y").fit(&data).is_err());
+
+        // A binary outcome is a share: 1/3 and 1/2 of the arms' people.
+        let marks = Table::builder()
+            .col("ill", ill[..5].to_vec())
+            .col("one", vec!["a".to_owned(); 5])
+            .col("mark", vec![true, false, false, true, false])
+            .build()
+            .unwrap();
+        let share = KitagawaContrast::new("mark").treated("ill").by("one");
+        let gap = share.fit(&marks).unwrap().point.gap();
+        assert!((gap - (1.0 / 3.0 - 0.5)).abs() < 1e-15);
+    }
 
     fn pops<'a>(a: &'a [f64], r: &'a [f64], b: &'a [f64], q: &'a [f64]) -> Populations<'a> {
         Populations {

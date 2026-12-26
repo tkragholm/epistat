@@ -96,7 +96,9 @@ fn specifications() -> Vec<Listed> {
         epistat::epi::exact_logistic::ExactLogistic => None,
         epistat::epi::excess_contrast::ExcessContrast => None,
         epistat::epi::fisher::Fisher => Some("fisher.test"),
+        epistat::epi::decomposition::KitagawaContrast => None,
         epistat::epi::rosenbaum::MScore => None,
+        epistat::epi::standardisation::StandardisedExcess => None,
 
         // glm
         epistat::glm::Anova => Some("anova"),
@@ -200,6 +202,7 @@ fn specifications() -> Vec<Listed> {
         epistat::survival::Calibration => Some("riskRegression::Score"),
         epistat::survival::CaseCohort => Some("cch"),
         epistat::survival::CaseMixContrast => None,
+        epistat::survival::aalen_johansen::StratumWeightContrast => None,
         epistat::survival::Clogit => Some("clogit"),
         epistat::survival::CloneCensorWeight => None,
         epistat::survival::CmpRel => Some("relsurv::cmp.rel"),
@@ -224,6 +227,7 @@ fn specifications() -> Vec<Listed> {
         epistat::survival::Msfit => Some("mstate::msfit"),
         epistat::survival::Msreg => Some("coxph"),
         epistat::survival::Multistate => Some("survfit"),
+        epistat::survival::multistate::StayColumns => None,
         epistat::survival::Ncc => Some("multipleNCC::wpl"),
         epistat::survival::Probtrans => Some("mstate::probtrans"),
         epistat::survival::Pseudo => Some("pseudo"),

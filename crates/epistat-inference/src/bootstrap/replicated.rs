@@ -107,6 +107,15 @@ impl Replicated {
         percentile(&mut draws, level, Percentile::Type7).ok()
     }
 
+    /// The standard error: the standard deviation of the defined draws, with
+    /// the divisor of a sample. `None` with fewer than two of them.
+    #[must_use]
+    pub fn standard_error(&self) -> Option<f64> {
+        let draws: Vec<f64> = self.defined().collect();
+        epistat_stats::moments::mean_sd(&draws, epistat_stats::moments::Divisor::NMinusOne)
+            .map(|(_, sd)| sd)
+    }
+
     /// `rule` of this estimate and `other`, point by point and replicate by
     /// replicate. A result is undefined where either operand is, or where
     /// `rule` returns `None`. With no draws on either side the result has none.
@@ -262,6 +271,16 @@ mod tests {
                 .map(|d| d.map(f64::to_bits))
                 .collect(),
         )
+    }
+
+    #[test]
+    fn the_standard_error_is_over_the_defined_draws() {
+        let draws = vec![Some(1.0), None, Some(3.0), Some(5.0)];
+        assert_eq!(Replicated::new(None, draws).standard_error(), Some(2.0));
+        assert_eq!(
+            Replicated::new(None, vec![Some(1.0)]).standard_error(),
+            None
+        );
     }
 
     #[test]

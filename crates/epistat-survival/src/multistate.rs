@@ -184,7 +184,9 @@ use crate::survfit::confint::{Scale, limits};
 use crate::survfit::{ConfType, RestrictedMean};
 use crate::timefix::TimeFix;
 
+mod records;
 mod stays;
+pub use records::{StayColumns, StayRecords};
 pub use stays::Stays;
 
 pub(crate) mod influence;

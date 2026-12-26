@@ -144,7 +144,8 @@ use crate::Error;
 
 mod excess;
 
-pub use excess::{Excess, ExcessRows, standardised_excess};
+pub use excess::{Excess, ExcessRows, StandardisedExcess, standardised_excess};
+pub(crate) use excess::{clusters, outcome};
 
 /// The weights of each person, 1 for `None`, after the columns are checked.
 fn checked<'a>(
