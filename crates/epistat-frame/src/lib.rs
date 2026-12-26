@@ -66,8 +66,8 @@ mod tests;
 
 pub use epistat_arrow::Error as ArrowError;
 pub use epistat_core::{
-    BoolCol, Col, Column, ColumnKind, ColumnValue, Concept, Day, FactorCol, InputError, IntoColumn,
-    Table, TextCol,
+    BoolCol, Col, Column, ColumnKind, ColumnValue, Concept, Day, Estimate, FactorCol, InputError,
+    IntoColumn, Table, TextCol,
 };
 
 pub use agg::{Agg, Interpolation};
