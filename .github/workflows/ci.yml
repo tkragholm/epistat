@@ -27,7 +27,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # A fixed version: a new one brings new lints and rewords the compiler
+      # messages that the compile-fail tests compare.
+      - uses: dtolnay/rust-toolchain@1.100.0
       - uses: Swatinem/rust-cache@v2
       # The `ci` profile in Cargo.toml: optimised, with debug assertions and
       # overflow checks, so the suite runs several times faster than in the
@@ -38,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.0
         with:
           components: clippy, rustfmt
       - run: cargo fmt --all --check
@@ -56,7 +58,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly-2026-12-03
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.0
       - run: scripts/reexports.sh
         env:
           EPISTAT_NIGHTLY: nightly-2026-12-03
