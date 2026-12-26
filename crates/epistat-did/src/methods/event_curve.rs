@@ -62,6 +62,7 @@
 //!   and needs an estimate at every one of them. It describes one population
 //!   only when every term rests on the same units, as on a panel balanced
 //!   through $H$.
+//! - [`EventCurve::combine`] takes the weights $a_e$ themselves.
 //!
 //! Pointwise intervals of a window are its estimate plus and minus the
 //! normal quantile times its standard error. Simultaneous bands over the
@@ -85,7 +86,9 @@
 //!    theory, implementation, and an application to SVARs. J Appl Econom
 //!    2019;34(1):1-17. doi:10.1002/jae.2656
 
-use epistat_core::{Bootstrap, Covariance, EventStudy, InputError, Interval, Level, Table, check};
+use epistat_core::{
+    Bootstrap, Covariance, Estimate, EventStudy, InputError, Interval, Level, Table, check,
+};
 use epistat_inference::interval::try_normal;
 use epistat_inference::simultaneous::multiplier_bands;
 use epistat_inference::{Clusters, Influence};
@@ -504,6 +507,33 @@ impl EventCurve {
             n_treated: self.treated[start..end].iter().copied().min().unwrap_or(0),
         }))
     }
+
+    /// The linear combination $\sum_e a_e \hat\theta_e$ of the estimates, each
+    /// given by its event time and weight, with its pointwise interval at
+    /// `level`, `None` when any of the event times has no estimate. The mean
+    /// over event times 2 and 3 is `combine(&[(2, 0.5), (3, 0.5)], level)`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for no weights and a weight that is not finite.
+    pub fn combine(&self, weights: &[(i64, f64)], level: Level) -> Result<Option<Estimate>, Error> {
+        check::non_empty("weights", weights.len())?;
+        let mut all = vec![0.0; self.event_times.len()];
+        for &(time, weight) in weights {
+            check::finite("weights", &[weight])?;
+            let Ok(index) = self.event_times.binary_search(&time) else {
+                return Ok(None);
+            };
+            all[index] += weight;
+        }
+        let (estimate, combined) = self.combination(0, all.len(), &all)?;
+        let se = self.se(&combined)?;
+        Ok(Some(
+            Estimate::point(estimate)
+                .with_se(se)
+                .with_interval(normal(estimate, se, level)?),
+        ))
+    }
 }
 
 /// The normal interval of an estimate that has a standard error.
@@ -601,6 +631,28 @@ mod tests {
             .windows(&[Window::new(5, 9)], Level::P95, draws())
             .unwrap();
         assert!(none.averages().is_empty() && none.critical_value().is_none());
+    }
+
+    #[test]
+    fn a_combination_with_weights_one_is_the_cumulative_sum() {
+        let curve = curve([1, 3]);
+        let combined = curve.combine(&[(1, 1.0), (0, 1.0)], Level::P95).unwrap();
+        let sum = curve.cumulative(1, Level::P95).unwrap().unwrap();
+        let combined = combined.unwrap();
+        assert_eq!(combined.estimate, sum.estimate);
+        assert_eq!((combined.se, combined.interval), (sum.se, sum.interval));
+    }
+
+    #[test]
+    fn a_combination_needs_an_estimate_at_each_event_time_and_finite_weights() {
+        let combine = |weights: &[(i64, f64)]| curve([1, 1]).combine(weights, Level::P95);
+        assert_eq!(combine(&[(0, 0.5), (2, 0.5)]).unwrap(), None);
+        assert_eq!(
+            combine(&[(0, 0.5), (0, 0.5)]).unwrap().unwrap().estimate,
+            -1.0
+        );
+        assert!(combine(&[]).is_err());
+        assert!(combine(&[(0, f64::NAN)]).is_err());
     }
 
     #[test]
