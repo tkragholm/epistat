@@ -133,19 +133,21 @@ impl<'t> Columns<'t> {
             error => error,
         })?;
         let lost = made.logical_null_count() - array.logical_null_count();
-        if lost > 0 {
-            let of_values = |values: usize| Loss {
-                table: self.what.to_owned(),
-                column: name.to_owned(),
-                from: column.kind(),
-                to,
-                values,
-                of: array.len() - array.logical_null_count(),
-            };
-            match self.losses {
-                None => return Err(Error::OutOfRange(of_values(lost).counted())),
-                Some(losses) => losses.add(of_values(lost.saturating_sub(blanks(&array)))),
+        let of_values = |values: usize| Loss {
+            table: self.what.to_owned(),
+            column: name.to_owned(),
+            from: column.kind(),
+            to,
+            values,
+            of: array.len() - array.logical_null_count(),
+        };
+        match self.losses {
+            None if lost > 0 => return Err(Error::OutOfRange(of_values(lost).counted())),
+            None => {}
+            Some(losses) if lost > 0 => {
+                losses.add(of_values(lost.saturating_sub(blanks(&array))));
             }
+            Some(losses) => losses.add(of_values(0)),
         }
         Ok(epistat_arrow::column(name, made.as_ref())?)
     }
@@ -276,7 +278,7 @@ pub struct Loss {
     pub to: ColumnKind,
     /// How many values did not convert.
     pub values: usize,
-    /// How many values there were.
+    /// How many values were read as that kind, in all the reads counted.
     pub of: usize,
 }
 
@@ -316,10 +318,9 @@ impl Losses {
         Self(Mutex::new(BTreeMap::new()))
     }
 
+    /// Counts `loss`, also one of no values, so that [`Loss::of`] is the same
+    /// for a table read whole and one read in parts.
     fn add(&self, loss: Loss) {
-        if loss.values == 0 {
-            return;
-        }
         let key = (
             loss.table.clone(),
             loss.column.clone(),
@@ -340,6 +341,9 @@ impl Losses {
     #[must_use]
     pub fn take(&self) -> Vec<Loss> {
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut *all).into_values().collect()
+        std::mem::take(&mut *all)
+            .into_values()
+            .filter(|loss| loss.values > 0)
+            .collect()
     }
 }

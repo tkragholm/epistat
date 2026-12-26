@@ -240,6 +240,23 @@ fn what_is_read_as_null_is_counted_without_the_blanks() {
 }
 
 #[test]
+fn a_loss_is_of_every_value_read_also_in_parts_that_lost_none() {
+    let count = |parts: &[&[f64]]| {
+        let losses = Losses::new();
+        for part in parts {
+            let table = Table::builder().col("n", part.to_vec()).build().unwrap();
+            let columns = Columns::lenient("people", &table, &losses);
+            columns.i32("n").unwrap();
+        }
+        losses.take()
+    };
+    let whole = count(&[&[1.0, 2.0, 2.5, 3.0]]);
+    assert_eq!((whole[0].values, whole[0].of), (1, 4));
+    assert_eq!(count(&[&[1.0, 2.0], &[2.5], &[3.0]]), whole);
+    assert_eq!(count(&[&[1.0, 2.0]]), []);
+}
+
+#[test]
 fn a_row_gives_a_value_to_each_column() {
     let rows = [("a", Some(2_usize)), ("b", None)];
     let table = Rows::of(&rows)
