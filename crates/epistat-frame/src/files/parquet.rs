@@ -67,6 +67,8 @@ fn read_type(data_type: &DataType) -> DataType {
 #[derive(Debug, Clone, Default)]
 pub struct ReadSpec<'a> {
     columns: Option<Vec<String>>,
+    /// Whether a column named may be missing.
+    present: bool,
     ids: Vec<(String, &'a Domain)>,
     repeated: Vec<String>,
 }
@@ -82,7 +84,18 @@ impl<'a> ReadSpec<'a> {
     #[must_use]
     pub fn columns<S: AsRef<str>>(mut self, names: &[S]) -> Self {
         self.columns = Some(names.iter().map(|name| name.as_ref().to_owned()).collect());
+        self.present = false;
         self
+    }
+
+    /// Those of the columns named that the file has, in that order, for files
+    /// that do not all have the same columns.
+    #[must_use]
+    pub fn present<S: AsRef<str>>(self, names: &[S]) -> Self {
+        Self {
+            present: true,
+            ..self.columns(names)
+        }
     }
 
     /// The text column `column` as a factor of the ids of `domain`, encoded
@@ -469,7 +482,11 @@ impl ParquetFile {
         let schema = self.schema();
         let held = || schema.fields().iter().map(|field| field.name().clone());
         let names: Vec<String> = match &spec.columns {
-            Some(names) => names.clone(),
+            Some(names) => {
+                let mut names = names.clone();
+                names.retain(|name| !spec.present || schema.index_of(name).is_ok());
+                names
+            }
             None => held().collect(),
         };
         let at = names

@@ -570,3 +570,14 @@ fn a_file_written_in_parts_keeps_its_columns() {
     assert!(empty.finish().is_err());
     assert!(ParquetWriter::create(&path, 0).is_err());
 }
+
+#[test]
+fn the_columns_a_file_has_are_read_in_the_order_named() {
+    let (_dir, path) = written();
+    let names = ["d", "z", "a"];
+    let spec = ReadSpec::new().present(&names);
+    let read = read_parquet(&path, &spec).unwrap();
+    assert_eq!(read.names().collect::<Vec<_>>(), ["d", "a"]);
+    assert_eq!(read.n_rows(), ROWS);
+    assert!(read_parquet(&path, &spec.columns(&names)).is_err());
+}
