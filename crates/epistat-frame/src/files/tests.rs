@@ -20,7 +20,7 @@ use super::chunked::{ChunkedFile, is_kept};
 use super::footer::declares_total_order;
 use crate::tests::held;
 use crate::{
-    Domain, Error, Frame, ParquetFile, ParquetWriter, ReadSpec, read_parquet, write_parquet,
+    Domain, Error, Frame, ParquetFile, ParquetWriter, ReadSpec, Rows, read_parquet, write_parquet,
 };
 
 const ROWS: usize = 50_000;
@@ -423,6 +423,32 @@ fn the_rows_kept_are_those_of_the_filter() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn the_rows_kept_of_a_large_row_group_are_those_of_the_filter() {
+    let rows: Vec<i32> = (0..200_000).collect();
+    let stored = Rows::of(&rows)
+        .col("row", |&row| row)
+        .col("text", |&row| (row % 7 > 0).then(|| format!("t{row}")))
+        .table()
+        .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("large.parquet");
+    write_parquet(&stored, &path, rows.len()).unwrap();
+    let file = ParquetFile::open(&path).unwrap();
+    // More than half of the rows, and fewer.
+    for every in [1, 3] {
+        let keep = |row: i32| row % 4 < 4 - every;
+        let read = file
+            .read_row_group_where(0, &ReadSpec::new(), &["row"], |keys| {
+                let rows = keys.i32("row")?.values().iter();
+                Ok::<_, Error>(rows.map(|&row| keep(row)).collect())
+            })
+            .unwrap();
+        let kept: BoolCol<'_> = rows.iter().map(|&row| keep(row)).collect();
+        assert_eq!(held(&read), held(&stored.filter(&kept).unwrap()));
     }
 }
 

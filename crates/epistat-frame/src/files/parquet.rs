@@ -32,6 +32,10 @@ use crate::stack::stack;
 /// The most rows of a row group decoded at a time.
 const BATCH_ROWS: usize = 1 << 22;
 
+/// The rows decoded at a time where some are dropped afterwards, so that those
+/// dropped are held for a few batches only.
+const FILTERED_ROWS: usize = 1 << 16;
+
 /// The rows of a row group written, $2^{18}$.
 pub const ROW_GROUP_ROWS: usize = 1 << 18;
 
@@ -572,7 +576,14 @@ impl ParquetFile {
         rows: &Rows<'_>,
         repeated: &[usize],
     ) -> Result<Vec<ArrayRef>> {
-        let batch = self.row_group_rows(group).clamp(1, BATCH_ROWS);
+        // A reader sets memory aside for a whole batch, so a batch is no
+        // larger than what comes of the row group.
+        let batch = match rows {
+            Rows::All => self.row_group_rows(group),
+            Rows::Filtered(_) => FILTERED_ROWS,
+            Rows::Selected(selection) => selection.row_count(),
+        };
+        let batch = batch.clamp(1, BATCH_ROWS);
         let metadata = self.through_dictionaries(at, repeated)?;
         let mut builder =
             ParquetRecordBatchReaderBuilder::new_with_metadata(file.clone(), metadata)
