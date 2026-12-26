@@ -163,6 +163,7 @@ enum Fun {
     BlankAsNull,
     Contains(String),
     Year,
+    Ln,
 }
 
 /// The column called `name`.
@@ -327,6 +328,13 @@ impl Expr {
     #[must_use]
     pub fn year(self) -> Self {
         call(Fun::Year, [self])
+    }
+
+    /// The natural logarithm of a number, null where it is not positive, with
+    /// the same bits on every CPU.
+    #[must_use]
+    pub fn ln(self) -> Self {
+        call(Fun::Ln, [self])
     }
 
     /// One value of the rows of a group: the group of

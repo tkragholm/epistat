@@ -781,6 +781,7 @@ dependencies = [
  "bytes",
  "epistat-arrow",
  "epistat-core",
+ "epistat-kernels",
  "epistat-stats",
  "foldhash",
  "hashbrown",

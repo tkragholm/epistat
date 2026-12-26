@@ -26,6 +26,7 @@ arrow-select = { version = "60", default-features = false }
 bytes = "1.9"
 epistat-arrow = { path = "../epistat-arrow", version = "0.5.0" }
 epistat-core = { path = "../epistat-core", version = "0.5.0" }
+epistat-kernels = { path = "../epistat-kernels", version = "0.5.0" }
 epistat-stats = { path = "../epistat-stats", version = "0.5.0" }
 foldhash = "0.2"
 hashbrown = "0.17"

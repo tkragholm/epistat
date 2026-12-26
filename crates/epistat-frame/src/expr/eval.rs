@@ -21,6 +21,7 @@ use arrow_ord::cmp;
 use arrow_schema::{ArrowError, DataType};
 use arrow_select::zip::zip;
 use epistat_core::{Column, Day, Table};
+use epistat_kernels::math;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet;
 
@@ -837,6 +838,16 @@ fn called(function: &Fun, inputs: &[Value], rows: usize) -> Result<Value> {
                     i32::try_from(Day::from_unix_days_i32(day).year()).ok()
                 });
             wrapped((Arc::new(years), single))
+        }
+        Fun::Ln => {
+            if !inputs[0].read_kind()?.settled().is_numeric() {
+                return Err(Error::Undefined("ln is not defined for text".into()));
+            }
+            let (array, single) = inputs[0].cast(&DataType::Float64)?;
+            let logs = array
+                .as_primitive::<Float64Type>()
+                .unary_opt::<_, Float64Type>(|x| (x > 0.0).then(|| math::ln(x)));
+            wrapped((Arc::new(logs), single))
         }
     })
 }

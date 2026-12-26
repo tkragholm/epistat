@@ -396,3 +396,22 @@ fn a_builder_gives_the_domain_of_all_its_columns() {
     });
     assert_eq!(built, sorted);
 }
+
+#[test]
+fn the_logarithm_is_null_where_there_is_none() {
+    let table = Table::builder()
+        .col("x", [Some(1.0), Some(0.0), Some(-2.0), None])
+        .col("n", [1_i32, 2, 3, 0])
+        .col("name", ["a", "b", "c", "d"])
+        .build()
+        .unwrap();
+    let logs = |name: &str| table.select_columns(&[col(name).ln().alias("ln")]);
+    let of = |name: &str| -> Vec<Option<f64>> {
+        logs(name).unwrap().f64("ln").unwrap().iter().collect()
+    };
+    assert_eq!(of("x"), [Some(0.0), None, None, None]);
+    let two = std::f64::consts::LN_2;
+    assert_eq!(of("n")[..2], [Some(0.0), Some(two)]);
+    assert_eq!(of("n")[3], None);
+    assert!(logs("name").is_err());
+}
