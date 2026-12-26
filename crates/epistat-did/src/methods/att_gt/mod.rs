@@ -631,9 +631,10 @@ pub struct AttGtCell {
     /// The estimate with its standard error, interval at
     /// [`AttGt::level`] and normal p-value; `None` for a skipped cell.
     pub estimate: Option<Estimate>,
-    /// Treated units (panel) or rows (repeated cross-section) the cell used.
+    /// Treated units (panel) or rows (repeated cross-section) the cell used,
+    /// 0 for a skipped cell whatever its sample held.
     pub n_treated: usize,
-    /// Comparison units or rows the cell used.
+    /// Comparison units or rows the cell used, 0 for a skipped cell.
     pub n_control: usize,
     /// The sum of the weights of the units or rows the cell used.
     pub total_weight: f64,
