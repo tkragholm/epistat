@@ -8,6 +8,7 @@ The shared surface every crate builds on.
 - `role::joint_codes` gives one code for each combination of values of several columns.
 - A column shares memory of another library through `SharedSlice` and `SharedText`, so a table read from Arrow is a `Table<'static>`: kept, cloned and sent to threads without a copy. `memory` gives it back to a writer, and `into_static` frees any table of its borrows.
 - Text a column owns lies in one string with an offset per row (`PackedText`), and columns collect from iterators of values or options.
+- Columns and tables compare with `==` by their values, whatever buffers hold them, and `DateCol::iter` gives the days in order.
 - `Table::put`, `project` and `renamed`; `FactorCol::with_codes` and `same_levels`.
 - `Specification` and the `spec!` macro, whose `SETTERS` list each setter with its type, R argument and default.
 - `Estimator`, `Fitted`, `Tidy` and `Predict`; `Fitted::to_table` turns any result into a table.
