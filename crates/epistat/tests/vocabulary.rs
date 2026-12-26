@@ -18,7 +18,7 @@
 //! `spec!` and `panel_spec!` invocations and hand-written
 //! `Specification` impls, so a specification left out of [`checked`]
 //! fails too.
-#![cfg(feature = "all")]
+#![cfg(all(feature = "all", feature = "denmark"))]
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -210,6 +210,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("ages", CHOICE),
     ("aggregation", CHOICE),
     ("alive", CHOICE),
+    ("amount", ROLE),
+    ("amounts", ROLE),
     ("always_keep", ALGORITHM),
     ("association", CHOICE),
     ("assumption", CHOICE),
@@ -219,6 +221,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "average_time_periods",
         "R's name in DIDmultiplegtDYN, whose abbreviation avg_time_periods is replaced",
     ),
+    ("at_level", CHOICE),
     ("available", CHOICE),
     ("base_weights", ROLE),
     ("baseline", CHOICE),
@@ -240,6 +243,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("censoring_strata", ROLE),
     ("centre", ALGORITHM),
     ("change", ROLE),
+    ("class_level", ROLE),
+    ("clip", CHOICE),
     ("clustering", CHOICE),
     ("code", ROLE),
     ("coefficient_covariance", CHOICE),
@@ -266,6 +271,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("cuts", CHOICE),
     ("date_of_case", CHOICE),
     ("day", ROLE),
+    ("day_counts", ROLE),
     ("ddd", ROLE),
     ("decimals", ALGORITHM),
     ("definitions", CHOICE),
@@ -308,6 +314,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("gamma_floor", CHOICE),
     ("gonen_heller", CHOICE),
     ("granularity", CHOICE),
+    ("grade", ROLE),
+    ("grades", CHOICE),
     ("grid", CHOICE),
     ("group_parameters", CHOICE),
     (
@@ -331,6 +339,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("incomplete_history", CHOICE),
     ("index", CHOICE),
     ("index_day", CHOICE),
+    ("index_year", ROLE),
     ("initial", CHOICE),
     ("instrument", ROLE),
     ("instruments", ROLE),
@@ -349,6 +358,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("key", ROLE),
     ("kind", CHOICE),
     ("kinds", CHOICE),
+    ("kroner_per_unit", CHOICE),
     ("lag_days", CHOICE),
     ("lambda", CHOICE),
     ("landmarks", CHOICE),
@@ -364,6 +374,7 @@ const ALLOWED: &[(&str, &str)] = &[
         "lower",
         "the smallest model of a stepwise search, R's scope$lower",
     ),
+    ("mark", ROLE),
     ("matching", ROLE),
     ("mediator", ROLE),
     ("mediator_level", CHOICE),
@@ -377,6 +388,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("mix", ROLE),
     ("model", PART),
     ("models", PART),
+    ("month", ROLE),
     ("n0", ALGORITHM),
     ("neighbourhood_search", ALGORITHM),
     ("nested_outcome", CHOICE),
@@ -407,6 +419,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("predictions", CHOICE),
     ("predictor", ROLE),
     ("predictors", CHOICE),
+    ("present", ROLE),
+    ("price_year", CHOICE),
     ("priors", CHOICE),
     ("probabilities", CHOICE),
     ("probability_clip", ALGORITHM),
@@ -448,6 +462,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("scale", CHOICE),
     ("scales", ROLE),
     ("scaling", ALGORITHM),
+    ("school", ROLE),
+    ("school_year", ROLE),
     ("score", ROLE),
     ("screen", CHOICE),
     ("second_cluster", ROLE),
@@ -516,6 +532,8 @@ const ALLOWED: &[(&str, &str)] = &[
         "the quantile truncation of the weights, as ipwtm's trunc, which is not a rule on the propensities",
     ),
     ("windows", CHOICE),
+    ("year", ROLE),
+    ("years_before", CHOICE),
 ];
 
 /// A specification's name and setters.
@@ -664,7 +682,11 @@ fn checked() -> Vec<Checked> {
         epistat::register::MergeSpans,
         epistat::register::Pre2dup,
         epistat::register::ResidentAt,
+        epistat::register::income::IncomeBefore,
+        epistat::register::income::RealIncome,
         epistat::register::phenotype::severe_chronic_disease::ListedDiagnoses,
+        epistat::register::school::ClassMarks,
+        epistat::register::school::PupilYears,
         epistat::register::YearOverlaps,
         epistat::register::YearsOfLife,
         epistat::register::asof::AsOfRule,

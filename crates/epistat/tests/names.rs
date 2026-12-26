@@ -5,7 +5,7 @@
 //! `vocabulary.rs` checks the setters of the specifications and that its
 //! list holds every one of them; `shapes.rs` checks what each kind of
 //! specification takes and returns. This file checks the names around them.
-#![cfg(feature = "all")]
+#![cfg(all(feature = "all", feature = "denmark"))]
 #![deny(ambiguous_glob_reexports)]
 
 use std::collections::BTreeSet;
@@ -170,7 +170,11 @@ fn specifications() -> Vec<Listed> {
         epistat::register::MergeSpans => None,
         epistat::register::Pre2dup => None,
         epistat::register::ResidentAt => None,
+        epistat::register::income::IncomeBefore => None,
+        epistat::register::income::RealIncome => None,
         epistat::register::phenotype::severe_chronic_disease::ListedDiagnoses => None,
+        epistat::register::school::ClassMarks => None,
+        epistat::register::school::PupilYears => None,
         epistat::register::YearOverlaps => None,
         epistat::register::YearsOfLife => None,
         epistat::register::asof::AsOfRule => None,

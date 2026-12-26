@@ -205,6 +205,7 @@ pub mod sep;
 pub mod snapshots;
 pub mod spans;
 pub mod stays;
+mod texts;
 pub mod wtd;
 pub mod years_of_life;
 

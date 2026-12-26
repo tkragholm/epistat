@@ -1,7 +1,7 @@
-//! The Danish school absence register: school years, months and grades as the
-//! deliveries write them, and the grade a pupil is counted in.
+//! The Danish school registers: school years, months and grades as the
+//! deliveries write them, a pupil's absence and a pupil's marks.
 //!
-//! The register holds one row per pupil, school and month of a school year,
+//! The absence register holds one row per pupil, school and month of a school year,
 //! with the days in school and the days absent. A Danish school year starts in
 //! August, so a month from August on belongs to the calendar year the school
 //! year starts in and the other months to the year after.
@@ -28,11 +28,19 @@
 //! functions on text with digits from other scripts, which the deliveries do
 //! not contain.
 //!
+//! [`PupilYears`] puts these together into one row per pupil and school year,
+//! and [`ClassMarks`] reads the marks of the leaving examination and other
+//! marks at one class level.
+//!
 //! The rules are kept as data ([`MONTHS`], [`FIRST_MONTH`]) and as one function
 //! each, so that a pipeline can build its own expressions from the data and
 //! test them against the functions.
 
 use std::collections::BTreeMap;
+
+mod table;
+
+pub use table::{ClassMarkRows, ClassMarks, PupilYearRows, PupilYears};
 
 /// The Danish month names in lower case, January first.
 pub const MONTHS: [&str; 12] = [
@@ -52,6 +60,10 @@ pub const MONTHS: [&str; 12] = [
 
 /// The month a school year starts in, August.
 pub const FIRST_MONTH: u32 = 8;
+
+/// The class level of the leaving examination of the Danish primary and lower
+/// secondary school.
+pub const NINTH_GRADE: i32 = 9;
 
 /// The calendar year a school year starts in: the first four ASCII digits in a
 /// row in `text`, or `None` when there are none.
@@ -198,6 +210,26 @@ pub fn main_grade(rows: impl IntoIterator<Item = (Option<i32>, Option<f64>)>) ->
     days.into_iter()
         .max_by(|(ga, da), (gb, db)| da.total_cmp(db).then(ga.cmp(gb)))
         .map(|(grade, _)| grade)
+}
+
+/// The calendar year a school year such as `2011/2012` ends in: the last four
+/// ASCII digits in a row in `text`, when no digit comes after them. `None`
+/// for a short second year, which `2011/12` has.
+///
+/// ```
+/// use epistat_register::school::school_year_end;
+///
+/// assert_eq!(school_year_end("2011/2012"), Some(2012));
+/// assert_eq!(school_year_end("2012"), Some(2012));
+/// assert_eq!(school_year_end("2011/12"), None);
+/// ```
+#[must_use]
+pub fn school_year_end(text: &str) -> Option<i32> {
+    let digits = text.trim_end_matches(|c: char| !c.is_ascii_digit());
+    let year = digits.get(digits.len().checked_sub(4)?..)?;
+    year.bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| year.parse().ok())?
 }
 
 #[cfg(test)]

@@ -1,4 +1,9 @@
-//! Facts of the Danish income registers that a study has to correct for.
+//! Income from the Danish registers: amounts of different years in the prices
+//! of one ([`RealIncome`]), a person's income before an index year
+//! ([`IncomeBefore`]), and facts of the registers that a study has to correct
+//! for.
+//!
+//! # Compensation for lost earnings
 //!
 //! Compensation for lost earnings to a parent caring for a seriously ill or
 //! disabled child (Serviceloven §42) is paid as A-income and reported to the
@@ -13,6 +18,10 @@
 //!
 //! 1. Statistics Denmark. VMO_INDKOMST_ART_KODE: Indkomst art kode.
 //! 2. Statistics Denmark. KONTSKFRI: Skattefri kontanthjaelp.
+
+mod table;
+
+pub use table::{IncomeBefore, IncomeBeforeRows, RealIncome, RealIncomeRows};
 
 /// The e-income income type (`VMO_INDKOMST_ART_KODE`) of compensation for
 /// lost earnings under Serviceloven §42, as the register writes it.
