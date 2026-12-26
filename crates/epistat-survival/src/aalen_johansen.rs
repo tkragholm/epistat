@@ -1627,27 +1627,46 @@ fn replicate_groups(n_replicates: usize) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// Draws the weights of the replicates `first..first + LANES` over
-/// `n_families`, each as [`dirichlet_weights`] draws it from
-/// `replicate_seed(seed, replicate)`, into `interleaved` with the weight of
-/// family `f` in replicate `first + r` at `LANES * f + r`.
-fn draw_group(
-    n_families: usize,
-    seed: Seed,
-    first: usize,
-    weights: &mut Vec<f64>,
-    interleaved: &mut Vec<f64>,
-) {
-    interleaved.clear();
-    interleaved.resize(LANES * n_families, 0.0);
-    for r in 0..LANES {
-        dirichlet_weights(
-            n_families,
-            replicate_seed(seed, (first + r) as u64),
-            weights,
-        );
-        for (family, &w) in weights.iter().enumerate() {
-            interleaved[LANES * family + r] = w;
+impl Work {
+    /// Draws the weights of the `count` replicates from `first` on over
+    /// `n_families`, each as [`dirichlet_weights`] draws it from
+    /// `replicate_seed(seed, replicate)`. For a full group the weight of
+    /// family `f` in replicate `first + r` is at `LANES * f + r` of
+    /// `interleaved`; a single replicate's are in `weights`.
+    fn draw(&mut self, n_families: usize, seed: Seed, (first, count): (usize, usize)) {
+        if count == LANES {
+            self.interleaved.clear();
+            self.interleaved.resize(LANES * n_families, 0.0);
+        }
+        for r in 0..count {
+            let seed = replicate_seed(seed, (first + r) as u64);
+            dirichlet_weights(n_families, seed, &mut self.weights);
+            if count == LANES {
+                for (slot, &w) in self
+                    .interleaved
+                    .as_chunks_mut::<LANES>()
+                    .0
+                    .iter_mut()
+                    .zip(&self.weights)
+                {
+                    slot[r] = w;
+                }
+            }
+        }
+    }
+
+    /// Both arms of `cell` in each replicate of the group drawn last.
+    fn arms(
+        &mut self,
+        cell: &Cell,
+        (_, count): (usize, usize),
+        ages: &[f64],
+        cause: i32,
+    ) -> Vec<ArmLevels> {
+        if count == LANES {
+            both_arms(cell, &self.interleaved, ages, cause, &mut self.group)
+        } else {
+            both_arms(cell, &self.weights, ages, cause, &mut self.one)
         }
     }
 }
@@ -1845,21 +1864,13 @@ fn bootstrap_core(
                     return;
                 };
                 let seed = seeds[c];
-                // One replicate per task: the draws of a cell's weights cost
-                // about as much as the pass over its rows, so replicates in
-                // lanes would leave fewer tasks than threads to draw them.
-                let per_replicate: Vec<ArmLevels> = (0..n_replicates)
+                let per_replicate: Vec<ArmLevels> = replicate_groups(n_replicates)
                     .into_par_iter()
-                    .map_init(Work::default, |work, replicate| {
-                        dirichlet_weights(
-                            cell.n_families,
-                            replicate_seed(seed, replicate as u64),
-                            &mut work.weights,
-                        );
-                        let mut arms =
-                            both_arms(cell, &work.weights, &ages_sorted, cause, &mut work.one);
-                        arms.pop().expect("one lane, one replicate")
+                    .map_init(Work::default, |work, group| {
+                        work.draw(cell.n_families, seed, group);
+                        work.arms(cell, group, &ages_sorted, cause)
                     })
+                    .flatten_iter()
                     .collect();
                 for (replicate, (a, b)) in per_replicate.iter().enumerate() {
                     scatter(a, replicate, n_replicates, exposed_block);
@@ -1882,44 +1893,13 @@ fn bootstrap_core(
             let groups = replicate_groups(n_replicates);
             let per_group: Vec<Vec<Option<Vec<ArmLevels>>>> = groups
                 .par_iter()
-                .map_init(Work::default, |work, &(first, count)| {
-                    if count == LANES {
-                        draw_group(
-                            n_families,
-                            seed,
-                            first,
-                            &mut work.weights,
-                            &mut work.interleaved,
-                        );
-                    } else {
-                        dirichlet_weights(
-                            n_families,
-                            replicate_seed(seed, first as u64),
-                            &mut work.weights,
-                        );
-                    }
+                .map_init(Work::default, |work, &group| {
+                    work.draw(n_families, seed, group);
                     gathered
                         .iter()
                         .map(|cell| {
-                            cell.as_ref().map(|cell| {
-                                if count == LANES {
-                                    both_arms(
-                                        cell,
-                                        &work.interleaved,
-                                        &ages_sorted,
-                                        cause,
-                                        &mut work.group,
-                                    )
-                                } else {
-                                    both_arms(
-                                        cell,
-                                        &work.weights,
-                                        &ages_sorted,
-                                        cause,
-                                        &mut work.one,
-                                    )
-                                }
-                            })
+                            let cell = cell.as_ref()?;
+                            Some(work.arms(cell, group, &ages_sorted, cause))
                         })
                         .collect()
                 })
