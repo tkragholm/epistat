@@ -671,7 +671,7 @@ fn written(name: &str, column: &Column<'_>) -> Result<(Field, ArrayRef)> {
 /// # Errors
 ///
 /// [`Error::File`] when the file cannot be written, and
-/// [`InputError::Empty`](epistat_core::InputError::Empty) for row groups of
+/// [`InputError::Empty`] for row groups of
 /// no rows.
 pub fn write_parquet(
     table: &Table<'_>,

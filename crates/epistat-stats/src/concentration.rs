@@ -6,7 +6,7 @@
 //! Gini coefficient is
 //!
 //! $$
-//! G = \frac{2 \sum_i i\, x_{(i)}}{n \sum_i x_i} - \frac{n + 1}{n},
+//! G = \frac{2 \sum_i i \thinspace x_{(i)}}{n \sum_i x_i} - \frac{n + 1}{n},
 //! $$
 //!
 //! twice the area between the Lorenz curve and the diagonal: 0 when every

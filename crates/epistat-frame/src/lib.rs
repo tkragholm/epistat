@@ -93,7 +93,7 @@ pub trait Frame {
     ///
     /// # Errors
     ///
-    /// [`InputError::Length`](epistat_core::InputError::Length) for a mask of
+    /// [`InputError::Length`] for a mask of
     /// another length than the table.
     fn filter(&self, mask: &BoolCol<'_>) -> Result<Table<'static>>;
 
@@ -109,7 +109,7 @@ pub trait Frame {
     ///
     /// # Errors
     ///
-    /// [`InputError::NotBelow`](epistat_core::InputError::NotBelow) for a row
+    /// [`InputError::NotBelow`] for a row
     /// the table does not have.
     fn take(&self, rows: &[u32]) -> Result<Table<'static>>;
 
