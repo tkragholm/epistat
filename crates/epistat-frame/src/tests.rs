@@ -440,8 +440,8 @@ proptest! {
             prop_assert_eq!(&answers("min")[at], &or_null(min));
             let max = numbers.max_by(f64::total_cmp).or(nan);
             prop_assert_eq!(&answers("max")[at], &or_null(max));
-            let mut sorted = floats.clone();
-            sorted.sort_by(|a, b| canon(*a).total_cmp(&canon(*b)));
+            let mut sorted: Vec<f64> = floats.iter().copied().map(canon).collect();
+            sorted.sort_by(f64::total_cmp);
             let last = sorted.len().saturating_sub(1);
             let median = (!sorted.is_empty()).then(|| {
                 let (low, high) = (sorted[last / 2], sorted[last.div_ceil(2)]);

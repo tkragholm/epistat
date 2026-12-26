@@ -32,15 +32,16 @@
 //! of $10^{-p}$ nearest to it, ties to even, and the whole numbers are added.
 //! An amount published to $p$ decimals is then the sum of its published parts.
 //!
-//! The quantile $q$ sorts the $n$ values, NaN greatest, as
-//! $x_0 \le \dots \le x_{n-1}$ and takes the place $h = q (n - 1)$. `Nearest`
+//! The quantile $q$ of the $n$ values $x_0 \le \dots \le x_{n-1}$, NaN
+//! greatest and -0.0 read as 0.0, takes the place $h = q (n - 1)$. `Nearest`
 //! is the value at $h$ rounded half away from zero, and `Linear`
 //!
 //! $$ x_{\lfloor h \rfloor} + (x_{\lceil h \rceil} - x_{\lfloor h \rfloor})
 //! (h - \lfloor h \rfloor) $$
 //!
 //! which is type 7 of Hyndman and Fan (1996). The median is the linear
-//! quantile at 0.5.
+//! quantile at 0.5. The value at a place is found by selection, in time
+//! proportional to $n$, without a sort.
 //!
 //! The standard deviation is
 //!
@@ -54,7 +55,6 @@
 //! - Hyndman, R. J. and Fan, Y. (1996). Sample quantiles in statistical
 //!   packages. *The American Statistician*, 50(4), 361-365.
 
-use std::cmp::Ordering;
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
@@ -183,13 +183,9 @@ pub(crate) fn aggregate(
                     row: None,
                 }));
             }
-            order_statistic(column, members, |sorted| quantile(sorted, q, interpolation))
-                .ok_or_else(undefined)
+            quantiles(column, members, q, interpolation).ok_or_else(undefined)
         }
-        Agg::Median => order_statistic(column, members, |sorted| {
-            quantile(sorted, 0.5, Interpolation::Linear)
-        })
-        .ok_or_else(undefined),
+        Agg::Median => quantiles(column, members, 0.5, Interpolation::Linear).ok_or_else(undefined),
         Agg::Std { ddof } => {
             standard_deviation(column, members, usize::from(ddof)).ok_or_else(undefined)
         }
@@ -498,40 +494,44 @@ fn floats<'a>(column: &Column<'a>) -> Option<Col<'a, f64>> {
     })
 }
 
-/// `pick` of each group's values, sorted with NaN greatest; -0.0 and 0.0 tie
-/// and keep their row order.
-fn order_statistic(
+/// The quantile `q` of each group's values, a zero given without a sign.
+fn quantiles(
     column: &Column<'_>,
     members: &Members,
-    pick: impl Fn(&[f64]) -> Option<f64> + Sync,
+    q: f64,
+    interpolation: Interpolation,
 ) -> Option<Column<'static>> {
     let floats = floats(column)?;
-    let answers = members.map(Vec::new, |sorted: &mut Vec<f64>, group| {
-        sorted.clear();
-        sorted.extend(members.rows(group).filter_map(|row| floats.get(row)));
-        sorted.sort_by(|a, b| -> Ordering { canon(*a).total_cmp(&canon(*b)) });
-        pick(sorted)
+    let answers = members.map(Vec::new, |values: &mut Vec<f64>, group| {
+        values.clear();
+        let held = members.rows(group).filter_map(|row| floats.get(row));
+        values.extend(held.map(canon));
+        quantile(values, q, interpolation)
     });
     Some(Column::F64(answers.into_iter().collect()))
 }
 
-/// The quantile `q` of sorted values, `None` of none.
+/// The quantile `q` of canonical `values`, `None` of none. The values are put
+/// in another order, by a selection and not by a sort.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the place lies between 0 and the last, since q lies in [0, 1]"
 )]
-fn quantile(sorted: &[f64], q: f64, interpolation: Interpolation) -> Option<f64> {
-    let last = sorted.len().checked_sub(1)?;
-    let place = q * last as f64;
-    let at = |place: f64| sorted[(place as usize).min(last)];
-    let (low, high) = (at(place.floor()), at(place.ceil()));
-    Some(match interpolation {
-        Interpolation::Nearest => at(place.round()),
-        // A whole place is read as it is: an infinity would give NaN.
-        Interpolation::Linear if place.fract() == 0.0 => low,
-        Interpolation::Linear => low + (high - low) * place.fract(),
-    })
+fn quantile(values: &mut [f64], q: f64, interpolation: Interpolation) -> Option<f64> {
+    let last = values.len().checked_sub(1)?;
+    let place = match interpolation {
+        Interpolation::Nearest => (q * last as f64).round(),
+        Interpolation::Linear => q * last as f64,
+    };
+    let at = (place as usize).min(last);
+    let (_, &mut low, above) = values.select_nth_unstable_by(at, f64::total_cmp);
+    // A whole place is read as it is: an infinity would give NaN.
+    if place.fract() == 0.0 {
+        return Some(low);
+    }
+    let high = above.iter().copied().min_by(f64::total_cmp)?;
+    Some(low + (high - low) * place.fract())
 }
 
 fn standard_deviation(
