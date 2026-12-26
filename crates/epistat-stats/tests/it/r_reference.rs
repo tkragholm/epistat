@@ -2,6 +2,7 @@
 //! to two units in the last place because R's own last bit depends on whether
 //! it was compiled with fused multiply-add.
 
+use epistat_core::CaseWeights;
 use epistat_kernels::math;
 use epistat_stats::dist::{chi_square, gamma, normal};
 use epistat_stats::quantile;
@@ -473,8 +474,19 @@ fn the_t_distribution_far_in_the_tail_agrees_with_r() {
     }
 }
 
-/// `x <- c(12000, 3000, 45000, 45000, 7000, 21000, 900, 68000, 33000, 15000)`
-/// and `w <- c(1, 0.25, 0.25, 0.25, 1, 0.25, 1, 0.25, 0.25, 1)` in R 4.6.1.
+/// Ten skewed values with matching weights. The reference values of the three
+/// tests below are from R 4.6.2 with Hmisc 5.3.1:
+///
+/// ```r
+/// x <- c(12000, 3000, 45000, 45000, 7000, 21000, 900, 68000, 33000, 15000)
+/// w <- c(1, 0.25, 0.25, 0.25, 1, 0.25, 1, 0.25, 0.25, 1)
+/// p <- c(0.25, 0.5, 0.75)
+/// quantile(x, p, type = 1)
+/// o <- order(x); xs <- x[o]; ws <- w[o]; cw <- cumsum(ws)
+/// sapply(p, function(q) xs[which(cw >= q * sum(ws))[1]])
+/// Hmisc::wtd.var(x, w, normwt = TRUE)
+/// var(x)
+/// ```
 const SKEWED: ([f64; 10], [f64; 10]) = (
     [
         12000.0, 3000.0, 45000.0, 45000.0, 7000.0, 21000.0, 900.0, 68000.0, 33000.0, 15000.0,
@@ -491,17 +503,20 @@ fn weighted_quantiles_invert_the_distribution_function() {
         let rule = WeightedRule::InverseCdf(QuantileSearch::Exact);
         weighted_quantiles(&values, Some(&weights), &[0.25, 0.5, 0.75], rule).unwrap()
     };
-    // quantile(x, c(0.25, 0.5, 0.75), type = 1)
     let expected = [7000.0, 15000.0, 45000.0].map(Some);
     assert_eq!(quantiles(&[1.0; 10]), expected);
-    // o <- order(x); cw <- cumsum(w[o]);
-    // sapply(p, function(q) x[o][which(cw >= q * sum(w))[1]])
     assert_eq!(quantiles(&SKEWED.1), [7000.0, 12000.0, 15000.0].map(Some));
 }
 
 #[test]
+fn prior_weights_give_the_reliability_weighted_variance() {
+    let weights = CaseWeights::new(&SKEWED.1).unwrap();
+    let variance = epistat_stats::weighted::try_variance(&SKEWED.0, Some(weights)).unwrap();
+    assert!((variance / 328_019_613.526_570_1 - 1.0).abs() < 1e-14);
+}
+
+#[test]
 fn the_exact_variance_is_that_of_var() {
-    // var(x)
     let variance = epistat_stats::moments::exact_variance(&SKEWED.0).unwrap();
     assert!((variance / 487_423_222.222_222_2 - 1.0).abs() < 1e-15);
 }
