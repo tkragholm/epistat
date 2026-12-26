@@ -30,6 +30,7 @@ pub(crate) use regions::{
     assess_honest_event_study_joint_path_region_with_config,
     assess_honest_event_study_optimization_surface_region_adaptive_with_config,
     assess_honest_event_study_optimization_surface_region_with_config,
+    calibrate_directional_region,
 };
 
 /// Compute a scalar `HonestDiD` result for each post-treatment coefficient of

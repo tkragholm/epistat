@@ -1629,8 +1629,9 @@ epistat_core::spec! {
     /// the optimisation surface approximates, without reproducing, the full
     /// set of directions.
     ///
-    /// The restriction is the smoothness or the plain relative-magnitude one
-    /// ([`RmBound::ParallelTrends`]) with exactly one value.
+    /// The restriction has exactly one value. Under [`RmBound::LinearTrend`]
+    /// the targets are the periods or given weights, and each interval is the
+    /// one [`Sensitivity`] gives at the pointwise level.
     ///
     /// The estimands are the targets $\theta_k = l_k^\top \tau_{\text{post}}$,
     /// $k = 1, \dots, K$. Each interval is the robust interval of one target
@@ -1917,7 +1918,8 @@ impl JointPath {
     /// restriction without exactly one value, a value that is negative or
     /// not finite, directions of the wrong length or all zero, no draws, or
     /// an undefined covariance entry; [`Error::Unsupported`] for the
-    /// linear-trend bound, the FLCI on the optimisation surface, no first
+    /// FLCI and the optimisation surface under the linear-trend bound, the
+    /// FLCI on the optimisation surface, no first
     /// stage under the relative-magnitude restriction or one under the
     /// smoothness restriction; [`Error::Solver`] when a program does not
     /// solve, and the other numerical variants of [`Error`] when a critical
@@ -1958,11 +1960,7 @@ impl JointPath {
             Restriction::RelativeMagnitude {
                 bound: RmBound::LinearTrend,
                 ..
-            } => {
-                return Err(Error::Unsupported {
-                    what: "a joint region under the linear-trend bound",
-                });
-            }
+            } => return self.linear_trend_region(study, value),
         };
         let (hybrid, draws) = match (sensitivity, self.first_stage) {
             (HonestSensitivity::Smoothness(_), None) => (RelativeMagnitudeHybrid::ArpOnly, None),
@@ -1995,12 +1993,7 @@ impl JointPath {
                 least_favourable(draws)?,
             )
         };
-        let joint_config = match self.calibration {
-            JointCalibration::Bonferroni => HonestJointPathConfig::bonferroni(),
-            JointCalibration::Gaussian(bootstrap) => {
-                HonestJointPathConfig::gaussian(simulation(bootstrap, "calibration draws")?)
-            }
-        };
+        let joint_config = joint_config(self.calibration)?;
         let counter = engine::SolverCounter::new();
         let n_post = input.num_post_periods();
         let level = self.level;
@@ -2225,6 +2218,111 @@ impl JointPath {
             surface,
         ))
     }
+}
+
+impl JointPath {
+    /// The region under [`RmBound::LinearTrend`]: the interval of each
+    /// target from [`Sensitivity`] at the pointwise level.
+    fn linear_trend_region(
+        &self,
+        study: &EventStudy,
+        value: f64,
+    ) -> Result<JointPathRegion, Error> {
+        let unsupported = |what| Err(Error::Unsupported { what });
+        if self.method == JointMethod::Flci {
+            return unsupported("the FLCI under the linear-trend bound");
+        }
+        let method = match self.first_stage {
+            Some(FirstStage::None) => SensitivityMethod::Conditional,
+            Some(FirstStage::LeastFavourable(draws)) => {
+                SensitivityMethod::ConditionalLeastFavourable(draws)
+            }
+            None => {
+                return unsupported(
+                    "a joint region under the relative-magnitude restriction without a first \
+                     stage",
+                );
+            }
+        };
+        let (targets, periods): (Vec<Target>, Vec<Option<i64>>) = match &self.directions {
+            Directions::Periods => (study.post_periods().iter())
+                .map(|&period| (Target::Period(period), Some(period)))
+                .unzip(),
+            Directions::Weights(weights) => (weights.iter())
+                .map(|weights| (Target::Weights(weights.clone()), None))
+                .unzip(),
+            Directions::Surface(_) | Directions::AdaptiveSurface(..) => {
+                return unsupported("the optimisation surface under the linear-trend bound");
+            }
+        };
+        let weights = (targets.iter())
+            .map(|target| target.weights(study))
+            .collect::<Result<Vec<_>, Error>>()?;
+        let calibration = joint_config(self.calibration)?;
+        let input = engine_input(study)?;
+        let (confidence, critical_value) = engine::calibrate_directional_region(
+            &input,
+            &weights,
+            inference(self.level),
+            calibration,
+        )
+        .map_err(Error::from)?;
+        let pointwise_level = pointwise_level(confidence)?;
+        let summaries = Sensitivity::new(Restriction::RelativeMagnitude {
+            mbar: Grid::Values(vec![value]),
+            bound: RmBound::LinearTrend,
+        })
+        .method(method)
+        .level(pointwise_level)
+        .summaries(study, &targets)?;
+        let solver = (summaries.first()).map_or_else(SolverCounts::default, |first| first.solver);
+        let points = (summaries.into_iter().zip(weights).zip(periods))
+            .map(|((summary, weights), period)| {
+                let row = &summary.rows[0];
+                let robust = row.interval.ok_or(Error::Unsupported {
+                    what: "a joint region without intervals",
+                })?;
+                let outside = |lower: Option<f64>, upper: Option<f64>| {
+                    lower.is_some_and(|lower| lower > self.null)
+                        || upper.is_some_and(|upper| upper < self.null)
+                };
+                Ok(JointPathPoint {
+                    period,
+                    weights,
+                    robustly_significant: outside(robust.lower, robust.upper),
+                    identified: row.identified.unwrap_or(IdentifiedSet {
+                        lower: None,
+                        upper: None,
+                    }),
+                    robust,
+                    original: summary.original,
+                })
+            })
+            .collect::<Result<_, Error>>()?;
+        let accepted = Acceptances::none()
+            .with_policy(self.policy)
+            .with_solver(self.solver);
+        Ok(JointPathRegion {
+            level: self.level,
+            pointwise_level,
+            critical_value,
+            value,
+            points,
+            surface: None,
+            solver,
+            diagnostics: Diagnostics::new(accepted).with_almost_solved(solver.almost_solved),
+        })
+    }
+}
+
+/// The engine's configuration of a joint calibration.
+fn joint_config(calibration: JointCalibration) -> Result<HonestJointPathConfig, Error> {
+    Ok(match calibration {
+        JointCalibration::Bonferroni => HonestJointPathConfig::bonferroni(),
+        JointCalibration::Gaussian(bootstrap) => {
+            HonestJointPathConfig::gaussian(simulation(bootstrap, "calibration draws")?)
+        }
+    })
 }
 
 fn unit_directions(n: usize) -> Vec<Vec<f64>> {

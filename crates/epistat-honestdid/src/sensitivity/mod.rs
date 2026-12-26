@@ -73,6 +73,7 @@ pub(crate) use event_study_assessment::{
     assess_honest_event_study_joint_path_region_with_config,
     assess_honest_event_study_optimization_surface_region_adaptive_with_config,
     assess_honest_event_study_optimization_surface_region_with_config,
+    calibrate_directional_region,
 };
 #[cfg(test)]
 pub(crate) use event_study_assessment::{

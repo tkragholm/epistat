@@ -3,5 +3,6 @@
 
 mod api;
 mod calls;
+mod linear_trend_region;
 mod solver_counts;
 mod study_path;

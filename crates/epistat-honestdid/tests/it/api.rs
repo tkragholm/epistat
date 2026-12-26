@@ -512,6 +512,7 @@ fn unusable_input_is_refused_with_a_code() {
                     bound: RmBound::LinearTrend,
                 },
                 &JointPathOptions {
+                    method: JointMethod::Flci,
                     least_favorable: Some(Bootstrap::new(1_000, Seed(0))),
                     ..JointPathOptions::default()
                 },

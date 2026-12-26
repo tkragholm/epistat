@@ -69,7 +69,12 @@ fn validate_direction_set(
     Ok(())
 }
 
-pub(super) fn calibrate_directional_region(
+/// The pointwise confidence level at which intervals for `directions` cover
+/// jointly at `inference`'s level, and its critical value.
+///
+/// # Errors
+/// When a direction is malformed or the calibration fails.
+pub(crate) fn calibrate_directional_region(
     input: &HonestEventStudyInput,
     directions: &[Vec<f64>],
     inference: InferenceConfig,

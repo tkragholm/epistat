@@ -8,6 +8,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 
 - `Sensitivity`, `JointPath` and `Pretrends` are specifications with a status per row.
 - `Sensitivity` and `JointPath` solve their programs in unit scale: the coefficients divided by the largest standard error, with the values of `M`. An outcome in large units, such as an income, solves as the same outcome in small units does. Results move in their last digits.
+- `JointPath` takes the linear-trend bound, for the periods or given weights.
 - `SensitivitySummary::original` is the estimate of the target under exact parallel trends, and `to_table` has it as `estimate` and `se`.
 - `Calibration` is `JointCalibration`, so it does not share a name with survival's calibration.
 - The least-favourable critical value is exact without a `Shape`, under the relative-magnitude restriction and under the smoothness restriction with more than one post-treatment period. It was simulated, as in `HonestDiD`, so `C-LF` intervals move by the simulation error, do not depend on the draws or the seed, and are faster to compute. With a `Shape` it is still simulated.
