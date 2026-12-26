@@ -383,7 +383,7 @@ pub use epistat_core::{
 pub use epistat_glm::attributable::IntervalScale;
 pub use epistat_glm::response::ResponseModel;
 pub use epistat_glm::{Error as GlmError, GlmFit, Link, SandwichType};
-pub use epistat_inference::bootstrap::Replicated;
+pub use epistat_inference::bootstrap::{Replicated, arms::Windows};
 pub use epistat_inference::{Error as InferenceError, Influence};
 pub use epistat_linalg::Error as LinalgError;
 pub use epistat_optim::Error as OptimError;

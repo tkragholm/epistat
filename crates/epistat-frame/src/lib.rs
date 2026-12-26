@@ -64,7 +64,11 @@ mod stack;
 #[cfg(test)]
 mod tests;
 
-use epistat_core::{BoolCol, Column, Table};
+pub use epistat_arrow::Error as ArrowError;
+pub use epistat_core::{
+    BoolCol, Col, Column, ColumnKind, ColumnValue, Concept, Day, FactorCol, InputError, IntoColumn,
+    Table, TextCol,
+};
 
 pub use agg::{Agg, Interpolation};
 pub use columns::{Columns, Loss, Losses};
