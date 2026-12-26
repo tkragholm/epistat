@@ -7,10 +7,12 @@ use std::sync::Arc;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Int8Type, Int32Type, UInt32Type};
 use arrow_array::{
-    Array, ArrayRef, BooleanArray, Date32Array, Date64Array, DictionaryArray, Float32Array,
-    Float64Array, Int8Array, Int16Array, Int32Array, Int64Array, LargeStringArray, RecordBatch,
-    StringArray, StringViewArray, TimestampSecondArray, UInt8Array, UInt16Array, UInt32Array,
-    UInt64Array,
+    Array, ArrayRef, BooleanArray, Date32Array, Date64Array, DictionaryArray,
+    DurationMicrosecondArray, DurationMillisecondArray, DurationNanosecondArray,
+    DurationSecondArray, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array,
+    LargeStringArray, RecordBatch, StringArray, StringViewArray, Time32MillisecondArray,
+    Time32SecondArray, Time64MicrosecondArray, Time64NanosecondArray, TimestampSecondArray,
+    UInt8Array, UInt16Array, UInt32Array, UInt64Array,
 };
 use arrow_buffer::Buffer;
 use arrow_schema::DataType;
@@ -185,7 +187,7 @@ fn a_dictionary_with_repeated_or_null_levels_is_refused() {
 }
 
 #[test]
-fn dates_are_unix_days_and_other_time_types_are_refused() {
+fn dates_are_unix_days_and_instants_are_refused() {
     let Column::Date(d) = read(Date32Array::from(vec![Some(19_000), None])) else {
         panic!("a date column");
     };
@@ -215,6 +217,32 @@ fn dates_are_unix_days_and_other_time_types_are_refused() {
         assert_eq!(error.code(), Concept::ColumnKind);
         assert_eq!(error.origin(), "epistat-arrow");
         assert!(error.to_string().contains(name));
+    }
+}
+
+#[test]
+fn times_of_day_and_lengths_of_time_are_the_numbers_held() {
+    let number = [Some(49_500), None];
+    let narrow: Vec<ArrayRef> = vec![
+        Arc::new(Time32SecondArray::from(number.to_vec())),
+        Arc::new(Time32MillisecondArray::from(number.to_vec())),
+    ];
+    for array in narrow {
+        let data = table(&batch(vec![("at", array)])).expect("a table");
+        assert_eq!(data.i32("at").unwrap().iter().collect::<Vec<_>>(), number);
+    }
+    let number = number.map(|number| number.map(i64::from));
+    let wide: Vec<ArrayRef> = vec![
+        Arc::new(Time64MicrosecondArray::from(number.to_vec())),
+        Arc::new(Time64NanosecondArray::from(number.to_vec())),
+        Arc::new(DurationSecondArray::from(number.to_vec())),
+        Arc::new(DurationMillisecondArray::from(number.to_vec())),
+        Arc::new(DurationMicrosecondArray::from(number.to_vec())),
+        Arc::new(DurationNanosecondArray::from(number.to_vec())),
+    ];
+    for array in wide {
+        let data = table(&batch(vec![("at", array)])).expect("a table");
+        assert_eq!(data.i64("at").unwrap().iter().collect::<Vec<_>>(), number);
     }
 }
 

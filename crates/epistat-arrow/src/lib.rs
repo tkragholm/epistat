@@ -25,6 +25,8 @@
 //! | `Dictionary` of `Int32` or `UInt32` keys over text | `Factor` | no |
 //! | `Dictionary` of other integer keys over text | `Factor` | the keys |
 //! | `Date32` | `Date`, Unix days | no |
+//! | `Time64`, `Duration` | `I64`, in the unit of the type | no |
+//! | `Time32` | `I32`, in the unit of the type | no |
 //!
 //! Any other type is an error naming the column and its type; a caller who
 //! does not need the column leaves it out with `RecordBatch::project`. A
@@ -34,8 +36,12 @@
 //! what it means. Dictionaries are checked once, when read: every key a
 //! level, and the levels distinct and without nulls.
 //!
-//! Written back, a column has the Arrow type of its kind, and text the layout
-//! it was read in. Copied are only columns that borrow a caller's slice,
+//! A time of day or a length of time is read as the number the array holds,
+//! of seconds, milliseconds, microseconds or nanoseconds. Two such columns are
+//! compared only when their Arrow types are of one unit.
+//!
+//! Written back, a column has the Arrow type of its kind, a time of day that
+//! of its number, and text the layout it was read in. Copied are only columns that borrow a caller's slice,
 //! booleans held one byte a row, dates that are not `i32` days since
 //! 1970-01-01, and factor codes held as `i32`.
 //!
@@ -69,8 +75,10 @@ use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
 use arrow_array::types::{
-    ArrowDictionaryKeyType, ArrowPrimitiveType, Date32Type, Float32Type, Float64Type, Int8Type,
-    Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
+    ArrowDictionaryKeyType, ArrowPrimitiveType, Date32Type, DurationMicrosecondType,
+    DurationMillisecondType, DurationNanosecondType, DurationSecondType, Float32Type, Float64Type,
+    Int8Type, Int16Type, Int32Type, Int64Type, Time32MillisecondType, Time32SecondType,
+    Time64MicrosecondType, Time64NanosecondType, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
 };
 use arrow_array::{
     Array, ArrayRef, BooleanArray, Date32Array, DictionaryArray, GenericStringArray,
@@ -79,7 +87,7 @@ use arrow_array::{
 use arrow_buffer::{
     ArrowNativeType, BooleanBuffer, Buffer, NullBuffer, OffsetBuffer, ScalarBuffer, ToByteSlice,
 };
-use arrow_schema::{ArrowError, DataType, Field, Schema};
+use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit};
 use bytes::Bytes;
 // Types of other crates that the public signatures name, so that a caller
 // needs no second dependency, and no second version of one, to use them.
@@ -242,6 +250,22 @@ fn read(array: &dyn Array) -> Result<Column<'static>, Unread> {
             _ => return Err(Unread::Type(array.data_type().clone())),
         }),
         DataType::Date32 => Column::Date(DateCol::unix_i32(primitive::<Date32Type>(array)?)),
+        DataType::Time32(TimeUnit::Second) => Column::I32(primitive::<Time32SecondType>(array)?),
+        DataType::Time32(TimeUnit::Millisecond) => {
+            Column::I32(primitive::<Time32MillisecondType>(array)?)
+        }
+        DataType::Time64(TimeUnit::Microsecond) => {
+            Column::I64(primitive::<Time64MicrosecondType>(array)?)
+        }
+        DataType::Time64(TimeUnit::Nanosecond) => {
+            Column::I64(primitive::<Time64NanosecondType>(array)?)
+        }
+        DataType::Duration(unit) => Column::I64(match unit {
+            TimeUnit::Second => primitive::<DurationSecondType>(array)?,
+            TimeUnit::Millisecond => primitive::<DurationMillisecondType>(array)?,
+            TimeUnit::Microsecond => primitive::<DurationMicrosecondType>(array)?,
+            TimeUnit::Nanosecond => primitive::<DurationNanosecondType>(array)?,
+        }),
         other => return Err(Unread::Type(other.clone())),
     })
 }
