@@ -6,11 +6,12 @@
 //! date. An annual register should hold one row per person and year but can
 //! repeat a few; [`agreed`] keeps a value only when the repeats agree, so that
 //! an arbitrary choice between conflicting records does not pass for a
-//! measurement. A register delivered as spells, such as the highest completed
-//! education with the date from which each record is valid, holds a record
-//! per change; [`in_force`] picks the one that applied in a given year.
+//! measurement, and [`Agreed`] does the same row by row. A register delivered
+//! as spells, such as the highest completed education with the date from which
+//! each record is valid, holds a record per change; [`in_force`] picks the one
+//! that applied in a given year.
 //!
-//! All three are rules over one person's rows, so a pipeline that aggregates
+//! These are rules over one person's rows, so a pipeline that aggregates
 //! in its own engine, over columns of any type, can test its aggregation
 //! against them. [`at_index`] and [`in_force`] are two rules of the keyed
 //! lookup [`crate::asof::as_of`] applied to one person's rows in any order.
@@ -81,6 +82,77 @@ pub fn agreed<T: PartialEq>(values: impl IntoIterator<Item = Option<T>>) -> Opti
         }
     }
     found
+}
+
+/// [`agreed`] as an accumulator, for a pass over a register that meets the
+/// rows of a key far apart: one value is held per key and never the rows.
+///
+/// ```
+/// use epistat_register::snapshots::Agreed;
+///
+/// let mut weight = Agreed::default();
+/// for record in [Some(3500), None, Some(3500)] {
+///     weight.add(record);
+/// }
+/// assert_eq!(weight.clone().value(), Some(3500));
+/// weight.add(Some(3700));
+/// assert_eq!(weight.value(), None);
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Agreed<T> {
+    /// No row had a value.
+    #[default]
+    Empty,
+    /// Every value seen is this one.
+    One(T),
+    /// Two values differed.
+    Conflict,
+}
+
+impl<T: PartialEq> Agreed<T> {
+    /// Takes `value` in; a missing one changes nothing.
+    pub fn add(&mut self, value: Option<T>) {
+        let Some(value) = value else { return };
+        match self {
+            Self::Empty => *self = Self::One(value),
+            Self::One(held) if *held == value => {}
+            _ => *self = Self::Conflict,
+        }
+    }
+
+    /// Takes in what `later` holds, as if its values had been added after
+    /// the ones held here.
+    pub fn merge(&mut self, later: Self) {
+        match later {
+            Self::Empty => {}
+            Self::One(value) => self.add(Some(value)),
+            Self::Conflict => *self = Self::Conflict,
+        }
+    }
+}
+
+impl<T> Agreed<T> {
+    /// The agreed value, `None` for no value and for a disagreement.
+    #[must_use]
+    pub fn value(self) -> Option<T> {
+        match self {
+            Self::One(value) => Some(value),
+            _ => None,
+        }
+    }
+}
+
+impl Agreed<String> {
+    /// [`add`](Self::add) of borrowed text, copied only when it is the first
+    /// value.
+    pub fn add_str(&mut self, value: Option<&str>) {
+        let Some(value) = value else { return };
+        match self {
+            Self::Empty => *self = Self::One(value.to_owned()),
+            Self::One(held) if held == value => {}
+            _ => *self = Self::Conflict,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -200,5 +272,33 @@ mod tests {
         assert_eq!(agreed([Some(1), Some(2)]), None);
         assert_eq!(agreed::<i32>([None, None]), None);
         assert_eq!(agreed(["a", "a"].map(Some)), Some("a"));
+    }
+
+    #[test]
+    fn a_field_read_in_parts_agrees_as_its_rows_do() {
+        let values = [None, Some(0.0), Some(-0.0), Some(1.0)];
+        for n in 0..4_usize.pow(4) {
+            let row: Vec<Option<f64>> = (0..4)
+                .map(|place| values[n / 4_usize.pow(place) % 4])
+                .collect();
+            for cut in 0..=row.len() {
+                let (mut first, mut second) = (Agreed::default(), Agreed::default());
+                row[..cut].iter().for_each(|&value| first.add(value));
+                row[cut..].iter().for_each(|&value| second.add(value));
+                first.merge(second);
+                assert_eq!(
+                    first.value().map(f64::to_bits),
+                    agreed(row.iter().copied()).map(f64::to_bits),
+                    "{row:?} cut at {cut}"
+                );
+            }
+        }
+        let mut text = Agreed::default();
+        text.add_str(Some("a"));
+        text.add_str(None);
+        text.add_str(Some("a"));
+        assert_eq!(text.clone().value().as_deref(), Some("a"));
+        text.add_str(Some("b"));
+        assert_eq!(text.value(), None);
     }
 }
