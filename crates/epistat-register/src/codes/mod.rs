@@ -9,7 +9,8 @@
 //! set, so that classification costs the number of distinct codes and not the
 //! number of rows. [`atc`], [`icd10_levels`] and [`CodeHierarchy`] give the
 //! levels of a code, and [`Revision`], [`EraCodeSet`] and [`Crosswalk`] take
-//! ICD-8 beside ICD-10.
+//! ICD-8 beside ICD-10. [`icd10_text`] and [`runs_text`] go the other way: they
+//! ask any rule about every code and write down the codes it holds for.
 //!
 //! # Matching rule
 //!
@@ -69,6 +70,7 @@
 
 mod hierarchy;
 mod icd8;
+mod text;
 
 pub mod atc;
 
@@ -83,6 +85,7 @@ pub use hierarchy::{CodeHierarchy, Icd10Level, icd10_levels};
 pub use icd8::{
     Coverage, Crosswalk, CrosswalkEntry, EraCodeSet, MapKind, Revision, normalise_any, revision_of,
 };
+pub use text::{icd10_text, runs_text};
 
 /// The longest code a set tells apart. Longer codes are compared on their first
 /// eight characters.
@@ -433,6 +436,16 @@ impl CodeSet {
             }
         }
         Some(items.join(", "))
+    }
+
+    /// The first and the last code of each item, by length and then in order,
+    /// a prefix being both. None for a set without items.
+    pub(crate) fn items(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
+        self.by_len.iter().flat_map(|by_len| {
+            (1..)
+                .zip(by_len)
+                .flat_map(|(len, list)| list.iter().map(move |(lo, hi)| (&lo[..len], &hi[..len])))
+        })
     }
 
     /// The codes that are in either set.

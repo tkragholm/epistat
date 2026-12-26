@@ -52,6 +52,8 @@
 //!    children with severe chronic disease. Acta Paediatr
 //!    2022;111(12):2393-2399. doi:10.1111/apa.16540
 
+mod conditions;
+
 use std::collections::{BTreeMap, HashMap};
 
 use epistat_core::{DateCol, Day, InputError, Role, Table};
@@ -59,6 +61,8 @@ use epistat_core::{DateCol, Day, InputError, Role, Table};
 use crate::Error;
 use crate::icd10::{Icd10Chapter, NormalisedDiagnosis, normalise_diagnosis_code};
 use crate::texts::Texts;
+
+pub use conditions::{CONDITIONS, Condition, ListedBy, MALFORMED_CODES, condition_of};
 
 /// The clinical disease categories of the SCD definition, following the
 /// groupings of the published code list.

@@ -15,6 +15,7 @@ mod lexis_r;
 mod pedigree_r;
 mod pre2dup_r;
 mod residence_r;
+mod severe_chronic_disease;
 mod stays_r;
 mod study_path;
 mod wtd_r;
