@@ -1,5 +1,10 @@
 //! The covariates of a model as a typed list of terms.
 
+use epistat_core::Table;
+
+use super::coding::has_one_level;
+use crate::Error;
+
 /// How a spline places its knots.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
@@ -410,6 +415,45 @@ impl Terms {
             variables.into_iter().map(Into::into).collect(),
         ));
         self
+    }
+
+    /// The terms that have a contrast on `table`: without those of a factor
+    /// that has one level there, which [`Design::build`](super::Design::build)
+    /// refuses. For terms declared once and fitted to several subsets of the
+    /// rows, one of which may be a single level, such as the first births
+    /// where parity is a covariate.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    /// use epistat_linalg::design::Terms;
+    ///
+    /// let first_births = Table::builder()
+    ///     .col("parity", ["1", "1", "1"])
+    ///     .col("sex", ["female", "male", "male"])
+    ///     .build()?;
+    /// let terms = Terms::from(["parity", "sex"]).with_contrasts(&first_births)?;
+    /// assert_eq!(terms.columns(), ["sex"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`Design::build`](super::Design::build) for a column that is
+    /// missing, null or of a kind that cannot be coded.
+    pub fn with_contrasts(self, table: &Table<'_>) -> Result<Self, Error> {
+        let mut constant: Vec<String> = Vec::new();
+        for column in self.columns() {
+            let mentions: Vec<&Variable> = (self.iter().flatten())
+                .filter(|variable| variable.column() == column)
+                .collect();
+            if has_one_level(column, &mentions, table)? {
+                constant.push(column.to_owned());
+            }
+        }
+        let is_constant = |variable: &Variable| constant.iter().any(|c| c == variable.column());
+        let mut terms = self.terms;
+        terms.retain(|term| !term.variables().iter().any(is_constant));
+        Ok(Self { terms })
     }
 
     fn main(mut self, variable: Variable) -> Self {

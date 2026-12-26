@@ -875,6 +875,19 @@ fn order_terms(
     Ok(terms)
 }
 
+/// Whether the column of `mentions` is a factor of one level on `table`.
+pub(super) fn has_one_level(
+    column: &str,
+    mentions: &[&Variable],
+    table: &Table<'_>,
+) -> Result<bool, Error> {
+    match resolve(column, mentions, table) {
+        Ok(_) => Ok(false),
+        Err(Error::OneLevel { .. }) => Ok(true),
+        Err(error) => Err(error.in_variable(column)),
+    }
+}
+
 /// The coding of one variable from its mentions in the terms and its
 /// column: levels and reference for a factor, knots for a spline.
 fn resolve(

@@ -274,3 +274,21 @@ fn designs_refuse_what_r_would_not_code() {
         Err(Error::Interaction { .. })
     ));
 }
+
+#[test]
+fn a_factor_of_one_level_leaves_the_terms_with_its_interactions() {
+    let data = Table::builder()
+        .col("parity", ["1", "1", "1"])
+        .col("sex", ["f", "m", "m"])
+        .col("age", [30.0, 30.0, 30.0])
+        .build()
+        .unwrap();
+    let terms = Terms::new()
+        .factor("parity")
+        .numeric("age")
+        .factor("sex")
+        .interaction(["age", "parity"]);
+    let kept = terms.with_contrasts(&data).unwrap();
+    assert_eq!(kept, Terms::new().numeric("age").factor("sex"));
+    assert!(Terms::from("bmi").with_contrasts(&data).is_err());
+}
