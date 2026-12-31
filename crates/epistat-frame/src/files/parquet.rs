@@ -228,8 +228,19 @@ impl ParquetFile {
         let rows = groups.iter().map(|&group| self.row_group_rows(group)).sum();
         check_rows(rows)?;
         let domains: Vec<Option<&Domain>> = names.iter().map(|name| spec.domain_of(name)).collect();
-        let file = self.planned(&at)?;
+        let side_by_side = split(rows).is_some() && groups.len() > 1;
+        // A handle holds the bytes of its last row groups, so row groups read
+        // side by side have one each.
+        let shared = if side_by_side {
+            None
+        } else {
+            Some(self.planned(&at)?)
+        };
         let decoded = |&group: &usize| -> Result<Vec<ArrayRef>> {
+            let file = match &shared {
+                Some(file) => file.clone(),
+                None => self.planned(&at)?,
+            };
             let columns = if split(rows).is_none() || at.len() < 2 {
                 self.decode(&file, group, &at)?
             } else {
@@ -248,7 +259,7 @@ impl ParquetFile {
                 .map(|((column, domain), name)| encoded(name, column, *domain))
                 .collect()
         };
-        let parts: Vec<Vec<ArrayRef>> = if split(rows).is_some() && groups.len() > 1 {
+        let parts: Vec<Vec<ArrayRef>> = if side_by_side {
             groups.par_iter().map(decoded).collect::<Result<_>>()?
         } else {
             groups.iter().map(decoded).collect::<Result<_>>()?

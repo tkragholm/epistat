@@ -213,6 +213,46 @@ fn a_batch_across_row_groups_reads_each_row_group_once() {
     assert!(planned.reads() <= 1 + groups, "{} reads", planned.reads());
 }
 
+#[test]
+fn a_large_file_of_many_row_groups_is_read_once() {
+    // More bytes than the row groups of one handle may hold, in columns of
+    // several pages, so that the readers of the row groups come back for more.
+    const PER_GROUP: usize = 800_000;
+    const GROUPS: usize = 12;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("large.parquet");
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("a", DataType::Int64, false),
+        Field::new("b", DataType::Int64, false),
+    ]));
+    let column = |salt: i64| -> ArrayRef {
+        let rows = i64::try_from(PER_GROUP * GROUPS).unwrap();
+        Arc::new(Int64Array::from_iter_values(
+            (0..rows).map(|row| (row * 2 + salt).wrapping_mul(0x1e37_79b9_7f4a_7c15)),
+        ))
+    };
+    let batch = RecordBatch::try_new(schema.clone(), vec![column(0), column(1)]).unwrap();
+    let properties = WriterProperties::builder()
+        .set_max_row_group_row_count(Some(PER_GROUP))
+        .set_dictionary_enabled(false)
+        .build();
+    let mut writer =
+        ArrowWriter::try_new(File::create(&path).unwrap(), schema, Some(properties)).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    let size = std::fs::metadata(&path).unwrap().len();
+    assert!(size > super::chunked::MAX_SPAN_BYTES);
+
+    let read = read_parquet(&path, &ReadSpec::new()).unwrap();
+    assert_eq!(read.n_rows(), PER_GROUP * GROUPS);
+    // The file once, and its tail for the metadata.
+    let bytes = super::chunked::bytes_read(&path);
+    assert!(
+        bytes <= size + 2 * super::chunked::TAIL_BYTES,
+        "{bytes} bytes read of a file of {size}"
+    );
+}
+
 fn small(rows: i32) -> Table<'static> {
     Table::builder()
         .col("n", (0..rows).collect::<Vec<_>>())

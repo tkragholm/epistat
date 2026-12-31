@@ -217,6 +217,15 @@ pub(crate) fn is_kept(path: &Path) -> bool {
     })
 }
 
+/// The bytes this process has read from the file at `path`, as it is now.
+#[cfg(test)]
+pub(crate) fn bytes_read(path: &Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |meta| {
+        let version = Version::of(path, &meta);
+        kept(|kept| kept.tally(&version).load(Ordering::Relaxed))
+    })
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Span {
     start: u64,
