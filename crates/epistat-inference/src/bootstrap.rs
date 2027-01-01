@@ -101,6 +101,7 @@ use rayon::prelude::*;
 use crate::{Error, check_length, empty};
 
 mod cluster_sums;
+use cluster_sums::CompactSums;
 pub use cluster_sums::{ClusterSums, mean_difference};
 
 mod refit;
