@@ -152,6 +152,7 @@
 )]
 
 use epistat_core::Missing;
+use epistat_core::codes::code_in;
 use epistat_core::role::Role;
 use epistat_core::{
     CaseWeights, CodeOrder, Covariance, Estimator, FitError, FitPolicy, InputError, Level, Table,
@@ -1032,7 +1033,7 @@ impl Panel {
             distinct.dedup();
             wave_count = distinct.len();
             for v in &mut waves {
-                *v = distinct.binary_search(v).unwrap_or(0) as u32;
+                *v = code_in(&distinct, v);
             }
         }
         let mut lags = 0;

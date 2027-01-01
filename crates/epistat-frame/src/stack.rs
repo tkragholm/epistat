@@ -3,6 +3,7 @@
 use arrow_array::types::UInt32Type;
 use arrow_array::{Array, ArrayRef, UInt32Array, cast::AsArray, new_null_array};
 use arrow_schema::DataType;
+use epistat_core::check::fits_u32;
 use epistat_core::{Column, FactorCol, InputError, Table, TextCol};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap;
@@ -204,14 +205,14 @@ fn one_factor(
             .map(|level| {
                 let level = level.unwrap_or_default();
                 if let Some(&at) = places.get(level) {
-                    return at;
+                    return Ok(at);
                 }
-                let at = u32::try_from(levels.len()).unwrap_or(u32::MAX);
+                let at = fits_u32("the levels of a factor", levels.len())?;
                 levels.push(level.to_owned());
                 places.insert(level.to_owned(), at);
-                at
+                Ok(at)
             })
-            .collect();
+            .collect::<Result<_>>()?;
         let picks = Picks::codes(codes.as_primitive::<UInt32Type>());
         let new_codes: ArrayRef = std::sync::Arc::new(UInt32Array::from(new_codes));
         arrays.push(gather(&new_codes, &picks)?);

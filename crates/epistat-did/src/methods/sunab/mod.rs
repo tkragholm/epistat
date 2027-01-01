@@ -97,6 +97,7 @@
 use epistat_core::{Acceptances, Diagnostics, FitError, Table, WeightKind};
 use std::collections::{BTreeMap, BTreeSet};
 
+use epistat_core::codes::position_of;
 use epistat_core::{Covariance, Estimate, EventStudy, Level};
 use epistat_glm::{Absorb, Feols, FeolsVcov, FixedEffects, Singletons, Ssc};
 use epistat_inference::Influence;
@@ -575,9 +576,8 @@ fn estimate(panel: &StaggeredPanel<'_>, options: &Sunab) -> Result<SunabFit, Err
         .ok_or(Error::Periods)?;
     let mut column_of = vec![u32::MAX; width * cohorts.len()];
     let slot = |e: i64, g: i64| -> usize {
-        let a = usize::try_from(e - e_min).unwrap_or(usize::MAX);
-        let b = cohorts.binary_search(&g).unwrap_or(usize::MAX);
-        a * cohorts.len() + b
+        let a = usize::try_from(e - e_min).expect("e_min is the earliest event time of a cell");
+        a * cohorts.len() + position_of(&cohorts, &g)
     };
     for (j, &(e, g)) in cells.iter().enumerate() {
         column_of[slot(e, g)] = u32::try_from(j).unwrap_or(u32::MAX);

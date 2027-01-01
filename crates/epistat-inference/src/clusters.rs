@@ -30,6 +30,7 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
+use epistat_core::codes::code_in;
 use epistat_core::role::Role;
 use epistat_core::{CodeOrder, InputError, Table, check};
 
@@ -83,13 +84,8 @@ impl Clusters {
         check::fits_u32("clusters", distinct.len())?;
         let of = labels
             .iter()
-            .map(|label| {
-                // Every label is among the distinct ones, so the search is
-                // `Ok`, and its position is below their count.
-                let at = distinct.binary_search(&label).unwrap_or_else(|at| at);
-                check::fits_u32("clusters", at)
-            })
-            .collect::<Result<_, _>>()?;
+            .map(|label| code_in(&distinct, &label))
+            .collect();
         Ok(Self {
             of,
             count: distinct.len(),
@@ -108,15 +104,7 @@ impl Clusters {
         let mut distinct = codes.to_vec();
         distinct.sort_unstable();
         distinct.dedup();
-        let of = codes
-            .iter()
-            .map(|code| {
-                // Every code is among the distinct ones, and there are at
-                // most `u32::MAX + 1` of them, so its position is a `u32`.
-                let at = distinct.binary_search(code).unwrap_or_else(|at| at);
-                u32::try_from(at).unwrap_or(u32::MAX)
-            })
-            .collect();
+        let of = codes.iter().map(|code| code_in(&distinct, code)).collect();
         Self {
             of,
             count: distinct.len(),

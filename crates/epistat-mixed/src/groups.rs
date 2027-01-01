@@ -1,6 +1,7 @@
 //! The rows of each cluster, with the clusters in increasing order of their
 //! labels, which is the order of R's factor levels for integer labels.
 
+use epistat_core::codes::position_of;
 use rayon::prelude::*;
 
 /// The rows of each cluster.
@@ -44,7 +45,7 @@ impl Groups {
         labels.dedup();
         let index: Vec<usize> = cluster
             .par_iter()
-            .map(|c| labels.binary_search(c).unwrap_or_else(|at| at))
+            .map(|c| position_of(&labels, c))
             .collect();
         let g = labels.len();
         let mut starts = vec![0_usize; g + 1];

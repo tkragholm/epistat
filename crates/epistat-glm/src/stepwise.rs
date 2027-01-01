@@ -437,7 +437,10 @@ impl<'d, 'a> Space<'d, 'a> {
     fn keep(&self, included: &[bool]) -> Vec<bool> {
         self.labels
             .iter()
-            .map(|l| included[self.order.iter().position(|o| o == l).unwrap_or(0)])
+            .map(|l| {
+                let at = self.order.iter().position(|o| o == l);
+                included[at.expect("the order holds the label of every column")]
+            })
             .collect()
     }
 

@@ -189,6 +189,7 @@ use epistat_core::{
 };
 use std::collections::BTreeSet;
 
+use epistat_core::codes::{code_in, position_of};
 use epistat_core::{Covariance, Estimate, Level};
 use epistat_glm::{Absorb, Feols, FeolsVcov, FixedEffects, Singletons, Ssc};
 use epistat_inference::Influence;
@@ -683,7 +684,10 @@ impl<'p> Layout<'p> {
 
         // The cohort means of the covariates, over every row of the input.
         let key_index = |g: Key| -> usize {
-            g.map_or(0, |g| 1 + cohorts.iter().position(|&c| c == g).unwrap_or(0))
+            g.map_or(0, |g| {
+                let at = cohorts.iter().position(|&c| c == g);
+                1 + at.expect("the cohorts are those of the panel's rows")
+            })
         };
         let groups = 1 + cohorts.len();
         let mut means = vec![0.0; groups * p];
@@ -940,15 +944,11 @@ impl Averages {
         let mut targets = [usize::MAX; 4];
         if in_effect {
             targets[0] = 0;
-            targets[1] = g_offset + self.group.binary_search(&g).unwrap_or(0);
-            targets[2] = c_offset + self.calendar.binary_search(&panel.period()[i]).unwrap_or(0);
+            targets[1] = g_offset + position_of(&self.group, &g);
+            targets[2] = c_offset + position_of(&self.calendar, &panel.period()[i]);
         }
         if in_event {
-            targets[3] = e_offset
-                + self
-                    .event
-                    .binary_search(&(panel.period()[i] - g))
-                    .unwrap_or(0);
+            targets[3] = e_offset + position_of(&self.event, &(panel.period()[i] - g));
         }
         Some(targets)
     }
@@ -961,10 +961,7 @@ fn unit_codes(unit: &[u32], rows: &[usize]) -> (Vec<u32>, Vec<u32>) {
     let mut units: Vec<u32> = unit_rows.clone();
     units.sort_unstable();
     units.dedup();
-    let codes: Vec<u32> = unit_rows
-        .iter()
-        .map(|u| u32::try_from(units.binary_search(u).unwrap_or(0)).unwrap_or(u32::MAX))
-        .collect();
+    let codes: Vec<u32> = unit_rows.iter().map(|u| code_in(&units, u)).collect();
     (units, codes)
 }
 

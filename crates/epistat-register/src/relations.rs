@@ -78,6 +78,7 @@ use std::collections::HashMap;
 use crate::Error;
 use crate::error::{length, row_count};
 use epistat_core::InputError;
+use epistat_core::codes::code_in;
 
 /// Disjoint-set forest over row indices whose root is the smallest index in
 /// the set.
@@ -166,12 +167,7 @@ fn sorted_codes<L: Ord>(column: &[Option<L>]) -> Vec<Option<u32>> {
     distinct.dedup();
     column
         .iter()
-        .map(|label| {
-            label.as_ref().map(|label| {
-                // Every label of the column is among the distinct labels.
-                distinct.binary_search(&label).unwrap_or_else(|at| at) as u32
-            })
-        })
+        .map(|label| label.as_ref().map(|label| code_in(&distinct, &label)))
         .collect()
 }
 

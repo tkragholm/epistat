@@ -26,6 +26,8 @@
 
 use std::collections::BTreeMap;
 
+use epistat_core::codes::position_of;
+
 use super::rows::Rows;
 use super::{AttGtSample, BasePeriod, Comparison, Config, UnbalancedPanel};
 use crate::error::Error;
@@ -221,10 +223,7 @@ pub(super) fn preprocess(rows: &Rows<'_>, config: Config, route: Route) -> Resul
             let mut units: Vec<u32> = kept.iter().map(|&i| ids[i]).collect();
             units.sort_unstable();
             units.dedup();
-            let position: Vec<usize> = kept
-                .iter()
-                .map(|&i| units.binary_search(&ids[i]).unwrap_or_default())
-                .collect();
+            let position: Vec<usize> = kept.iter().map(|&i| position_of(&units, &ids[i])).collect();
             let mut groups = vec![None; units.len()];
             let mut weights = vec![0.0; units.len()];
             let mut earliest = vec![i64::MAX; units.len()];

@@ -9,6 +9,7 @@
 use std::cmp::Ordering;
 use std::fmt;
 
+use epistat_core::codes::position_of;
 use epistat_core::{Column, DateCol, Day, InputError, Role, Table};
 
 use crate::Error;
@@ -1731,7 +1732,7 @@ impl Comorbidity {
         let mut people: Vec<u32> = who.iter().chain(index_who).copied().collect();
         people.sort_unstable();
         people.dedup();
-        let at_person = |id: u32| people.binary_search(&id).unwrap_or(0);
+        let at_person = |id: u32| position_of(&people, &id);
         let mut offsets = vec![0_usize; people.len() + 1];
         for &row in &order {
             offsets[at_person(who[row]) + 1] += 1;

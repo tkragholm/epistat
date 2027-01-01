@@ -111,6 +111,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use epistat_core::codes::{code_in, position_of};
 use epistat_core::{
     CaseWeights, CodeOrder, InputError, Interval, Role, Table, WeightKind, Weights, check,
 };
@@ -499,9 +500,7 @@ impl FixedBaselineFit {
             let scale = n as f64 / n_e;
             let column = &mut values[j * n..(j + 1) * n];
             for (key, value) in fitted.influence.keys().iter().zip(own) {
-                // Every key is in the union.
-                let at = union.binary_search(key).unwrap_or(0);
-                column[at] = (value - mean) * scale;
+                column[position_of(&union, key)] = (value - mean) * scale;
             }
         }
         let influence = Influence::from_values(
@@ -902,11 +901,7 @@ fn unit_keys(data: &BaselinePanel<'_>) -> Vec<u32> {
     let mut units = data.unit.to_vec();
     units.sort_unstable();
     units.dedup();
-    data.unit
-        .iter()
-        // A built panel has at most u32::MAX rows, so at most as many units.
-        .map(|unit| u32::try_from(units.binary_search(unit).unwrap_or(0)).unwrap_or(u32::MAX))
-        .collect()
+    data.unit.iter().map(|unit| code_in(&units, unit)).collect()
 }
 
 /// `f`, with the row loops of its fits on the calling thread when `alone`.

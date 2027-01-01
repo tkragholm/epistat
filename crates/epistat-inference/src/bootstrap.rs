@@ -92,6 +92,7 @@
 
 #[cfg(doc)]
 use epistat_core::InputError;
+use epistat_core::codes::code_in;
 use epistat_core::{Bootstrap, Matrix, check};
 use epistat_rng::{Stream, rademacher_sum, rademacher_sums, replicate_seed, resample_counts};
 use epistat_stats::sum::{exact, exact_by_group, lanes};
@@ -251,10 +252,7 @@ pub fn cluster_mean_difference(
             check::finite("value", &[v])?;
             n[usize::from(!first)] += 1;
         }
-        // Every label is among the distinct ones, of which there are at most
-        // `u32::MAX + 1`, so its position is a `u32`.
-        let at = labels.binary_search(label).unwrap_or_default();
-        local.push(u32::try_from(at).unwrap_or(u32::MAX));
+        local.push(code_in(&labels, label));
     }
     // Value sum and row count of the first group, then of the second, per
     // cluster, each correctly rounded.
@@ -332,8 +330,7 @@ pub fn cluster_weighted_mean_difference(
             check::finite("weight", &[w])?;
             n[usize::from(!first)] += 1;
         }
-        let at = labels.binary_search(label).unwrap_or_default();
-        local.push(u32::try_from(at).unwrap_or(u32::MAX));
+        local.push(code_in(&labels, label));
     }
     // Weighted value sum and weight of the first group, then of the second,
     // per cluster, each correctly rounded.

@@ -37,6 +37,7 @@
 //! clusters, and uses one stream, so it does not depend on the number of
 //! threads.
 
+use epistat_core::codes::position_of;
 use epistat_core::{InputError, Seed, check};
 
 use crate::{Error, Stream};
@@ -153,7 +154,7 @@ impl<'a> Folds<'a> {
                 labels.dedup();
                 let unit = clusters
                     .iter()
-                    .map(|label| labels.binary_search(label).unwrap_or_default())
+                    .map(|label| position_of(&labels, label))
                     .collect();
                 (unit, labels.len())
             }

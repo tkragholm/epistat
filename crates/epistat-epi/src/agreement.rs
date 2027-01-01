@@ -54,6 +54,7 @@
 //! 2. Feinstein AR, Cicchetti DV. High agreement but low kappa: I. The
 //!    problems of two paradoxes. J Clin Epidemiol 1990;43:543-549.
 
+use epistat_core::codes::position_of;
 use epistat_core::role::Role;
 use epistat_core::{Bootstrap, InputError, Matrix, Table};
 use epistat_inference::bootstrap::cluster_totals;
@@ -256,7 +257,7 @@ pub fn cluster_bootstrap(
     let mut labels = cluster.to_vec();
     labels.sort_unstable();
     labels.dedup();
-    let code = |label: &u32| labels.binary_search(label).unwrap_or_default();
+    let code = |label: &u32| position_of(&labels, label);
     // Per-cluster cells: tp, fn, fp and tn of each classification in turn.
     let mut cells = vec![vec![0.0_f64; labels.len()]; 4 * classifications.len()];
     for (row, (label, &truth)) in cluster.iter().zip(reference).enumerate() {

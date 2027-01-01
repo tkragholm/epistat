@@ -53,10 +53,6 @@ impl<L: Ord + Clone> Codes<L> {
     ///
     /// [`InputError::TooLarge`] for more distinct labels than `u32` codes can
     /// number, $2^{32}$.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "positions are below the count of labels, checked to fit a u32 code"
-    )]
     pub fn from_labels(column: &[L]) -> Result<Self, InputError> {
         let mut labels = column.to_vec();
         labels.sort_unstable();
@@ -69,16 +65,7 @@ impl<L: Ord + Clone> Codes<L> {
                 found: labels.len() as u64,
             });
         }
-        let codes = column
-            .iter()
-            .map(|label| {
-                // Every label of the column is among the distinct labels, so
-                // the search finds it.
-                labels
-                    .binary_search(label)
-                    .unwrap_or_else(|position| position) as u32
-            })
-            .collect();
+        let codes = column.iter().map(|label| code_in(&labels, label)).collect();
         Ok(Self { codes, labels })
     }
 }
@@ -384,9 +371,54 @@ pub(crate) fn check_count(what: &'static str, count: usize) -> Result<u32, Input
     Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
+/// The position of `value` in `sorted`, the increasing distinct values of a
+/// column that holds it.
+///
+/// For a lookup that cannot fail because the list was made from the values
+/// looked up. Where a value may be absent, use `binary_search`.
+///
+/// # Panics
+///
+/// When `sorted` does not hold `value`, or is not increasing.
+///
+/// ```
+/// use epistat_core::codes::position_of;
+///
+/// let period = [2003, 2001, 2003];
+/// let mut periods = period.to_vec();
+/// periods.sort_unstable();
+/// periods.dedup();
+/// assert_eq!(period.map(|t| position_of(&periods, &t)), [1, 0, 1]);
+/// ```
+#[must_use]
+#[track_caller]
+pub fn position_of<T: Ord>(sorted: &[T], value: &T) -> usize {
+    sorted
+        .binary_search(value)
+        .expect("the value is one of those the sorted list was made from")
+}
+
+/// [`position_of`] as a `u32` code.
+///
+/// # Panics
+///
+/// As [`position_of`], and when the position is above `u32::MAX`, which takes
+/// more distinct values than `u32` codes can number.
+#[must_use]
+#[track_caller]
+pub fn code_in<T: Ord>(sorted: &[T], value: &T) -> u32 {
+    u32::try_from(position_of(sorted, value)).expect("the distinct values fit u32 codes")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[should_panic(expected = "the value is one of those the sorted list was made from")]
+    fn a_value_the_list_lacks_is_a_broken_invariant() {
+        let _ = position_of(&[1, 3], &2);
+    }
 
     #[test]
     fn codes_follow_the_sorted_order_of_the_labels() {

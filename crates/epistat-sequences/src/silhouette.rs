@@ -48,10 +48,7 @@
 //!    typologies of trajectories in the social sciences with R. LIVES Working
 //!    Papers 24. Lausanne: NCCR LIVES; 2013.
 
-#![expect(
-    clippy::cast_possible_truncation,
-    reason = "sequence indices are bounded by the u32 limit checked when a panel or triangle is built, symbol ranks by the alphabet, and cluster ranks by the number of labels"
-)]
+use epistat_core::codes::code_in;
 
 /// Labels ranked densely in ascending order of value, and the number of ranks.
 ///
@@ -59,8 +56,6 @@
 /// not be dense. Ascending order keeps
 /// the columns of the sums in the order of the labels, which is the order the
 /// nearest other cluster is searched in.
-// `usize as u32` on a rank, bounded by the number of labels, which the callers
-// bound by `u32::MAX`.
 #[must_use]
 pub(crate) fn rank_labels(labels: &[u32]) -> (Vec<u32>, usize) {
     let mut distinct = labels.to_vec();
@@ -68,7 +63,7 @@ pub(crate) fn rank_labels(labels: &[u32]) -> (Vec<u32>, usize) {
     distinct.dedup();
     let ranks = labels
         .iter()
-        .map(|label| distinct.binary_search(label).unwrap_or_else(|at| at) as u32)
+        .map(|label| code_in(&distinct, label))
         .collect();
     (ranks, distinct.len())
 }
