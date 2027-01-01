@@ -9,7 +9,7 @@
 //! of it and the part from how much they have.
 //!
 //! ```
-//! use epistat_core::{Bootstrap, Seed, Table};
+//! use epistat_core::{Bootstrap, Estimator, Fitted, Seed, Table};
 //! use epistat_inference::bootstrap::arms::{ArmContrast, Statistic, Windows};
 //!
 //! let table = Table::builder()
@@ -26,7 +26,7 @@
 //!     .statistics([Statistic::Mean, Statistic::Quantile(0.5)])
 //!     .bootstrap(Bootstrap::new(200, Seed(7)))
 //!     .fit(&table)?;
-//! let mean_at_30 = &fit.rows()[2];
+//! let mean_at_30 = fit.get("wage", "30", Statistic::Mean).unwrap();
 //! assert_eq!(mean_at_30.difference.point(), Some(-30.0));
 //! assert_eq!(mean_at_30.arms[1].observed, 2);
 //! assert_eq!(fit.to_table().n_rows(), 4);
@@ -63,17 +63,23 @@
 //!
 //! # Rows that are not used
 //!
-//! A null outcome leaves the row out of that outcome. A null, zero or
-//! negative weight leaves the row out of the estimates, and the row is still
-//! counted as observed. A null treatment, cluster or id is refused, since
-//! each reading of it would be a guess.
+//! A null outcome leaves the row out of that outcome. A weight of zero
+//! leaves the row out of the estimates, and the row is still counted as
+//! observed; where every weight of an arm is zero its estimates are
+//! undefined. A null treatment, weight, cluster or id is refused unless
+//! [`missing`](ArmContrast::missing) leaves its row out of the whole
+//! contrast. [`null_weight_as_zero`](ArmContrast::null_weight_as_zero) reads
+//! a null weight as zero. A negative weight is refused, and so is a
+//! frequency weight that is not a whole number.
 
+use core::fmt;
 use std::collections::BTreeMap;
 
 use epistat_core::role::{Nulls, joint_codes};
 use epistat_core::{
-    Bootstrap, CodeOrder, Coded, Col, Column, InputError, Interval, Level, Role, Seed, Table,
-    Weights, check,
+    Acceptances, Bootstrap, CaseWeights, CodeOrder, Coded, Col, Column, Diagnostics, Estimator,
+    FitError, Fitted, Glance, InputError, Interval, Level, Missing, Role, Seed, Table, Weights,
+    check,
 };
 use epistat_stats::quantile::{QuantileSearch, WeightedRule, weighted_quantiles};
 use epistat_stats::sum::{Exact, exact};
@@ -378,9 +384,9 @@ pub enum Statistic {
     SumOfMeans,
 }
 
-impl core::fmt::Display for Statistic {
+impl fmt::Display for Statistic {
     /// `mean`, `median`, `q25` for another quantile, and `sum_of_means`.
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             Self::Mean => f.write_str("mean"),
             Self::Quantile(0.5) => f.write_str("median"),
@@ -457,6 +463,17 @@ epistat_core::spec! {
             quantile_search / get_quantile_search: QuantileSearch = QuantileSearch::Exact, r _;
             /// The fewest defined draws an interval is formed from.
             min_draws / get_min_draws: usize = 3, r _;
+            /// What a null in the column of the treated arm, of the weights,
+            /// of the clusters or of the ids does. A null outcome leaves its
+            /// row out of that outcome alone.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// Whether a null weight is read as zero, so that its row is
+            /// counted as observed and enters no estimate.
+            null_weight_as_zero / get_null_weight_as_zero: bool = false, r _;
+            /// Whether the rows are independent, so that the bootstrap gives
+            /// each row a weight of its own. It takes the place of
+            /// [`cluster`](Self::cluster).
+            independent_rows / get_independent_rows: bool = false, r _;
         }
         maybe {
             /// The binary column of the treated arm.
@@ -473,12 +490,14 @@ epistat_core::spec! {
             category_levels / get_category_levels: Vec<String> as list, r _;
             /// The column of the weights; without it every row weighs 1.
             weights / get_weights: Weights as into, r "weights";
-            /// The column of the clusters the bootstrap draws; without it
-            /// each row is its own.
+            /// The column of the clusters, which a bootstrap needs unless
+            /// the rows are [independent](Self::independent_rows).
             cluster / get_cluster: String as into, r "cluster";
             /// The column of the ids counted as people.
             id / get_id: String as into, r "id";
-            /// The replicates and the seed; without it there are no
+            /// The replicates and the seed of a fractional random weight
+            /// bootstrap: a replicate multiplies the weights of each cluster
+            /// by one random weight above zero. Without it there are no
             /// intervals.
             bootstrap / get_bootstrap: Bootstrap, r _;
             /// The seed of each replicate, in place of those that
@@ -501,6 +520,17 @@ epistat_core::spec! {
             level / get_level: Level = Level::P95, r "conf.level";
             /// The fewest defined draws an interval is formed from.
             min_draws / get_min_draws: usize = 3, r _;
+            /// What a null in the column of the treated arm, of the weights,
+            /// of the clusters or of the ids does. A null outcome leaves its
+            /// row out of that outcome alone.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// Whether a null weight is read as zero, so that its row is
+            /// counted as observed and enters no estimate.
+            null_weight_as_zero / get_null_weight_as_zero: bool = false, r _;
+            /// Whether the rows are independent, so that the bootstrap gives
+            /// each row a weight of its own. It takes the place of
+            /// [`cluster`](Self::cluster).
+            independent_rows / get_independent_rows: bool = false, r _;
         }
         maybe {
             /// The binary column of the treated arm.
@@ -509,12 +539,14 @@ epistat_core::spec! {
             outcome / get_outcome: String as into, r "outcome";
             /// The column of the weights; without it every row weighs 1.
             weights / get_weights: Weights as into, r "weights";
-            /// The column of the clusters the bootstrap draws; without it
-            /// each row is its own.
+            /// The column of the clusters, which a bootstrap needs unless
+            /// the rows are [independent](Self::independent_rows).
             cluster / get_cluster: String as into, r "cluster";
             /// The column of the ids counted as people.
             id / get_id: String as into, r "id";
-            /// The replicates and the seed; without it there are no
+            /// The replicates and the seed of a fractional random weight
+            /// bootstrap: a replicate multiplies the weights of each cluster
+            /// by one random weight above zero. Without it there are no
             /// intervals.
             bootstrap / get_bootstrap: Bootstrap, r _;
         }
@@ -524,18 +556,59 @@ epistat_core::spec! {
 /// The columns of the two arms, read by name.
 struct Rows {
     treated: Vec<bool>,
-    /// NaN for a null weight.
     weight: Vec<f64>,
     cluster: Vec<u32>,
     id: Option<Vec<u32>>,
 }
 
-/// The columns two arms are read from.
+/// The columns two arms are read from, and how.
 struct Names<'a> {
     treated: Option<&'a String>,
     weights: Option<&'a Weights>,
     cluster: Option<&'a String>,
     id: Option<&'a String>,
+    null_weight_as_zero: bool,
+    independent_rows: bool,
+    /// Whether replicates are drawn.
+    drawn: bool,
+}
+
+impl Names<'_> {
+    /// The columns a null of which [`Missing`] decides on.
+    fn columns(&self) -> Vec<&str> {
+        let weights = self.weights.filter(|_| !self.null_weight_as_zero);
+        [self.treated, self.cluster, self.id]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .chain(weights.map(Weights::column))
+            .collect()
+    }
+}
+
+/// The rows of a table that [`Missing`] keeps.
+struct Kept<'t> {
+    /// The rows kept, when some were left out.
+    selected: Option<Table<'t>>,
+    diagnostics: Diagnostics,
+}
+
+impl<'t> Kept<'t> {
+    fn rows(table: &Table<'t>, columns: &[&str], missing: Missing) -> Result<Self, Error> {
+        if missing == Missing::Error {
+            return Ok(Self {
+                selected: None,
+                diagnostics: Diagnostics::default(),
+            });
+        }
+        let rows = table.complete_rows(columns)?;
+        let dropped = table.n_rows() - rows.len();
+        Ok(Self {
+            selected: (dropped > 0).then(|| table.select(&rows)).transpose()?,
+            diagnostics: Diagnostics::new(Acceptances::none().with_missing(missing))
+                .with_rows_dropped(dropped),
+        })
+    }
 }
 
 fn unset(role: &'static str) -> Error {
@@ -593,6 +666,29 @@ fn codes(role: &'static str, column: &str, table: &Table<'_>) -> Result<Vec<u32>
     Ok(coded.codes().values().to_vec())
 }
 
+/// The weights of their declared kind, all zero ones among them.
+fn case_weights(
+    weights: &Weights,
+    null_as_zero: bool,
+    table: &Table<'_>,
+) -> Result<Vec<f64>, Error> {
+    let role = Role::new("weights", weights.column());
+    let values: Vec<f64> = if null_as_zero {
+        let values = role.keep_nulls().numeric(table)?;
+        values.iter().map(|w| w.unwrap_or(0.0)).collect()
+    } else {
+        role.numeric(table)?.values().to_vec()
+    };
+    match CaseWeights::of_kind(&values, weights.kind()) {
+        Ok(_) | Err(InputError::AllZero { .. }) => Ok(values),
+        Err(error) => Err(InputError::InColumn {
+            name: weights.column().to_owned(),
+            error: Box::new(error),
+        }
+        .into()),
+    }
+}
+
 impl Rows {
     fn read(names: &Names<'_>, table: &Table<'_>) -> Result<Self, Error> {
         let n = table.n_rows();
@@ -601,11 +697,21 @@ impl Rows {
         Ok(Self {
             treated: treated.values().to_vec(),
             weight: match names.weights {
-                Some(weights) => numbers("weights", weights.column(), table)?,
+                Some(weights) => case_weights(weights, names.null_weight_as_zero, table)?,
                 None => vec![1.0; n],
             },
             cluster: match names.cluster {
+                Some(_) if names.independent_rows => {
+                    return Err(InputError::Domain {
+                        what: "independent_rows",
+                        value: 1.0,
+                        domain: "false, as a cluster is set",
+                        row: None,
+                    }
+                    .into());
+                }
                 Some(column) => codes("cluster", column, table)?,
+                None if names.drawn && !names.independent_rows => return Err(unset("cluster")),
                 None => (0..row_count(n)?).collect(),
             },
             id: names
@@ -730,14 +836,70 @@ pub struct ArmContrastFit {
     rows: Vec<Contrast>,
     level: Level,
     min_draws: usize,
+    n_rows: usize,
+    n_used: usize,
+    diagnostics: Diagnostics,
+}
+
+/// A statistic of [`TwoPartContrast`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TwoPartStatistic {
+    /// The share without an amount.
+    ZeroShare,
+    /// The mean among those with an amount.
+    MeanPositive,
+    /// The mean of all.
+    MeanAll,
+    /// The part of the difference in the mean of all from how many have an
+    /// amount.
+    ExtensiveComponent,
+    /// The part of it from how much they have.
+    IntensiveComponent,
+}
+
+impl fmt::Display for TwoPartStatistic {
+    /// The label in [`Contrast::statistic`], such as `zero_share`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::ZeroShare => "zero_share",
+            Self::MeanPositive => "mean_positive",
+            Self::MeanAll => "mean_all",
+            Self::ExtensiveComponent => "extensive_component",
+            Self::IntensiveComponent => "intensive_component",
+        })
+    }
+}
+
+/// The observed rows of an arm in a window, by whether they have an amount.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AmountCounts {
+    /// The rows with an amount of zero or below.
+    pub none: usize,
+    /// The rows with an amount above zero.
+    pub some: usize,
+}
+
+/// One statistic of a [`TwoPartContrast`] in one window.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct TwoPartRow {
+    /// The statistic.
+    pub statistic: TwoPartStatistic,
+    /// The arms, their difference and its interval.
+    pub contrast: Contrast,
+    /// The rows of the window in the treated and in the comparison arm.
+    pub counts: [AmountCounts; 2],
 }
 
 /// The contrasts of a [`TwoPartContrast`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct TwoPartFit {
-    rows: Vec<Contrast>,
-    /// The rows of each arm without and with an amount, for each row.
-    counts: Vec<[[usize; 2]; 2]>,
+    rows: Vec<TwoPartRow>,
+    level: Level,
+    n_rows: usize,
+    n_used: usize,
+    diagnostics: Diagnostics,
 }
 
 impl ArmContrast {
@@ -747,6 +909,9 @@ impl ArmContrast {
             weights: self.weights.as_ref(),
             cluster: self.cluster.as_ref(),
             id: self.id.as_ref(),
+            null_weight_as_zero: self.null_weight_as_zero,
+            independent_rows: self.independent_rows,
+            drawn: self.bootstrap.is_some() || self.replicate_seeds.is_some(),
         }
     }
 
@@ -755,18 +920,11 @@ impl ArmContrast {
         self.statistics.iter().any(is)
     }
 
-    /// The contrasts of the arms of `table`: for each outcome, the
-    /// statistics of each window in the order of the windows, and then the
-    /// sum of the means.
-    ///
-    /// # Errors
-    ///
-    /// [`InputError::RoleNotSet`] without a treated column or an outcome, or with
-    /// both outcomes and a category; [`InputError::Domain`] for a probability
-    /// outside $[0, 1]$ or a quantile of a category; the errors of the columns'
-    /// [`Role`]s; and those of [`bootstrap::weighted`](super::weighted).
-    pub fn fit(&self, table: &Table<'_>) -> Result<ArmContrastFit, Error> {
-        let rows = Rows::read(&self.names(), table)?;
+    fn fit_table(&self, data: &Table<'_>) -> Result<ArmContrastFit, Error> {
+        let names = self.names();
+        let kept = Kept::rows(data, &names.columns(), self.missing)?;
+        let table = kept.selected.as_ref().unwrap_or(data);
+        let rows = Rows::read(&names, table)?;
         let arms = rows.arms()?;
         let (labels, windows) = self.windows.rows(table, &rows.treated)?;
         let slices: Vec<&[u32]> = windows.iter().map(Vec::as_slice).collect();
@@ -881,6 +1039,9 @@ impl ArmContrast {
             rows: out,
             level: self.level,
             min_draws: self.min_draws,
+            n_rows: data.n_rows(),
+            n_used: table.n_rows(),
+            diagnostics: kept.diagnostics,
         })
     }
 
@@ -1042,22 +1203,87 @@ fn sum_of_means(
     (arms, Replicated::new(Some(point), draws))
 }
 
-impl TwoPartContrast {
+/// The error of a refit by resample counts.
+const fn not_resampled() -> Error {
+    Error::Numerical {
+        what: "fit_resampled",
+        reason: "a contrast of two arms carries its own bootstrap and is not resampled again",
+    }
+}
+
+impl Estimator for ArmContrast {
+    type Fit = ArmContrastFit;
+    type Error = Error;
+
+    /// The contrasts of the arms of `data`: for each outcome, the
+    /// statistics of each window in the order of the windows, and then the
+    /// sum of the means.
+    ///
+    /// # Errors
+    ///
+    /// Inside [`FitError::Failed`]: [`InputError::RoleNotSet`] without a
+    /// treated column or an outcome, with both outcomes and a category, and
+    /// for a bootstrap without a cluster of rows that are not said to be
+    /// independent; [`InputError::Domain`] for a probability outside
+    /// $[0, 1]$, a quantile of a category, a weight its kind does not allow
+    /// and independent rows with a cluster; the errors of the columns'
+    /// [`Role`]s; and those of [`bootstrap::weighted`](super::weighted).
+    fn fit(&self, data: &Table<'_>) -> Result<ArmContrastFit, FitError<ArmContrastFit, Error>> {
+        Ok(self.fit_table(data)?)
+    }
+
+    /// Refused: the fit is a bootstrap already.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> Result<ArmContrastFit, FitError<ArmContrastFit, Error>> {
+        Err(not_resampled().into())
+    }
+}
+
+impl Estimator for TwoPartContrast {
+    type Fit = TwoPartFit;
+    type Error = Error;
+
     /// The split of the arms' difference in each window: the share with
     /// none, the mean among those with some, the mean of all, and the
-    /// `extensive_component` and `intensive_component` of the difference in
-    /// it, which count the rows of the mean of all.
+    /// extensive and the intensive component of the difference in it, which
+    /// count the rows of the mean of all.
     ///
     /// # Errors
     ///
     /// As [`ArmContrast::fit`].
-    pub fn fit(&self, table: &Table<'_>) -> Result<TwoPartFit, Error> {
+    fn fit(&self, data: &Table<'_>) -> Result<TwoPartFit, FitError<TwoPartFit, Error>> {
+        Ok(self.fit_table(data)?)
+    }
+
+    /// Refused: the fit is a bootstrap already.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> Result<TwoPartFit, FitError<TwoPartFit, Error>> {
+        Err(not_resampled().into())
+    }
+}
+
+impl TwoPartContrast {
+    fn fit_table(&self, data: &Table<'_>) -> Result<TwoPartFit, Error> {
+        use TwoPartStatistic::{
+            ExtensiveComponent, IntensiveComponent, MeanAll, MeanPositive, ZeroShare,
+        };
         let names = Names {
             treated: self.treated.as_ref(),
             weights: self.weights.as_ref(),
             cluster: self.cluster.as_ref(),
             id: self.id.as_ref(),
+            null_weight_as_zero: self.null_weight_as_zero,
+            independent_rows: self.independent_rows,
+            drawn: self.bootstrap.is_some(),
         };
+        let kept = Kept::rows(data, &names.columns(), self.missing)?;
+        let table = kept.selected.as_ref().unwrap_or(data);
         let rows = Rows::read(&names, table)?;
         let outcome = self.outcome.as_ref().ok_or_else(|| unset("outcome"))?;
         let amount = numbers("outcome", outcome, table)?;
@@ -1087,10 +1313,7 @@ impl TwoPartContrast {
         let seeds = seeds_of(self.bootstrap.as_ref());
         let found = mean_contrasts(&rows.arms()?, &[&none, &amount], &slices, &seeds)?;
         let (n, width) = (windows.len(), slices.len());
-        let mut fit = TwoPartFit {
-            rows: Vec::new(),
-            counts: Vec::new(),
-        };
+        let mut out = Vec::with_capacity(5 * n);
         for w in 0..n {
             let of = |rows_of: &[u32], nonzero: fn(f64) -> bool| {
                 rows.window(
@@ -1105,59 +1328,63 @@ impl TwoPartContrast {
             let positive = of(&some[w], |y| y > 0.0);
             let counts = [0, 1].map(|a| {
                 let some_rows = found[width + n + w].arms[a].observed;
-                [found[w].arms[a].observed - some_rows, some_rows]
+                AmountCounts {
+                    none: found[w].arms[a].observed - some_rows,
+                    some: some_rows,
+                }
             });
-            let contrast = |statistic: &str, of: &MeanContrast, arms: [Arm; 2]| {
-                Ok::<_, Error>(Contrast {
+            let contrast =
+                |statistic: TwoPartStatistic, of: &MeanContrast, arms: [Arm; 2]| Contrast {
                     outcome: outcome.clone(),
                     window: labels[w].clone(),
-                    statistic: statistic.to_owned(),
+                    statistic: statistic.to_string(),
                     arms: [0, 1].map(|a| with_mean(arms[a], &of.arms[a])),
                     difference: of.difference.clone(),
                     interval: of
                         .difference
                         .percentile_interval(self.level, self.min_draws),
                     n_windows: 1,
-                })
-            };
-            let zero_share = contrast("zero_share", &found[w], without)?;
-            let mean_positive = contrast("mean_positive", &found[width + n + w], positive)?;
-            let mean_all = contrast("mean_all", &found[width + w], all)?;
-            let parts = match (zero_share.arms[0].value, mean_positive.arms[1].value) {
-                (Some(without), Some(comparison_mean)) => [
-                    part(
-                        "extensive_component",
-                        &zero_share,
-                        -comparison_mean,
-                        &mean_all,
-                    ),
-                    part(
-                        "intensive_component",
-                        &mean_positive,
-                        1.0 - without,
-                        &mean_all,
-                    ),
-                ],
-                _ => [
-                    undefined("extensive_component", &mean_all),
-                    undefined("intensive_component", &mean_all),
-                ],
-            };
-            for row in [zero_share, mean_positive, mean_all]
-                .into_iter()
-                .chain(parts)
-            {
-                fit.rows.push(row);
-                fit.counts.push(counts);
-            }
+                };
+            let zero_share = contrast(ZeroShare, &found[w], without);
+            let mean_positive = contrast(MeanPositive, &found[width + n + w], positive);
+            let mean_all = contrast(MeanAll, &found[width + w], all);
+            let [extensive, intensive] =
+                match (zero_share.arms[0].value, mean_positive.arms[1].value) {
+                    (Some(without), Some(comparison_mean)) => [
+                        part(ExtensiveComponent, &zero_share, -comparison_mean, &mean_all),
+                        part(IntensiveComponent, &mean_positive, 1.0 - without, &mean_all),
+                    ],
+                    _ => [ExtensiveComponent, IntensiveComponent]
+                        .map(|statistic| undefined(statistic, &mean_all)),
+                };
+            out.extend(
+                [
+                    (ZeroShare, zero_share),
+                    (MeanPositive, mean_positive),
+                    (MeanAll, mean_all),
+                    (ExtensiveComponent, extensive),
+                    (IntensiveComponent, intensive),
+                ]
+                .map(|(statistic, contrast)| TwoPartRow {
+                    statistic,
+                    contrast,
+                    counts,
+                }),
+            );
         }
-        Ok(fit)
+        Ok(TwoPartFit {
+            rows: out,
+            level: self.level,
+            n_rows: data.n_rows(),
+            n_used: table.n_rows(),
+            diagnostics: kept.diagnostics,
+        })
     }
 }
 
 /// `margin` times `factor`, as the part named `statistic` of the difference
 /// `whole`, whose rows it counts.
-fn part(statistic: &str, margin: &Contrast, factor: f64, whole: &Contrast) -> Contrast {
+fn part(statistic: TwoPartStatistic, margin: &Contrast, factor: f64, whole: &Contrast) -> Contrast {
     let difference = &margin.difference;
     let interval = margin.interval.as_ref().and_then(|interval| {
         let (a, b) = (interval.lower? * factor, interval.upper? * factor);
@@ -1168,7 +1395,7 @@ fn part(statistic: &str, margin: &Contrast, factor: f64, whole: &Contrast) -> Co
         ))
     });
     Contrast {
-        statistic: statistic.to_owned(),
+        statistic: statistic.to_string(),
         arms: whole.arms.map(|arm| Arm { value: None, ..arm }),
         difference: Replicated::new(
             difference.point().map(|d| d * factor),
@@ -1184,9 +1411,9 @@ fn part(statistic: &str, margin: &Contrast, factor: f64, whole: &Contrast) -> Co
 }
 
 /// A part that a missing factor leaves undefined.
-fn undefined(statistic: &str, whole: &Contrast) -> Contrast {
+fn undefined(statistic: TwoPartStatistic, whole: &Contrast) -> Contrast {
     Contrast {
-        statistic: statistic.to_owned(),
+        statistic: statistic.to_string(),
         arms: whole.arms.map(|arm| Arm { value: None, ..arm }),
         difference: Replicated::undefined(),
         interval: None,
@@ -1195,13 +1422,13 @@ fn undefined(statistic: &str, whole: &Contrast) -> Contrast {
 }
 
 /// The columns every table of contrasts has.
-fn contrast_table(rows: &[Contrast]) -> epistat_core::table::TableBuilder<'static> {
-    let text = |f: fn(&Contrast) -> &String| rows.iter().map(|r| f(r).clone()).collect::<Vec<_>>();
+fn contrast_table(rows: &[&Contrast]) -> epistat_core::table::TableBuilder<'static> {
+    let text = |f: fn(&Contrast) -> &String| rows.iter().map(|&r| f(r).clone()).collect::<Vec<_>>();
     let number = |f: fn(&Contrast) -> Option<f64>| -> Col<'static, f64> {
-        Col::from_options(&rows.iter().map(f).collect::<Vec<_>>())
+        Col::from_options(&rows.iter().map(|&r| f(r)).collect::<Vec<_>>())
     };
     let count = |f: fn(&Contrast) -> usize| -> Col<'static, i64> {
-        Col::from_vec(rows.iter().map(|r| signed(f(r))).collect::<Vec<_>>())
+        Col::from_vec(rows.iter().map(|&r| signed(f(r))).collect::<Vec<_>>())
     };
     let people = |arm: usize| -> Col<'static, i64> {
         Col::from_options(
@@ -1234,6 +1461,34 @@ fn signed(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
+/// The header and a line per contrast, then what the diagnostics say.
+fn print<'a>(
+    f: &mut fmt::Formatter<'_>,
+    header: &str,
+    level: Level,
+    rows: impl Iterator<Item = &'a Contrast>,
+    diagnostics: &Diagnostics,
+) -> fmt::Result {
+    write!(f, "{header}, cluster bootstrap, {level} intervals")?;
+    let show = |v: Option<f64>| v.map_or_else(|| "NA".to_owned(), |v| format!("{v:.4}"));
+    for row in rows {
+        write!(
+            f,
+            "\n  {} {} in {}: {} ({}, {})",
+            row.outcome,
+            row.statistic,
+            row.window,
+            show(row.difference.point()),
+            show(row.interval.and_then(|i| i.lower)),
+            show(row.interval.and_then(|i| i.upper)),
+        )?;
+    }
+    if !diagnostics.is_clean() {
+        write!(f, "\n{diagnostics}")?;
+    }
+    Ok(())
+}
+
 impl ArmContrastFit {
     /// The contrasts, in the order [`ArmContrast::fit`] gives.
     #[must_use]
@@ -1241,13 +1496,26 @@ impl ArmContrastFit {
         &self.rows
     }
 
+    /// The level of the intervals.
+    #[must_use]
+    pub const fn level(&self) -> Level {
+        self.level
+    }
+
+    /// The `statistic` of `outcome` in `window`, which is `"all"` for a
+    /// [`Statistic::SumOfMeans`]. `None` when the fit does not have it.
+    #[must_use]
+    pub fn get(&self, outcome: &str, window: &str, statistic: Statistic) -> Option<&Contrast> {
+        let label = statistic.to_string();
+        self.rows
+            .iter()
+            .find(|row| row.statistic == label && row.outcome == outcome && row.window == window)
+    }
+
     /// The difference in means of `outcome` in `window`.
     #[must_use]
     pub fn mean(&self, outcome: &str, window: &str) -> Option<&Contrast> {
-        let mean = Statistic::Mean.to_string();
-        self.rows
-            .iter()
-            .find(|row| row.statistic == mean && row.outcome == outcome && row.window == window)
+        self.get(outcome, window, Statistic::Mean)
     }
 
     /// The means of `outcome` summed over the windows `over`, such as the
@@ -1329,62 +1597,112 @@ impl ArmContrastFit {
             n_windows: windows.len(),
         })
     }
+}
+
+impl Fitted for ArmContrastFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
+    }
 
     /// One row per contrast: `outcome`, `window`, `statistic`, `estimate`
     /// with `lower` and `upper`, each arm's value as `treated` and
     /// `comparison`, its observed rows, the observed rows that are not zero
     /// and its people, the number of windows and the defined draws.
-    ///
-    /// # Panics
-    ///
-    /// Never: the columns have one length and distinct names.
-    #[must_use]
-    pub fn to_table(&self) -> Table<'static> {
-        contrast_table(&self.rows)
+    fn to_table(&self) -> Table<'static> {
+        contrast_table(&self.rows.iter().collect::<Vec<_>>())
             .build()
             .expect("columns of one length")
     }
 }
 
+impl fmt::Display for ArmContrastFit {
+    /// The difference of each contrast with its interval.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let rows = self.rows.iter();
+        print(
+            f,
+            "Contrasts of two arms",
+            self.level,
+            rows,
+            &self.diagnostics,
+        )
+    }
+}
+
 impl TwoPartFit {
-    /// The contrasts, five for each window.
+    /// The contrasts, the five of a [`TwoPartStatistic`] for each window.
     #[must_use]
-    pub fn rows(&self) -> &[Contrast] {
+    pub fn rows(&self) -> &[TwoPartRow] {
         &self.rows
     }
 
-    /// For each of [`rows`](Self::rows), the rows of its window in the
-    /// treated and in the comparison arm, those without an amount before
-    /// those with one.
+    /// The `statistic` in `window`. `None` when there is no such window.
     #[must_use]
-    pub fn counts(&self) -> &[[[usize; 2]; 2]] {
-        &self.counts
+    pub fn get(&self, window: &str, statistic: TwoPartStatistic) -> Option<&TwoPartRow> {
+        self.rows
+            .iter()
+            .find(|row| row.statistic == statistic && row.contrast.window == window)
     }
 
-    /// The columns of [`ArmContrastFit::to_table`], and the rows of each arm
-    /// in the window without and with an amount, as `none_treated`,
-    /// `some_treated`, `none_comparison` and `some_comparison`.
-    ///
-    /// # Panics
-    ///
-    /// Never: the columns have one length and distinct names.
+    /// The level of the intervals.
     #[must_use]
-    pub fn to_table(&self) -> Table<'static> {
-        let count = |arm: usize, with: usize| -> Col<'static, i64> {
-            Col::from_vec(
-                self.counts
-                    .iter()
-                    .map(|c| signed(c[arm][with]))
-                    .collect::<Vec<_>>(),
-            )
+    pub const fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for TwoPartFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
+    }
+
+    /// The columns of the table of an [`ArmContrastFit`], and the rows of
+    /// each arm in the window without and with an amount, as `none_treated`,
+    /// `some_treated`, `none_comparison` and `some_comparison`.
+    fn to_table(&self) -> Table<'static> {
+        let count = |of: fn(&[AmountCounts; 2]) -> usize| -> Col<'static, i64> {
+            let counts = self.rows.iter().map(|row| signed(of(&row.counts)));
+            Col::from_vec(counts.collect::<Vec<_>>())
         };
-        contrast_table(&self.rows)
-            .col("none_treated", count(0, 0))
-            .col("some_treated", count(0, 1))
-            .col("none_comparison", count(1, 0))
-            .col("some_comparison", count(1, 1))
-            .build()
-            .expect("columns of one length")
+        contrast_table(
+            &self
+                .rows
+                .iter()
+                .map(|row| &row.contrast)
+                .collect::<Vec<_>>(),
+        )
+        .col("none_treated", count(|arms| arms[0].none))
+        .col("some_treated", count(|arms| arms[0].some))
+        .col("none_comparison", count(|arms| arms[1].none))
+        .col("some_comparison", count(|arms| arms[1].some))
+        .build()
+        .expect("columns of one length")
+    }
+}
+
+impl fmt::Display for TwoPartFit {
+    /// The difference of each contrast with its interval.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let rows = self.rows.iter().map(|row| &row.contrast);
+        print(
+            f,
+            "Two-part contrasts of two arms",
+            self.level,
+            rows,
+            &self.diagnostics,
+        )
     }
 }
 
@@ -1443,6 +1761,7 @@ mod tests {
         ArmContrast::new()
             .treated("ill")
             .weights(Weights::sampling("weight"))
+            .null_weight_as_zero(true)
             .cluster("family")
             .id("person")
             .windows(Windows::each("age", [25, 30]))
@@ -1458,6 +1777,9 @@ mod tests {
             weights: Some(&weights),
             cluster: Some(&cluster),
             id: Some(&id),
+            null_weight_as_zero: true,
+            independent_rows: false,
+            drawn: true,
         };
         let of_age = |rest: u32| (0..400).filter(|row| row % 2 == rest).collect();
         (
@@ -1548,24 +1870,32 @@ mod tests {
         let fit = TwoPartContrast::new()
             .treated("ill")
             .weights(Weights::sampling("weight"))
+            .null_weight_as_zero(true)
             .cluster("family")
             .outcome("wage")
             .bootstrap(Bootstrap::new(50, Seed(3)))
             .fit(&panel())
             .unwrap();
-        let point = |k: usize| fit.rows()[k].difference.point().unwrap();
-        assert!((point(3) + point(4) - point(2)).abs() < 1e-9);
+        let row = |statistic| fit.get("all", statistic).unwrap();
+        let point = |statistic| row(statistic).contrast.difference.point().unwrap();
+        let parts = point(TwoPartStatistic::ExtensiveComponent)
+            + point(TwoPartStatistic::IntensiveComponent);
+        assert!((parts - point(TwoPartStatistic::MeanAll)).abs() < 1e-9);
         assert_eq!(
-            fit.rows()[4].arms[0].observed,
-            fit.rows()[2].arms[0].observed
+            row(TwoPartStatistic::IntensiveComponent).contrast.arms[0].observed,
+            row(TwoPartStatistic::MeanAll).contrast.arms[0].observed
         );
+        assert!(fit.get("25", TwoPartStatistic::MeanAll).is_none());
+        let counts = row(TwoPartStatistic::ZeroShare).counts[0];
         let table = fit.to_table();
-        let none = table.i64("none_treated").unwrap().get(0).unwrap();
-        let some = table.i64("some_treated").unwrap().get(0).unwrap();
-        assert_eq!(none + some, table.i64("n_treated").unwrap().get(0).unwrap());
+        let first = |column: &str| table.i64(column).unwrap().get(0).unwrap();
+        assert_eq!(first("none_treated"), signed(counts.none));
+        assert_eq!(first("some_treated"), signed(counts.some));
+        assert_eq!(signed(counts.none + counts.some), first("n_treated"));
         for row in fit.rows() {
-            let interval = row.interval.unwrap();
+            let interval = row.contrast.interval.unwrap();
             assert!(interval.lower < interval.upper, "{}", row.statistic);
+            assert_eq!(row.contrast.statistic, row.statistic.to_string());
         }
     }
 
@@ -1693,7 +2023,7 @@ mod tests {
     #[test]
     fn what_cannot_be_read_is_refused() {
         let table = panel();
-        let refused = |spec: ArmContrast| spec.fit(&table).unwrap_err();
+        let refused = |spec: ArmContrast| spec.fit(&table).unwrap_err().into_error();
         let unset = |role| Error::from(InputError::RoleNotSet { role });
         assert_eq!(
             refused(ArmContrast::new().outcomes(["wage"])),
@@ -1720,5 +2050,88 @@ mod tests {
         ] {
             assert!(matches!(refused(spec), Error::Input(_)));
         }
+    }
+
+    #[test]
+    fn a_bootstrap_needs_a_cluster_or_rows_said_to_be_independent() {
+        let table = panel();
+        let spec = || ArmContrast::new().treated("ill").outcomes(["wage"]);
+        let unset = Error::from(InputError::RoleNotSet { role: "cluster" });
+        let refused = |spec: ArmContrast| spec.fit(&table).unwrap_err().into_error();
+        let bootstrap = Bootstrap::new(9, Seed(2));
+        assert!(spec().fit(&table).is_ok());
+        assert_eq!(refused(spec().bootstrap(bootstrap)), unset);
+        assert_eq!(refused(spec().replicate_seeds([Seed(1)])), unset);
+        let alone = spec().bootstrap(bootstrap).independent_rows(true);
+        let fit = alone.fit(&table).unwrap();
+        assert_eq!(fit.rows()[0].difference.draws().len(), 9);
+        assert!(matches!(
+            refused(alone.cluster("family")),
+            Error::Input(InputError::Domain { .. })
+        ));
+        let parts = TwoPartContrast::new().treated("ill").outcome("wage");
+        let error = parts.bootstrap(bootstrap).fit(&table).unwrap_err();
+        assert_eq!(error.into_error(), unset);
+    }
+
+    #[test]
+    fn a_weight_is_read_as_its_kind() {
+        let table = |weight: [Option<f64>; 4]| {
+            Table::builder()
+                .col("ill", &[true, true, false, false][..])
+                .col("y", &[1.0, 3.0, 5.0, 9.0][..])
+                .col("w", Col::from_options(&weight))
+                .build()
+                .unwrap()
+        };
+        let spec = |weights: Weights| {
+            ArmContrast::new()
+                .treated("ill")
+                .outcomes(["y"])
+                .weights(weights)
+        };
+        let prior = || spec(Weights::prior("w"));
+        let negative = table([Some(1.0), Some(-1.0), Some(1.0), Some(1.0)]);
+        assert!(prior().fit(&negative).is_err());
+        let half = table([Some(1.0), Some(0.5), Some(1.0), Some(1.0)]);
+        assert!(prior().fit(&half).is_ok());
+        assert!(spec(Weights::frequency("w")).fit(&half).is_err());
+
+        let null = table([Some(1.0), None, Some(1.0), Some(1.0)]);
+        assert!(prior().fit(&null).is_err());
+        let as_zero = prior().null_weight_as_zero(true).fit(&null).unwrap();
+        let dropped = prior().missing(Missing::DropRows).fit(&null).unwrap();
+        let arms = |fit: &ArmContrastFit| fit.mean("y", "all").unwrap().arms[0];
+        assert_eq!((arms(&as_zero).observed, arms(&as_zero).usable), (2, 1));
+        assert_eq!((arms(&dropped).observed, arms(&dropped).usable), (1, 1));
+        assert_eq!(arms(&as_zero).value, arms(&dropped).value);
+        assert_eq!(as_zero.diagnostics().rows_dropped(), 0);
+        assert_eq!(dropped.diagnostics().rows_dropped(), 1);
+        assert_eq!(dropped.glance().n_used, 3);
+
+        let none = table([Some(0.0); 4]);
+        assert_eq!(
+            prior().fit(&none).unwrap().rows()[0].difference.point(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_contrast_is_found_by_its_statistic() {
+        let statistics = [
+            Statistic::Mean,
+            Statistic::Quantile(0.25),
+            Statistic::SumOfMeans,
+        ];
+        let fit = contrast()
+            .outcomes(["wage"])
+            .statistics(statistics)
+            .fit(&panel())
+            .unwrap();
+        let quantile = fit.get("wage", "30", statistics[1]).unwrap();
+        assert_eq!(quantile, &fit.rows()[3]);
+        assert!(fit.get("wage", "all", Statistic::SumOfMeans).is_some());
+        assert!(fit.get("wage", "30", Statistic::Quantile(0.5)).is_none());
+        assert!(fit.to_string().contains("wage q25 in 30"));
     }
 }

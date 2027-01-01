@@ -6,7 +6,7 @@ Every specification reads a `Table` through named roles, `fit(&data)`, and keeps
 
 To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), set the columns and options with the specification's setters, and call `fit(&data)`; code that passes slices calls the same names under `engine`. Where a fit came back with a convergence flag, match `FitError::Refused` to read it, or accept it ahead with `policy(FitPolicy::strict().accept_non_convergence())`. Compare error codes with `Concept` values rather than strings, and read results through their accessors.
 
-- `bootstrap::arms`: `ArmContrast` and `TwoPartContrast` compare two arms of a table over `Windows` of its rows by column name, with the rows, people and weight behind each arm.
+- `bootstrap::arms`: `ArmContrast` and `TwoPartContrast` compare two arms of a table over `Windows` of its rows by column name, with the rows, people and weight behind each arm. They are `Estimator`s with `Fitted` results: a contrast is found by `get` and its statistic, and weights are checked as their declared kind. A bootstrap needs a `cluster` or `independent_rows(true)`, and a null weight is refused unless `null_weight_as_zero(true)` or `missing` says what it does.
 - `SandwichType` is the one small-sample sandwich choice; a test's reference distribution is core's `NullDistribution`.
 - `Pooled` and `MultiTest` have private fields and print.
 - `bootstrap::weighted::level_contrasts` gives the shares of the levels of a category from level codes, with the bits of `mean_contrasts` over one indicator column per level, without building the columns.
