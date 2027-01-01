@@ -4,7 +4,8 @@
 //! standard error as it is without the column.
 
 use epistat_core::{Prediction, StandardErrors, Table};
-use epistat_linalg::{Mat, Terms};
+use epistat_linalg::Mat;
+use epistat_linalg::design::Terms;
 use epistat_survival::cox::CoxResidualKind;
 use epistat_survival::cox::predict::CoxPredictType;
 use epistat_survival::engine::SurvData;
