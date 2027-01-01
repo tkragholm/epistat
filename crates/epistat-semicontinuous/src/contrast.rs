@@ -53,12 +53,13 @@
 
 mod replicates;
 
+use core::fmt;
 use std::sync::{Arc, OnceLock};
 
 use epistat_core::role::{Role, Weights};
 use epistat_core::{
-    Bootstrap, CaseWeights, Codes, Col, FitError, InputError, Level, Matrix, Missing, Seed, Table,
-    check,
+    Bootstrap, CaseWeights, Codes, Col, Diagnostics, Estimator, FitError, Fitted, Glance,
+    InputError, Interval, Level, Matrix, Missing, Seed, Table, check,
 };
 use epistat_inference::interval::percentile_limits;
 use epistat_linalg::design::{Intercept, Terms};
@@ -156,6 +157,14 @@ impl FittedModel {
             Self::LogNormal(fit) => fit.predict_mean(x, Some(weights)),
         }
     }
+
+    fn diagnostics(&self) -> &Diagnostics {
+        match self {
+            Self::Tweedie(fit) => Fitted::diagnostics(fit),
+            Self::TwoPart(fit) => Fitted::diagnostics(&**fit),
+            Self::LogNormal(fit) => Fitted::diagnostics(fit),
+        }
+    }
 }
 
 epistat_core::spec! {
@@ -182,12 +191,13 @@ epistat_core::spec! {
     ///     .build()?;
     /// let fit = CostContrast::new(Tweedie::new(2.0))
     ///     .outcome("cost")
-    ///     .treatment("treated")
+    ///     .treated("treated")
     ///     .terms("age")
     ///     .bootstrap(Bootstrap::new(200, Seed(1)))
+    ///     .independent_rows(true)
     ///     .fit(&data)?;
     /// assert!((fit.ratio().expect("a ratio") - 1.5).abs() < 1e-6);
-    /// assert!(fit.difference_limits(Level::P95, 100).is_some());
+    /// assert!(fit.difference_interval().is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -203,18 +213,29 @@ epistat_core::spec! {
             intercept / get_intercept: Intercept = Intercept::Included, r "formula";
             /// What a null in a column the contrast reads does.
             missing / get_missing: Missing = Missing::Error, r "na.action";
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r "conf.level";
+            /// The fewest replicates an interval is formed from.
+            min_draws / get_min_draws: usize = 3, r _;
+            /// Whether the rows are independent, so that the bootstrap gives
+            /// each row a weight of its own. It takes the place of
+            /// [`cluster`](Self::cluster).
+            independent_rows / get_independent_rows: bool = false, r _;
         }
         maybe {
             /// The column of the cost, non-negative.
             outcome / get_outcome: String as into, r "formula";
-            /// The binary column of the treatment.
-            treatment / get_treatment: String as into, r _;
+            /// The binary column of the treated.
+            treated / get_treated: String as into, r _;
             /// The weights of the fit and of the two averages.
             weights / get_weights: Weights as into, r "weights";
-            /// The column of the clusters, which the bootstrap weights as a
-            /// whole. Without it each row is a cluster.
+            /// The column of the clusters, which a bootstrap needs unless
+            /// the rows are [independent](Self::independent_rows).
             cluster / get_cluster: String as into, r "cluster";
-            /// The replicates and their seed. No bootstrap unless set.
+            /// The replicates and the seed of a fractional random weight
+            /// bootstrap: a replicate multiplies the weights of each cluster
+            /// by one random weight above zero. Without it there are no
+            /// intervals.
             bootstrap / get_bootstrap: Bootstrap, r _;
             /// The model of the replicates, such as the model without its
             /// retries, so that a replicate which does not converge counts
@@ -312,7 +333,7 @@ impl ContrastDesign {
         clusters: Option<&[u32]>,
     ) -> Result<Self, Error> {
         let n = x.nrows();
-        check::same_length("treatment", n, treated.len())?;
+        check::same_length("treated", n, treated.len())?;
         if let Some(weights) = weights {
             weights.check_rows(n)?;
         }
@@ -424,15 +445,17 @@ pub struct ContrastReplicate {
     pub used: bool,
 }
 
-/// The result of [`CostContrast::fit`].
+/// The result of a [`CostContrast`].
 #[derive(Clone, Debug)]
 pub struct CostContrastFit {
     model: FittedModel,
     means: Means,
     replicates: Vec<ContrastReplicate>,
+    level: Level,
+    min_draws: usize,
     n_rows: usize,
     n_clusters: usize,
-    rows_dropped: usize,
+    diagnostics: Diagnostics,
 }
 
 impl CostContrastFit {
@@ -478,10 +501,10 @@ impl CostContrastFit {
         self.n_clusters
     }
 
-    /// The rows left out for a null under [`Missing::DropRows`].
+    /// The level of the intervals.
     #[must_use]
-    pub const fn rows_dropped(&self) -> usize {
-        self.rows_dropped
+    pub const fn level(&self) -> Level {
+        self.level
     }
 
     /// The fit whose intervals leave out the replicates with a difference
@@ -508,21 +531,27 @@ impl CostContrastFit {
             .filter_map(|replicate| replicate.means)
     }
 
-    /// The percentile interval of the difference, `None` with fewer than
-    /// `fewest` replicates to read.
+    /// The percentile interval of the difference over the replicates
+    /// [`used`](Self::used), `None` with fewer of them than
+    /// [`min_draws`](CostContrast::min_draws).
     #[must_use]
-    pub fn difference_limits(&self, level: Level, fewest: usize) -> Option<(f64, f64)> {
-        let draws: Vec<f64> = self.used().map(Means::difference).collect();
-        percentile_limits(&draws, level, fewest)
+    pub fn difference_interval(&self) -> Option<Interval> {
+        self.interval(self.used().map(Means::difference).collect())
     }
 
-    /// The percentile interval of the ratio, `None` with fewer than `fewest`
-    /// replicates that have one.
+    /// The percentile interval of the ratio over the replicates
+    /// [`used`](Self::used) that have one, `None` with fewer of them than
+    /// [`min_draws`](CostContrast::min_draws).
     #[must_use]
-    pub fn ratio_limits(&self, level: Level, fewest: usize) -> Option<(f64, f64)> {
+    pub fn ratio_interval(&self) -> Option<Interval> {
         self.ratio()?;
-        let draws: Vec<f64> = self.used().filter_map(Means::ratio).collect();
-        percentile_limits(&draws, level, fewest)
+        self.interval(self.used().filter_map(Means::ratio).collect())
+    }
+
+    #[expect(clippy::needless_pass_by_value, reason = "collected for this call")]
+    fn interval(&self, draws: Vec<f64>) -> Option<Interval> {
+        let (lower, upper) = percentile_limits(&draws, self.level, self.min_draws)?;
+        Some(Interval::new(Some(lower), Some(upper), self.level))
     }
 
     /// The coefficients of the two parts in the replicates the intervals
@@ -549,26 +578,33 @@ impl CostContrastFit {
             Matrix::from_rows(&gamma)?,
         )))
     }
+}
+
+impl Fitted for CostContrastFit {
+    type Error = Error;
+
+    /// Those of the model of the untreated, with the rows left out.
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows + self.diagnostics.rows_dropped(), self.n_rows)
+    }
 
     /// A row per estimand, `mean_treated`, `mean_untreated`, `difference`
-    /// and `ratio`, with its `estimate` and the percentile limits `lower` and
-    /// `upper` at `level` from at least `fewest` replicates, null for the
-    /// means.
-    ///
-    /// # Panics
-    ///
-    /// Never: the columns have one length.
-    #[must_use]
-    pub fn to_table(&self, level: Level, fewest: usize) -> Table<'static> {
+    /// and `ratio`, with its `estimate` and the limits `lower` and `upper` of
+    /// its interval, null for the means.
+    fn to_table(&self) -> Table<'static> {
         let rows = [
             ("mean_treated", Some(self.means.treated), None),
             ("mean_untreated", Some(self.means.untreated), None),
             (
                 "difference",
                 Some(self.difference()),
-                self.difference_limits(level, fewest),
+                self.difference_interval(),
             ),
-            ("ratio", self.ratio(), self.ratio_limits(level, fewest)),
+            ("ratio", self.ratio(), self.ratio_interval()),
         ];
         let column = |of: &dyn Fn(usize) -> Option<f64>| -> Col<'static, f64> {
             Col::from_options(&(0..rows.len()).map(of).collect::<Vec<_>>())
@@ -576,28 +612,100 @@ impl CostContrastFit {
         Table::builder()
             .col("estimand", rows.map(|row| row.0.to_owned()).to_vec())
             .col("estimate", column(&|i| rows[i].1))
-            .col("lower", column(&|i| rows[i].2.map(|limits| limits.0)))
-            .col("upper", column(&|i| rows[i].2.map(|limits| limits.1)))
+            .col(
+                "lower",
+                column(&|i| rows[i].2.and_then(|interval| interval.lower)),
+            )
+            .col(
+                "upper",
+                column(&|i| rows[i].2.and_then(|interval| interval.upper)),
+            )
             .build()
             .expect("columns of one length")
     }
 }
 
-impl CostContrast {
+impl fmt::Display for CostContrastFit {
+    /// The two means, their difference and their ratio with the intervals,
+    /// and the number of replicates the intervals read.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let show = |v: Option<f64>| v.map_or_else(|| "NA".to_owned(), |v| format!("{v:.4}"));
+        write!(
+            f,
+            "Mean cost of the treated, observed and predicted from the untreated, cluster bootstrap, {} intervals",
+            self.level
+        )?;
+        write!(
+            f,
+            "\n  means: {} and {}",
+            show(Some(self.means.treated)),
+            show(Some(self.means.untreated)),
+        )?;
+        for (name, estimate, interval) in [
+            (
+                "difference",
+                Some(self.difference()),
+                self.difference_interval(),
+            ),
+            ("ratio", self.ratio(), self.ratio_interval()),
+        ] {
+            write!(
+                f,
+                "\n  {name}: {} ({}, {})",
+                show(estimate),
+                show(interval.and_then(|i| i.lower)),
+                show(interval.and_then(|i| i.upper)),
+            )?;
+        }
+        write!(
+            f,
+            "\n  replicates: {} of {}",
+            self.used().count(),
+            self.replicates.len()
+        )?;
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
+impl Estimator for CostContrast {
+    type Fit = CostContrastFit;
+    type Error = Error;
+
     /// The contrast of the table's rows; see the [type](Self).
     ///
     /// # Errors
     ///
-    /// [`InputError::RoleNotSet`] without an `outcome` or a `treatment`, the
-    /// errors of the role readers, of the design's terms and of the model's
-    /// fit, and [`Error::Invalid`] when a treatment group has no row of
-    /// positive weight. A replicate that fails is kept in the result with its
-    /// error.
-    pub fn fit(&self, data: &Table<'_>) -> Result<CostContrastFit, Error> {
-        let treatment = self
-            .treatment
+    /// Inside [`FitError::Failed`]: [`InputError::RoleNotSet`] without an
+    /// `outcome` or a `treated`, and for a bootstrap without a cluster of
+    /// rows that are not said to be independent; the errors of the role
+    /// readers, of the design's terms and of the model's fit; and
+    /// [`Error::Invalid`] when a treatment group has no row of positive
+    /// weight. A replicate that fails is kept in the result with its error.
+    fn fit(&self, data: &Table<'_>) -> Result<CostContrastFit, FitError<CostContrastFit, Error>> {
+        Ok(self.fit_table(data)?)
+    }
+
+    /// Refused: the fit is a bootstrap already.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> Result<CostContrastFit, FitError<CostContrastFit, Error>> {
+        Err(FitError::Failed(Error::Unsupported {
+            what: "fit_resampled of a cost contrast, which carries its own bootstrap",
+        }))
+    }
+}
+
+impl CostContrast {
+    fn fit_table(&self, data: &Table<'_>) -> Result<CostContrastFit, Error> {
+        let treated = self
+            .treated
             .as_deref()
-            .ok_or(InputError::RoleNotSet { role: "treatment" })?;
+            .ok_or(InputError::RoleNotSet { role: "treated" })?;
         let roles = Roles {
             outcome: self.outcome.as_deref(),
             weights: self.weights.as_ref(),
@@ -607,10 +715,10 @@ impl CostContrast {
             missing: self.missing,
         };
         let mut columns = roles.columns();
-        columns.push(treatment);
+        columns.push(treated);
         let kept = Kept::of(data, &columns, self.missing, None)?;
         let table = kept.table(data);
-        let treated = Role::new("treatment", treatment).binary(table)?;
+        let treated = Role::new("treated", treated).binary(table)?;
         let bound = roles.bind(table, None)?;
         let names = bound.names();
         let rows = bound.view(&names)?;
@@ -618,7 +726,7 @@ impl CostContrast {
             ContrastDesign::new(rows.x(), treated.values(), rows.weights(), rows.clusters())?
                 .with_names(names.iter().map(|&name| name.to_owned()).collect());
         let mut fit = self.fit_design(&design, rows.y())?;
-        fit.rows_dropped = data.n_rows() - table.n_rows();
+        fit.diagnostics = kept.record(fit.diagnostics);
         let coding = bound.coding().clone();
         fit.model = match fit.model {
             FittedModel::Tweedie(fit) => FittedModel::Tweedie(fit.with_coding(coding)),
@@ -634,12 +742,27 @@ impl CostContrast {
     /// # Errors
     ///
     /// [`Error::Input`] for costs of another length than the design, that are
-    /// not finite or negative, and the errors of the model's fit.
+    /// not finite or negative, for a bootstrap of a design without clusters
+    /// whose rows are not said to be [independent](Self::independent_rows),
+    /// and for independent rows of a design with clusters; and the errors of
+    /// the model's fit.
     pub fn fit_design(
         &self,
         design: &ContrastDesign,
         outcome: &[f64],
     ) -> Result<CostContrastFit, Error> {
+        if self.bootstrap.is_some() && !design.clustered && !self.independent_rows {
+            return Err(InputError::RoleNotSet { role: "cluster" }.into());
+        }
+        if design.clustered && self.independent_rows {
+            return Err(InputError::Domain {
+                what: "independent_rows",
+                value: 1.0,
+                domain: "false, as a cluster is set",
+                row: None,
+            }
+            .into());
+        }
         check::same_length("outcome", design.n_rows, outcome.len())?;
         check::finite("outcome", outcome)?;
         if let Some(row) = outcome.iter().position(|&cost| cost < 0.0) {
@@ -689,12 +812,14 @@ impl CostContrast {
             _ => Vec::new(),
         };
         Ok(CostContrastFit {
+            diagnostics: model.diagnostics().clone(),
             model,
             means,
             replicates,
+            level: self.level,
+            min_draws: self.min_draws,
             n_rows: design.n_rows,
             n_clusters: design.n_clusters,
-            rows_dropped: 0,
         })
     }
 }

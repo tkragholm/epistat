@@ -1,7 +1,9 @@
 //! [`CostContrast`] against the same quantities formed by hand from the
 //! models' own fits and predictions.
 
-use epistat_core::{Bootstrap, CaseWeights, FitPolicy, Level, Seed, Table, Weights};
+use epistat_core::{
+    Bootstrap, CaseWeights, Estimator, FitPolicy, Fitted, InputError, Seed, Table, Weights,
+};
 use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_semicontinuous::contrast::{
@@ -281,7 +283,7 @@ fn the_point_estimate_is_the_mean_of_the_treated_less_their_prediction() {
     assert_eq!(found.se, own.se);
     assert_eq!((fit.n_rows(), fit.n_clusters()), (1_200, 300));
     assert_eq!(fit.replicates(), []);
-    assert_eq!(fit.difference_limits(Level::P95, 1), None);
+    assert_eq!(fit.difference_interval(), None);
 }
 
 #[test]
@@ -315,7 +317,7 @@ fn a_replicate_that_does_not_converge_is_kept_with_its_error() {
     };
     assert!(fit.replicates().iter().all(failed));
     assert_eq!(fit.used().count(), 0);
-    assert_eq!(fit.difference_limits(Level::P95, 1), None);
+    assert_eq!(fit.difference_interval(), None);
 }
 
 #[test]
@@ -323,6 +325,7 @@ fn a_bound_leaves_out_the_replicates_beyond_it() {
     let data = cohort(150, 3, 3.0);
     let fit = CostContrast::new(ridge())
         .bootstrap(Bootstrap::new(40, Seed(1)))
+        .min_draws(30)
         .fit_design(&data.design(), &data.cost)
         .expect("a contrast");
     let mut sizes: Vec<f64> = fit.used().map(|means| means.difference().abs()).collect();
@@ -338,10 +341,11 @@ fn a_bound_leaves_out_the_replicates_beyond_it() {
     let fit = fit.bounded(sizes[29]);
     assert_eq!(fit.used().count(), 30);
     assert_eq!(fit.replicates().len(), 40);
-    assert!(fit.difference_limits(Level::P95, 30).is_some());
-    assert_eq!(fit.difference_limits(Level::P95, 31), None);
+    assert!(fit.difference_interval().is_some());
     let (logit, _) = fit.two_part_draws().expect("draws").expect("two parts");
     assert_eq!(logit.n_rows(), 30);
+    let fit = fit.bounded(sizes[28]);
+    assert_eq!((fit.used().count(), fit.difference_interval()), (29, None));
 }
 
 #[test]
@@ -358,7 +362,7 @@ fn a_table_gives_the_fit_of_its_design() {
         .expect("a table");
     let spec = CostContrast::new(Tweedie::new(2.0).variance(CostVariance::Sandwich))
         .outcome("cost")
-        .treatment("treated")
+        .treated("treated")
         .terms(["urban", "visits"])
         .weights(Weights::prior("weight"))
         .cluster("set")
@@ -373,10 +377,24 @@ fn a_table_gives_the_fit_of_its_design() {
         panic!("a Tweedie model")
     };
     assert!(model.coefficient("visits").is_some());
-    let found = named.to_table(Level::P95, 100);
-    assert_eq!(found.n_rows(), 4);
-    let (lower, upper) = named.ratio_limits(Level::P95, 100).expect("limits");
-    assert!(lower < named.ratio().expect("a ratio") && named.ratio().expect("a ratio") < upper);
+    assert_eq!(named.to_table().n_rows(), 4);
+    let interval = named.ratio_interval().expect("an interval");
+    assert!(interval.lower < named.ratio() && named.ratio() < interval.upper);
+}
+
+#[test]
+fn a_bootstrap_needs_clusters_or_rows_said_to_be_independent() {
+    let data = cohort(60, 3, 0.0);
+    let rows = ContrastDesign::new(data.x.as_ref(), &data.treated, None, None).expect("a design");
+    let spec = CostContrast::new(Tweedie::new(2.0)).bootstrap(Bootstrap::new(5, Seed(1)));
+    let error = spec.fit_design(&rows, &data.cost).expect_err("no clusters");
+    let unset = InputError::RoleNotSet { role: "cluster" };
+    assert_eq!(error.to_string(), unset.to_string());
+    let spec = spec.independent_rows(true);
+    let fit = spec.fit_design(&rows, &data.cost).expect("a contrast");
+    assert_eq!((fit.n_clusters(), fit.replicates().len()), (240, 5));
+    let fit = spec.fit_design(&data.design(), &data.cost);
+    assert!(matches!(fit, Err(Error::Input(InputError::Domain { .. }))));
 }
 
 #[test]
