@@ -241,7 +241,7 @@ fn whole_units(data: &Table<'_>, id: &str, complete: &[usize]) -> Result<Vec<usi
         is_complete[row] = true;
     }
     let with_id = data.complete_rows(&[id])?;
-    let units = Role::new("id", id).code(&data.select(&with_id)?, CodeOrder::Natural)?;
+    let units = Role::new("id", id).code(&data.select_when_read(&with_id)?, CodeOrder::Natural)?;
     let codes = units.codes().values();
     let mut whole = vec![true; units.n_codes()];
     for (&row, &code) in with_id.iter().zip(codes) {

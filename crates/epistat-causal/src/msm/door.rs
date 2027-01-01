@@ -470,7 +470,7 @@ impl MsmOutcome {
         let selected;
         let table = match weights.rows() {
             Some(rows) => {
-                selected = data.select(rows).map_err(Error::from)?;
+                selected = data.select_when_read(rows).map_err(Error::from)?;
                 &selected
             }
             None => data,
@@ -484,7 +484,7 @@ impl MsmOutcome {
         let model_table;
         let at = match &rows {
             Some(rows) => {
-                model_table = table.select(rows).map_err(Error::from)?;
+                model_table = table.select_when_read(rows).map_err(Error::from)?;
                 &model_table
             }
             None => table,
