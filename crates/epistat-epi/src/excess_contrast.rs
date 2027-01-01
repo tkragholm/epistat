@@ -47,19 +47,25 @@
 //!    clustering. J Bus Econ Stat. 2011;29(2):238-49.
 //!    doi:10.1198/jbes.2010.07136
 
+use core::fmt;
+
 use epistat_core::role::Role;
-use epistat_core::{CodeOrder, Col, InputError, Table, Weights};
+use epistat_core::{
+    CodeOrder, Col, Diagnostics, Estimator, FitError, Fitted, Glance, InputError, Missing, Table,
+    Weights,
+};
 use epistat_inference::{ClusterRule, Clusters, Influence, InfluenceScale, Keys};
 use rayon::prelude::*;
 
 use crate::Error;
+use crate::standardisation::{Kept, shown};
 
 epistat_core::spec! {
     /// The excess of one group against that of the others; see the
     /// [module](self).
     ///
     /// ```
-    /// use epistat_core::Table;
+    /// use epistat_core::{Estimator, Table};
     /// use epistat_epi::excess_contrast::ExcessContrast;
     ///
     /// let data = Table::builder()
@@ -68,12 +74,12 @@ epistat_core::spec! {
     ///     .col("cost", &[10.0, 14.0, 3.0, 5.0, 7.0, 9.0, 1.0, 2.0])
     ///     .build()?;
     /// let contrasts = ExcessContrast::new()
-    ///     .exposure("exposed")
+    ///     .treated("exposed")
     ///     .group("urban")
     ///     .outcomes(["cost"])
-    ///     .apply(&data)?;
+    ///     .fit(&data)?;
     /// // 12 - 4 among the urban rows and 8 - 1.5 among the others.
-    /// assert_eq!(contrasts.rows()[0].difference(), Some(1.5));
+    /// assert_eq!(contrasts.get("cost").unwrap().difference(), Some(1.5));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -81,10 +87,14 @@ epistat_core::spec! {
         optional {
             /// The numeric columns whose excesses are compared.
             outcomes / get_outcomes: Vec<String> as list = Vec::new(), r _;
+            /// What a null in a column a role reads does. Under
+            /// [`Missing::DropRows`] a null in one outcome leaves its row out
+            /// of every outcome.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
-            /// The binary column of the exposure.
-            exposure / get_exposure: String as into, r _;
+            /// The binary column of the exposed.
+            treated / get_treated: String as into, r _;
             /// The binary column that is true for the rows of the group and
             /// false for those of the reference.
             group / get_group: String as into, r _;
@@ -181,28 +191,44 @@ impl ExcessRow {
     }
 }
 
-/// The contrasts of [`ExcessContrast::apply`], one per outcome.
+/// The contrasts of an [`ExcessContrast`], one per outcome.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ExcessContrasts {
+pub struct ExcessContrastFit {
     rows: Vec<ExcessRow>,
+    n_rows: usize,
+    n_used: usize,
+    diagnostics: Diagnostics,
 }
 
-impl ExcessContrasts {
+impl ExcessContrastFit {
     /// The contrasts in the order of the outcomes.
     #[must_use]
     pub fn rows(&self) -> &[ExcessRow] {
         &self.rows
     }
 
+    /// The contrast of the column `outcome`.
+    #[must_use]
+    pub fn get(&self, outcome: &str) -> Option<&ExcessRow> {
+        self.rows.iter().find(|row| row.outcome == outcome)
+    }
+}
+
+impl Fitted for ExcessContrastFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
+    }
+
     /// A row per outcome: `outcome`, then the estimates `difference`, `ratio`
     /// and `standardised_ratio`, each followed by its standard errors with
     /// the suffixes `_se` and `_se_two_way`.
-    ///
-    /// # Panics
-    ///
-    /// Never: the names differ and the columns have one length.
-    #[must_use]
-    pub fn to_table(&self) -> Table<'static> {
+    fn to_table(&self) -> Table<'static> {
         type Estimate = fn(&ExcessRow) -> Option<f64>;
         let columns: [(&str, Estimate); 9] = [
             ("difference", |row| row.difference),
@@ -229,15 +255,83 @@ impl ExcessContrasts {
     }
 }
 
-impl ExcessContrast {
+impl fmt::Display for ExcessContrastFit {
+    /// The difference and the ratio of each outcome with the standard errors
+    /// under one clustering.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Contrast of two excesses, clustered standard errors")?;
+        for row in &self.rows {
+            write!(
+                f,
+                "\n  {}: difference {} (SE {}), ratio {} (SE {})",
+                row.outcome,
+                shown(row.difference),
+                shown(row.difference_se.one_way),
+                shown(row.ratio),
+                shown(row.ratio_se.one_way),
+            )?;
+        }
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
+impl Estimator for ExcessContrast {
+    type Fit = ExcessContrastFit;
+    type Error = Error;
+
     /// The contrast of the group and its reference for each outcome.
     ///
     /// # Errors
     ///
-    /// [`InputError::RoleNotSet`] without `exposure`, `group` or `outcomes`,
-    /// and the errors of the role readers for a missing column, a null, a
-    /// column of another kind or a value that is not finite.
-    pub fn apply(&self, data: &Table<'_>) -> Result<ExcessContrasts, Error> {
+    /// Inside [`FitError::Failed`]: [`InputError::RoleNotSet`] without
+    /// `treated`, `group` or `outcomes`, and the errors of the role readers
+    /// for a missing column, a null, a column of another kind or a value that
+    /// is not finite.
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> Result<ExcessContrastFit, FitError<ExcessContrastFit, Error>> {
+        Ok(self.fit_table(data)?)
+    }
+
+    /// Refused: the contrast does not read resample counts.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> Result<ExcessContrastFit, FitError<ExcessContrastFit, Error>> {
+        Err(Error::Unsupported {
+            what: "fit_resampled of a contrast of two excesses",
+        }
+        .into())
+    }
+}
+
+impl ExcessContrast {
+    /// The columns the roles read.
+    fn columns(&self) -> Vec<&str> {
+        let weights = self.weights.as_ref().map(Weights::column);
+        [
+            &self.treated,
+            &self.group,
+            &self.strata,
+            &self.cluster,
+            &self.second_cluster,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(&self.outcomes)
+        .map(String::as_str)
+        .chain(weights)
+        .collect()
+    }
+
+    fn fit_table(&self, whole: &Table<'_>) -> Result<ExcessContrastFit, Error> {
+        let kept = Kept::rows(whole, &self.columns(), self.missing)?;
+        let data = kept.table(whole);
         let binary = |role: &'static str, column: &Option<String>| -> Result<Vec<bool>, Error> {
             let column = column.as_deref().ok_or(InputError::RoleNotSet { role })?;
             Ok(Role::new(role, column).binary(data)?.values().to_vec())
@@ -263,7 +357,7 @@ impl ExcessContrast {
         let strata = codes("strata", &self.strata)?;
         let second = codes("second_cluster", &self.second_cluster)?;
         let rows = Rows {
-            exposed: binary("exposure", &self.exposure)?,
+            exposed: binary("treated", &self.treated)?,
             own: binary("group", &self.group)?,
             weight,
             strata: strata.map(|strata| (strata.codes().values().to_vec(), strata.n_codes())),
@@ -284,7 +378,12 @@ impl ExcessContrast {
                 })
             })
             .collect::<Result<_, Error>>()?;
-        Ok(ExcessContrasts { rows })
+        Ok(ExcessContrastFit {
+            rows,
+            n_rows: whole.n_rows(),
+            n_used: data.n_rows(),
+            diagnostics: kept.diagnostics().clone(),
+        })
     }
 }
 

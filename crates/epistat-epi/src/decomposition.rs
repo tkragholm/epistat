@@ -142,9 +142,12 @@
 //! 3. Efron B, Tibshirani RJ. An Introduction to the Bootstrap. New York:
 //!    Chapman & Hall; 1993.
 
+use core::fmt;
+
 use epistat_core::role::{Role, Weights};
 use epistat_core::{
-    Bootstrap, CodeOrder, Estimate, InputError, Level, Per, Table, TimeUnit, check,
+    Bootstrap, CodeOrder, Diagnostics, Estimate, Estimator, FitError, Fitted, Glance, InputError,
+    Interval, Level, Missing, Per, Table, TimeUnit, check,
 };
 use epistat_inference::bootstrap::{Replicated, cluster_totals};
 use epistat_stats::sum::{exact, exact_by_group};
@@ -153,7 +156,7 @@ use epistat_stats::wald;
 use crate::Error;
 use crate::error::undefined;
 use crate::rates::StrataPair;
-use crate::standardisation::{clusters, outcome};
+use crate::standardisation::{Kept, contrast_clusters, estimate_columns, outcome, shown};
 use crate::tables::numbers;
 
 /// A gap split into its two parts.
@@ -848,7 +851,7 @@ epistat_core::spec! {
     /// and the replicates from correctly rounded sums over each cluster.
     ///
     /// ```
-    /// use epistat_core::Table;
+    /// use epistat_core::{Estimator, Table};
     /// use epistat_epi::decomposition::KitagawaContrast;
     ///
     /// let people = Table::builder()
@@ -857,9 +860,9 @@ epistat_core::spec! {
     ///     .col("income", &[1.0, 3.0, 3.0, 5.0])
     ///     .build()?;
     /// let fit = KitagawaContrast::new("income").treated("ill").by("school").fit(&people)?;
-    /// assert_eq!(fit.point.gap(), -2.0);
+    /// assert_eq!(fit.point().gap(), -2.0);
     /// // Those with a long schooling differ by 1, and half the ill have it.
-    /// assert_eq!(fit.point.at_reference_rates().rate, -0.5);
+    /// assert_eq!(fit.point().at_reference_rates().rate, -0.5);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -868,6 +871,17 @@ epistat_core::spec! {
             /// The numeric or binary column of the outcome.
             outcome / get_outcome: String as into, r _;
         }
+        optional {
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r "conf.level";
+            /// The fewest defined draws an interval is formed from.
+            min_draws / get_min_draws: usize = 3, r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// Whether the rows are independent, so that the bootstrap draws
+            /// rows. It takes the place of [`cluster`](Self::cluster).
+            independent_rows / get_independent_rows: bool = false, r _;
+        }
         maybe {
             /// The binary column of population A.
             treated / get_treated: String as into, r _;
@@ -875,27 +889,167 @@ epistat_core::spec! {
             by / get_by: String as into, r _;
             /// The weights; without them every row weighs 1.
             weights / get_weights: Weights as into, r "weights";
-            /// The column of the clusters the bootstrap draws; without it
-            /// every row is its own.
+            /// The column of the clusters, which a bootstrap needs unless
+            /// the rows are [independent](Self::independent_rows).
             cluster / get_cluster: String as into, r "cluster";
-            /// The replicates and the seed; without it there are none.
+            /// The replicates and the seed of a pairs cluster bootstrap: a
+            /// replicate draws as many whole clusters as there are, with
+            /// replacement. Without it there are no intervals.
             bootstrap / get_bootstrap: Bootstrap, r _;
         }
     }
 }
 
-impl KitagawaContrast {
+/// The decomposition of a [`KitagawaContrast`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct KitagawaFit {
+    found: LevelBootstrap,
+    level: Level,
+    min_draws: usize,
+    n_rows: usize,
+    n_used: usize,
+    diagnostics: Diagnostics,
+}
+
+impl KitagawaFit {
+    /// The decomposition of the rows.
+    #[must_use]
+    pub const fn point(&self) -> &LevelDecomposition {
+        &self.found.point
+    }
+
+    /// The decomposition in each replicate, `None` where it is undefined.
+    #[must_use]
+    pub fn replicates(&self) -> &[Option<LevelDecomposition>] {
+        &self.found.replicates
+    }
+
+    /// One quantity of the decomposition at the point and in each replicate,
+    /// as [`LevelBootstrap::replicated`].
+    #[must_use]
+    pub fn replicated(&self, part: impl Fn(&LevelDecomposition) -> f64) -> Replicated {
+        self.found.replicated(part)
+    }
+
+    /// The percentile interval of one quantity of the decomposition, `None`
+    /// with fewer draws than [`min_draws`](KitagawaContrast::min_draws).
+    #[must_use]
+    pub fn interval(&self, part: impl Fn(&LevelDecomposition) -> f64) -> Option<Interval> {
+        let found = self.replicated(part);
+        found.percentile_interval(self.level, self.min_draws)
+    }
+
+    /// The level of the intervals.
+    #[must_use]
+    pub const fn level(&self) -> Level {
+        self.level
+    }
+}
+
+/// The quantities of a [`LevelDecomposition`] and their names in a table.
+const QUANTITIES: [(&str, fn(&LevelDecomposition) -> f64); 7] = [
+    ("gap", |d| d.gap),
+    ("composition_at_reference_rates", |d| {
+        d.at_reference_rates.composition
+    }),
+    ("rate_at_reference_rates", |d| d.at_reference_rates.rate),
+    ("unmatched_at_reference_rates", |d| {
+        d.at_reference_rates.unmatched
+    }),
+    ("composition_at_own_rates", |d| d.at_own_rates.composition),
+    ("rate_at_own_rates", |d| d.at_own_rates.rate),
+    ("unmatched_at_own_rates", |d| d.at_own_rates.unmatched),
+];
+
+impl Fitted for KitagawaFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    /// The rows used are those of positive weight.
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
+    }
+
+    /// One row per `quantity`, the gap and then the composition, the rate
+    /// and the unmatched part at each population's rates, with its
+    /// `estimate`, `lower` and `upper` and the number of `draws`.
+    fn to_table(&self) -> Table<'static> {
+        let found = QUANTITIES.map(|(_, part)| self.replicated(part));
+        let table = Table::builder().col("quantity", QUANTITIES.map(|(name, _)| name).to_vec());
+        estimate_columns(table, &found.each_ref(), self.level, self.min_draws)
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl fmt::Display for KitagawaFit {
+    /// Each quantity with its interval.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Kitagawa decomposition of two arms, cluster bootstrap, {} intervals",
+            self.level
+        )?;
+        for (name, part) in QUANTITIES {
+            let interval = self.interval(part);
+            write!(
+                f,
+                "\n  {name}: {} ({}, {})",
+                shown(Some(part(self.point()))),
+                shown(interval.and_then(|i| i.lower)),
+                shown(interval.and_then(|i| i.upper)),
+            )?;
+        }
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
+impl Estimator for KitagawaContrast {
+    type Fit = KitagawaFit;
+    type Error = Error;
+
     /// The decomposition of the rows of `data`.
     ///
     /// # Errors
     ///
-    /// [`InputError::RoleNotSet`] without `treated` or `by`; the errors of
-    /// the role readers for a column that is missing, of another kind or
-    /// null; and [`Error::Undefined`] when an arm has no weight.
-    pub fn fit(&self, data: &Table<'_>) -> Result<LevelBootstrap, Error> {
+    /// Inside [`FitError::Failed`]: [`InputError::RoleNotSet`] without
+    /// `treated` or `by`, and for a bootstrap without a cluster of rows that
+    /// are not said to be independent; the errors of the role readers for a
+    /// column that is missing, of another kind or null; and
+    /// [`Error::Undefined`] when an arm has no weight.
+    fn fit(&self, data: &Table<'_>) -> Result<KitagawaFit, FitError<KitagawaFit, Error>> {
+        Ok(self.fit_table(data)?)
+    }
+
+    /// Refused: the fit is a bootstrap already.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> Result<KitagawaFit, FitError<KitagawaFit, Error>> {
+        Err(Error::Unsupported {
+            what: "fit_resampled of a Kitagawa contrast, which carries its own bootstrap",
+        }
+        .into())
+    }
+}
+
+impl KitagawaContrast {
+    fn fit_table(&self, whole: &Table<'_>) -> Result<KitagawaFit, Error> {
         let unset = |role| InputError::RoleNotSet { role };
         let treated = self.treated.as_deref().ok_or(unset("treated"))?;
         let by = self.by.as_deref().ok_or(unset("by"))?;
+        let mut columns = vec![self.outcome.as_str(), treated, by];
+        columns.extend(self.weights.as_ref().map(Weights::column));
+        columns.extend(self.cluster.as_deref());
+        let complete = Kept::rows(whole, &columns, self.missing)?;
+        let data = complete.table(whole);
         let kept = match &self.weights {
             Some(weights) => {
                 let weights = weights.read(data)?;
@@ -905,6 +1059,12 @@ impl KitagawaContrast {
         };
         let data = kept.as_ref().unwrap_or(data);
         let n = data.n_rows();
+        let cluster = contrast_clusters(
+            self.cluster.as_deref(),
+            self.independent_rows,
+            self.bootstrap.is_some(),
+            data,
+        )?;
         if n == 0 {
             return Err(undefined("the decomposition", "a population has no weight"));
         }
@@ -937,13 +1097,20 @@ impl KitagawaContrast {
             reference_weights: &rw,
             reference_weighted_sums: &rs,
         };
+        let fit = |found| KitagawaFit {
+            found,
+            level: self.level,
+            min_draws: self.min_draws,
+            n_rows: whole.n_rows(),
+            n_used: n,
+            diagnostics: complete.diagnostics().clone(),
+        };
         let Some(bootstrap) = self.bootstrap else {
-            return Ok(LevelBootstrap {
+            return Ok(fit(LevelBootstrap {
                 point: kitagawa_totals(point)?,
                 replicates: Vec::new(),
-            });
+            }));
         };
-        let cluster = clusters(self.cluster.as_deref(), data)?;
         let n_clusters = cluster.iter().max().map_or(0, |&last| last as usize + 1);
         let sums = exact_by_group(&cluster, n_clusters, 4 * strata, |row, out| {
             out.fill(0.0);
@@ -967,7 +1134,7 @@ impl KitagawaContrast {
                 reference_weighted_sums: rs,
             })
             .collect();
-        kitagawa_cluster_bootstrap(point, &totals, bootstrap)
+        Ok(fit(kitagawa_cluster_bootstrap(point, &totals, bootstrap)?))
     }
 }
 
@@ -1316,13 +1483,28 @@ mod tests {
         ];
         let expected =
             kitagawa_cluster_bootstrap(point, &by_cluster, *contrast.get_bootstrap().unwrap());
-        assert_eq!(contrast.fit(&data).unwrap(), expected.unwrap());
+        let fit = contrast.fit(&data).unwrap();
+        assert_eq!(fit.found, expected.unwrap());
+        let interval = fit
+            .replicated(|d| d.gap())
+            .percentile_interval(Level::P95, 3);
+        assert_eq!(fit.interval(|d| d.gap()), interval);
+        assert_eq!(fit.to_table().n_rows(), 7);
         let one_arm = data.select(&[0, 1, 2]).unwrap();
         assert!(matches!(
             contrast.fit(&one_arm),
-            Err(Error::Undefined { .. })
+            Err(FitError::Failed(Error::Undefined { .. }))
         ));
         assert!(KitagawaContrast::new("y").fit(&data).is_err());
+        let rows = KitagawaContrast::new("y")
+            .treated("ill")
+            .by("school")
+            .bootstrap(Bootstrap::new(4, epistat_core::Seed(3)));
+        let error = rows.fit(&data).unwrap_err().into_error();
+        let unset = InputError::RoleNotSet { role: "cluster" };
+        assert_eq!(error.to_string(), unset.to_string());
+        let fit = rows.independent_rows(true).fit(&data).unwrap();
+        assert_eq!(fit.replicates().len(), 4);
 
         // A binary outcome is a share: 1/3 and 1/2 of the arms' people.
         let marks = Table::builder()
@@ -1332,7 +1514,7 @@ mod tests {
             .build()
             .unwrap();
         let share = KitagawaContrast::new("mark").treated("ill").by("one");
-        let gap = share.fit(&marks).unwrap().point.gap();
+        let gap = share.fit(&marks).unwrap().point().gap();
         assert!((gap - (1.0 / 3.0 - 0.5)).abs() < 1e-15);
     }
 

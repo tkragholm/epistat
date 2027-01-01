@@ -1,6 +1,6 @@
 //! [`ExcessContrast`] on rows whose contrasts are known by hand.
 
-use epistat_core::{Table, Weights};
+use epistat_core::{Estimator, Fitted, Missing, Table, Weights};
 use epistat_epi::Error;
 use epistat_epi::excess_contrast::{ClusteredSe, ExcessContrast, ExcessRow};
 
@@ -10,7 +10,7 @@ const COST: [f64; 8] = [10.0, 14.0, 3.0, 5.0, 7.0, 9.0, 1.0, 2.0];
 
 fn spec() -> ExcessContrast {
     ExcessContrast::new()
-        .exposure("exposed")
+        .treated("exposed")
         .group("group")
         .outcomes(["cost"])
         .cluster("set")
@@ -26,7 +26,7 @@ fn row(spec: &ExcessContrast, exposed: [bool; 8], family: [u32; 8]) -> ExcessRow
         .col("family", family)
         .build()
         .expect("a table");
-    let found = spec.apply(&data).expect("a contrast");
+    let found = spec.fit(&data).expect("a contrast");
     found.rows()[0].clone()
 }
 
@@ -88,7 +88,7 @@ fn the_standardised_ratio_has_the_derivative_in_each_weight_as_influence() {
         .collect();
     let weight: Vec<f64> = (0..n).map(|i| 1.0 + f64::from(i % 4) / 4.0).collect();
     let spec = ExcessContrast::new()
-        .exposure("exposed")
+        .treated("exposed")
         .group("group")
         .strata("stratum")
         .outcomes(["cost"])
@@ -102,7 +102,7 @@ fn the_standardised_ratio_has_the_derivative_in_each_weight_as_influence() {
             .col("weight", weight)
             .build()
             .expect("a table");
-        spec.apply(&data).expect("a contrast").rows()[0].clone()
+        spec.fit(&data).expect("a contrast").rows()[0].clone()
     };
     let found = fit(&weight);
     let step = 1e-5;
@@ -134,8 +134,9 @@ fn a_role_that_is_not_set_is_an_error() {
         .col("exposed", EXPOSED)
         .build()
         .expect("a table");
-    let error = ExcessContrast::new().exposure("exposed").apply(&data);
-    assert!(matches!(error, Err(Error::Input(_))));
+    let error = ExcessContrast::new().treated("exposed").fit(&data);
+    let error = error.expect_err("no group").into_error();
+    assert!(matches!(error, Error::Input(_)));
 }
 
 #[test]
@@ -149,12 +150,32 @@ fn the_table_has_a_row_per_outcome() {
         .build()
         .expect("a table");
     let found = ExcessContrast::new()
-        .exposure("exposed")
+        .treated("exposed")
         .group("group")
         .outcomes(["cost", "days"])
-        .apply(&data)
+        .fit(&data)
         .expect("contrasts");
     assert_eq!(found.to_table().n_rows(), 2);
     // The ratio has no unit.
     assert_eq!(found.rows()[0].ratio(), found.rows()[1].ratio());
+    assert_eq!(found.get("days"), found.rows().last());
+    assert_eq!(found.get("visits"), None);
+}
+
+#[test]
+fn a_row_with_a_null_is_refused_or_left_out() {
+    let mut cost: Vec<Option<f64>> = COST.iter().copied().map(Some).collect();
+    cost[0] = None;
+    let data = Table::builder()
+        .col("exposed", EXPOSED)
+        .col("group", GROUP)
+        .col("cost", cost)
+        .col("set", [0_u32, 1, 2, 3, 4, 5, 6, 7])
+        .build()
+        .expect("a table");
+    assert!(spec().fit(&data).is_err());
+    let found = spec().missing(Missing::DropRows).fit(&data);
+    let found = found.expect("a contrast");
+    assert_eq!(found.diagnostics().rows_dropped(), 1);
+    assert_eq!(found.rows()[0].difference(), Some(10.0 - 6.5));
 }

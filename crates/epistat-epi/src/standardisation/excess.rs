@@ -66,8 +66,14 @@
 //!
 //! [`StandardisedExcess`] reads the same from the columns of a table by name.
 
+use core::fmt;
+
 use epistat_core::role::{Nulls, Role, Weights, joint_codes};
-use epistat_core::{Bootstrap, CaseWeights, CodeOrder, Col, Column, InputError, Table, check};
+use epistat_core::{
+    Acceptances, Bootstrap, CaseWeights, CodeOrder, Col, Column, Diagnostics, Estimator, FitError,
+    Fitted, Glance, InputError, Interval, Level, Missing, Seed, Table, TableBuilder, TextCol,
+    check,
+};
 use epistat_inference::bootstrap::{Replicated, cluster_totals};
 use epistat_stats::sum::{Exact, exact, exact_by_group};
 
@@ -249,23 +255,27 @@ epistat_core::spec! {
     /// [`standardised_excess`] of the columns of a table, one row per person.
     ///
     /// ```
-    /// use epistat_core::{Bootstrap, Seed, Table, Weights};
+    /// use epistat_core::{Bootstrap, Estimator, Seed, Table, Weights};
     /// use epistat_epi::standardisation::StandardisedExcess;
     ///
     /// let people = Table::builder()
     ///     .col("ill", &[true, true, false, false])
     ///     .col("case", &[true, true, true, false])
     ///     .col("weight", &[1.0, 1.0, 1.0, 1.0])
+    ///     .col("family", &[1, 2, 3, 4])
     ///     .col("diagnosis", &[Some("a"), Some("b"), None, None][..])
     ///     .build()?;
-    /// let (all, diagnoses) = StandardisedExcess::new("case", ["a", "b"])
+    /// let fit = StandardisedExcess::new("case", ["a", "b"])
     ///     .treated("ill")
     ///     .by("diagnosis")
     ///     .weights(Weights::sampling("weight"))
-    ///     .bootstrap(Bootstrap::new(0, Seed(1)))
+    ///     .cluster("family")
+    ///     .bootstrap(Bootstrap::new(200, Seed(1)))
     ///     .fit(&people)?;
-    /// assert_eq!(all.excess.point(), Some(1.0));
-    /// assert_eq!(diagnoses[0].share_of_excess.point(), Some(0.5));
+    /// assert_eq!(fit.all().excess.point(), Some(1.0));
+    /// let a = fit.get("a").unwrap();
+    /// assert_eq!(a.share_of_excess.point(), Some(0.5));
+    /// assert!(fit.interval(&a.excess).is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -275,8 +285,22 @@ epistat_core::spec! {
             outcome / get_outcome: String as into, r _;
             /// The levels of [`by`](Self::by) that are estimated, in the
             /// order of the results. An exposed person at another level, or
-            /// at none, counts among all the exposed alone.
+            /// at none, counts among all the exposed alone. A level that no
+            /// row has is in the results with an excess of 0 and
+            /// [`LevelExcess::found`] false.
             levels / get_levels: Vec<String> as list, r _;
+        }
+        optional {
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r "conf.level";
+            /// The fewest defined draws an interval is formed from.
+            min_draws / get_min_draws: usize = 3, r _;
+            /// What a null in a column a role reads does, [`by`](Self::by)
+            /// excepted: a person with a null there is at no level.
+            missing / get_missing: Missing = Missing::Error, r _;
+            /// Whether the rows are independent, so that the bootstrap draws
+            /// rows. It takes the place of [`cluster`](Self::cluster).
+            independent_rows / get_independent_rows: bool = false, r _;
         }
         maybe {
             /// The binary column of the exposed.
@@ -288,36 +312,266 @@ epistat_core::spec! {
             strata / get_strata: String as into, r _;
             /// The weights of the comparators.
             weights / get_weights: Weights as into, r "weights";
-            /// The column of the clusters the bootstrap draws; without it
-            /// every row is its own.
+            /// The column of the clusters, which a bootstrap needs unless
+            /// the rows are [independent](Self::independent_rows).
             cluster / get_cluster: String as into, r "cluster";
-            /// The replicates and the seed.
+            /// The replicates and the seed of a pairs cluster bootstrap: a
+            /// replicate draws as many whole clusters as there are, with
+            /// replacement. Without it there are no intervals.
             bootstrap / get_bootstrap: Bootstrap, r _;
         }
     }
 }
 
-impl StandardisedExcess {
-    /// The excess of all the exposed of `data`, then one result per level;
-    /// the clusters are numbered in the natural order of their labels.
+/// The excess of the exposed at one level, made by [`StandardisedExcess`].
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelExcess {
+    /// The level, as [`StandardisedExcess::levels`](StandardisedExcess) gives
+    /// it.
+    pub level: String,
+    /// Whether a row of the column of the levels has it. The excess of a
+    /// level that is not found is 0 because nobody is counted in it.
+    pub found: bool,
+    /// The excess and the cases of the level.
+    pub excess: Excess,
+}
+
+/// The excesses of a [`StandardisedExcess`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct StandardisedExcessFit {
+    all: Excess,
+    levels: Vec<LevelExcess>,
+    level: Level,
+    min_draws: usize,
+    n_rows: usize,
+    n_used: usize,
+    diagnostics: Diagnostics,
+}
+
+impl StandardisedExcessFit {
+    /// The excess of all the exposed.
+    #[must_use]
+    pub const fn all(&self) -> &Excess {
+        &self.all
+    }
+
+    /// The excess of each level asked for, in that order.
+    #[must_use]
+    pub fn levels(&self) -> &[LevelExcess] {
+        &self.levels
+    }
+
+    /// The excess of `level`, `None` for one that was not asked for.
+    #[must_use]
+    pub fn get(&self, level: &str) -> Option<&Excess> {
+        let found = self.levels.iter().find(|of| of.level == level)?;
+        Some(&found.excess)
+    }
+
+    /// The level of the intervals.
+    #[must_use]
+    pub const fn level(&self) -> Level {
+        self.level
+    }
+
+    /// The percentile interval of `estimate`, one of the estimates of this
+    /// fit, `None` with fewer draws than
+    /// [`min_draws`](StandardisedExcess::min_draws).
+    #[must_use]
+    pub fn interval(&self, estimate: &Replicated) -> Option<Interval> {
+        estimate.percentile_interval(self.level, self.min_draws)
+    }
+}
+
+impl Fitted for StandardisedExcessFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
+    }
+
+    /// Four rows for all the exposed, whose `level` is null, and four for
+    /// each level: the `quantity`, `excess`, `cases`, `share_of_excess` or
+    /// `share_of_cases`, with its `estimate`, `lower` and `upper`, whether a
+    /// row has the level in `found`, `n_exposed`, `n_comparator` and the
+    /// number of `draws`.
+    fn to_table(&self) -> Table<'static> {
+        let scopes: Vec<(Option<&str>, bool, &Excess)> = core::iter::once((None, true, &self.all))
+            .chain(
+                self.levels
+                    .iter()
+                    .map(|of| (Some(of.level.as_str()), of.found, &of.excess)),
+            )
+            .collect();
+        let rows: Vec<_> = scopes
+            .iter()
+            .flat_map(|scope| QUANTITIES.iter().map(move |quantity| (scope, quantity)))
+            .collect();
+        let level: Vec<Option<&str>> = rows.iter().map(|(scope, _)| scope.0).collect();
+        let count = |of: fn(&Excess) -> usize| -> Vec<i64> {
+            rows.iter().map(|(scope, _)| signed(of(scope.2))).collect()
+        };
+        let estimates: Vec<&Replicated> = rows.iter().map(|(scope, (_, of))| of(scope.2)).collect();
+        let table = Table::builder()
+            .col("level", TextCol::from_options(&level))
+            .col(
+                "quantity",
+                rows.iter().map(|(_, (name, _))| *name).collect::<Vec<_>>(),
+            )
+            .col(
+                "found",
+                rows.iter().map(|(scope, _)| scope.1).collect::<Vec<_>>(),
+            )
+            .col("n_exposed", count(|of| of.n_exposed))
+            .col("n_comparator", count(|of| of.n_comparator));
+        estimate_columns(table, &estimates, self.level, self.min_draws)
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+/// The estimates of an [`Excess`] and their names in a table.
+const QUANTITIES: [(&str, fn(&Excess) -> &Replicated); 4] = [
+    ("excess", |of| &of.excess),
+    ("cases", |of| &of.cases),
+    ("share_of_excess", |of| &of.share_of_excess),
+    ("share_of_cases", |of| &of.share_of_cases),
+];
+
+fn signed(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// `table` with the `estimate`, `lower`, `upper` and number of `draws` of
+/// each of `estimates`.
+pub(crate) fn estimate_columns(
+    table: TableBuilder<'static>,
+    estimates: &[&Replicated],
+    level: Level,
+    min_draws: usize,
+) -> TableBuilder<'static> {
+    let intervals: Vec<Option<Interval>> = estimates
+        .iter()
+        .map(|of| of.percentile_interval(level, min_draws))
+        .collect();
+    let limit = |of: fn(&Interval) -> Option<f64>| -> Vec<Option<f64>> {
+        intervals.iter().map(|i| of(i.as_ref()?)).collect()
+    };
+    table
+        .col(
+            "estimate",
+            estimates.iter().map(|of| of.point()).collect::<Vec<_>>(),
+        )
+        .col("lower", limit(|interval| interval.lower))
+        .col("upper", limit(|interval| interval.upper))
+        .col(
+            "draws",
+            estimates
+                .iter()
+                .map(|of| signed(of.defined().count()))
+                .collect::<Vec<_>>(),
+        )
+}
+
+/// A number for a printed fit.
+pub(crate) fn shown(value: Option<f64>) -> String {
+    value.map_or_else(|| "NA".to_owned(), |v| format!("{v:.4}"))
+}
+
+impl fmt::Display for StandardisedExcessFit {
+    /// The excess of all the exposed and of each level with its interval.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Excess of the exposed over their standardised comparators, cluster bootstrap, {} intervals",
+            self.level
+        )?;
+        let line = |f: &mut fmt::Formatter<'_>, name: &str, of: &Excess| {
+            let interval = self.interval(&of.excess);
+            write!(
+                f,
+                "\n  {name}: {} ({}, {})",
+                shown(of.excess.point()),
+                shown(interval.and_then(|i| i.lower)),
+                shown(interval.and_then(|i| i.upper)),
+            )
+        };
+        line(f, "all", &self.all)?;
+        for of in &self.levels {
+            line(f, &of.level, &of.excess)?;
+            if !of.found {
+                f.write_str(", a level no row has")?;
+            }
+        }
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
+impl Estimator for StandardisedExcess {
+    type Fit = StandardisedExcessFit;
+    type Error = Error;
+
+    /// The excess of all the exposed of `data` and of each level. The
+    /// clusters are numbered in the natural order of their labels.
     ///
     /// # Errors
     ///
-    /// [`InputError::RoleNotSet`] without `treated`, `by`, `weights` or
-    /// `bootstrap`, the errors of the role readers for a column that is
-    /// missing, of another kind or null, `by` excepted, and those of
-    /// [`standardised_excess`].
-    pub fn fit(&self, data: &Table<'_>) -> Result<(Excess, Vec<Excess>), Error> {
+    /// Inside [`FitError::Failed`]: [`InputError::RoleNotSet`] without
+    /// `treated`, `by` or `weights`, and for a bootstrap without a cluster of
+    /// rows that are not said to be independent; the errors of the role
+    /// readers for a column that is missing, of another kind or null; and
+    /// those of [`standardised_excess`].
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> Result<StandardisedExcessFit, FitError<StandardisedExcessFit, Error>> {
+        Ok(self.fit_table(data)?)
+    }
+
+    /// Refused: the fit is a bootstrap already.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> Result<StandardisedExcessFit, FitError<StandardisedExcessFit, Error>> {
+        Err(Error::Unsupported {
+            what: "fit_resampled of a standardised excess, which carries its own bootstrap",
+        }
+        .into())
+    }
+}
+
+impl StandardisedExcess {
+    fn fit_table(&self, data: &Table<'_>) -> Result<StandardisedExcessFit, Error> {
         let unset = |role| InputError::RoleNotSet { role };
         let treated = self.treated.as_deref().ok_or(unset("treated"))?;
         let by = self.by.as_deref().ok_or(unset("by"))?;
-        let weights = self.weights.as_ref().ok_or(unset("weights"))?.read(data)?;
-        let bootstrap = self.bootstrap.ok_or(unset("bootstrap"))?;
-        let outcome = outcome(&self.outcome, data)?;
-        let exposed = Role::new("treated", treated).binary(data)?;
+        let weights = self.weights.as_ref().ok_or(unset("weights"))?;
+        let mut columns = vec![self.outcome.as_str(), treated, weights.column()];
+        columns.extend(self.strata.as_deref());
+        columns.extend(self.cluster.as_deref());
+        let kept = Kept::rows(data, &columns, self.missing)?;
+        let table = kept.table(data);
+        let cluster = contrast_clusters(
+            self.cluster.as_deref(),
+            self.independent_rows,
+            self.bootstrap.is_some(),
+            table,
+        )?;
+        let weights = weights.read(table)?;
+        let outcome = outcome(&self.outcome, table)?;
+        let exposed = Role::new("treated", treated).binary(table)?;
         let level = Role::new("by", by)
             .keep_nulls()
-            .code(data, CodeOrder::FirstSeen)?;
+            .code(table, CodeOrder::FirstSeen)?;
         let asked: Vec<Option<u32>> = (0_u32..)
             .map_while(|code| level.label(code))
             .map(|label| {
@@ -331,9 +585,8 @@ impl StandardisedExcess {
             .iter()
             .map(|code| asked[code? as usize])
             .collect();
-        let strata = joint_codes("strata", self.strata.as_slice(), data, Nulls::Error)?;
+        let strata = joint_codes("strata", self.strata.as_slice(), table, Nulls::Error)?;
         let strata: Vec<u32> = strata.into_iter().flatten().collect();
-        let cluster = clusters(self.cluster.as_deref(), data)?;
         let rows = ExcessRows {
             outcome: outcome.values(),
             weight: weights.case_weights(),
@@ -343,8 +596,67 @@ impl StandardisedExcess {
             n_strata: strata.iter().max().map_or(0, |&last| last as usize + 1),
             cluster: &cluster,
         };
-        let levels: Vec<u32> = (0_u32..).take(self.levels.len()).collect();
-        standardised_excess(&rows, &levels, bootstrap)
+        let codes: Vec<u32> = (0_u32..).take(self.levels.len()).collect();
+        let bootstrap = self.bootstrap.unwrap_or(Bootstrap::new(0, Seed(0)));
+        let (all, levels) = standardised_excess(&rows, &codes, bootstrap)?;
+        let levels = codes
+            .iter()
+            .zip(&self.levels)
+            .zip(levels)
+            .map(|((&code, level), excess)| LevelExcess {
+                level: level.clone(),
+                found: asked.contains(&Some(code)),
+                excess,
+            })
+            .collect();
+        Ok(StandardisedExcessFit {
+            all,
+            levels,
+            level: self.level,
+            min_draws: self.min_draws,
+            n_rows: data.n_rows(),
+            n_used: table.n_rows(),
+            diagnostics: kept.diagnostics().clone(),
+        })
+    }
+}
+
+/// The rows of a table that [`Missing`] keeps.
+pub(crate) struct Kept<'t> {
+    /// The rows kept, when some were left out.
+    selected: Option<Table<'t>>,
+    diagnostics: Diagnostics,
+}
+
+impl<'t> Kept<'t> {
+    /// The rows of `data` complete in `columns` under `missing`.
+    pub(crate) fn rows(
+        data: &Table<'t>,
+        columns: &[&str],
+        missing: Missing,
+    ) -> Result<Self, Error> {
+        if missing == Missing::Error {
+            return Ok(Self {
+                selected: None,
+                diagnostics: Diagnostics::default(),
+            });
+        }
+        let rows = data.complete_rows(columns)?;
+        let dropped = data.n_rows() - rows.len();
+        Ok(Self {
+            selected: (dropped > 0).then(|| data.select(&rows)).transpose()?,
+            diagnostics: Diagnostics::new(Acceptances::none().with_missing(missing))
+                .with_rows_dropped(dropped),
+        })
+    }
+
+    /// The table to read: `data`, or its kept rows when a row was left out.
+    pub(crate) fn table<'k>(&'k self, data: &'k Table<'t>) -> &'k Table<'t> {
+        self.selected.as_ref().unwrap_or(data)
+    }
+
+    pub(crate) const fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
     }
 }
 
@@ -365,6 +677,30 @@ pub(crate) fn clusters(cluster: Option<&str>, data: &Table<'_>) -> Result<Vec<u3
     };
     let coded = Role::new("cluster", cluster).code(data, CodeOrder::Natural)?;
     Ok(coded.codes().values().to_vec())
+}
+
+/// [`clusters`] for a contrast that may draw them: where replicates are
+/// `drawn`, the rows need a column or to be said to be `independent`, and
+/// independent rows have no column.
+pub(crate) fn contrast_clusters(
+    cluster: Option<&str>,
+    independent: bool,
+    drawn: bool,
+    data: &Table<'_>,
+) -> Result<Vec<u32>, Error> {
+    if cluster.is_none() && drawn && !independent {
+        return Err(InputError::RoleNotSet { role: "cluster" }.into());
+    }
+    if cluster.is_some() && independent {
+        return Err(InputError::Domain {
+            what: "independent_rows",
+            value: 1.0,
+            domain: "false, as a cluster is set",
+            row: None,
+        }
+        .into());
+    }
+    clusters(cluster, data)
 }
 
 /// $p(l \mid s)$ for each stratum and each of `levels`, at
@@ -413,7 +749,7 @@ mod tests {
     use epistat_core::{Bootstrap, CaseWeights, Seed};
 
     use super::{ExcessRows, StandardisedExcess, standardised_excess};
-    use epistat_core::{Table, Weights};
+    use epistat_core::{Estimator, Fitted, InputError, Missing, Table, Weights};
 
     fn rows<'a>(outcome: &'a [f64], weight: &'a [f64]) -> ExcessRows<'a> {
         // Stratum 0: exposed at levels 0, 0 and 1, two comparators.
@@ -518,9 +854,48 @@ mod tests {
             .weights(Weights::sampling("w"))
             .cluster("id")
             .bootstrap(Bootstrap::new(30, Seed(7)));
-        assert_eq!(spec.fit(&data).unwrap(), from_rows);
+        let fit = spec.fit(&data).unwrap();
+        assert_eq!(fit.all(), &from_rows.0);
+        assert_eq!(fit.get("a"), Some(&from_rows.1[0]));
+        assert_eq!(fit.get("b"), Some(&from_rows.1[1]));
+        assert_eq!(fit.get("c"), None);
+        assert!(fit.levels().iter().all(|of| of.found));
+        assert_eq!(fit.to_table().n_rows(), 12);
         assert!(spec.clone().cluster("absent").fit(&data).is_err());
         assert!(StandardisedExcess::new("y", ["a"]).fit(&data).is_err());
+    }
+
+    #[test]
+    fn a_level_no_row_has_is_marked_and_a_bootstrap_needs_a_cluster() {
+        let data = Table::builder()
+            .col("y", &[1.0, 1.0, 1.0, 0.0])
+            .col("w", &[Some(1.0), Some(1.0), Some(1.0), None][..])
+            .col("ill", &[true, true, false, false])
+            .col("group", &[Some("a"), Some("b"), None, None][..])
+            .build()
+            .unwrap();
+        let spec = StandardisedExcess::new("y", ["a", "B"])
+            .treated("ill")
+            .by("group")
+            .weights(Weights::sampling("w"));
+        assert!(spec.fit(&data).is_err());
+        let spec = spec.missing(Missing::DropRows);
+        let fit = spec.fit(&data).unwrap();
+        assert_eq!(fit.diagnostics().rows_dropped(), 1);
+        assert_eq!(fit.interval(&fit.all().excess), None);
+        let found: Vec<bool> = fit.levels().iter().map(|of| of.found).collect();
+        assert_eq!(found, [true, false]);
+        assert!(
+            fit.to_string()
+                .contains("B: 0.0000 (NA, NA), a level no row has")
+        );
+
+        let drawn = spec.bootstrap(Bootstrap::new(20, Seed(1)));
+        let error = drawn.fit(&data).unwrap_err().into_error();
+        let unset = InputError::RoleNotSet { role: "cluster" };
+        assert_eq!(error.to_string(), unset.to_string());
+        let fit = drawn.independent_rows(true).fit(&data).unwrap();
+        assert_eq!(fit.all().excess.draws().len(), 20);
     }
 
     #[test]
