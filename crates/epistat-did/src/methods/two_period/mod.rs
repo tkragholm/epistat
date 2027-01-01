@@ -588,8 +588,10 @@ impl TwoPeriod {
     ///   one arm and period.
     /// - [`Error::PropensityFit`] for a propensity score that is not at the
     ///   maximum of its likelihood and [`Error::Separation`] for a separated
-    ///   one, unless the nuisance policy accepts them, and [`Error::Singular`]
-    ///   for another nuisance model that cannot be fitted.
+    ///   one, unless the nuisance policy accepts them. A propensity model
+    ///   whose iterations fail is [`Error::PropensityFit`] under any policy.
+    /// - [`Error::Singular`] for a nuisance model whose linear system cannot
+    ///   be solved.
     pub fn fit_data(
         &self,
         data: &TwoPeriodData<'_>,

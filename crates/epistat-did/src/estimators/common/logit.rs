@@ -41,9 +41,7 @@
 
 use std::collections::HashMap;
 
-use epistat_core::{
-    CaseWeights, Classify, Concept, Concern, Diagnostics, FitPolicy, Refusal, Separation,
-};
+use epistat_core::{CaseWeights, Concern, Diagnostics, FitPolicy, Refusal, Separation};
 use epistat_glm::engine::GlmData;
 use epistat_glm::{Error as GlmError, Glm, Link};
 use epistat_kernels::math;
@@ -77,7 +75,7 @@ pub struct LogitFit {
 ///
 /// # Errors
 /// Returns the [`GlmError`] of the weights, of the data or of the fit, and
-/// [`GlmError::Refused`] with [`Concept::Separation`] for a separated design
+/// [`GlmError::Refused`] with [`Concern::Separation`] for a separated design
 /// that `separation` refuses.
 pub fn fit_logit(
     design: MatRef<'_, f64>,
@@ -118,11 +116,6 @@ pub fn fit_logit(
         iterations: fit.iterations(),
         converged,
     })
-}
-
-/// Whether an error of [`fit_logit`] is the refusal of a separated design.
-pub fn is_separation(error: &GlmError) -> bool {
-    error.code() == Concept::Separation
 }
 
 /// Whether no column's score shows that the deviance can still fall by more

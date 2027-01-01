@@ -22,7 +22,7 @@ use epistat_linalg::MatRef;
 use epistat_linalg::{weighted_gram, weighted_xtz};
 
 use crate::estimators::common::linalg::solve_dense_system;
-use crate::estimators::common::logit::{LogitFit, fit_logit, is_separation};
+use crate::estimators::common::logit::{LogitFit, fit_logit};
 use crate::types::DrDidError;
 use crate::util::usize_to_f64;
 use epistat_core::Separation;
@@ -125,13 +125,7 @@ fn fit_weighted_logit(
         LOGIT_MAX_ITER,
         separation,
     )
-    .map_err(|error| {
-        if is_separation(&error) {
-            DrDidError::Separation
-        } else {
-            DrDidError::SingularSystem
-        }
-    })
+    .map_err(|error| DrDidError::from_propensity_fit(&error))
 }
 
 /// A twice differentiable loss with its value, gradient and Hessian.

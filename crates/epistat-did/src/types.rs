@@ -1,3 +1,5 @@
+use epistat_core::{Classify, Concept};
+
 /// Whether a unit is in the treated or the control group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum TreatmentGroup {
@@ -507,4 +509,40 @@ pub(crate) enum DrDidError {
     /// A linear system could not be solved.
     #[error("could not solve linear system")]
     SingularSystem,
+}
+
+impl DrDidError {
+    /// Why a propensity logit failed: a separated design that the policy
+    /// refuses, a singular system, or iterations that failed for another
+    /// reason.
+    pub(crate) fn from_propensity_fit(error: &epistat_glm::Error) -> Self {
+        match error.code() {
+            Concept::Separation => Self::Separation,
+            Concept::Singular => Self::SingularSystem,
+            _ => Self::PropensityFit,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use epistat_core::{Concern, Diagnostics, FitPolicy, Refusal};
+
+    #[test]
+    fn a_failed_propensity_fit_keeps_its_cause() {
+        let separated = epistat_glm::Error::from(Refusal::new(
+            Concern::Separation,
+            crate::error::ORIGIN,
+            Diagnostics::new(FitPolicy::strict().into()).with_separation(Vec::new()),
+        ));
+        for (error, cause) in [
+            (separated, DrDidError::Separation),
+            (epistat_glm::Error::Singular, DrDidError::SingularSystem),
+            (epistat_glm::Error::StepHalving, DrDidError::PropensityFit),
+            (epistat_glm::Error::NoValidStart, DrDidError::PropensityFit),
+        ] {
+            assert_eq!(DrDidError::from_propensity_fit(&error), cause);
+        }
+    }
 }

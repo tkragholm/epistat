@@ -20,6 +20,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - `TermScreen` selects the covariates of a panel that vary in both arms and are linearly independent.
 - `AttGt::fit_outcomes` and `FixedBaseline::fit_outcomes` fit several outcome columns of one panel, each with the bits of its own fit. The units, the design and the propensity score of a cell do not depend on the outcome and are computed once.
 - The cells of `AttGt` on a panel run in parallel, and those of a cohort with the same units and covariates share their propensity score, as do the event times of `FixedBaseline`. Every result keeps its bits.
+- A propensity logit that fails for another reason than a singular system or separation is `Error::PropensityFit`, or `FitFailure::Propensity` in a skipped cell of `AttGt`, not `Error::Singular`.
 
 ## [0.1.0] - unreleased
 

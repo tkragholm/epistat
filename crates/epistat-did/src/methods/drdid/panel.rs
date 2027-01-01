@@ -3,7 +3,7 @@ use epistat_linalg::{weighted_gram as linalg_weighted_gram, weighted_xtz};
 
 use super::design::{DEPENDENCE_TOLERANCE, prune_design};
 use crate::estimators::common::linalg::{product, solve_spd_system, solve_spd_system_multi_rhs};
-use crate::estimators::common::logit::{fit_logit, is_separation};
+use crate::estimators::common::logit::fit_logit;
 use crate::inference::{standard_error_from_influence, validate_confidence_level};
 use crate::methods::drdid::moments::normalize_weights_to_n as normalize_weights_to_n_shared;
 use crate::types::{DrDidConfig, DrDidError, DrDidEstimate, DrDidObservation};
@@ -1081,13 +1081,7 @@ pub(super) fn fit_logistic_irls(
         settings.max_iter.max(1),
         settings.separation,
     )
-    .map_err(|error| {
-        if is_separation(&error) {
-            DrDidError::Separation
-        } else {
-            DrDidError::SingularSystem
-        }
-    })?;
+    .map_err(|error| DrDidError::from_propensity_fit(&error))?;
     Ok(LogisticIrlsFit {
         coefficients: fit.coefficients,
         iterations: fit.iterations,

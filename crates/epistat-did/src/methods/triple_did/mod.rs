@@ -217,8 +217,9 @@ impl TripleDid {
     /// [`Error::NoTreated`] without a focal unit, [`Error::NoComparison`]
     /// for an empty comparison subgroup, [`Error::PropensityFit`] and
     /// [`Error::Separation`] for a propensity score the nuisance policy
-    /// refuses and [`Error::Singular`] for another nuisance model that
-    /// cannot be fitted.
+    /// refuses, [`Error::PropensityFit`] also for one whose iterations fail,
+    /// and [`Error::Singular`] for a nuisance model whose linear system
+    /// cannot be solved.
     pub fn fit_data(
         &self,
         data: &TripleDidData<'_>,
