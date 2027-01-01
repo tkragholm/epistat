@@ -3,8 +3,32 @@
 //!
 //! A distance supplies two things: the nearest medoid of a sequence, and the
 //! most central member of each cluster. Everything else is common: k-means++
-//! seeding, the alternating loop, the final assignment and the objective, and
-//! the choice between restarts.
+//! seeding, the alternating loop, the final assignment and the objective, the
+//! choice between restarts, and the swaps that follow.
+//!
+//! # Algorithm
+//!
+//! The alternating loop moves a medoid only within its own cluster, so it can
+//! stop where exchanging a medoid for a sequence of another cluster would
+//! lower the objective. The best attempt is therefore followed by the swap
+//! phase of PAM. For a candidate $x$ and a medoid $m$, with $d_1$ and $d_2$
+//! the distances of a sequence to its nearest and second nearest medoid, the
+//! objective changes by
+//!
+//! $$\Delta(m, x) = \sum_{i \in m} w_i [\min(d_2, d_x) - d_1]
+//! + \sum_{i \notin m} w_i \min(d_x - d_1, 0).$$
+//!
+//! All $k$ medoids of one candidate are evaluated in one pass over the
+//! sequences. The best exchange is made, the alternating loop runs again, and
+//! this repeats until no exchange lowers the objective. The candidates are
+//! the [`CANDIDATES`] sequences of most weight, which for a panel of no more
+//! distinct sequences than that is every one of them.
+//!
+//! # References
+//!
+//! - Kaufman L, Rousseeuw PJ. Finding Groups in Data. Wiley; 1990. Chapter 2.
+//! - Schubert E, Rousseeuw PJ. Fast and eager k-medoids clustering. Inf Syst.
+//!   2021;101:101804.
 
 use epistat_core::{Acceptances, Diagnostics, FitError, FitPolicy};
 use epistat_rng::Stream;
@@ -12,6 +36,12 @@ use rayon::prelude::*;
 
 use crate::error::{ORIGIN, below, length, weights as weight_values};
 use crate::{Error, KMedoidsFit, Restarts, best_attempt};
+
+/// The most sequences tried as a medoid in the swap phase.
+const CANDIDATES: usize = 1000;
+/// The part of the objective an exchange has to gain, so that rounding in the
+/// sums cannot make one.
+const LEAST_GAIN: f64 = 1e-12;
 
 /// What a fit needs to know about a distance. Positions are the caller's
 /// order of the sequences, the order the seeding walks and a tie between two
@@ -95,21 +125,177 @@ pub(crate) fn fit<D: FitDistance>(
     max_iterations: usize,
     policy: FitPolicy,
 ) -> Result<KMedoidsFit, Error> {
+    let problem = Problem {
+        distance,
+        count,
+        weights,
+        k,
+        max_iterations,
+        policy,
+    };
     // The restarts are independent, and each owns a stream seeded from the
     // caller's, so the set is one deterministic fit.
     let attempts: Vec<KMedoidsFit> = epistat_optim::multistart::run(restarts.len(), |attempt| {
         let mut stream = Stream::seeded(restarts.seeds()[attempt]);
-        one_fit(
-            distance,
-            count,
-            weights,
-            k,
-            max_iterations,
-            policy,
-            &mut stream,
-        )
+        problem.settle(seed_medoids(distance, count, weights, k, &mut stream), 0)
     });
-    best_attempt(attempts).ok_or(Error::NoRestarts)
+    let best = best_attempt(attempts).ok_or(Error::NoRestarts)?;
+    // The one medoid of a single cluster is already the best of them all.
+    if k == 1 || !best.converged() {
+        return Ok(best);
+    }
+    Ok(problem.with_swaps(best))
+}
+
+/// What the attempts of one fit share.
+struct Problem<'a, D> {
+    distance: &'a D,
+    count: usize,
+    weights: &'a [f64],
+    k: usize,
+    max_iterations: usize,
+    policy: FitPolicy,
+}
+
+impl<D: FitDistance> Problem<'_, D> {
+    /// `attempt` after the swap phase. Every exchange lowers the objective, so
+    /// the phase ends.
+    fn with_swaps(&self, mut attempt: KMedoidsFit) -> KMedoidsFit {
+        let candidates = self.candidates();
+        while let Some((rank, candidate)) = self.best_swap(&attempt, &candidates) {
+            let mut medoids = attempt.medoids.clone();
+            medoids[rank] = candidate;
+            let next = self.settle(medoids, attempt.iterations());
+            if !next.converged() || next.objective >= attempt.objective {
+                break;
+            }
+            attempt = next;
+        }
+        attempt
+    }
+
+    /// The alternating loop from `medoids`, `earlier` iterations having run
+    /// before it.
+    #[expect(clippy::cast_possible_truncation, reason = "ranks are below 2^32")]
+    fn settle(&self, mut medoids: Vec<u32>, earlier: usize) -> KMedoidsFit {
+        let mut iterations = 0usize;
+        let assign = |medoids: &[u32]| -> (Vec<u32>, Vec<f64>) {
+            self.distance
+                .each_nearest(self.count, medoids, |_, (rank, nearest)| {
+                    (rank as u32, nearest)
+                })
+                .into_iter()
+                .unzip()
+        };
+        // The assignment to the medoids the loop settled on. A run that stops at
+        // `max_iterations` moved its medoids after its last assignment, so it has
+        // none.
+        let mut settled = None;
+
+        for iteration in 1..=self.max_iterations {
+            iterations = iteration;
+            let (labels, nearest) = assign(&medoids);
+
+            let mut moved = false;
+            for (cluster, choice) in self
+                .distance
+                .medoids_from(self.weights, &labels, self.k)
+                .iter()
+                .enumerate()
+            {
+                if let Some(best) = choice.filter(|&best| best != medoids[cluster]) {
+                    medoids[cluster] = best;
+                    moved = true;
+                }
+            }
+            if !moved {
+                settled = Some((labels, nearest));
+                break;
+            }
+        }
+
+        let converged = settled.is_some();
+        let (labels, nearest) = settled.unwrap_or_else(|| assign(&medoids));
+        // Summed in index order.
+        let objective = nearest
+            .iter()
+            .zip(self.weights)
+            .fold(0.0f64, |total, (nearest, weight)| total + nearest * weight);
+        KMedoidsFit {
+            medoids,
+            labels,
+            objective,
+            diagnostics: Diagnostics::new(Acceptances::none().with_policy(self.policy))
+                .with_convergence(converged, earlier + iterations),
+        }
+    }
+
+    /// The sequences of most weight, the earliest first on a tie.
+    #[expect(clippy::cast_possible_truncation, reason = "indices are below 2^32")]
+    fn candidates(&self) -> Vec<u32> {
+        let mut order: Vec<u32> = (0..self.count as u32).collect();
+        order.sort_by(|&a, &b| self.weights[b as usize].total_cmp(&self.weights[a as usize]));
+        order.truncate(CANDIDATES);
+        order
+    }
+
+    /// The exchange that lowers the objective most, the rank of the medoid
+    /// that leaves and the sequence that takes its place.
+    fn best_swap(&self, attempt: &KMedoidsFit, candidates: &[u32]) -> Option<(usize, u32)> {
+        let medoids = &attempt.medoids;
+        let nearest = self.two_nearest(medoids, &attempt.labels);
+        // What each medoid's own sequences lose when it leaves and nothing
+        // takes its place.
+        let mut leaving = vec![0.0; self.k];
+        for ((&label, &(first, second)), weight) in
+            attempt.labels.iter().zip(&nearest).zip(self.weights)
+        {
+            leaving[label as usize] += weight * (second - first);
+        }
+        let best_of = |&candidate: &u32| {
+            if medoids.contains(&candidate) {
+                return None;
+            }
+            let mut change = leaving.clone();
+            let mut common = 0.0;
+            for (index, &(first, second)) in nearest.iter().enumerate() {
+                let (_, to) = self.distance.nearest(index, &[candidate]);
+                let weight = self.weights[index];
+                if to < first {
+                    common += weight * (to - first);
+                    change[attempt.labels[index] as usize] += weight * (first - second);
+                } else if to < second {
+                    change[attempt.labels[index] as usize] += weight * (to - second);
+                }
+            }
+            let (rank, change) = (0..self.k)
+                .map(|rank| (rank, change[rank] + common))
+                .min_by(|a, b| a.1.total_cmp(&b.1))?;
+            (change < -LEAST_GAIN * attempt.objective).then_some((change, rank, candidate))
+        };
+        let found: Vec<(f64, usize, u32)> = candidates.par_iter().filter_map(best_of).collect();
+        found
+            .into_iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, rank, candidate)| (rank, candidate))
+    }
+
+    /// The distance of each sequence to its own medoid and to the nearest of
+    /// the others, which with one medoid is the largest distance there is.
+    fn two_nearest(&self, medoids: &[u32], labels: &[u32]) -> Vec<(f64, f64)> {
+        (0..self.count)
+            .into_par_iter()
+            .map_init(Vec::new, |others: &mut Vec<u32>, index| {
+                let own = labels[index] as usize;
+                others.clear();
+                others.extend_from_slice(&medoids[..own]);
+                others.extend_from_slice(&medoids[own + 1..]);
+                let (_, first) = self.distance.nearest(index, &[medoids[own]]);
+                let (_, second) = self.distance.nearest(index, others);
+                (first, second)
+            })
+            .collect()
+    }
 }
 
 /// `attempt` as it is when it converged or its policy accepts that it did
@@ -185,63 +371,71 @@ fn seed_medoids<D: FitDistance>(
     medoids
 }
 
-/// One seeding and the alternating loop that follows it.
-#[expect(clippy::cast_possible_truncation, reason = "ranks are below 2^32")]
-fn one_fit<D: FitDistance>(
-    distance: &D,
-    count: usize,
-    weights: &[f64],
-    k: usize,
-    max_iterations: usize,
-    policy: FitPolicy,
-    stream: &mut Stream,
-) -> KMedoidsFit {
-    let mut medoids = seed_medoids(distance, count, weights, k, stream);
-    let mut iterations = 0usize;
-    let assign = |medoids: &[u32]| -> (Vec<u32>, Vec<f64>) {
-        distance
-            .each_nearest(count, medoids, |_, (rank, nearest)| (rank as u32, nearest))
-            .into_iter()
-            .unzip()
-    };
-    // The assignment to the medoids the loop settled on. A run that stops at
-    // `max_iterations` moved its medoids after its last assignment, so it has
-    // none.
-    let mut settled = None;
+#[cfg(test)]
+mod tests {
+    use epistat_core::Seed;
 
-    for iteration in 1..=max_iterations {
-        iterations = iteration;
-        let (labels, nearest) = assign(&medoids);
+    use super::*;
+    use crate::{SequenceSet, positionwise};
 
-        let mut moved = false;
-        for (cluster, choice) in distance
-            .medoids_from(weights, &labels, k)
-            .iter()
-            .enumerate()
-        {
-            if let Some(best) = choice.filter(|&best| best != medoids[cluster]) {
-                medoids[cluster] = best;
-                moved = true;
-            }
-        }
-        if !moved {
-            settled = Some((labels, nearest));
-            break;
-        }
+    /// The weighted distance to the nearest of `medoids`, summed one sequence
+    /// at a time.
+    fn objective(set: &SequenceSet<'_>, weights: &[f64], medoids: &[u32]) -> f64 {
+        let to = |index: usize| FitDistance::nearest(set, index, medoids).1;
+        (0..weights.len()).map(|i| weights[i] * to(i)).sum()
     }
 
-    let converged = settled.is_some();
-    let (labels, nearest) = settled.unwrap_or_else(|| assign(&medoids));
-    // Summed in index order.
-    let objective = nearest
-        .iter()
-        .zip(weights)
-        .fold(0.0f64, |total, (nearest, weight)| total + nearest * weight);
-    KMedoidsFit {
-        medoids,
-        labels,
-        objective,
-        diagnostics: Diagnostics::new(Acceptances::none().with_policy(policy))
-            .with_convergence(converged, iterations),
+    /// Small panels with unequal weights, some of them 0. Every exchange of a
+    /// medoid for another sequence is tried by hand, and none is better. The
+    /// alternating loop alone does not reach that on all of them.
+    #[test]
+    #[expect(clippy::cast_possible_truncation, reason = "small numbers")]
+    fn no_exchange_of_one_medoid_is_better_than_the_fit() {
+        const COUNT: usize = 40;
+        const LENGTH: usize = 6;
+        let mut stream = Stream::seeded(Seed(11));
+        let mut improved = 0;
+        for panel in 0..30 {
+            let k = 2 + panel % 4;
+            let encoded: Vec<u8> = (0..COUNT * LENGTH)
+                .map(|_| (0..3).filter(|_| stream.uniform() < 0.4).count() as u8)
+                .collect();
+            let weights: Vec<f64> = (0..COUNT).map(|i| (i * 7 % 5) as f64).collect();
+            let costs: Vec<f64> = (0..LENGTH * 16)
+                .map(|cell| (cell / 4 % 4).abs_diff(cell % 4) as f64 * (1.0 + (cell / 16) as f64))
+                .collect();
+            let builder = SequenceSet::builder(&encoded).length(LENGTH).alphabet(4);
+            let builder = if panel % 2 == 0 {
+                builder.costs(&costs)
+            } else {
+                builder
+            };
+            let set = builder.build().unwrap();
+            let restarts = Restarts::from_seed(Seed(panel as u64), 1).unwrap();
+            let policy = FitPolicy::default();
+            let fitted = positionwise::kmedoids(&set, &weights, k, &restarts, 100, policy).unwrap();
+            let best = objective(&set, &weights, &fitted.medoids);
+            assert!((best - fitted.objective).abs() < 1e-9);
+            for rank in 0..k {
+                for candidate in 0..COUNT as u32 {
+                    let mut medoids = fitted.medoids.clone();
+                    medoids[rank] = candidate;
+                    assert!(objective(&set, &weights, &medoids) >= best - 1e-9);
+                }
+            }
+            let mut stream = Stream::seeded(restarts.seeds()[0]);
+            let problem = Problem {
+                distance: &set,
+                count: COUNT,
+                weights: &weights,
+                k,
+                max_iterations: 100,
+                policy,
+            };
+            let alone = problem.settle(seed_medoids(&set, COUNT, &weights, k, &mut stream), 0);
+            assert!(alone.objective >= best - 1e-9);
+            improved += usize::from(alone.objective > best + 1e-9);
+        }
+        assert!(improved > 5, "{improved} of 30 panels");
     }
 }
