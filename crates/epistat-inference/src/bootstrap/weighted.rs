@@ -22,7 +22,7 @@
 //! exposed rows of cluster $g$ in the window, and $C_g$ and $D_g$ the same
 //! over its comparator rows. These four per-cluster sums do not depend on the
 //! draw, so they are formed once, in row order, and each replicate reads them
-//! through [`ClusterSums`]: its cost is a dot product over the clusters,
+//! through [`ClusterSums`](super::ClusterSums): its cost is a dot product over the clusters,
 //! whatever the number of rows. The difference is [`mean_difference`] of the
 //! four totals.
 //!
@@ -66,7 +66,7 @@
 //!
 //! The per-cluster sums of a window add their rows in window order, and each
 //! replicate total adds its clusters in code order and is then scaled, as
-//! [`ClusterSums`] documents. Under [`QuantileSearch::Exact`] rows of equal value
+//! [`ClusterSums`](super::ClusterSums) documents. Under [`QuantileSearch::Exact`] rows of equal value
 //! keep their window order, so the cumulative weights are the running sums of
 //! a sequential pass. Under [`QuantileSearch::Tolerant`] the sort is unstable,
 //! deterministic for given input but with rows of equal value in no stated
