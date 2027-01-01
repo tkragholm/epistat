@@ -292,6 +292,7 @@ pub use epistat_linalg::design::{Coding, Intercept};
 pub use epistat_linalg::{Error as LinalgError, MatMut};
 pub use epistat_optim::Error as OptimError;
 pub use epistat_stats::Error as StatsError;
+pub use epistat_stats::weighted::WeightSummary;
 
 /// The names a first program needs: the core traits and types, the crate's
 /// own models, fits, tests and the enums their setters take, and the terms

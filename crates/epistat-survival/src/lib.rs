@@ -388,7 +388,7 @@ pub use epistat_inference::{Error as InferenceError, Influence};
 pub use epistat_linalg::Error as LinalgError;
 pub use epistat_optim::Error as OptimError;
 pub use epistat_stats::Error as StatsError;
-pub use epistat_stats::weighted::ProbabilityBounds;
+pub use epistat_stats::weighted::{ProbabilityBounds, WeightSummary};
 
 /// The names a first program needs: the table and its roles, the
 /// specifications of the common estimators, and the result and policy
