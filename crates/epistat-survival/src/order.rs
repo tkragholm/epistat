@@ -46,9 +46,27 @@ pub(crate) fn pick_used<'a, T: Copy>(column: &'a [T], index: Option<&[u32]>) -> 
 }
 
 /// The row indices `0..keys.len()` ordered by `keys`, ties by index.
+///
+/// Many rows are sorted together with their keys, on the rayon pool: a sort
+/// of indices alone reads the keys in random order, which for more rows than
+/// the cache holds takes most of the time.
 pub(crate) fn by_key(keys: &[f64]) -> Vec<u32> {
-    let mut index: Vec<u32> = (0..u32::try_from(keys.len()).expect("rows fit u32")).collect();
-    sort_by_key(&mut index, |row| keys[row as usize]);
+    const FEW: usize = 1 << 14;
+    let rows = u32::try_from(keys.len()).expect("rows fit u32");
+    let mut index: Vec<u32> = (0..rows).collect();
+    if keys.len() <= FEW {
+        sort_by_key(&mut index, |row| keys[row as usize]);
+        return index;
+    }
+    let mut keyed: Vec<(u64, u32)> = index
+        .par_iter()
+        .map(|&row| (ascending_key(keys[row as usize]), row))
+        .collect();
+    keyed.par_sort_unstable();
+    index
+        .par_iter_mut()
+        .zip(&keyed)
+        .for_each(|(row, &(_, sorted))| *row = sorted);
     index
 }
 
@@ -81,6 +99,16 @@ mod tests {
         let mut parallel = [3_usize, 0, 2, 1];
         par_sort_by_key(&mut parallel, |i| key[i]);
         assert_eq!(parallel, items);
+    }
+
+    #[test]
+    fn many_rows_have_the_order_of_a_stable_sort() {
+        let keys: Vec<f64> = (0..40_000_u64)
+            .map(|i| ((i * 7919) % 1009) as f64 - 500.0)
+            .collect();
+        let mut stable: Vec<u32> = (0..40_000).collect();
+        stable.sort_by(|&a, &b| keys[a as usize].total_cmp(&keys[b as usize]));
+        assert_eq!(by_key(&keys), stable);
     }
 
     #[test]
