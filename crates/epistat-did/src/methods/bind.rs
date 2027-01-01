@@ -211,7 +211,7 @@ impl<'t> Kept<'t> {
         }
         kept.dropped.rows = data.n_rows() - rows.len();
         if kept.dropped.rows > 0 {
-            kept.selected = Some(data.select(&rows)?);
+            kept.selected = Some(data.select_when_read(&rows)?);
             kept.counts = counts.map(|counts| rows.iter().map(|&row| counts[row]).collect());
         }
         Ok(kept)
