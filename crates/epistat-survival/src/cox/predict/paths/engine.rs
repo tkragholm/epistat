@@ -162,7 +162,7 @@ pub fn survfit_paths(
                     math::exp(-h)
                 });
                 if opts.se.computed() {
-                    se.push((var1 + quad(&m.variance, p, &d)).sqrt());
+                    se.push(standard_error(m.variance.quadratic(&d).map(|q| var1 + q)));
                 }
             }
         }

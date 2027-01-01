@@ -216,9 +216,9 @@ pub fn predict(
                 };
                 fit.push(value);
                 if let Some(se) = se.as_mut() {
-                    let s = quad(&m.variance, p, &z).sqrt();
+                    let s = standard_error(m.variance.quadratic(&z));
                     se.push(if kind == CoxPredictType::Risk {
-                        s * value
+                        s.map(|s| s * value)
                     } else {
                         s
                     });
@@ -291,10 +291,10 @@ pub fn predict(
                         };
                         g[a] = increment * z[a] - (upto(k2) - upto(k1));
                     }
-                    let var = variance + quad(&m.variance, p, &g);
-                    let s = theta * var.sqrt();
+                    let var = m.variance.quadratic(&g).map(|q| variance + q);
+                    let s = standard_error(var).map(|s| theta * s);
                     se.push(if kind == CoxPredictType::Survival {
-                        s * survival
+                        s.map(|s| s * survival)
                     } else {
                         s
                     });
@@ -364,15 +364,7 @@ pub fn predict_terms(
             }
             fit.push(value);
             if let Some(se) = se.as_mut() {
-                let mut total = 0.0;
-                for &a in &columns {
-                    let mut row = 0.0;
-                    for &b in &columns {
-                        row += m.variance[a * p + b] * z[b];
-                    }
-                    total += z[a] * row;
-                }
-                se.push(total.sqrt());
+                se.push(standard_error(m.variance.quadratic_over(&columns, &z)));
             }
         }
     }
@@ -443,10 +435,13 @@ pub fn survfit(
                     for a in 0..p {
                         g[a] = base.cumulative_hazard[k] * z[a] - base.cumulative_xbar[k * p + a];
                     }
-                    ((base.cumulative_variance[k] + quad(&m.variance, p, &g)) * theta * theta)
-                        .sqrt()
+                    standard_error(
+                        m.variance
+                            .quadratic(&g)
+                            .map(|q| (base.cumulative_variance[k] + q) * theta * theta),
+                    )
                 })
-                .collect::<Vec<f64>>()
+                .collect::<Vec<Option<f64>>>()
         });
         let (lower, upper) = bands(opts.conf_type, &survival, std_err.as_deref(), z_value);
         curves.push(RowCurve {

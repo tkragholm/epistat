@@ -42,9 +42,9 @@ use epistat_stats::dist::normal;
 
 use super::{
     CoxSurvfitOptions, CurveType, FittedModel, Model, NewData, bands, centred_row, curve_baseline,
-    quad,
 };
 use crate::check::check_lengths;
+use crate::covariance::standard_error;
 use crate::error::{Error, Result};
 
 pub(crate) mod engine;
@@ -61,7 +61,7 @@ pub struct PathCurve {
     pub(crate) n_censor: Vec<f64>,
     pub(crate) cumulative_hazard: Vec<f64>,
     pub(crate) survival: Vec<f64>,
-    pub(crate) se: Option<Vec<f64>>,
+    pub(crate) se: Option<Vec<Option<f64>>>,
     pub(crate) lower: Option<Vec<Option<f64>>>,
     pub(crate) upper: Option<Vec<Option<f64>>>,
 }
@@ -116,9 +116,11 @@ impl PathCurve {
         &self.survival
     }
 
-    /// The standard error of the cumulative hazard, that is of `log S`.
+    /// The standard error of the cumulative hazard, that is of `log S`, at
+    /// each time, `None` where the covariance of the coefficients is
+    /// undefined.
     #[must_use]
-    pub fn se(&self) -> Option<&[f64]> {
+    pub fn se(&self) -> Option<&[Option<f64>]> {
         self.se.as_deref()
     }
 

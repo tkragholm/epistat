@@ -7,7 +7,7 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
-use crate::common::fit;
+use crate::common::{defined, fit};
 use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
@@ -100,7 +100,7 @@ fn product_limit_start_time_and_paths() {
                         for curve in c.curves() {
                             out.extend(curve.cumulative_hazard());
                             out.extend(curve.survival());
-                            out.extend(curve.se().unwrap());
+                            out.extend(defined(curve.se()));
                             out.extend(options(curve.lower()));
                             out.extend(options(curve.upper()));
                         }
@@ -109,7 +109,7 @@ fn product_limit_start_time_and_paths() {
                             out.extend(curve.time());
                             out.extend(curve.cumulative_hazard());
                             out.extend(curve.survival());
-                            out.extend(curve.se().unwrap());
+                            out.extend(defined(curve.se()));
                             out.extend(options(curve.lower()));
                             out.extend(options(curve.upper()));
                         }

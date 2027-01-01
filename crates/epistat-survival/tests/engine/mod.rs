@@ -24,6 +24,14 @@ pub fn cox() -> Cox {
     Cox::new(Surv::engine()).policy(accept_all())
 }
 
+/// The standard errors `se`, every one of them defined.
+pub fn defined(se: Option<&[Option<f64>]>) -> Vec<f64> {
+    se.expect("standard errors")
+        .iter()
+        .map(|s| s.expect("a defined standard error"))
+        .collect()
+}
+
 /// The fit of `x` on `data` under `opts`, with a refusal as its error.
 pub fn fit(data: &SurvData<'_>, x: MatRef<'_, f64>, opts: &Cox) -> Result<CoxModelFit, Error> {
     opts.fit_data(data, x).map_err(Error::from)

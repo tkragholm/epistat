@@ -971,12 +971,22 @@ fn schoenfeld_residuals(
     if kind == CoxResidualKind::ScaledSchoenfeld {
         let ndead = events as f64;
         for &j in &prep.keep {
-            let beta = fit.coefficients[j].unwrap_or(0.0);
+            let covariance: Option<Vec<f64>> = prep
+                .keep
+                .iter()
+                .map(|&k| fit.covariance.get(k, j))
+                .collect();
+            let (Some(beta), Some(covariance)) = (fit.coefficients[j], covariance) else {
+                continue;
+            };
             let column: Vec<f64> = (0..events)
                 .map(|e| {
-                    let r = compensated(prep.keep.iter().enumerate().map(|(d, &k)| {
-                        rows.values[d][e] * fit.covariance.get(k, j).unwrap_or(0.0)
-                    }));
+                    let r = compensated(
+                        covariance
+                            .iter()
+                            .enumerate()
+                            .map(|(d, v)| rows.values[d][e] * v),
+                    );
                     r * ndead + beta
                 })
                 .collect();

@@ -53,7 +53,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::common::fit;
+use crate::common::{defined, fit};
 use epistat_kernels::math;
 use epistat_linalg::{Mat, Side};
 use epistat_survival::CoxTies;
@@ -496,7 +496,7 @@ fn from_curves(
         n_censor: t.n_censor().to_vec(),
         cumhaz: curve.cumulative_hazard().to_vec(),
         surv: curve.survival().to_vec(),
-        std_err: curve.se().unwrap().to_vec(),
+        std_err: defined(curve.se()),
         log: (
             curve.lower().unwrap().to_vec(),
             curve.upper().unwrap().to_vec(),
@@ -790,7 +790,7 @@ fn curves_match_r() {
                     n_censor: c.n_censor().to_vec(),
                     cumhaz: c.cumulative_hazard().to_vec(),
                     surv: c.survival().to_vec(),
-                    std_err: c.se().unwrap().to_vec(),
+                    std_err: defined(c.se()),
                     log: (c.lower().unwrap().to_vec(), c.upper().unwrap().to_vec()),
                     loglog: (
                         ll.curves()[k].lower().unwrap().to_vec(),

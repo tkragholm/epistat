@@ -5,7 +5,7 @@ use epistat_core::{Covariance, InputError};
 use rayon::prelude::*;
 
 use super::MsModel;
-use crate::covariance;
+use crate::covariance::{self, OfCoefficients};
 use crate::cox::predict::{
     BaselineHazard, BaselineOptions, Centring, CoxHazardType, CoxVariance, FittedModel,
     StratumBaseline, basehaz,
@@ -211,7 +211,8 @@ impl CumulativeHazards {
 
     /// The covariance of the cumulative hazards at each time, one matrix over
     /// the transitions for each entry of `time`, in the order of
-    /// `transitions`. `None` without variances.
+    /// `transitions`. `None` without variances, and an entry is undefined
+    /// where the covariance of the coefficients it needs is.
     #[must_use]
     pub fn covariance(&self) -> Option<&[Covariance]> {
         self.covariance.as_deref()
@@ -234,9 +235,9 @@ impl CumulativeHazards {
 
 /// The covariance matrices at each of $n_t$ times of the pairs of `k`
 /// transitions `(a, b)`, `a <= b`, taken in the order of `a` and then `b`,
-/// each pair holding its $n_t$ covariances.
-fn by_time(pairs: &[Vec<f64>], k: usize, n_t: usize) -> Result<Vec<Covariance>> {
-    let mut values = vec![0.0; n_t * k * k];
+/// each pair holding its $n_t$ covariances, `None` where undefined.
+fn by_time(pairs: &[Vec<Option<f64>>], k: usize, n_t: usize) -> Result<Vec<Covariance>> {
+    let mut values = vec![None; n_t * k * k];
     let mut pair = 0;
     for a in 0..k {
         for b in a..k {
@@ -247,12 +248,11 @@ fn by_time(pairs: &[Vec<f64>], k: usize, n_t: usize) -> Result<Vec<Covariance>> 
             pair += 1;
         }
     }
-    covariance::blocks(n_t, k, &values)
+    covariance::option_blocks(n_t, k, &values)
 }
 
-/// The covariance matrix of the coefficients, row-major with zeros for aliased
-/// coefficients.
-fn covariance_matrix(fit: &CoxModelFit, variance: CoxVariance) -> Result<Vec<f64>> {
+/// The covariance of the coefficients that `variance` chooses.
+fn coefficient_covariance(fit: &CoxModelFit, variance: CoxVariance) -> Result<OfCoefficients> {
     let matrix = match variance {
         CoxVariance::Model => &fit.covariance,
         CoxVariance::Robust => fit.robust_covariance.as_ref().ok_or_else(|| {
@@ -260,7 +260,7 @@ fn covariance_matrix(fit: &CoxModelFit, variance: CoxVariance) -> Result<Vec<f64
         })?,
         CoxVariance::Auto => fit.robust_covariance.as_ref().unwrap_or(&fit.covariance),
     };
-    Ok(matrix.as_slice().iter().map(|v| v.unwrap_or(0.0)).collect())
+    OfCoefficients::new(&fit.coefficients, matrix)
 }
 
 /// What one covariance evaluation needs of the model, computed once for any
@@ -268,7 +268,7 @@ fn covariance_matrix(fit: &CoxModelFit, variance: CoxVariance) -> Result<Vec<f64
 struct Prepared {
     baseline: BaselineHazard,
     beta: Vec<f64>,
-    v: Vec<f64>,
+    v: OfCoefficients,
 }
 
 impl MsModel {
@@ -409,7 +409,7 @@ impl MsModel {
             .iter()
             .map(|b| b.unwrap_or(0.0))
             .collect();
-        let v = covariance_matrix(&self.fit, opts.variance)?;
+        let v = coefficient_covariance(&self.fit, opts.variance)?;
         Ok(Prepared { baseline, beta, v })
     }
 
@@ -502,24 +502,16 @@ impl MsModel {
                         let same_baseline =
                             self.transitions[a].baseline == self.transitions[b].baseline;
                         let scale = theta[a] * theta[b];
-                        let mut values = vec![0.0; n_t];
+                        let mut values = vec![None; n_t];
                         for (ti, value) in values.iter_mut().enumerate() {
                             let ga = &gradient[a][ti * p..(ti + 1) * p];
                             let gb = &gradient[b][ti * p..(ti + 1) * p];
-                            let mut quad = 0.0;
-                            for i in 0..p {
-                                let mut row = 0.0;
-                                for l in 0..p {
-                                    row += v[i * p + l] * gb[l];
-                                }
-                                quad += ga[i] * row;
-                            }
                             let own = if same_baseline && strata[a].is_some() {
                                 base_var[a][ti]
                             } else {
                                 0.0
                             };
-                            *value = scale * (quad + own);
+                            *value = v.bilinear(ga, gb).map(|quad| scale * (quad + own));
                         }
                         pairs.push(values);
                     }
@@ -546,7 +538,7 @@ impl MsModel {
         strata: &[Option<&StratumBaseline>],
         theta: &[f64],
         time: &[f64],
-    ) -> Vec<Vec<f64>> {
+    ) -> Vec<Vec<Option<f64>>> {
         let k_n = self.transitions.len();
         let n_t = time.len();
         // The events and the number at risk of each transition on the grid, 0
@@ -566,7 +558,7 @@ impl MsModel {
         let mut pairs = Vec::with_capacity(k_n * (k_n + 1) / 2);
         for a in 0..k_n {
             for b in a..k_n {
-                let mut values = vec![0.0; n_t];
+                let mut values = vec![Some(0.0); n_t];
                 let same_state = self.transitions[a].from == self.transitions[b].from;
                 if a == b || same_state {
                     let scale = theta[a] * theta[b];
@@ -581,7 +573,7 @@ impl MsModel {
                                 -d * events[b][ti] / (n * n * n)
                             };
                         }
-                        *value = scale * sum;
+                        *value = Some(scale * sum);
                     }
                 }
                 pairs.push(values);

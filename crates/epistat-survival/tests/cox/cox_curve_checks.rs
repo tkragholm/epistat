@@ -9,7 +9,7 @@
     reason = "the inputs are a few hundred rows, far below the limits of the casts"
 )]
 
-use crate::common::fit;
+use crate::common::{defined, fit};
 use epistat_kernels::math;
 use epistat_linalg::Mat;
 use epistat_survival::Covariance;
@@ -82,7 +82,7 @@ fn zero_coefficients_give_kaplan_meier() {
     let h = c.curves()[0].cumulative_hazard()[3];
     assert!((h - (0.3 + 1.0 / 7.0 + 0.5)).abs() < 1e-15, "{h}");
     // Greenwood's sum of d / (n (n - d)), the coefficient being known.
-    let se = c.curves()[0].se().unwrap();
+    let se = defined(c.curves()[0].se());
     let first = 3.0 / (10.0 * 7.0);
     let second = first + 1.0 / (7.0 * 6.0);
     let third = second + 2.0 / (4.0 * 2.0);
@@ -193,8 +193,8 @@ fn constant_path_equals_the_curve() {
                 ));
                 assert!(close(got.survival()[k], curve.survival()[k]));
                 assert!(close(
-                    got.se().as_ref().unwrap()[k],
-                    curve.se().as_ref().unwrap()[k]
+                    got.se().unwrap()[k].unwrap(),
+                    curve.se().unwrap()[k].unwrap()
                 ));
             }
         }

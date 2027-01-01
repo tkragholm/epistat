@@ -232,6 +232,7 @@ use epistat_stats::sum::compensated;
 
 use super::{Cox, CoxModelFit, CoxTies};
 use crate::check::{check_lengths, check_row_count, refuse_non_finite};
+use crate::covariance::{OfCoefficients, standard_error};
 use crate::error::{Error, Result};
 use crate::surv::SurvData;
 use crate::survfit::confint::{self, Scale};
@@ -518,7 +519,7 @@ pub struct BaselineHazard {
     pub(crate) uncentring_factor: f64,
     pub(crate) n_used: usize,
     beta: Vec<f64>,
-    variance: Vec<f64>,
+    variance: OfCoefficients,
 }
 
 impl BaselineHazard {
@@ -565,7 +566,8 @@ impl BaselineHazard {
     /// at `t` of a row with covariates `x` and offset `offset` in the stratum
     /// at `slot` of [`strata`](Self::strata), with its standard error, as
     /// [`survfit`] gives them at its last event time not after `t`. Before
-    /// the first event time both are 0.
+    /// the first event time both are 0. The standard error is `None` where
+    /// the covariance of the coefficients it needs is undefined.
     ///
     /// # Errors
     ///
@@ -576,7 +578,7 @@ impl BaselineHazard {
         x: &[f64],
         offset: f64,
         t: f64,
-    ) -> Result<(f64, f64)> {
+    ) -> Result<(f64, Option<f64>)> {
         let p = self.centre.len();
         let z: Vec<f64> = x.iter().zip(&self.centre).map(|(v, c)| v - c).collect();
         let eta =
@@ -591,15 +593,17 @@ impl BaselineHazard {
         let base = &self.strata[slot];
         let k = base.count_up_to(t);
         if k == 0 {
-            return Ok((0.0, 0.0));
+            return Ok((0.0, Some(0.0)));
         }
         let h0 = base.cumulative_hazard[k - 1];
         let g: Vec<f64> = (0..p)
             .map(|a| h0 * z[a] - base.cumulative_xbar[(k - 1) * p + a])
             .collect();
-        let variance =
-            (base.cumulative_variance[k - 1] + quad(&self.variance, p, &g)) * theta * theta;
-        Ok((h0 * theta, variance.max(0.0).sqrt()))
+        let variance = self
+            .variance
+            .quadratic(&g)
+            .map(|q| ((base.cumulative_variance[k - 1] + q) * theta * theta).max(0.0));
+        Ok((h0 * theta, standard_error(variance)))
     }
 }
 
@@ -609,7 +613,7 @@ impl BaselineHazard {
 #[non_exhaustive]
 pub struct CoxPrediction {
     pub(crate) fit: Vec<f64>,
-    pub(crate) se: Option<Vec<f64>>,
+    pub(crate) se: Option<Vec<Option<f64>>>,
 }
 
 impl CoxPrediction {
@@ -620,8 +624,10 @@ impl CoxPrediction {
     }
 
     /// The standard error of each row when `se` is computed.
+    /// A row is `None` where the covariance of the coefficients is undefined,
+    /// as the robust one of a fit on a single cluster is.
     #[must_use]
-    pub fn se(&self) -> Option<&[f64]> {
+    pub fn se(&self) -> Option<&[Option<f64>]> {
         self.se.as_deref()
     }
 }
@@ -631,7 +637,7 @@ impl CoxPrediction {
 #[non_exhaustive]
 pub struct TermsPrediction {
     pub(crate) fit: Vec<f64>,
-    pub(crate) se: Option<Vec<f64>>,
+    pub(crate) se: Option<Vec<Option<f64>>>,
     pub(crate) n_terms: usize,
     pub(crate) constant: f64,
 }
@@ -643,9 +649,10 @@ impl TermsPrediction {
         &self.fit
     }
 
-    /// The standard errors laid out as `fit`, when requested.
+    /// The standard errors laid out as `fit`, when requested, `None` where
+    /// the covariance of the coefficients is undefined.
     #[must_use]
-    pub fn se(&self) -> Option<&[f64]> {
+    pub fn se(&self) -> Option<&[Option<f64>]> {
         self.se.as_deref()
     }
 
@@ -714,7 +721,7 @@ pub struct RowCurve {
     pub(crate) stratum: Option<u32>,
     pub(crate) cumulative_hazard: Vec<f64>,
     pub(crate) survival: Vec<f64>,
-    pub(crate) se: Option<Vec<f64>>,
+    pub(crate) se: Option<Vec<Option<f64>>>,
     pub(crate) lower: Option<Vec<Option<f64>>>,
     pub(crate) upper: Option<Vec<Option<f64>>>,
     /// The position of the stratum in [`SurvCurves::strata`].
@@ -742,9 +749,11 @@ impl RowCurve {
         &self.survival
     }
 
-    /// The standard error of the cumulative hazard, that is of `log S`.
+    /// The standard error of the cumulative hazard, that is of `log S`, at
+    /// each time, `None` where the covariance of the coefficients is
+    /// undefined.
     #[must_use]
-    pub fn se(&self) -> Option<&[f64]> {
+    pub fn se(&self) -> Option<&[Option<f64>]> {
         self.se.as_deref()
     }
 
@@ -822,18 +831,6 @@ impl Sum {
     }
 }
 
-fn quad(v: &[f64], p: usize, a: &[f64]) -> f64 {
-    let mut total = 0.0;
-    for i in 0..p {
-        let mut row = 0.0;
-        for j in 0..p {
-            row += v[i * p + j] * a[j];
-        }
-        total += a[i] * row;
-    }
-    total
-}
-
 /// $x_i - \text{centre}$ for a row of a matrix.
 fn centred_row(x: MatRef<'_, f64>, i: usize, centre: &[f64], out: &mut [f64]) {
     for (a, (o, c)) in out.iter_mut().zip(centre).enumerate() {
@@ -849,7 +846,7 @@ struct Model<'a> {
     rows: usize,
     x: MatRef<'a, f64>,
     beta: Vec<f64>,
-    variance: Vec<f64>,
+    variance: OfCoefficients,
     data: SurvData<'a>,
     is_event: Vec<bool>,
     weight: Cow<'a, [f64]>,
@@ -906,7 +903,7 @@ impl<'a> Model<'a> {
         if chosen.dim() != p {
             return Err(Error::mismatch("fit: the covariance is not p by p"));
         }
-        let variance: Vec<f64> = chosen.as_slice().iter().map(|v| v.unwrap_or(0.0)).collect();
+        let variance = OfCoefficients::new(&m.fit.coefficients, chosen)?;
         let data = m.data.clone().with_timefix(*m.options.get_timefix())?;
         let surv = data.followup();
         let code = match (m.options.get_cause().copied(), surv.n_codes()) {
@@ -1526,19 +1523,21 @@ fn expected_parts(
 // -- survival curves
 
 /// The limits of one curve point, `None` where undefined. The standard error
-/// is that of `log S`.
+/// is that of `log S`, and without one there are no limits.
 #[expect(
     clippy::float_cmp,
     reason = "exact one is a probability the curve reaches"
 )]
-fn limits(kind: ConfType, s: f64, se: f64, z: f64) -> (Option<f64>, Option<f64>) {
+fn limits(kind: ConfType, s: f64, se: Option<f64>, z: f64) -> (Option<f64>, Option<f64>) {
     let keep = |v: f64| v.is_finite().then_some(v);
-    // An undefined standard error gives undefined limits. Without this the
-    // clamps below would turn a NaN into a limit of exactly 0 or 1, since
-    // `max` and `min` drop a NaN operand.
-    if kind == ConfType::None || !se.is_finite() || !s.is_finite() {
+    // The clamps of the limits would turn a survival of NaN into a limit of
+    // exactly 0 or 1, since `max` and `min` drop a NaN operand.
+    if kind == ConfType::None || !s.is_finite() {
         return (None, None);
     }
+    let Some(se) = se else {
+        return (None, None);
+    };
     if se == 0.0 && kind != ConfType::Arcsin && kind != ConfType::Plain {
         return (Some(s), Some(s));
     }
@@ -1562,7 +1561,7 @@ type Band = Option<Vec<Option<f64>>>;
 
 /// The lower and upper limits of a curve, `None` without a standard error or
 /// with no limits asked for.
-fn bands(kind: ConfType, survival: &[f64], se: Option<&[f64]>, z: f64) -> (Band, Band) {
+fn bands(kind: ConfType, survival: &[f64], se: Option<&[Option<f64>]>, z: f64) -> (Band, Band) {
     match se {
         Some(se) if kind != ConfType::None => {
             let pairs: Vec<(Option<f64>, Option<f64>)> = survival
@@ -1624,14 +1623,14 @@ mod tests {
 
     #[test]
     fn a_curve_at_one_without_variance_has_no_arcsin_limits() {
-        assert_eq!(limits(ConfType::Arcsin, 1.0, 0.0, 1.96), (None, None));
+        assert_eq!(limits(ConfType::Arcsin, 1.0, Some(0.0), 1.96), (None, None));
         for kind in [
             ConfType::Plain,
             ConfType::Log,
             ConfType::LogLog,
             ConfType::Logit,
         ] {
-            let (lo, hi) = limits(kind, 0.5, 0.0, 1.96);
+            let (lo, hi) = limits(kind, 0.5, Some(0.0), 1.96);
             assert_eq!((lo, hi), (Some(0.5), Some(0.5)), "{kind:?}");
         }
     }
@@ -1645,8 +1644,12 @@ mod tests {
             ConfType::Logit,
             ConfType::Arcsin,
         ] {
-            assert_eq!(limits(kind, 0.7, f64::NAN, 1.96), (None, None), "{kind:?}");
-            assert_eq!(limits(kind, f64::NAN, 0.1, 1.96), (None, None), "{kind:?}");
+            assert_eq!(limits(kind, 0.7, None, 1.96), (None, None), "{kind:?}");
+            assert_eq!(
+                limits(kind, f64::NAN, Some(0.1), 1.96),
+                (None, None),
+                "{kind:?}"
+            );
         }
     }
 

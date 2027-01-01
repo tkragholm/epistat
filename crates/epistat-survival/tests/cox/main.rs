@@ -68,4 +68,5 @@ mod threads_royston;
 mod threads_survreg;
 mod threads_survreg_extra;
 mod threads_yates;
+mod undefined_covariance;
 mod yates_edges;

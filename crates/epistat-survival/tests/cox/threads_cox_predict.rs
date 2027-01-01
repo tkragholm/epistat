@@ -6,7 +6,7 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
-use crate::common::fit;
+use crate::common::{defined, fit};
 use epistat_core::StandardErrors;
 use epistat_kernels::math;
 use epistat_linalg::Mat;
@@ -104,13 +104,13 @@ fn predictions_and_curves() {
                         };
                         let p = predict(&fitted, kind, newdata, &o).unwrap();
                         out.extend(p.fit());
-                        out.extend(p.se().unwrap());
+                        out.extend(defined(p.se()));
                     }
                 }
             }
             let t = predict_terms(&fitted, &[&[0, 1], &[2]], Some(&new), &popts).unwrap();
             out.extend(t.fit());
-            out.extend(t.se().unwrap());
+            out.extend(defined(t.se()));
             out.push(t.constant());
             for conf_type in [ConfType::Log, ConfType::LogLog, ConfType::Arcsin] {
                 let c = survfit(
@@ -125,7 +125,7 @@ fn predictions_and_curves() {
                 for curve in c.curves() {
                     out.extend(curve.cumulative_hazard());
                     out.extend(curve.survival());
-                    out.extend(curve.se().unwrap());
+                    out.extend(defined(curve.se()));
                     out.extend(options(curve.lower()));
                     out.extend(options(curve.upper()));
                 }

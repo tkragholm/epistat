@@ -19,7 +19,7 @@
 //! The bounds are not changed after a run. The worst deviation in units of its
 //! bound is printed for each output.
 
-use crate::common::fit;
+use crate::common::{defined, fit};
 use epistat_core::StandardErrors;
 use epistat_kernels::math;
 use epistat_linalg::Mat;
@@ -291,7 +291,7 @@ fn null_cox_matches_r() {
         for kind in [CoxPredictType::LinearPredictor, CoxPredictType::Risk] {
             let with_se = predict(&fitted, kind, None, &se_opts).unwrap();
             assert!(
-                with_se.se().as_ref().unwrap().iter().all(|&s| s == 0.0),
+                defined(with_se.se()).iter().all(|&s| s == 0.0),
                 "{name}: no coefficients, no standard error"
             );
         }
@@ -318,7 +318,7 @@ fn null_cox_matches_r() {
             "expected",
             worst_deviation(&got, &want, b_sum, 0.0, NanRule::Finite),
         );
-        let se = ex.se().unwrap();
+        let se = defined(ex.se());
         assert!(se.iter().all(|s| s.is_finite() && *s >= 0.0));
         if !r.entry && !r.strata && !r.offset {
             // R fails on the standard error of an expected number without
@@ -335,7 +335,7 @@ fn null_cox_matches_r() {
                 .collect();
             note(
                 "expected se",
-                worst_deviation(se, &want, b_sum, 0.0, NanRule::Finite),
+                worst_deviation(&se, &want, b_sum, 0.0, NanRule::Finite),
             );
         }
 
@@ -436,7 +436,7 @@ fn null_cox_matches_r() {
             note(
                 "std_err",
                 worst_deviation(
-                    c.se().as_ref().unwrap(),
+                    &defined(c.se()),
                     &rs.std_err[sl.clone()],
                     b_sum,
                     0.0,
@@ -476,7 +476,7 @@ fn null_cox_matches_r() {
             note(
                 "alt std_err",
                 worst_deviation(
-                    a.se().as_ref().unwrap(),
+                    &defined(a.se()),
                     &ra.std_err[sl.clone()],
                     b_sum,
                     0.0,

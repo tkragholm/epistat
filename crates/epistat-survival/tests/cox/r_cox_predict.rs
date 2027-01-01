@@ -35,7 +35,7 @@
 //! The bounds are not changed after a run. The worst deviation in units of
 //! its bound is printed for each output.
 
-use crate::common::fit;
+use crate::common::{defined, fit};
 use epistat_core::StandardErrors;
 use epistat_kernels::math;
 use epistat_linalg::{Mat, Side};
@@ -405,20 +405,15 @@ fn predictions_match_r() {
                 if key == "lp" {
                     note(
                         &format!("lp se {label}"),
-                        worst_deviation(
-                            on.se().as_ref().unwrap(),
-                            &rp.se,
-                            b_se,
-                            0.0,
-                            NanRule::Finite,
-                        )
-                        .max(worst_deviation(
-                            off.se().as_ref().unwrap(),
-                            &rp.new_se,
-                            b_se,
-                            0.0,
-                            NanRule::Finite,
-                        )),
+                        worst_deviation(&defined(on.se()), &rp.se, b_se, 0.0, NanRule::Finite).max(
+                            worst_deviation(
+                                &defined(off.se()),
+                                &rp.new_se,
+                                b_se,
+                                0.0,
+                                NanRule::Finite,
+                            ),
+                        ),
                     );
                 } else {
                     // survival returns se(lp) sqrt(risk); the delta method
@@ -447,20 +442,15 @@ fn predictions_match_r() {
                         .collect();
                     note(
                         &format!("risk se {label}"),
-                        worst_deviation(
-                            on.se().as_ref().unwrap(),
-                            &delta,
-                            b_se,
-                            0.0,
-                            NanRule::Finite,
-                        )
-                        .max(worst_deviation(
-                            off.se().as_ref().unwrap(),
-                            &delta_new,
-                            b_se,
-                            0.0,
-                            NanRule::Finite,
-                        )),
+                        worst_deviation(&defined(on.se()), &delta, b_se, 0.0, NanRule::Finite).max(
+                            worst_deviation(
+                                &defined(off.se()),
+                                &delta_new,
+                                b_se,
+                                0.0,
+                                NanRule::Finite,
+                            ),
+                        ),
                     );
                 }
             }
@@ -531,7 +521,7 @@ fn predictions_match_r() {
         note(
             "expected se (definition)",
             worst_deviation(
-                ex.se().as_ref().unwrap(),
+                &defined(ex.se()),
                 &r.expected.se_definition,
                 b_se,
                 0.0,
@@ -539,10 +529,7 @@ fn predictions_match_r() {
             ),
         );
         if r.entry {
-            let gap = ex
-                .se()
-                .as_ref()
-                .unwrap()
+            let gap = defined(ex.se())
                 .iter()
                 .zip(&r.expected.se_r)
                 .map(|(a, b)| (a - b).abs() / a)
@@ -555,7 +542,7 @@ fn predictions_match_r() {
             note(
                 "expected se (survival)",
                 worst_deviation(
-                    ex.se().as_ref().unwrap(),
+                    &defined(ex.se()),
                     &r.expected.se_r,
                     b_se,
                     0.0,
@@ -588,7 +575,7 @@ fn predictions_match_r() {
         note(
             "survival se",
             worst_deviation(
-                sv.se().as_ref().unwrap(),
+                &defined(sv.se()),
                 &se_from_definition,
                 b_se,
                 0.0,
@@ -609,7 +596,7 @@ fn predictions_match_r() {
             note(
                 "survival se (survival's fitted form)",
                 worst_deviation(
-                    &pick(sv.se().as_ref().unwrap()),
+                    &pick(&defined(sv.se())),
                     &pick(&r.expected.survival_se),
                     b_se,
                     0.0,
@@ -635,7 +622,7 @@ fn predictions_match_r() {
             note(
                 "expected new se (definition)",
                 worst_deviation(
-                    en.se().as_ref().unwrap(),
+                    &defined(en.se()),
                     r.expected.new_se_definition.as_ref().unwrap(),
                     b_se,
                     0.0,
@@ -646,7 +633,7 @@ fn predictions_match_r() {
                 note(
                     "expected new se (survival)",
                     worst_deviation(
-                        en.se().as_ref().unwrap(),
+                        &defined(en.se()),
                         r.expected.new_se_r.as_ref().unwrap(),
                         b_se,
                         0.0,
@@ -676,14 +663,14 @@ fn predictions_match_r() {
         note(
             "terms se",
             worst_deviation(
-                tm.se().as_ref().unwrap(),
+                &defined(tm.se()),
                 &flat(&r.terms.se),
                 b_se,
                 0.0,
                 NanRule::Finite,
             )
             .max(worst_deviation(
-                tn.se().as_ref().unwrap(),
+                &defined(tn.se()),
                 &flat(&r.terms.new_se),
                 b_se,
                 0.0,
@@ -745,13 +732,7 @@ fn predictions_match_r() {
             );
             note(
                 "curve std_err",
-                worst_deviation(
-                    c.se().as_ref().unwrap(),
-                    &rc.std_err,
-                    b_se,
-                    0.0,
-                    NanRule::Finite,
-                ),
+                worst_deviation(&defined(c.se()), &rc.std_err, b_se, 0.0, NanRule::Finite),
             );
             for (key, kind) in kinds {
                 let o = CoxSurvfitOptions {
@@ -827,13 +808,7 @@ fn predictions_match_r() {
             );
             note(
                 "alt std_err",
-                worst_deviation(
-                    c.se().as_ref().unwrap(),
-                    &rc.std_err,
-                    b_se,
-                    0.0,
-                    NanRule::Finite,
-                ),
+                worst_deviation(&defined(c.se()), &rc.std_err, b_se, 0.0, NanRule::Finite),
             );
             note(
                 "alt limits",
@@ -908,7 +883,7 @@ fn predictions_match_r() {
             note(
                 "means curve std_err",
                 worst_deviation(
-                    c.se().as_ref().unwrap(),
+                    &defined(c.se()),
                     &r.survfit_means.std_err[sl.clone()],
                     b_se,
                     0.0,

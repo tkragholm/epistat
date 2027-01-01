@@ -65,7 +65,7 @@ fn worked_case() {
     // 0), xbar(2) = (1/2) (mean over rows 1,2 = 0.5).
     let g: f64 = 0.0 - (0.0 + 0.5 * 0.5);
     let want = (1.0 / 9.0 + 0.25 + 0.5 * g * g).sqrt();
-    assert!((c.se.as_ref().unwrap()[1] - want).abs() < 8.0 * f64::EPSILON);
+    assert!((c.se.as_ref().unwrap()[1].unwrap() - want).abs() < 8.0 * f64::EPSILON);
 }
 
 type Simulated = (Vec<f64>, Vec<f64>, Vec<i32>, Vec<f64>, Vec<u32>, Mat<f64>);
@@ -207,7 +207,7 @@ fn curves_do_not_depend_on_the_means() {
                 assert!((u - v).abs() <= bound * u.abs(), "{u} {v}");
             }
             let (sa, sb) = (a.se.as_ref().unwrap(), b.se.as_ref().unwrap());
-            for (u, v) in sa.iter().zip(sb) {
+            for (u, v) in sa.iter().flatten().zip(sb.iter().flatten()) {
                 assert!((u - v).abs() <= bound * 10.0 * u.abs(), "{u} {v}");
             }
         }

@@ -7,7 +7,7 @@
     reason = "the inputs are a few thousand rows, far below the limits of the casts"
 )]
 
-use crate::common::fit;
+use crate::common::{defined, fit};
 use epistat_core::StandardErrors;
 use epistat_linalg::Mat;
 use epistat_rng::Stream;
@@ -85,7 +85,7 @@ fn model_without_covariates() {
             ] {
                 let p = predict(&fitted, kind, None, &popts).unwrap();
                 out.extend(p.fit());
-                out.extend(p.se().unwrap());
+                out.extend(defined(p.se()));
             }
             for conf_type in [ConfType::Log, ConfType::LogLog] {
                 let c = survfit(
@@ -100,7 +100,7 @@ fn model_without_covariates() {
                 for curve in c.curves() {
                     out.extend(curve.cumulative_hazard());
                     out.extend(curve.survival());
-                    out.extend(curve.se().unwrap());
+                    out.extend(defined(curve.se()));
                 }
             }
             out

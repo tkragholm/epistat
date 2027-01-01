@@ -792,7 +792,9 @@ impl Predict for CoxModelFit {
     /// interval is that of `conf.type = "log"`,
     /// $e^{-\hat H \pm z \mathrm{se}(\hat H)}$ with the upper limit at most 1,
     /// and the standard error the delta method's, $S \mathrm{se}(\hat H)$.
-    /// A row in a stratum without an event time is null.
+    /// A row in a stratum without an event time is null. The standard error
+    /// and the interval are null where the fit's covariance is undefined, as
+    /// the robust one of a fit on a single cluster is.
     ///
     /// A Fine-Gray fit made with [`Baseline::Keep`] gives the risk of its
     /// cause by the horizon, the cumulative incidence
@@ -909,12 +911,13 @@ impl Predict for CoxModelFit {
             if let (Some((basis, t)), Some(Some(slot))) = (horizon, slot) {
                 let (h, h_se) = basis.baseline.cumulative_hazard_at(slot, &row, o, t)?;
                 let survival = math::exp(-h);
-                let (lo, hi) = (math::exp(-h - q * h_se), math::exp(-h + q * h_se).min(1.0));
+                let lo = h_se.map(|s| math::exp(-h - q * s));
+                let hi = h_se.map(|s| math::exp(-h + q * s).min(1.0));
                 let risk = matches!(what, Prediction::Risk(_));
                 estimate.push(Some(if risk { 1.0 - survival } else { survival }));
-                se.push(Some(survival * h_se));
-                lower.push(Some(if risk { 1.0 - hi } else { lo }));
-                upper.push(Some(if risk { 1.0 - lo } else { hi }));
+                se.push(h_se.map(|s| survival * s));
+                lower.push(if risk { hi.map(|v| 1.0 - v) } else { lo });
+                upper.push(if risk { lo.map(|v| 1.0 - v) } else { hi });
                 continue;
             }
             let eta = row.iter().zip(&beta).map(|(v, b)| v * b).sum::<f64>() + o;

@@ -7,7 +7,7 @@ use epistat_core::StandardErrors;
 use epistat_core::Vcov;
 use epistat_kernels::math;
 use epistat_linalg::Mat;
-use epistat_survival::cox::predict::CoxHazardType;
+use epistat_survival::cox::predict::{CoxHazardType, CoxVariance};
 use epistat_survival::engine::SurvData;
 use epistat_survival::engine::msreg::{
     MsFitOptions, MsOptions, ProbTransOptions, fit, observed_transitions, probtrans,
@@ -401,7 +401,7 @@ fn bad_input_is_refused_with_the_reason() {
     let msg = err(model.msfit(&[1.0, f64::NAN], &MsFitOptions::default()));
     assert!(msg.contains("not finite"), "{msg}");
     let robust = MsFitOptions {
-        variance: epistat_survival::cox::predict::CoxVariance::Robust,
+        variance: CoxVariance::Robust,
         ..MsFitOptions::default()
     };
     assert!(model.msfit(&[1.0, 0.0], &robust).is_ok());
@@ -439,4 +439,37 @@ fn bad_input_is_refused_with_the_reason() {
     assert!(msg.contains("no covariances"), "{msg}");
     let msg = err(probtrans(&h, f64::NAN, &ProbTransOptions::default()));
     assert!(msg.contains("predt"), "{msg}");
+}
+
+#[test]
+fn one_cluster_gives_hazards_without_a_robust_covariance() {
+    let d = illness_death(120, 11);
+    let cluster = vec![1_u32; d.stop.len()];
+    let data = SurvData::builder(&d.stop, &d.status)
+        .entry(&d.start)
+        .id(&d.id)
+        .istate(&d.istate)
+        .cluster(&cluster)
+        .n_codes(3)
+        .build()
+        .unwrap();
+    let model = fit(&data, d.x.as_ref(), &MsOptions::default()).unwrap();
+    let hazards = |variance: CoxVariance| {
+        let options = MsFitOptions {
+            variance,
+            ..MsFitOptions::default()
+        };
+        model.msfit(&[1.0, 1.5], &options).unwrap()
+    };
+    let (robust, model_based) = (hazards(CoxVariance::Robust), hazards(CoxVariance::Model));
+    assert_eq!(robust.cumulative_hazard(), model_based.cumulative_hazard());
+    let last = robust.time().len() - 1;
+    for a in 0..robust.transitions().len() {
+        assert!(robust.covariance().unwrap()[last].get(a, a).is_none());
+        assert!(model_based.covariance().unwrap()[last].get(a, a).is_some());
+    }
+    // The transition probabilities carry it on.
+    let p = probtrans(&robust, 0.0, &ProbTransOptions::default()).unwrap();
+    assert!(p.probability().iter().all(|v| v.is_finite()));
+    assert!(p.se().unwrap().iter().any(Option::is_none));
 }

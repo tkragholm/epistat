@@ -242,8 +242,9 @@ impl ProbTrans {
     }
 
     /// The standard error of each entry of `probability`, laid out as it is,
-    /// `None` where the variance is below zero, which only rounding can cause.
-    /// The outer `None` is without `se`.
+    /// `None` where the variance is below zero, which only rounding can cause,
+    /// or a covariance of the hazards it needs is undefined. The outer `None`
+    /// is without `se`.
     #[must_use]
     pub fn se(&self) -> Option<&[Option<f64>]> {
         self.se.as_deref()
