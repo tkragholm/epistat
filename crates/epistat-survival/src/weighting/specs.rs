@@ -23,6 +23,7 @@ use super::ipcw::{CensoringModel as HazardModel, IpcwOptions};
 use super::km::{KmOptions, WeightedKm};
 use crate::aipw::CensoringModel;
 use crate::bind::{self, Kept, Roles};
+use crate::check::check_row_count;
 use crate::cox::{Cox, CoxTies};
 use crate::error::{Error, Result};
 use crate::surv::Surv;
@@ -37,6 +38,7 @@ fn persons(
     weights: &PropensityWeights,
 ) -> Result<Option<Vec<u32>>> {
     let n_persons = weights.weights().len();
+    check_row_count(n_persons)?;
     let identity = kept.dropped() == 0 && weights.rows().is_none() && n_rows == n_persons;
     if identity {
         return Ok(None);
@@ -228,6 +230,7 @@ impl CoxphResponse {
             ))
             .into());
         }
+        check_row_count(data.n_rows())?;
         let complete: Vec<usize> = (0..data.n_rows())
             .filter(|&i| response.complete()[i])
             .collect();
@@ -374,6 +377,7 @@ fn persons_by_id(
     let of_persons = role.code(persons, CodeOrder::Natural)?;
     let person_keys = keys(&of_persons);
     let n_persons = weights.weights().len();
+    check_row_count(n_persons)?;
     let person_rows: Vec<usize> = weights
         .rows()
         .map_or_else(|| (0..n_persons).collect(), <[usize]>::to_vec);
