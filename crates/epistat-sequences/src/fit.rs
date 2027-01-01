@@ -15,8 +15,8 @@
 //! the distances of a sequence to its nearest and second nearest medoid, the
 //! objective changes by
 //!
-//! $$\Delta(m, x) = \sum_{i \in m} w_i [\min(d_2, d_x) - d_1]
-//! + \sum_{i \notin m} w_i \min(d_x - d_1, 0).$$
+//! $$\Delta(m, x) = \sum_{i \in m} w_i [\min(d_2, d_x) - d_1] +
+//! \sum_{i \notin m} w_i \min(d_x - d_1, 0).$$
 //!
 //! All $k$ medoids of one candidate are evaluated in one pass over the
 //! sequences. The best exchange is made, the alternating loop runs again, and

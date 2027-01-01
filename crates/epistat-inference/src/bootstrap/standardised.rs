@@ -335,12 +335,13 @@ mod tests {
         assert_eq!(result.pools[0].point(), Some(1.0));
     }
 
-    /// A draw can leave a window without a difference. Its share goes to the
-    /// others: (0.5 * 2 + 0.2 * 9) / 0.7 = 4.
+    /// A draw can leave a window without a difference, whose share then goes to
+    /// the others.
     #[test]
     fn a_window_without_a_difference_gives_its_share_to_the_others() {
         let (differences, shares) = ([Some(2.0), None, Some(9.0)], [0.5, 0.3, 0.2]);
         let found = standardise(&[0, 1, 2], &differences, &shares).unwrap();
+        // (0.5 * 2 + 0.2 * 9) / 0.7
         assert!((found - 4.0).abs() < 1e-14, "{found}");
         assert_eq!(standardise(&[1], &differences, &shares), None);
     }
