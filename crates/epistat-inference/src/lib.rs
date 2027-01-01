@@ -180,6 +180,14 @@ pub enum Error {
     /// `input.domain`: a covariance matrix is not symmetric.
     #[error("a covariance matrix is not symmetric")]
     NotSymmetric,
+    /// `unsupported.option`: something the specification does not do.
+    #[error("{what} is not supported: {reason}")]
+    Unsupported {
+        /// What was asked for.
+        what: &'static str,
+        /// Why it is not there.
+        reason: &'static str,
+    },
     /// `input.length`: too few imputed data sets for a test of several
     /// parameters.
     #[error("{what} needs k (m - 1) > 4, with k = {k} parameters and m = {m} data sets")]
@@ -225,6 +233,7 @@ impl Classify for Error {
             Self::NotFinite | Self::Numerical { .. } => Concept::Numerical,
             Self::NotSymmetric | Self::KeyMismatch { .. } => Concept::Domain,
             Self::Imputations { .. } => Concept::Length,
+            Self::Unsupported { .. } => Concept::UnsupportedOption,
             Self::Solve(error) => error.code(),
             Self::Sum(error) => error.code(),
             Self::Refused(refusal) => refusal.code(),

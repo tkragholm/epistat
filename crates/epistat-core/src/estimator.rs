@@ -269,8 +269,7 @@ pub trait Tidy: Fitted {
     /// # Panics
     ///
     /// With the message of the error when `tidy` fails for any other reason,
-    /// such as a coefficient that is not finite or two with one name. Call
-    /// `tidy` to have the error itself.
+    /// such as two coefficients with one name, which a fit does not give.
     fn default_table(&self) -> Option<Coefficients> {
         match self.tidy() {
             Ok(table) => Some(table),

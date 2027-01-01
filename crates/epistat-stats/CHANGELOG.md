@@ -9,6 +9,7 @@ Distributions and small tests.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 - `weighted::try_mean` divides the correctly rounded sum of the products $x_i w_i$ by that of the weights. It no longer rounds each term to 15 decimals, so it keeps its digits for small values and weights, and means move by up to one unit in the last place. `weighted::fixed_point_sum`, `WEIGHTED_DECIMAL_PLACES`, `ROUNDING_LIMIT` and `Error::FixedPointRounding` are removed; `sum::decimal::FixedPoint` remains. A product of a value and its weight beyond the range of `f64` is `InputError::NotFinite`, and a sum of products beyond it is `InputError::Domain`.
 - `weighted::WeightSummary`, the number, sum, range, mean, coefficient of variation and effective sample size of a group of weights, is here for every crate. The last two are `None` when every weight is 0.
+- `coefficients` gives a coefficient that is not finite a row without an estimate, where the table was refused.
 
 ## [0.3.0] - unreleased
 

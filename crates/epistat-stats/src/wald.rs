@@ -114,7 +114,8 @@ pub fn wald_from_log(log_estimate: f64, se: Option<f64>, level: Level) -> Estima
 ///
 /// The standard errors are the square roots of the covariance's diagonal,
 /// `None` where it is undefined or negative. A coefficient that is `None`,
-/// such as an aliased column, gives a term without an estimate. With the
+/// such as an aliased column, or not finite gives a term without an estimate.
+/// With the
 /// normal reference each term is [`wald`]`(b, se, level)`;
 /// with a t reference on $\nu$ = `df` degrees of freedom the quantile and
 /// p-value are those of $t_\nu$: with $q$ its quantile at the level's upper
@@ -173,7 +174,7 @@ pub fn coefficients(
         .zip(estimates)
         .zip(se)
         .map(|((name, &b), se)| {
-            let Some(b) = b else {
+            let Some(b) = b.filter(|b| b.is_finite()) else {
                 return Term::new(name, None, None);
             };
             let statistic = se.filter(|&s| s > 0.0).map(|s| b / s);
@@ -245,6 +246,17 @@ mod tests {
         );
         assert_eq!(wald(1.0, Some(f64::NAN), level).interval, None);
         assert_eq!(wald(f64::NAN, Some(1.0), level).interval, None);
+    }
+
+    #[test]
+    fn a_coefficient_that_is_not_finite_has_no_estimate() {
+        let v = Covariance::from_values(2, &[0.04, 0.0, 0.0, 0.01]).unwrap();
+        let names = vec!["a".to_owned(), "b".to_owned()];
+        let estimates = [Some(f64::NAN), Some(0.5)];
+        let (kind, scale) = (VarianceKind::ModelBased, EffectScale::Identity);
+        let table = coefficients(names, &estimates, v, Level::P95, kind, scale, None).unwrap();
+        assert_eq!(table.get("a").unwrap().estimate, None);
+        assert_eq!(table.get("b").unwrap().estimate.unwrap().estimate, 0.5);
     }
 
     #[test]

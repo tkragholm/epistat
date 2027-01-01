@@ -1205,7 +1205,7 @@ fn sum_of_means(
 
 /// The error of a refit by resample counts.
 const fn not_resampled() -> Error {
-    Error::Numerical {
+    Error::Unsupported {
         what: "fit_resampled",
         reason: "a contrast of two arms carries its own bootstrap and is not resampled again",
     }
