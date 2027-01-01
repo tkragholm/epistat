@@ -567,6 +567,28 @@ fn a_covariate_no_comparator_in_the_cell_holds_is_dropped_for_that_cell() {
     }
 }
 
+/// The covariates of a cell are those of the earlier of its two periods, as in
+/// `did`: what happens to them later, perhaps because of the treatment, does
+/// not enter. Under a universal base no cell here has both its periods after 2.
+#[test]
+fn covariates_measured_after_the_base_period_do_not_enter() {
+    let fit = |moved: &[i64]| {
+        let mut data = staggered(0.3);
+        let rows = data.period.iter().zip(&data.unit);
+        for (x, (period, &unit)) in data.covariates[0].iter_mut().zip(rows) {
+            if moved.contains(period) {
+                *x += f64::from(unit % 4);
+            }
+        }
+        data.fit(false, &universal()).unwrap()
+    };
+    let estimates = |fit: &AttGtFit| -> Vec<_> { fit.cells().iter().map(|c| c.estimate).collect() };
+    let plain = estimates(&fit(&[]));
+    assert!(plain.iter().flatten().count() >= 4);
+    assert_eq!(estimates(&fit(&[3, 4])), plain);
+    assert_ne!(estimates(&fit(&[1, 2])), plain);
+}
+
 /// Three matched sets, indexed at periods 3, 4 and 5, each with treated units
 /// and their own never-treated comparators, observed from two periods before
 /// the index to three after. Every unit of a set follows the set's own

@@ -722,6 +722,9 @@ mod tests {
                 < 1e-15
         );
         assert!((smd_proportion(0.5, 0.5).unwrap()).abs() < 1e-15);
+        // The mean of the variances 0.25 and 0.09 is 0.17.
+        let apart = smd_proportion(0.5, 0.1).unwrap();
+        assert!((apart - 0.4 / 0.17_f64.sqrt()).abs() < 1e-15);
         // Disjoint supports: the empirical distribution functions differ by 1
         // at the top of the lower group.
         let (_, ks) = ecdf_distance(&[0.0, 1.0], &[2.0, 3.0]).unwrap();

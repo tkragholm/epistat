@@ -1517,6 +1517,34 @@ mod tests {
         assert_eq!(auto.report.variance, Some(VarianceKind::Robust));
     }
 
+    /// An elastic net has no covariance, and its dispersion is the Pearson
+    /// statistic at its own coefficients.
+    #[test]
+    fn the_dispersion_of_an_elastic_net_is_that_of_its_coefficients() {
+        let (x, y) = linear_sample(60, 20.0);
+        let penalty = Regularisation::ElasticNet {
+            lambda: 0.5,
+            alpha: 0.5,
+        };
+        let options = TwoPartOptions {
+            regularisation: penalty,
+            ..TwoPartOptions::default()
+        };
+        let model = fitted(&x, &y, options);
+        let beta = &model.gamma.coefficients;
+        let positive = (0..y.len()).filter(|&i| y[i] > 0.0);
+        let squares: Vec<f64> = positive
+            .map(|i| {
+                let mu = math::exp(beta[0] * x[(i, 0)] + (beta[1] * x[(i, 1)]));
+                math::powi((y[i] - mu) / mu, 2)
+            })
+            .collect();
+        let pearson = squares.iter().sum::<f64>() / (usize_to_f64(squares.len()) - 2.0);
+        let phi = model.gamma.dispersion.expect("dispersion");
+        assert_relative_eq!(phi, pearson, max_relative = 1e3 * f64::EPSILON);
+        assert!(model.gamma.covariance.is_none());
+    }
+
     #[test]
     fn a_row_with_weight_zero_leaves_the_fit() {
         let (x, y) = linear_sample(60, 20.0);

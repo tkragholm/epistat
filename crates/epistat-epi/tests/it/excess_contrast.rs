@@ -67,6 +67,18 @@ fn a_second_clustering_adds_its_dependence() {
     assert_eq!(found.standardised_ratio_se(), ClusteredSe::default());
 }
 
+/// A family with one member in each group: the influence on the excess is 1 of
+/// the one and 1/2 of the other, which count against each other in the
+/// difference. The variance changes by (1 - 1/2)^2 - 1 - 1/4 = -1.
+#[test]
+fn a_family_in_both_groups_makes_the_difference_more_certain() {
+    let spec = spec().second_cluster("family");
+    let found = row(&spec, EXPOSED, [0, 1, 2, 3, 4, 1, 5, 6]);
+    let se = found.difference_se();
+    let (sets, both) = (se.one_way().expect("one"), se.two_way().expect("two"));
+    assert!((both * both - sets * sets + 1.0).abs() < 1e-14);
+}
+
 #[test]
 fn an_arm_without_rows_has_no_contrast() {
     let found = row(&spec(), [true; 8], [0; 8]);

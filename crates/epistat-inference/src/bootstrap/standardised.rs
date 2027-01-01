@@ -296,7 +296,7 @@ fn standardise(members: &[usize], differences: &[Option<f64>], shares: &[f64]) -
 mod tests {
     use epistat_core::Seed;
 
-    use super::{Mix, mean_differences};
+    use super::{Mix, mean_differences, standardise};
     use crate::bootstrap::weighted::ArmRows;
 
     #[test]
@@ -333,6 +333,16 @@ mod tests {
         let result = mean_differences(&rows, &value, &windows, &mix, &[Seed(7)]).unwrap();
         assert_eq!(result.windows[1].difference.point(), None);
         assert_eq!(result.pools[0].point(), Some(1.0));
+    }
+
+    /// A draw can leave a window without a difference. Its share goes to the
+    /// others: (0.5 * 2 + 0.2 * 9) / 0.7 = 4.
+    #[test]
+    fn a_window_without_a_difference_gives_its_share_to_the_others() {
+        let (differences, shares) = ([Some(2.0), None, Some(9.0)], [0.5, 0.3, 0.2]);
+        let found = standardise(&[0, 1, 2], &differences, &shares).unwrap();
+        assert!((found - 4.0).abs() < 1e-14, "{found}");
+        assert_eq!(standardise(&[1], &differences, &shares), None);
     }
 
     #[test]

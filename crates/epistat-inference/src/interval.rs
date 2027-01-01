@@ -383,6 +383,13 @@ mod tests {
         assert_eq!(interval.level, alpha(0.1));
     }
 
+    /// The rule interpolates between the ranks, as type 7 does.
+    #[test]
+    fn the_percentile_limits_lie_between_the_ranks() {
+        let limits = percentile_limits(&replicates(), alpha(0.1), 100);
+        assert_eq!(limits, Some((4.95, 94.05)));
+    }
+
     #[test]
     fn sorted_replicates_give_the_same_interval_without_a_copy() {
         let mut sorted = replicates();
