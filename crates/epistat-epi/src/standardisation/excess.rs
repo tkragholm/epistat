@@ -435,8 +435,11 @@ impl Fitted for StandardisedExcessFit {
     }
 }
 
+/// The name of a number of [`Excess`] in a table, and how it is read.
+type Quantity = (&'static str, fn(&Excess) -> &Replicated);
+
 /// The estimates of an [`Excess`] and their names in a table.
-const QUANTITIES: [(&str, fn(&Excess) -> &Replicated); 4] = [
+const QUANTITIES: [Quantity; 4] = [
     ("excess", |of| &of.excess),
     ("cases", |of| &of.cases),
     ("share_of_excess", |of| &of.share_of_excess),
@@ -868,9 +871,9 @@ mod tests {
     #[test]
     fn a_level_no_row_has_is_marked_and_a_bootstrap_needs_a_cluster() {
         let data = Table::builder()
-            .col("y", &[1.0, 1.0, 1.0, 0.0])
+            .col("y", [1.0, 1.0, 1.0, 0.0])
             .col("w", &[Some(1.0), Some(1.0), Some(1.0), None][..])
-            .col("ill", &[true, true, false, false])
+            .col("ill", [true, true, false, false])
             .col("group", &[Some("a"), Some("b"), None, None][..])
             .build()
             .unwrap();

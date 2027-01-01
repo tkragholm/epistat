@@ -946,8 +946,11 @@ impl KitagawaFit {
     }
 }
 
+/// The name of a number of [`LevelDecomposition`] in a table, and how it is read.
+type Quantity = (&'static str, fn(&LevelDecomposition) -> f64);
+
 /// The quantities of a [`LevelDecomposition`] and their names in a table.
-const QUANTITIES: [(&str, fn(&LevelDecomposition) -> f64); 7] = [
+const QUANTITIES: [Quantity; 7] = [
     ("gap", |d| d.gap),
     ("composition_at_reference_rates", |d| {
         d.at_reference_rates.composition
@@ -1486,9 +1489,9 @@ mod tests {
         let fit = contrast.fit(&data).unwrap();
         assert_eq!(fit.found, expected.unwrap());
         let interval = fit
-            .replicated(|d| d.gap())
+            .replicated(LevelDecomposition::gap)
             .percentile_interval(Level::P95, 3);
-        assert_eq!(fit.interval(|d| d.gap()), interval);
+        assert_eq!(fit.interval(LevelDecomposition::gap), interval);
         assert_eq!(fit.to_table().n_rows(), 7);
         let one_arm = data.select(&[0, 1, 2]).unwrap();
         assert!(matches!(
