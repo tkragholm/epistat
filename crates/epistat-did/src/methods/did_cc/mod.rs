@@ -858,7 +858,7 @@ fn prepare_did_cc_data(
         if !weight.is_finite() || weight <= 0.0 {
             return Err(DidCcError::InvalidWeight { value: weight });
         }
-        for covariate in covariates {
+        for covariate in covariates.iter() {
             if !covariate.is_finite() {
                 return Err(DidCcError::InvalidCovariate { value: *covariate });
             }
@@ -1668,7 +1668,7 @@ mod tests {
             post_period,
             outcome,
             weight: 1.0,
-            covariates: vec![x],
+            covariates: vec![x].into(),
         }
     }
 

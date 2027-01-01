@@ -36,7 +36,7 @@
 use epistat_linalg::Mat;
 use epistat_linalg::weighted_gram;
 
-use crate::estimators::common::linalg::solve_spd_system_multi_rhs;
+use crate::estimators::common::linalg::solve_spd_system;
 use crate::estimators::outcome::linear::LinearOutcome;
 use crate::estimators::outcome::model::OutcomeModel;
 use crate::inference::standard_error_from_influence;
@@ -51,9 +51,23 @@ const CONTROL_TRIM_LEVEL: f64 = 0.995;
 struct WeightedRegression {
     /// Fitted values for EVERY row, not only the subset that was fitted on.
     predictions: Vec<f64>,
-    /// The asymptotic linear representation, $n \times k$ row-major:
-    /// $w_i (y_i - \hat y_i) x_i^\top (X^\top \operatorname{diag}(w) X / n)^{-1}$.
-    asymptotic_linear: Vec<f64>,
+    /// $X^\top \operatorname{diag}(w) X / n$, row-major.
+    gram: Vec<f64>,
+}
+
+impl WeightedRegression {
+    /// The vector $d = G^{-1} m$ that takes the regression's asymptotic linear
+    /// representation $w_i (y_i - \hat y_i) x_i^\top G^{-1}$ to its product with
+    /// $m$, which is $w_i (y_i - \hat y_i) x_i^\top d$. The influence function
+    /// needs the representation through such products only, so the $n \times k$
+    /// matrix is never formed.
+    fn direction(&self, m: &[f64]) -> Result<Vec<f64>, DrDidError> {
+        solve_spd_system(&self.gram, m).map_err(|message| {
+            DrDidError::InvalidConfig(format!(
+                "locally efficient regression is singular: {message}"
+            ))
+        })
+    }
 }
 
 /// Fit $y$ on $X$ by weighted least squares, where `weights` is already zero outside
@@ -113,58 +127,32 @@ fn weighted_regression(
         *value /= n_f;
     }
 
-    // asy_lin = B inv(G), obtained as (inv(G) B')' since G is symmetric.
-    let mut scores = vec![0.0; n * k];
-    for row in 0..n {
-        let scale = weights[row] * (outcome[row] - predictions[row]);
-        for col in 0..k {
-            scores[row * k + col] = scale * *design.get(row, col);
-        }
-    }
-    let rhs = Mat::from_fn(k, n, |i, j| scores[j * k + i]);
-    let solved = solve_spd_system_multi_rhs(&gram, &rhs).map_err(|message| {
-        DrDidError::InvalidConfig(format!(
-            "locally efficient regression is singular: {message}"
-        ))
-    })?;
-    let mut asymptotic_linear = vec![0.0; n * k];
-    for row in 0..n {
-        for col in 0..k {
-            asymptotic_linear[row * k + col] = *solved.get(col, row);
-        }
-    }
-
-    Ok(WeightedRegression {
-        predictions,
-        asymptotic_linear,
-    })
+    Ok(WeightedRegression { predictions, gram })
 }
 
-/// $v^\top X / n$, the row vector each influence term is projected onto.
-fn moment(design: &Mat<f64>, values: &[f64]) -> Vec<f64> {
-    let k = design.ncols();
-    let n_f = usize_to_f64(design.nrows());
-    (0..k)
+/// Write the value `v` of each row to `values`.
+fn fill(values: &mut [f64], v: impl Fn(usize) -> f64) {
+    for (row, value) in values.iter_mut().enumerate() {
+        *value = v(row);
+    }
+}
+
+/// $v^\top X / n$, the row vector each influence term is projected onto, for
+/// the value `v` of each row, which `values` holds for the sums.
+fn moment(design: &Mat<f64>, values: &mut [f64], v: impl Fn(usize) -> f64) -> Vec<f64> {
+    fill(values, v);
+    (0..design.ncols())
         .map(|col| {
-            compensated(
-                values
-                    .iter()
-                    .enumerate()
-                    .map(|(row, value)| value * *design.get(row, col)),
-            ) / n_f
+            let column = design.col_as_slice(col);
+            compensated(values.iter().zip(column).map(|(v, x)| v * x))
+                / usize_to_f64(design.nrows())
         })
         .collect()
 }
 
-/// $A m$, an $n \times k$ representation applied to a vector of length $k$.
-fn project(representation: &[f64], m: &[f64], n: usize) -> Vec<f64> {
-    let k = m.len();
-    (0..n)
-        .map(|row| lanes::dot(&representation[row * k..(row + 1) * k], m))
-        .collect()
-}
-
-fn mean(values: &[f64]) -> f64 {
+/// The mean of `v` over the rows, `values` holding them for the sum.
+fn mean(values: &mut [f64], v: impl Fn(usize) -> f64) -> f64 {
+    fill(values, v);
     lanes::sum(values) / usize_to_f64(values.len())
 }
 
@@ -269,19 +257,17 @@ pub fn estimate_drdid_repeated_efficient(
     );
 
     // Asymmetric trimming: treated rows are always kept.
-    let trim = (0..n)
-        .map(|row| {
-            if treated[row] > 0.5 || propensity[row] < CONTROL_TRIM_LEVEL {
-                1.0
-            } else {
-                0.0
-            }
-        })
-        .collect::<Vec<f64>>();
+    let trim = |row: usize| {
+        if treated[row] > 0.5 || propensity[row] < CONTROL_TRIM_LEVEL {
+            1.0
+        } else {
+            0.0
+        }
+    };
 
     // Four outcome regressions.
-    let indicator = |is_treated: bool, is_post: bool| -> Vec<f64> {
-        (0..n)
+    let regression = |is_treated: bool, is_post: bool| {
+        let cell_weights = (0..n)
             .map(|row| {
                 let treated_match = (treated[row] > 0.5) == is_treated;
                 let post_match = (post[row] > 0.5) == is_post;
@@ -291,47 +277,45 @@ pub fn estimate_drdid_repeated_efficient(
                     0.0
                 }
             })
-            .collect()
+            .collect::<Vec<f64>>();
+        weighted_regression(&design, outcome, &cell_weights, config.ridge)
     };
-    let control_pre_weights = indicator(false, false);
-    let control_post_weights = indicator(false, true);
-    let treated_pre_weights = indicator(true, false);
-    let treated_post_weights = indicator(true, true);
+    let control_pre = regression(false, false)?;
+    let control_post = regression(false, true)?;
+    let treated_pre = regression(true, false)?;
+    let treated_post = regression(true, true)?;
 
-    let control_pre = weighted_regression(&design, outcome, &control_pre_weights, config.ridge)?;
-    let control_post = weighted_regression(&design, outcome, &control_post_weights, config.ridge)?;
-    let treated_pre = weighted_regression(&design, outcome, &treated_pre_weights, config.ridge)?;
-    let treated_post = weighted_regression(&design, outcome, &treated_post_weights, config.ridge)?;
+    let residual = |row: usize| {
+        let control = if post[row] > 0.5 {
+            &control_post
+        } else {
+            &control_pre
+        };
+        outcome[row] - control.predictions[row]
+    };
+    let gap_post = |row: usize| treated_post.predictions[row] - control_post.predictions[row];
+    let gap_pre = |row: usize| treated_pre.predictions[row] - control_pre.predictions[row];
 
-    let control_prediction = (0..n)
-        .map(|row| {
-            if post[row] > 0.5 {
-                control_post.predictions[row]
-            } else {
-                control_pre.predictions[row]
-            }
-        })
-        .collect::<Vec<f64>>();
-
-    // The eight weight vectors.
-    let build = |f: &dyn Fn(usize) -> f64| (0..n).map(f).collect::<Vec<f64>>();
-    let w_treat_pre = build(&|row| trim[row] * weights[row] * treated[row] * (1.0 - post[row]));
-    let w_treat_post = build(&|row| trim[row] * weights[row] * treated[row] * post[row]);
-    let w_cont_pre = build(&|row| {
-        trim[row] * weights[row] * propensity[row] * (1.0 - treated[row]) * (1.0 - post[row])
+    // The weights of the treated, of the comparators weighted to them, and
+    // of the treated of both periods.
+    let w_treat_pre = |row: usize| trim(row) * weights[row] * treated[row] * (1.0 - post[row]);
+    let w_treat_post = |row: usize| trim(row) * weights[row] * treated[row] * post[row];
+    let w_cont_pre = |row: usize| {
+        trim(row) * weights[row] * propensity[row] * (1.0 - treated[row]) * (1.0 - post[row])
             / (1.0 - propensity[row])
-    });
-    let w_cont_post = build(&|row| {
-        trim[row] * weights[row] * propensity[row] * (1.0 - treated[row]) * post[row]
+    };
+    let w_cont_post = |row: usize| {
+        trim(row) * weights[row] * propensity[row] * (1.0 - treated[row]) * post[row]
             / (1.0 - propensity[row])
-    });
-    let w_d = build(&|row| trim[row] * weights[row] * treated[row]);
-    let w_dt1 = build(&|row| trim[row] * weights[row] * treated[row] * post[row]);
-    let w_dt0 = build(&|row| trim[row] * weights[row] * treated[row] * (1.0 - post[row]));
+    };
+    let w_d = |row: usize| trim(row) * weights[row] * treated[row];
 
-    let (mw_treat_pre, mw_treat_post) = (mean(&w_treat_pre), mean(&w_treat_post));
-    let (mw_cont_pre, mw_cont_post) = (mean(&w_cont_pre), mean(&w_cont_post));
-    let (mw_d, mw_dt1, mw_dt0) = (mean(&w_d), mean(&w_dt1), mean(&w_dt0));
+    let mut values = vec![0.0; n];
+    let mw_treat_pre = mean(&mut values, w_treat_pre);
+    let mw_treat_post = mean(&mut values, w_treat_post);
+    let mw_cont_pre = mean(&mut values, w_cont_pre);
+    let mw_cont_post = mean(&mut values, w_cont_post);
+    let mw_d = mean(&mut values, w_d);
     for (label, value) in [
         ("treated pre", mw_treat_pre),
         ("treated post", mw_treat_post),
@@ -345,37 +329,24 @@ pub fn estimate_drdid_repeated_efficient(
         }
     }
 
-    let eta = |w: &[f64], value: &dyn Fn(usize) -> f64, mw: f64| -> Vec<f64> {
-        (0..n).map(|row| w[row] * value(row) / mw).collect()
-    };
-    let residual = |row: usize| outcome[row] - control_prediction[row];
-    let treated_gap_post =
-        |row: usize| treated_post.predictions[row] - control_post.predictions[row];
-    let treated_gap_pre = |row: usize| treated_pre.predictions[row] - control_pre.predictions[row];
-
-    let eta_treat_pre = eta(&w_treat_pre, &residual, mw_treat_pre);
-    let eta_treat_post = eta(&w_treat_post, &residual, mw_treat_post);
-    let eta_cont_pre = eta(&w_cont_pre, &residual, mw_cont_pre);
-    let eta_cont_post = eta(&w_cont_post, &residual, mw_cont_post);
-    let eta_d_post = eta(&w_d, &treated_gap_post, mw_d);
-    let eta_dt1_post = eta(&w_dt1, &treated_gap_post, mw_dt1);
-    let eta_d_pre = eta(&w_d, &treated_gap_pre, mw_d);
-    let eta_dt0_pre = eta(&w_dt0, &treated_gap_pre, mw_dt0);
-
-    let att_treat_pre = mean(&eta_treat_pre);
-    let att_treat_post = mean(&eta_treat_post);
-    let att_cont_pre = mean(&eta_cont_pre);
-    let att_cont_post = mean(&eta_cont_post);
-    let att_d_post = mean(&eta_d_post);
-    let att_dt1_post = mean(&eta_dt1_post);
-    let att_d_pre = mean(&eta_d_pre);
-    let att_dt0_pre = mean(&eta_dt0_pre);
+    let att_treat_pre = mean(&mut values, |i| w_treat_pre(i) * residual(i) / mw_treat_pre);
+    let att_treat_post = mean(&mut values, |i| {
+        w_treat_post(i) * residual(i) / mw_treat_post
+    });
+    let att_cont_pre = mean(&mut values, |i| w_cont_pre(i) * residual(i) / mw_cont_pre);
+    let att_cont_post = mean(&mut values, |i| w_cont_post(i) * residual(i) / mw_cont_post);
+    let att_d_post = mean(&mut values, |i| w_d(i) * gap_post(i) / mw_d);
+    let att_dt1_post = mean(&mut values, |i| {
+        w_treat_post(i) * gap_post(i) / mw_treat_post
+    });
+    let att_d_pre = mean(&mut values, |i| w_d(i) * gap_pre(i) / mw_d);
+    let att_dt0_pre = mean(&mut values, |i| w_treat_pre(i) * gap_pre(i) / mw_treat_pre);
 
     let att = (att_treat_post - att_treat_pre) - (att_cont_post - att_cont_pre)
         + (att_d_post - att_dt1_post)
         - (att_d_pre - att_dt0_pre);
 
-    // The propensity score's asymptotic linear representation.
+    // The information of the propensity score.
     let mut ps_gram = vec![0.0; k * k];
     for row in 0..n {
         let hessian_weight = propensity[row] * (1.0 - propensity[row]) * weights[row];
@@ -386,101 +357,67 @@ pub fn estimate_drdid_repeated_efficient(
             }
         }
     }
-    let ps_scores = (0..n)
-        .flat_map(|row| {
-            let scale = weights[row] * (treated[row] - propensity[row]);
-            (0..k)
-                .map(|col| scale * *design.get(row, col))
-                .collect::<Vec<f64>>()
-        })
-        .collect::<Vec<f64>>();
-    let ps_rhs = Mat::from_fn(k, n, |i, j| ps_scores[j * k + i]);
-    let ps_solved = solve_spd_system_multi_rhs(&ps_gram, &ps_rhs)
-        .map_err(|m| DrDidError::InvalidConfig(format!("propensity design is singular: {m}")))?;
-    // Hessian carries a factor of n, so the representation does too.
-    let ps_representation = (0..n)
-        .flat_map(|row| {
-            (0..k)
-                .map(|col| *ps_solved.get(col, row) * n_f)
-                .collect::<Vec<f64>>()
-        })
-        .collect::<Vec<f64>>();
 
-    let scaled = |w: &[f64], att: f64, mw: f64| -> Vec<f64> {
-        (0..n).map(|row| w[row] * att / mw).collect::<Vec<f64>>()
-    };
-    let subtract = |a: &[f64], b: &[f64]| -> Vec<f64> {
-        (0..n).map(|row| a[row] - b[row]).collect::<Vec<f64>>()
-    };
-
-    let inf_treat_pre = subtract(
-        &eta_treat_pre,
-        &scaled(&w_treat_pre, att_treat_pre, mw_treat_pre),
-    );
-    let inf_treat_post = subtract(
-        &eta_treat_post,
-        &scaled(&w_treat_post, att_treat_post, mw_treat_post),
-    );
-    let negate = |v: Vec<f64>, by: f64| v.into_iter().map(|x| -x / by).collect::<Vec<f64>>();
-    let m1_post = negate(moment(&design, &w_treat_post), mw_treat_post);
-    let m1_pre = negate(moment(&design, &w_treat_pre), mw_treat_pre);
-    let inf_treat_or_post = project(&control_post.asymptotic_linear, &m1_post, n);
-    let inf_treat_or_pre = project(&control_pre.asymptotic_linear, &m1_pre, n);
-
-    let inf_cont_pre = subtract(
-        &eta_cont_pre,
-        &scaled(&w_cont_pre, att_cont_pre, mw_cont_pre),
-    );
-    let inf_cont_post = subtract(
-        &eta_cont_post,
-        &scaled(&w_cont_post, att_cont_post, mw_cont_post),
-    );
-    let centred = |w: &[f64], att: f64| -> Vec<f64> {
-        (0..n)
-            .map(|row| w[row] * (residual(row) - att))
-            .collect::<Vec<f64>>()
-    };
-    let m2_pre = moment(&design, &centred(&w_cont_pre, att_cont_pre));
-    let m2_post = moment(&design, &centred(&w_cont_post, att_cont_post));
-    let m2 = (0..k)
-        .map(|col| m2_post[col] / mw_cont_post - m2_pre[col] / mw_cont_pre)
-        .collect::<Vec<f64>>();
-    let inf_cont_ps = project(&ps_representation, &m2, n);
-    let m3_post = negate(moment(&design, &w_cont_post), mw_cont_post);
-    let m3_pre = negate(moment(&design, &w_cont_pre), mw_cont_pre);
-    let inf_cont_or_post = project(&control_post.asymptotic_linear, &m3_post, n);
-    let inf_cont_or_pre = project(&control_pre.asymptotic_linear, &m3_pre, n);
-
-    let inf_eff1 = subtract(&eta_d_post, &scaled(&w_d, att_d_post, mw_d));
-    let inf_eff2 = subtract(&eta_dt1_post, &scaled(&w_dt1, att_dt1_post, mw_dt1));
-    let inf_eff3 = subtract(&eta_d_pre, &scaled(&w_d, att_d_pre, mw_d));
-    let inf_eff4 = subtract(&eta_dt0_pre, &scaled(&w_dt0, att_dt0_pre, mw_dt0));
-
-    let difference = |a: &[f64], b: &[f64], scale_a: f64, scale_b: f64| -> Vec<f64> {
-        (0..n)
-            .map(|row| a[row] / scale_a - b[row] / scale_b)
-            .collect::<Vec<f64>>()
-    };
-    let mom_post = moment(&design, &difference(&w_d, &w_dt1, mw_d, mw_dt1));
-    let mom_pre = moment(&design, &difference(&w_d, &w_dt0, mw_d, mw_dt0));
-    let or_gap = |treated_reg: &WeightedRegression, control_reg: &WeightedRegression| -> Vec<f64> {
-        (0..n * k)
-            .map(|i| treated_reg.asymptotic_linear[i] - control_reg.asymptotic_linear[i])
-            .collect::<Vec<f64>>()
-    };
-    let inf_or_post = project(&or_gap(&treated_post, &control_post), &mom_post, n);
-    let inf_or_pre = project(&or_gap(&treated_pre, &control_pre), &mom_pre, n);
+    // What each nuisance model is projected onto, N, M and Q above. A row is
+    // in one arm and period, so it has a residual in one regression only, and
+    // the terms of that regression are added before they meet the rows.
+    let of_treat_post = moment(&design, &mut values, w_treat_post);
+    let of_treat_pre = moment(&design, &mut values, w_treat_pre);
+    let of_cont_post = moment(&design, &mut values, w_cont_post);
+    let of_cont_pre = moment(&design, &mut values, w_cont_pre);
+    let score_pre = moment(&design, &mut values, |i| {
+        w_cont_pre(i) * (residual(i) - att_cont_pre)
+    });
+    let score_post = moment(&design, &mut values, |i| {
+        w_cont_post(i) * (residual(i) - att_cont_post)
+    });
+    let gain_post = moment(&design, &mut values, |i| {
+        w_d(i) / mw_d - w_treat_post(i) / mw_treat_post
+    });
+    let gain_pre = moment(&design, &mut values, |i| {
+        w_d(i) / mw_d - w_treat_pre(i) / mw_treat_pre
+    });
+    let of = |f: &dyn Fn(usize) -> f64| (0..k).map(f).collect::<Vec<f64>>();
+    let control_post_by = control_post.direction(&of(&|j| {
+        of_cont_post[j] / mw_cont_post - of_treat_post[j] / mw_treat_post - gain_post[j]
+    }))?;
+    let control_pre_by = control_pre.direction(&of(&|j| {
+        of_treat_pre[j] / mw_treat_pre - of_cont_pre[j] / mw_cont_pre + gain_pre[j]
+    }))?;
+    let treated_post_by = treated_post.direction(&gain_post)?;
+    let treated_pre_by = treated_pre.direction(&of(&|j| -gain_pre[j]))?;
+    // The Hessian carries a factor of n, so the representation does too.
+    let propensity_by = solve_spd_system(
+        &ps_gram,
+        &of(&|j| n_f * (score_pre[j] / mw_cont_pre - score_post[j] / mw_cont_post)),
+    )
+    .map_err(|m| DrDidError::InvalidConfig(format!("propensity design is singular: {m}")))?;
 
     let influence_function = (0..n)
         .map(|row| {
-            let treat = inf_treat_post[row] - inf_treat_pre[row] + inf_treat_or_post[row]
-                - inf_treat_or_pre[row];
-            let cont =
-                inf_cont_post[row] - inf_cont_pre[row] + inf_cont_ps[row] + inf_cont_or_post[row]
-                    - inf_cont_or_pre[row];
-            let efficiency = (inf_eff1[row] - inf_eff2[row]) - (inf_eff3[row] - inf_eff4[row]);
-            let regression = inf_or_post[row] - inf_or_pre[row];
-            (treat - cont) + efficiency + regression
+            let (fit, by) = match (treated[row] > 0.5, post[row] > 0.5) {
+                (true, true) => (&treated_post, &treated_post_by),
+                (true, false) => (&treated_pre, &treated_pre_by),
+                (false, true) => (&control_post, &control_post_by),
+                (false, false) => (&control_pre, &control_pre_by),
+            };
+            let x = &prepared.design_matrix_flat[row * k..(row + 1) * k];
+            let regression =
+                weights[row] * (outcome[row] - fit.predictions[row]) * lanes::dot(x, by);
+            let score = weights[row] * (treated[row] - propensity[row]);
+            let score = score * lanes::dot(x, &propensity_by);
+
+            let value = residual(row);
+            let treat = w_treat_post(row) * (value - att_treat_post) / mw_treat_post
+                - w_treat_pre(row) * (value - att_treat_pre) / mw_treat_pre;
+            let cont = w_cont_post(row) * (value - att_cont_post) / mw_cont_post
+                - w_cont_pre(row) * (value - att_cont_pre) / mw_cont_pre;
+            let (gap_post, gap_pre) = (gap_post(row), gap_pre(row));
+            let efficiency = (w_d(row) * (gap_post - att_d_post) / mw_d
+                - w_treat_post(row) * (gap_post - att_dt1_post) / mw_treat_post)
+                - (w_d(row) * (gap_pre - att_d_pre) / mw_d
+                    - w_treat_pre(row) * (gap_pre - att_dt0_pre) / mw_treat_pre);
+            (treat - cont) + efficiency + regression + score
         })
         .collect::<Vec<f64>>();
 

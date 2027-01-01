@@ -155,7 +155,7 @@ pub(super) fn prepare(
         if !row.weight.is_finite() || row.weight <= 0.0 {
             return Err(DrDidError::InvalidWeight { value: row.weight });
         }
-        for covariate in &row.covariates {
+        for covariate in row.covariates.iter() {
             if !covariate.is_finite() {
                 return Err(DrDidError::InvalidCovariate { value: *covariate });
             }
@@ -440,7 +440,7 @@ mod tests {
 
     fn rc_row(treated: bool, post_period: bool, outcome: f64, x1: f64) -> DrDidRepeatedObservation {
         DrDidRepeatedObservation {
-            covariates: vec![x1],
+            covariates: vec![x1].into(),
             ..DrDidRepeatedObservation::new(
                 DidCell::from_parts(
                     TreatmentGroup::from_bool(treated),
@@ -589,7 +589,7 @@ mod tests {
         let inconsistent = vec![
             rc_row(false, false, 5.0, 0.0),
             DrDidRepeatedObservation {
-                covariates: vec![0.0, 1.0],
+                covariates: vec![0.0, 1.0].into(),
                 ..DrDidRepeatedObservation::new(DidCell::ControlPost, 7.0)
             },
             rc_row(true, false, 5.0, 0.0),

@@ -46,7 +46,7 @@ pub(super) fn prepare_repeated_data(
         if !row.weight.is_finite() || row.weight <= 0.0 {
             return Err(DrDidError::InvalidWeight { value: row.weight });
         }
-        for covariate in &row.covariates {
+        for covariate in row.covariates.iter() {
             if !covariate.is_finite() {
                 return Err(DrDidError::InvalidCovariate { value: *covariate });
             }

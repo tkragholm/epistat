@@ -16,16 +16,15 @@ use crate::methods::drdid::ipw_or::{
 };
 use crate::methods::drdid::repeated::estimate_drdid_repeated_cross_section;
 use crate::methods::drdid::repeated_efficient::estimate_drdid_repeated_efficient;
-use crate::types::{
-    DidCell, DrDidConfig, DrDidError, DrDidEstimate, DrDidRepeatedObservation, TimePeriod,
-    TreatmentGroup,
-};
+use crate::types::{DrDidConfig, DrDidError, DrDidEstimate, DrDidRepeatedObservation};
 use crate::util::usize_to_f64;
+use epistat_linalg::serial;
+use rayon::prelude::*;
 
 use super::panel_pairs::{OverlapRows, check_overlap};
 use super::preprocess::{Prepared, Route, cell_grid, preprocess};
 use super::rows::Rows;
-use super::{CellFit, Comparison, Config, FitFailure, Output, Overlap, SkipReason};
+use super::{Attempt, CellFit, Comparison, Config, FitFailure, Output, Overlap, SkipReason};
 
 /// A two-period repeated cross-section estimator.
 type PairEstimator =
@@ -100,26 +99,6 @@ pub(super) fn check_pair_overlap(
     )
 }
 
-/// The repeated cross-section row of row `i` in a cell, as treated or
-/// comparison, at the cell's later period or not.
-fn pair_row(rows: &Rows<'_>, i: usize, treated: bool, time: i64) -> DrDidRepeatedObservation {
-    DrDidRepeatedObservation {
-        weight: rows.weight(i),
-        covariates: rows.covariates_of(i),
-        ..DrDidRepeatedObservation::new(
-            DidCell::from_parts(
-                if treated {
-                    TreatmentGroup::Treated
-                } else {
-                    TreatmentGroup::Control
-                },
-                TimePeriod::from_bool(rows.period[i] == time),
-            ),
-            rows.outcome[i],
-        )
-    }
-}
-
 /// Whether row `i` of cohort `cohort` is in cell `(group, time)` against
 /// `baseline_time`, and as treated (`Some(true)`) or comparison.
 ///
@@ -160,25 +139,24 @@ fn build_prepared_pair_rows(
     prepared: &Prepared,
     cell: (i64, i64, i64),
     config: Config,
-    out: &mut Vec<DrDidRepeatedObservation>,
-    positions: &mut Vec<usize>,
-) {
-    out.clear();
-    positions.clear();
-    for (k, &i) in prepared.rows.iter().enumerate() {
-        let Some(treated) = pair_role(
-            rows,
-            i,
-            prepared.cohort[k],
-            cell,
-            config.comparison_group,
-            config.anticipation,
-        ) else {
-            continue;
-        };
-        out.push(pair_row(rows, i, treated, cell.1));
-        positions.push(prepared.position[k]);
-    }
+) -> (Vec<DrDidRepeatedObservation>, Vec<usize>) {
+    let (own, positions): (Vec<(usize, bool)>, Vec<usize>) = prepared
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(k, &i)| {
+            let treated = pair_role(
+                rows,
+                i,
+                prepared.cohort[k],
+                cell,
+                config.comparison_group,
+                config.anticipation,
+            )?;
+            Some(((i, treated), prepared.position[k]))
+        })
+        .unzip();
+    (rows.pair_rows(&own, cell.1), positions)
 }
 
 /// The rows of cell `(group, time)` against `baseline_time` among all rows,
@@ -188,34 +166,33 @@ pub(super) fn build_pair_rows(
     cell: (i64, i64, i64),
     config: Config,
 ) -> (Vec<DrDidRepeatedObservation>, Vec<usize>) {
-    let mut out = Vec::with_capacity(rows.len().min(4096));
-    let mut indices = Vec::with_capacity(rows.len().min(4096));
-    for i in 0..rows.len() {
-        if let Some(treated) = pair_role(
-            rows,
-            i,
-            rows.cohort[i],
-            cell,
-            config.comparison_group,
-            config.anticipation,
-        ) {
-            out.push(pair_row(rows, i, treated, cell.1));
-            indices.push(i);
-        }
-    }
-    (out, indices)
+    let own: Vec<(usize, bool)> = (0..rows.len())
+        .filter_map(|i| {
+            let treated = pair_role(
+                rows,
+                i,
+                rows.cohort[i],
+                cell,
+                config.comparison_group,
+                config.anticipation,
+            )?;
+            Some((i, treated))
+        })
+        .collect();
+    let indices = own.iter().map(|&(i, _)| i).collect();
+    (rows.pair_rows(&own, cell.1), indices)
 }
 
-/// The cell fit of one repeated cross-section cell and its row-aligned
-/// influence vector over `full_n` positions.
+/// The cell fit of one repeated cross-section cell, with its influence
+/// function written to `aligned`, zeros with one entry per position.
 fn estimate_rc_cell(
     pair_rows: &[DrDidRepeatedObservation],
     pair_positions: &[usize],
-    full_n: usize,
     config: Config,
     estimator: Estimator,
     overlap: &mut Option<Overlap>,
-) -> Result<(CellFit, Vec<f64>), SkipReason> {
+    aligned: &mut [f64],
+) -> Result<CellFit, SkipReason> {
     if let Some(reason) = missing_pair_cell(pair_rows) {
         return Err(reason);
     }
@@ -228,27 +205,23 @@ fn estimate_rc_cell(
     if fit.influence_function.len() != pair_rows.len() {
         return Err(SkipReason::FitFailed(FitFailure::Other));
     }
-    let scale = usize_to_f64(full_n) / usize_to_f64(pair_rows.len());
-    let mut aligned = vec![0.0; full_n];
+    let scale = usize_to_f64(aligned.len()) / usize_to_f64(pair_rows.len());
     for (local, &position) in pair_positions.iter().enumerate() {
         aligned[position] = fit.influence_function[local] * scale;
     }
     if !fit.att.is_finite() || aligned.iter().any(|value| !value.is_finite()) {
         return Err(SkipReason::NotFinite);
     }
-    Ok((
-        CellFit {
-            att: fit.att,
-            se: fit.se,
-            ci_low: fit.ci_low,
-            ci_high: fit.ci_high,
-            treated_n: fit.treated_n,
-            control_n: fit.control_n,
-            total_weight: fit.total_weight,
-            columns_dropped: fit.design_columns_dropped,
-        },
-        aligned,
-    ))
+    Ok(CellFit {
+        att: fit.att,
+        se: fit.se,
+        ci_low: fit.ci_low,
+        ci_high: fit.ci_high,
+        treated_n: fit.treated_n,
+        control_n: fit.control_n,
+        total_weight: fit.total_weight,
+        columns_dropped: fit.design_columns_dropped,
+    })
 }
 
 /// Repeated cross-section $\mathrm{ATT}(g,t)$, `did::att_gt(..., panel = FALSE)`,
@@ -263,36 +236,74 @@ pub(super) fn estimate(
     estimator: Estimator,
 ) -> Result<Output, Error> {
     let prepared = preprocess(rows, config, Route::RepeatedCrossSection)?;
-    let full_n = prepared.position_count();
-    let mut attempts = Vec::new();
-    let mut influence = Vec::new();
-    let mut pair_rows = Vec::new();
-    let mut pair_positions = Vec::new();
-
-    for &group in &prepared.sample.cohorts {
-        for (time, baseline_time) in cell_grid(&prepared.sample.periods, group, config) {
-            let cell = (group, time, baseline_time);
-            build_prepared_pair_rows(
-                rows,
-                &prepared,
-                cell,
-                config,
-                &mut pair_rows,
-                &mut pair_positions,
-            );
-            let mut overlap = None;
-            let fitted = estimate_rc_cell(
-                &pair_rows,
-                &pair_positions,
-                full_n,
-                config,
-                estimator,
-                &mut overlap,
-            );
-            attempts.push(super::record(cell, fitted, overlap, &mut influence));
-        }
-    }
+    let (attempts, influence) = fit_cells(&prepared, config, |cell, overlap, influence| {
+        let (pair_rows, pair_positions) = build_prepared_pair_rows(rows, &prepared, cell, config);
+        estimate_rc_cell(
+            &pair_rows,
+            &pair_positions,
+            config,
+            estimator,
+            overlap,
+            influence,
+        )
+    });
     super::finish(attempts, influence, prepared.sample, Vec::new())
+}
+
+/// `fit` on every cell of the sample, in parallel, with the influence
+/// functions of the fitted cells column after column. `fit` is given the cell
+/// `(group, time, base)`, a place for its overlap check and its column of
+/// zeros, one entry per position.
+pub(super) fn fit_cells(
+    prepared: &Prepared,
+    config: Config,
+    fit: impl Fn((i64, i64, i64), &mut Option<Overlap>, &mut [f64]) -> Result<CellFit, SkipReason>
+    + Sync,
+) -> (Vec<Attempt>, Vec<f64>) {
+    let cells: Vec<(i64, i64, i64)> = prepared
+        .sample
+        .cohorts
+        .iter()
+        .flat_map(|&group| {
+            cell_grid(&prepared.sample.periods, group, config)
+                .into_iter()
+                .map(move |(time, base)| (group, time, base))
+        })
+        .collect();
+    // With a cell for every thread, each runs on one: a thread that waited
+    // within a cell would take up another and hold the rows of both.
+    let alone = serial::active() || cells.len() >= rayon::current_num_threads();
+    let n = prepared.position_count();
+    let fitted: Vec<(Attempt, Vec<f64>)> = cells
+        .par_iter()
+        .map(|&(group, time, base)| {
+            let mut overlap = None;
+            let mut column = vec![0.0; n];
+            let mut run = || fit((group, time, base), &mut overlap, &mut column);
+            let result = if alone { serial::run(run) } else { run() };
+            if result.is_err() {
+                column = Vec::new();
+            }
+            let attempt = Attempt {
+                group,
+                time,
+                base,
+                result,
+                overlap,
+                efficient: None,
+            };
+            (attempt, column)
+        })
+        .collect();
+    let mut influence = Vec::with_capacity(fitted.iter().map(|(_, column)| column.len()).sum());
+    let attempts = fitted
+        .into_iter()
+        .map(|(attempt, column)| {
+            influence.extend_from_slice(&column);
+            attempt
+        })
+        .collect();
+    (attempts, influence)
 }
 
 /// The first of the four arms of a repeated cross-section cell that has no
