@@ -188,7 +188,9 @@ const CENSORED: i32 = 0;
 pub(crate) mod case_mix;
 pub(crate) mod stratum_weights;
 pub use case_mix::{CaseMix, CaseMixContrast, CaseMixFit, CaseMixRow, Group, Standardisation};
-pub use stratum_weights::{StratumWeightContrast, StratumWeightDraws, StratumWeightRow};
+pub use stratum_weights::{
+    StratumWeightContrast, StratumWeightDraws, StratumWeightFit, StratumWeightRow,
+};
 
 /// Advances the estimator over one distinct time.
 ///

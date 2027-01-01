@@ -1,13 +1,18 @@
 //! [`stratum_weight_bootstrap`] of the columns of a table.
 
+use core::fmt;
+
 use epistat_core::role::{Role, Weights};
-use epistat_core::{Bootstrap, CodeOrder, Estimator, FitError, Horizon, InputError, Table};
+use epistat_core::{
+    Bootstrap, CodeOrder, Diagnostics, Estimator, FitError, Fitted, Glance, Horizon, InputError,
+    Interval, Level, Missing, Table,
+};
 use epistat_inference::bootstrap::Replicated;
 
 use super::{StratumWeightOptions, stratum_weight_bootstrap};
 use crate::aalen_johansen::ArmIncidence;
-use crate::bind::{self, Roles};
-use crate::error::Result;
+use crate::bind::{self, Kept, Roles};
+use crate::error::{Error, Result};
 use crate::surv::Surv;
 use crate::timefix::TimeFix;
 
@@ -20,7 +25,7 @@ epistat_core::spec! {
     /// [`stratum_weight_bootstrap`](crate::engine::aalen_johansen::stratum_weight_bootstrap).
     ///
     /// ```
-    /// use epistat_core::{Bootstrap, Seed, Table, Weights};
+    /// use epistat_core::{Bootstrap, Estimator, Seed, Table, Weights};
     /// use epistat_survival::Surv;
     /// use epistat_survival::aalen_johansen::StratumWeightContrast;
     ///
@@ -32,15 +37,15 @@ epistat_core::spec! {
     ///     .col("event", &[1, 0, 1, 0, 0, 1])
     ///     .col("weight", &[1.0, 1.0, 0.5, 0.5, 0.5, 0.5])
     ///     .build()?;
-    /// let rows = StratumWeightContrast::new(Surv::right("age", "event"), [4.5], 15)
+    /// let fit = StratumWeightContrast::new(Surv::right("age", "event"), [4.5], 15)
     ///     .treated("ill")
     ///     .strata("sex")
     ///     .weights(Weights::sampling("weight"))
     ///     .cluster("id")
     ///     .bootstrap(Bootstrap::new(100, Seed(1)))
     ///     .fit(&people)?;
-    /// assert_eq!(rows[0].fixed.point(), Some(0.0));
-    /// assert_eq!(rows[0].recomputed.draws().len(), 100);
+    /// assert_eq!(fit.rows()[0].fixed.point(), Some(0.0));
+    /// assert_eq!(fit.rows()[0].recomputed.draws().len(), 100);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -60,6 +65,12 @@ epistat_core::spec! {
             /// The rule that makes times equal when they differ by rounding
             /// error.
             timefix / get_timefix: TimeFix = TimeFix::default(), r "timefix";
+            /// The level of the intervals.
+            level / get_level: Level = Level::P95, r "conf.level";
+            /// The fewest defined draws an interval is formed from.
+            min_draws / get_min_draws: usize = 3, r _;
+            /// What a null in a column a role reads does.
+            missing / get_missing: Missing = Missing::Error, r _;
         }
         maybe {
             /// The binary column of the treated arm.
@@ -69,9 +80,12 @@ epistat_core::spec! {
             /// The column of the weights that are held fixed; without it
             /// every row weighs 1.
             weights / get_weights: Weights as into, r "weights";
-            /// The column of the clusters the bootstrap weights.
+            /// The column of the clusters the bootstrap weights, which is
+            /// required.
             cluster / get_cluster: String as into, r "cluster";
-            /// The replicates and the seed.
+            /// The replicates and the seed of a fractional random weight
+            /// bootstrap, which is required: a replicate multiplies the
+            /// weights of each cluster by one random weight above zero.
             bootstrap / get_bootstrap: Bootstrap, r _;
         }
     }
@@ -86,24 +100,175 @@ pub struct StratumWeightRow {
     /// The treated incidence minus the comparison incidence under the given
     /// weights, with the draws that hold them fixed.
     pub fixed: Replicated,
+    /// The percentile interval of `fixed`.
+    pub fixed_interval: Option<Interval>,
     /// The same estimate, with the draws that compute the weights again.
     pub recomputed: Replicated,
+    /// The percentile interval of `recomputed`.
+    pub recomputed_interval: Option<Interval>,
 }
 
-impl StratumWeightContrast {
+/// The differences of a [`StratumWeightContrast`].
+#[derive(Clone, Debug)]
+pub struct StratumWeightFit {
+    rows: Vec<StratumWeightRow>,
+    level: Level,
+    n_rows: usize,
+    n_used: usize,
+    diagnostics: Diagnostics,
+}
+
+impl StratumWeightFit {
     /// One row per horizon that both arms are followed to, in the order
-    /// given, as [`ArmIncidence`] decides it.
+    /// given.
+    #[must_use]
+    pub fn rows(&self) -> &[StratumWeightRow] {
+        &self.rows
+    }
+
+    /// The rows, taken out of the fit.
+    #[must_use]
+    pub fn into_rows(self) -> Vec<StratumWeightRow> {
+        self.rows
+    }
+
+    /// The level of the intervals.
+    #[must_use]
+    pub const fn level(&self) -> Level {
+        self.level
+    }
+}
+
+impl Fitted for StratumWeightFit {
+    type Error = Error;
+
+    fn diagnostics(&self) -> &Diagnostics {
+        &self.diagnostics
+    }
+
+    fn glance(&self) -> Glance {
+        Glance::new(self.n_rows, self.n_used)
+    }
+
+    /// One row per horizon: `time`, the `estimate`, the limits `fixed_lower`
+    /// and `fixed_upper` with the weights held fixed, and `recomputed_lower`
+    /// and `recomputed_upper` with the weights computed again.
+    fn to_table(&self) -> Table<'static> {
+        let number = |of: fn(&StratumWeightRow) -> Option<f64>| -> Vec<Option<f64>> {
+            self.rows.iter().map(of).collect()
+        };
+        let time: Vec<f64> = self.rows.iter().map(|row| row.time).collect();
+        Table::builder()
+            .col("time", time)
+            .col("estimate", number(|row| row.fixed.point()))
+            .col("fixed_lower", number(|row| row.fixed_interval?.lower))
+            .col("fixed_upper", number(|row| row.fixed_interval?.upper))
+            .col(
+                "recomputed_lower",
+                number(|row| row.recomputed_interval?.lower),
+            )
+            .col(
+                "recomputed_upper",
+                number(|row| row.recomputed_interval?.upper),
+            )
+            .build()
+            .expect("the columns have one length and distinct names")
+    }
+}
+
+impl fmt::Display for StratumWeightFit {
+    /// The difference at each horizon with both intervals.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Incidence difference with fixed and with recomputed weights, cluster bootstrap, {} intervals",
+            self.level
+        )?;
+        let show = |v: Option<f64>| v.map_or_else(|| "NA".to_owned(), |v| format!("{v:.4}"));
+        for row in &self.rows {
+            write!(f, "\n  at {}: {}", row.time, show(row.fixed.point()))?;
+            for (name, interval) in [
+                ("fixed", row.fixed_interval),
+                ("recomputed", row.recomputed_interval),
+            ] {
+                write!(
+                    f,
+                    ", {name} ({}, {})",
+                    show(interval.and_then(|i| i.lower)),
+                    show(interval.and_then(|i| i.upper)),
+                )?;
+            }
+        }
+        if !self.diagnostics.is_clean() {
+            write!(f, "\n{}", self.diagnostics)?;
+        }
+        Ok(())
+    }
+}
+
+impl Estimator for StratumWeightContrast {
+    type Fit = StratumWeightFit;
+    type Error = Error;
+
+    /// The difference at each horizon that both arms are followed to, as
+    /// [`ArmIncidence`] decides it.
     ///
     /// # Errors
     ///
-    /// Those of [`ArmIncidence`], with [`InputError::RoleNotSet`] without
-    /// `treated`, `strata`, `cluster` or `bootstrap`, and those of the engine.
-    pub fn fit(&self, data: &Table<'_>) -> Result<Vec<StratumWeightRow>> {
+    /// [`FitError::Failed`] with the errors of [`ArmIncidence`], with
+    /// [`InputError::RoleNotSet`] without `treated`, `strata`, `cluster` or
+    /// `bootstrap`, and with those of the engine.
+    fn fit(
+        &self,
+        data: &Table<'_>,
+    ) -> core::result::Result<StratumWeightFit, FitError<StratumWeightFit, Error>> {
+        Ok(self.fit_table(data)?)
+    }
+
+    /// Refused: the fit is a bootstrap already.
+    fn fit_resampled(
+        &self,
+        _data: &Table<'_>,
+        _counts: &[u32],
+    ) -> core::result::Result<StratumWeightFit, FitError<StratumWeightFit, Error>> {
+        Err(Error::unsupported(
+            "fit_resampled",
+            "a stratum weight contrast carries its own cluster bootstrap and is not resampled again",
+        )
+        .into())
+    }
+}
+
+impl StratumWeightContrast {
+    fn fit_table(&self, whole: &Table<'_>) -> Result<StratumWeightFit> {
         let unset = |role| InputError::RoleNotSet { role };
         let treated = self.treated.as_deref().ok_or(unset("treated"))?;
         let strata = self.strata.as_deref().ok_or(unset("strata"))?;
         let cluster = self.cluster.as_deref().ok_or(unset("cluster"))?;
         let bootstrap = self.bootstrap.ok_or(unset("bootstrap"))?;
+        let roles = Roles {
+            surv: Some(&self.surv),
+            weights: self.weights.as_ref(),
+            cluster: Some(cluster),
+            ..Roles::default()
+        };
+        let mut columns = roles.columns();
+        columns.extend([treated, strata]);
+        columns.sort_unstable();
+        columns.dedup();
+        let kept = Kept::rows(whole, &columns, self.missing, None)?;
+        let data = kept.table(whole);
+        let fit = |rows| {
+            let mut diagnostics = Diagnostics::default();
+            kept.record(&mut diagnostics);
+            StratumWeightFit {
+                rows,
+                level: self.level,
+                n_rows: whole.n_rows(),
+                n_used: data.n_rows(),
+                diagnostics,
+            }
+        };
         let mut incidence = ArmIncidence::new(self.surv.clone(), self.horizons.iter().copied())
             .treated(treated)
             .cause(self.cause)
@@ -118,18 +283,9 @@ impl StratumWeightContrast {
             .filter_map(|row| Some((row.time, row.difference.point()?)))
             .collect();
         if points.is_empty() {
-            return Ok(Vec::new());
+            return Ok(fit(Vec::new()));
         }
-        let bound = bind::bind(
-            &Roles {
-                surv: Some(&self.surv),
-                weights: self.weights.as_ref(),
-                cluster: Some(cluster),
-                ..Roles::default()
-            },
-            data,
-            None,
-        )?;
+        let bound = bind::bind(&roles, data, None)?;
         let arm = Role::new("treated", treated).binary(data)?;
         let strata = Role::new("strata", strata).code(data, CodeOrder::FirstSeen)?;
         let times: Vec<f64> = points.iter().map(|&(time, _)| time).collect();
@@ -149,15 +305,19 @@ impl StratumWeightContrast {
             let of_time = draws.iter().skip(at).step_by(times.len());
             Replicated::new(Some(point), of_time.copied().collect())
         };
-        Ok(points
-            .iter()
-            .enumerate()
-            .map(|(at, &(time, point))| StratumWeightRow {
+        let interval = |of: &Replicated| of.percentile_interval(self.level, self.min_draws);
+        let rows = points.iter().enumerate().map(|(at, &(time, point))| {
+            let fixed = replicated(at, point, draws.fixed());
+            let recomputed = replicated(at, point, draws.recomputed());
+            StratumWeightRow {
                 time,
-                fixed: replicated(at, point, draws.fixed()),
-                recomputed: replicated(at, point, draws.recomputed()),
-            })
-            .collect())
+                fixed_interval: interval(&fixed),
+                fixed,
+                recomputed_interval: interval(&recomputed),
+                recomputed,
+            }
+        });
+        Ok(fit(rows.collect()))
     }
 }
 
@@ -194,7 +354,9 @@ mod tests {
                 .weights(Weights::sampling("w"))
                 .cluster("family")
                 .bootstrap(Bootstrap::new(4, Seed(9)));
-        let rows = contrast.fit(&data).unwrap();
+        let fit = contrast.fit(&data).unwrap();
+        assert_eq!((fit.glance().n_used, fit.to_table().n_rows()), (12, 2));
+        let rows = fit.into_rows();
         // Nobody is followed to 20.
         assert_eq!(
             rows.iter().map(|row| row.time).collect::<Vec<_>>(),
@@ -222,6 +384,8 @@ mod tests {
                 assert_eq!(row.recomputed.draws()[r], draws.recomputed()[2 * r + at]);
             }
             assert_eq!(row.fixed.point(), row.recomputed.point());
+            let interval = row.fixed.percentile_interval(Level::P95, 3);
+            assert_eq!(row.fixed_interval, interval);
         }
         let unset = StratumWeightContrast::new(Surv::right("time", "event"), [3.0], 15);
         assert!(unset.fit(&data).is_err());

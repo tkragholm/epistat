@@ -26,6 +26,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - `Expected::hazards(&cohort)` gives the `ExpectedHazard` of a cohort table by the same column map, in the rate table's time unit.
 - `ArmIncidence`, the cumulative incidence of two arms over the `Windows` of `epistat_inference::bootstrap::arms`, by column name: each window and horizon has an `IncidenceContrast` with the incidence, rows and events of each arm, the difference with its draws and its percentile interval. `fit_seeded` gives each window its own seed from its label. `Draw` serialises.
 - `CaseMixContrast`, the table form of `case_mix`: the levels, the reference, the mix and the strata by column name.
+- `StratumWeightContrast`, the difference in incidence of two arms with its interval under weights held fixed and under weights computed again in each replicate, by column name.
 - `sccs::Pieces::to_table()` gives one row per piece with its person, times, events, age band, window of each exposure series (null outside), season and calendar period.
 - `Rsadd` defaults to the tolerance `1e-12` and 100 iterations of `ExcessOptions::new`.
 - The `rmap` setters of `RsSurv`, `Survexp`, `RsDiff`, `CmpRel` and `Rsadd` take pairs of string slices, `[("age", "age"), ("year", "year")]`, as `RmapEntry`.
