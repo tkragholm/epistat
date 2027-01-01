@@ -2,11 +2,10 @@
 //! directly rather than through the fallback sequence of [`solve`](crate::solve()).
 //!
 //! Each function makes the one faer call its name says, factorisation and
-//! solve, on the crate's one-thread pool, so the result is the one faer gives
-//! with one thread and does not depend on the caller's thread count. A caller
-//! that made the same call on a pool of one thread gets the same bits; on a
-//! larger pool faer could split the work, which these functions do not let it
-//! do.
+//! solve, on the calling thread, so the result is the one faer gives with one
+//! thread and does not depend on the caller's thread count. A caller that
+//! made the same call on a pool of one thread gets the same bits; on a larger
+//! pool faer could split the work, which these functions do not let it do.
 //!
 //! - [`lu_partial`]: LU with partial pivoting, $P A = L U$, faer's
 //!   `partial_piv_lu`. It factorises every square matrix, so a singular one
@@ -27,14 +26,13 @@
 //! 1. Golub GH, Van Loan CF. Matrix Computations. 4th ed. Baltimore: Johns
 //!    Hopkins University Press; 2013. Sections 3.4, 4.2 and 5.4.
 
-use faer::prelude::{Solve, SolveLstsq};
-use faer::{Mat, MatRef, Side};
+use faer::{Mat, MatRef};
 
 use epistat_core::InputError;
 
 use crate::Error;
 use crate::error::check_length;
-use crate::factor::on_one_thread;
+use crate::sequential::{self, ColPivQr, PartialPivLu};
 
 fn check_square(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<(), Error> {
     check_length("columns of a", a.ncols(), a.nrows())?;
@@ -49,7 +47,7 @@ fn check_square(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<(), Error> {
 /// row of `a`.
 pub fn lu_partial(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<Mat<f64>, Error> {
     check_square(a, b)?;
-    Ok(on_one_thread(|| a.partial_piv_lu().solve(b)))
+    Ok(PartialPivLu::new(a).solve(b))
 }
 
 /// $x$ with $A x = b$ by the Cholesky factorisation of the lower triangle of
@@ -61,9 +59,7 @@ pub fn lu_partial(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<Mat<f64>, Er
 /// row of `a`.
 pub fn llt(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<Option<Mat<f64>>, Error> {
     check_square(a, b)?;
-    Ok(on_one_thread(|| {
-        a.llt(Side::Lower).ok().map(|factor| factor.solve(b))
-    }))
+    Ok(sequential::llt_solve(a, b))
 }
 
 /// The $x$ that minimises $\lVert A x - b \rVert_2$, by the QR factorisation
@@ -82,7 +78,7 @@ pub fn least_squares(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<Mat<f64>,
             found: a.ncols() as u64,
         }));
     }
-    Ok(on_one_thread(|| a.col_piv_qr().solve_lstsq(b)))
+    Ok(ColPivQr::new(a).solve_least_squares(b))
 }
 
 /// A least-squares solution with the numerical rank of the matrix.
@@ -118,41 +114,28 @@ pub fn least_squares_rank(a: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Result<Leas
             found: a.ncols() as u64,
         }));
     }
-    let (x, rank) = on_one_thread(|| {
-        let qr = a.col_piv_qr();
-        let r = qr.R();
+    let qr = ColPivQr::new(a);
+    let rank = {
+        let r = qr.upper();
         let diagonal = r.nrows().min(r.ncols());
         let largest = if diagonal == 0 { 0.0 } else { r[(0, 0)].abs() };
         let threshold = a.nrows().max(a.ncols()) as f64 * f64::EPSILON * largest;
-        let rank = (0..diagonal)
+        (0..diagonal)
             .filter(|&i| largest > 0.0 && r[(i, i)].abs() > threshold)
-            .count();
-        (qr.solve_lstsq(b), rank)
-    });
-    Ok(LeastSquares { x, rank })
+            .count()
+    };
+    Ok(LeastSquares {
+        x: qr.solve_least_squares(b),
+        rank,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use faer::mat;
-
-    /// The faer call on a rayon pool of one thread, or as it is without
-    /// threads.
-    fn install<R: Send>(f: impl FnOnce() -> R + Send) -> R {
-        #[cfg(feature = "parallel")]
-        {
-            rayon::ThreadPoolBuilder::new()
-                .num_threads(1)
-                .build()
-                .unwrap()
-                .install(f)
-        }
-        #[cfg(not(feature = "parallel"))]
-        {
-            f()
-        }
-    }
+    use crate::factor::on_one_thread;
+    use faer::prelude::{Solve, SolveLstsq};
+    use faer::{Side, mat};
 
     fn bits(x: &Mat<f64>) -> Vec<u64> {
         (0..x.ncols())
@@ -172,12 +155,12 @@ mod tests {
     #[test]
     fn each_wrapper_is_the_faer_call_on_one_thread() {
         let (a, b) = system();
-        let lu = install(|| a.partial_piv_lu().solve(&b));
+        let lu = on_one_thread(|| a.partial_piv_lu().solve(&b));
         assert_eq!(
             bits(&lu_partial(a.as_ref(), b.as_ref()).unwrap()),
             bits(&lu)
         );
-        let chol = install(|| a.llt(Side::Lower).unwrap().solve(&b));
+        let chol = on_one_thread(|| a.llt(Side::Lower).unwrap().solve(&b));
         assert_eq!(
             bits(&llt(a.as_ref(), b.as_ref()).unwrap().unwrap()),
             bits(&chol)
@@ -186,7 +169,7 @@ mod tests {
             ((i + 1) * (j + 2)) as f64 % 5.0 + 0.1 * i as f64
         });
         let rhs = Mat::from_fn(12, 1, |i, _| i as f64);
-        let qr = install(|| tall.col_piv_qr().solve_lstsq(&rhs));
+        let qr = on_one_thread(|| tall.col_piv_qr().solve_lstsq(&rhs));
         assert_eq!(
             bits(&least_squares(tall.as_ref(), rhs.as_ref()).unwrap()),
             bits(&qr)

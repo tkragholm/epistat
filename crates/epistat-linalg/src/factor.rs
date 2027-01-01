@@ -84,10 +84,8 @@
 //!
 //! # Determinism
 //!
-//! Cholesky runs through faer's in-place routines with `Par::Seq`. The other
-//! factorisations and their solves have no such argument, so they run inside a
-//! rayon pool of one thread, where faer's default parallelism resolves to one
-//! thread. No step splits a sum across threads, so the bits of a result are
+//! Every factorisation and solve runs on the calling thread, through faer's
+//! in-place routines with `Par::Seq`. No step splits a sum across threads, so the bits of a result are
 //! the same for every thread count of the calling program. faer chooses its
 //! SIMD kernels from the CPU at run time. The bits are therefore not promised
 //! to be the same across CPUs.
@@ -103,18 +101,15 @@
 //! 4. Hager WW. Condition estimates. SIAM J Sci Stat Comput.
 //!    1984;5(2):311-6.
 
-#[cfg(feature = "parallel")]
-use std::sync::OnceLock;
-
 use dyn_stack::{MemBuffer, MemStack};
 use faer::linalg::cholesky::llt;
-use faer::linalg::solvers::{FullPivLu, Lblt, PartialPivLu};
 use faer::prelude::*;
-use faer::{Conj, Par, Side, Spec};
+use faer::{Conj, Par, Spec};
 
 use epistat_core::InputError;
 
 use crate::error::check_length;
+use crate::sequential::{FullPivLu, Lblt, PartialPivLu};
 use crate::{Error, is_finite};
 
 /// A factorisation to try.
@@ -335,9 +330,9 @@ pub struct Factor {
 
 enum Kind {
     Cholesky(Mat<f64>),
-    Lblt(Lblt<f64>),
-    PartialPivLu(PartialPivLu<f64>),
-    FullPivLu(FullPivLu<f64>),
+    Lblt(Lblt),
+    PartialPivLu(PartialPivLu),
+    FullPivLu(FullPivLu),
 }
 
 impl Factor {
@@ -435,9 +430,9 @@ impl Factor {
     fn solve_unchecked(&self, b: MatRef<'_, f64>) -> Mat<f64> {
         match &self.kind {
             Kind::Cholesky(lower) => cholesky_solve(lower.as_ref(), b),
-            Kind::Lblt(f) => on_one_thread(|| f.solve(b)),
-            Kind::PartialPivLu(f) => on_one_thread(|| f.solve(b)),
-            Kind::FullPivLu(f) => on_one_thread(|| f.solve(b)),
+            Kind::Lblt(f) => f.solve(b),
+            Kind::PartialPivLu(f) => f.solve(b),
+            Kind::FullPivLu(f) => f.solve(b),
         }
     }
 
@@ -446,24 +441,24 @@ impl Factor {
     fn solve_transpose_unchecked(&self, b: MatRef<'_, f64>) -> Mat<f64> {
         match &self.kind {
             Kind::Cholesky(lower) => cholesky_solve(lower.as_ref(), b),
-            Kind::Lblt(f) => on_one_thread(|| f.solve(b)),
-            Kind::PartialPivLu(f) => on_one_thread(|| f.solve_transpose(b)),
-            Kind::FullPivLu(f) => on_one_thread(|| f.solve_transpose(b)),
+            Kind::Lblt(f) => f.solve(b),
+            Kind::PartialPivLu(f) => f.solve_transpose(b),
+            Kind::FullPivLu(f) => f.solve_transpose(b),
         }
     }
 
     fn with_method(a: MatRef<'_, f64>, method: Method, min_pivot: f64) -> Option<Self> {
         let kind = match method {
             Method::Cholesky => Kind::Cholesky(cholesky(a)?),
-            Method::Lblt => Kind::Lblt(on_one_thread(|| a.lblt(Side::Lower))),
-            Method::PartialPivLu => Kind::PartialPivLu(on_one_thread(|| a.partial_piv_lu())),
-            Method::FullPivLu => Kind::FullPivLu(on_one_thread(|| a.full_piv_lu())),
+            Method::Lblt => Kind::Lblt(Lblt::new(a)),
+            Method::PartialPivLu => Kind::PartialPivLu(PartialPivLu::new(a)),
+            Method::FullPivLu => Kind::FullPivLu(FullPivLu::new(a)),
         };
         if min_pivot > 0.0 {
             let diagonal = match &kind {
                 Kind::Cholesky(lower) => Some(lower.as_ref()),
-                Kind::PartialPivLu(f) => Some(f.U()),
-                Kind::FullPivLu(f) => Some(f.U()),
+                Kind::PartialPivLu(f) => Some(f.upper()),
+                Kind::FullPivLu(f) => Some(f.upper()),
                 Kind::Lblt(_) => None,
             };
             if let Some(factor) = diagonal {
@@ -811,31 +806,17 @@ fn cholesky_solve(lower: MatRef<'_, f64>, b: MatRef<'_, f64>) -> Mat<f64> {
 }
 
 /// Runs `f` on a rayon pool of one thread, where faer's default parallelism
-/// is one thread. Without the `parallel` feature faer has no threads and `f`
-/// runs as it is.
-#[cfg(not(feature = "parallel"))]
+/// is one thread, or as it is without threads.
+#[cfg(test)]
 pub(crate) fn on_one_thread<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    #[cfg(feature = "parallel")]
+    return rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .expect("a one-thread pool")
+        .install(f);
+    #[cfg(not(feature = "parallel"))]
     f()
-}
-
-/// Runs `f` on a rayon pool of one thread, where faer's default parallelism
-/// is one thread.
-///
-/// # Panics
-///
-/// When rayon cannot start the pool's thread, as the crate documentation
-/// says under Threads.
-#[cfg(feature = "parallel")]
-pub(crate) fn on_one_thread<R: Send>(f: impl FnOnce() -> R + Send) -> R {
-    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
-    POOL.get_or_init(|| {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(1)
-            .thread_name(|_| "epistat-linalg".to_owned())
-            .build()
-            .expect("a one-thread pool")
-    })
-    .install(f)
 }
 
 #[cfg(test)]
@@ -843,6 +824,7 @@ mod tests {
     use super::*;
     use epistat_core::InputError;
     use epistat_testkit::{Tolerance, assert_close};
+    use faer::Side;
 
     fn column(values: &[f64]) -> Mat<f64> {
         Mat::from_fn(values.len(), 1, |i, _| values[i])
