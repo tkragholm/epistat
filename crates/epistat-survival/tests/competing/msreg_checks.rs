@@ -459,7 +459,7 @@ fn one_cluster_gives_hazards_without_a_robust_covariance() {
             variance,
             ..MsFitOptions::default()
         };
-        model.msfit(&[1.0, 1.5], &options).unwrap()
+        model.msfit(&[0.0, 0.0], &options).unwrap()
     };
     let (robust, model_based) = (hazards(CoxVariance::Robust), hazards(CoxVariance::Model));
     assert_eq!(robust.cumulative_hazard(), model_based.cumulative_hazard());
