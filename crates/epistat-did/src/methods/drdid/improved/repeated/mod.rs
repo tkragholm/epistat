@@ -119,7 +119,7 @@ mod tests {
 
     fn row(treated: bool, post_period: bool, outcome: f64, x1: f64) -> DrDidRepeatedObservation {
         DrDidRepeatedObservation {
-            covariates: vec![x1],
+            covariates: vec![x1].into(),
             ..DrDidRepeatedObservation::new(
                 DidCell::from_parts(
                     TreatmentGroup::from_bool(treated),

@@ -182,7 +182,7 @@ impl<'t> Kept<'t> {
             return Ok(none);
         }
         Ok(Kept {
-            table: Some(data.select(&rows)?),
+            table: Some(data.select_when_read(&rows)?),
             counts: counts.map(|counts| rows.iter().map(|&row| counts[row]).collect()),
             rows: Some(rows),
             dropped,

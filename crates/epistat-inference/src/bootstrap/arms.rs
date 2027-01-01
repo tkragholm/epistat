@@ -604,7 +604,9 @@ impl<'t> Kept<'t> {
         let rows = table.complete_rows(columns)?;
         let dropped = table.n_rows() - rows.len();
         Ok(Self {
-            selected: (dropped > 0).then(|| table.select(&rows)).transpose()?,
+            selected: (dropped > 0)
+                .then(|| table.select_when_read(&rows))
+                .transpose()?,
             diagnostics: Diagnostics::new(Acceptances::none().with_missing(missing))
                 .with_rows_dropped(dropped),
         })

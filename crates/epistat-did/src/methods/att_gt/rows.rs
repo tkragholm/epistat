@@ -4,6 +4,7 @@
 use epistat_linalg::MatRef;
 
 use crate::methods::staggered::StaggeredPanel;
+use crate::types::{DrDidRepeatedObservation, RowCovariates};
 
 /// The rows of a validated panel.
 #[derive(Clone, Copy)]
@@ -67,11 +68,29 @@ impl<'a> Rows<'a> {
         }
     }
 
-    /// The covariates of row `i`, in column order.
-    pub(super) fn covariates_of(&self, i: usize) -> Vec<f64> {
-        let mut out = Vec::with_capacity(self.n_covariates());
-        self.extend_covariates(i, &mut out);
-        out
+    /// The rows `i` of a repeated cross-section cell in the estimators' form,
+    /// each as treated or comparison, with the later period of the cell at
+    /// `time`.
+    pub(super) fn pair_rows(
+        &self,
+        cell: &[(usize, bool)],
+        time: i64,
+    ) -> Vec<DrDidRepeatedObservation> {
+        let width = self.n_covariates();
+        let mut covariates = Vec::with_capacity(cell.len() * width);
+        for &(i, _) in cell {
+            self.extend_covariates(i, &mut covariates);
+        }
+        cell.iter()
+            .zip(RowCovariates::rows(covariates, width))
+            .map(|(&(i, treated), covariates)| DrDidRepeatedObservation {
+                treated,
+                post_period: self.period[i] == time,
+                outcome: self.outcome[i],
+                weight: self.weight(i),
+                covariates,
+            })
+            .collect()
     }
 
     /// The cohort the never-treated unit of row `i` was matched to, `None`

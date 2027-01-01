@@ -767,7 +767,7 @@ impl GpsOutcome {
         let selected;
         let table = match weights.rows() {
             Some(rows) => {
-                selected = data.select(rows).map_err(Error::from)?;
+                selected = data.select_when_read(rows).map_err(Error::from)?;
                 &selected
             }
             None => data,

@@ -1,3 +1,6 @@
+use std::fmt;
+use std::sync::Arc;
+
 use epistat_core::{Classify, Concept};
 
 /// Whether a unit is in the treated or the control group.
@@ -154,6 +157,61 @@ pub(crate) struct DrDidObservation {
     pub covariates: Vec<f64>,
 }
 
+/// The covariates of one row, which share one allocation with those of the
+/// other rows of their sample.
+#[derive(Clone, Default)]
+pub(crate) struct RowCovariates {
+    /// The covariates of every row, row after row, and where this one's are.
+    /// `None` without covariates.
+    sample: Option<(Arc<[f64]>, usize)>,
+    len: usize,
+}
+
+impl RowCovariates {
+    /// The covariates of each row, in order, from those of all rows one after
+    /// the other with `width` to a row.
+    pub(crate) fn rows(values: Vec<f64>, width: usize) -> impl Iterator<Item = Self> {
+        let sample: Option<Arc<[f64]>> = (width > 0).then(|| values.into());
+        (0_usize..).map(move |row| Self {
+            sample: sample.clone().map(|sample| (sample, row * width)),
+            len: width,
+        })
+    }
+}
+
+impl std::ops::Deref for RowCovariates {
+    type Target = [f64];
+
+    fn deref(&self) -> &[f64] {
+        self.sample
+            .as_ref()
+            .map_or(&[], |(sample, start)| &sample[*start..*start + self.len])
+    }
+}
+
+impl fmt::Debug for RowCovariates {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&**self, f)
+    }
+}
+
+impl PartialEq for RowCovariates {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+#[cfg(test)]
+impl From<Vec<f64>> for RowCovariates {
+    fn from(values: Vec<f64>) -> Self {
+        let len = values.len();
+        Self {
+            sample: (len > 0).then(|| (values.into(), 0)),
+            len,
+        }
+    }
+}
+
 /// One repeated cross-section row for doubly robust `DiD`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DrDidRepeatedObservation {
@@ -166,9 +224,10 @@ pub(crate) struct DrDidRepeatedObservation {
     /// Sampling weight.
     pub weight: f64,
     /// Covariate values.
-    pub covariates: Vec<f64>,
+    pub covariates: RowCovariates,
 }
 
+#[cfg(test)]
 impl DrDidRepeatedObservation {
     /// Builds an observation in the given cell with weight 1.0 and no covariates.
     #[must_use]
@@ -179,7 +238,10 @@ impl DrDidRepeatedObservation {
             post_period,
             outcome,
             weight: 1.0,
-            covariates: Vec::new(),
+            covariates: RowCovariates {
+                sample: None,
+                len: 0,
+            },
         }
     }
 }

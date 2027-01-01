@@ -52,9 +52,7 @@ use crate::methods::drdid::ipw_or::{
 use crate::methods::drdid::panel::{PanelDesign, PanelFlatInput, PanelScore, estimate_on};
 use crate::methods::drdid::repeated_efficient::estimate_drdid_repeated_efficient;
 use crate::methods::drdid::{DEPENDENCE_TOLERANCE, prune_design};
-use crate::types::{
-    DidCell, DrDidError, DrDidEstimate, DrDidRepeatedObservation, TimePeriod, TreatmentGroup,
-};
+use crate::types::{DrDidError, DrDidEstimate};
 
 use epistat_linalg::serial;
 use rayon::prelude::*;
@@ -484,12 +482,6 @@ fn indicator(treated: &[bool]) -> Vec<f64> {
     treated.iter().map(|&d| f64::from(u8::from(d))).collect()
 }
 
-/// Buffers of the unbalanced-panel route.
-struct RepeatedScratch {
-    rows: Vec<DrDidRepeatedObservation>,
-    positions: Vec<usize>,
-}
-
 /// Estimate one cell of an unbalanced panel by the repeated cross-section
 /// estimator on the rows of its two periods, with each unit's rows summed in
 /// the influence function.
@@ -503,66 +495,50 @@ fn estimate_repeated_cell(
     cell: (i64, i64, i64),
     config: Config,
     estimator: Estimator,
-    scratch: &mut RepeatedScratch,
     overlap: &mut Option<Overlap>,
-) -> Fitted {
-    scratch.rows.clear();
-    scratch.positions.clear();
-    let (_, time, _) = cell;
-    for (k, &i) in prepared.rows.iter().enumerate() {
-        let Some(treated) = cell_role(rows, i, prepared.cohort[k], cell, config) else {
-            continue;
-        };
-        scratch.rows.push(DrDidRepeatedObservation {
-            weight: rows.weight(i),
-            covariates: rows.covariates_of(i),
-            ..DrDidRepeatedObservation::new(
-                DidCell::from_parts(
-                    if treated {
-                        TreatmentGroup::Treated
-                    } else {
-                        TreatmentGroup::Control
-                    },
-                    TimePeriod::from_bool(rows.period[i] == time),
-                ),
-                rows.outcome[i],
-            )
-        });
-        scratch.positions.push(prepared.position[k]);
-    }
-    if let Some(reason) = super::pair_estimators::missing_pair_cell(&scratch.rows) {
+    folded: &mut [f64],
+) -> Result<CellFit, SkipReason> {
+    let (own, positions): (Vec<(usize, bool)>, Vec<usize>) = prepared
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(k, &i)| {
+            let treated = cell_role(rows, i, prepared.cohort[k], cell, config)?;
+            Some(((i, treated), prepared.position[k]))
+        })
+        .unzip();
+    let pair_rows = rows.pair_rows(&own, cell.1);
+    if let Some(reason) = super::pair_estimators::missing_pair_cell(&pair_rows) {
         return Err(reason);
     }
     super::pair_estimators::check_pair_overlap(
-        &scratch.rows,
+        &pair_rows,
         config,
         estimator.uses_propensity(),
         estimator == Estimator::InverseProbabilityWeighting,
         overlap,
     )?;
     let fit = match estimator {
-        Estimator::DoublyRobust => estimate_drdid_repeated_efficient(&scratch.rows, config.drdid),
+        Estimator::DoublyRobust => estimate_drdid_repeated_efficient(&pair_rows, config.drdid),
         Estimator::InverseProbabilityWeighting => {
-            estimate_ipw_did_repeated_cross_section(&scratch.rows, config.drdid)
+            estimate_ipw_did_repeated_cross_section(&pair_rows, config.drdid)
         }
         Estimator::OutcomeRegression => {
-            estimate_or_did_repeated_cross_section(&scratch.rows, config.drdid)
+            estimate_or_did_repeated_cross_section(&pair_rows, config.drdid)
         }
     }
     .map_err(|error| SkipReason::FitFailed(fit_failure(&error)))?;
     if !fit.att.is_finite() || !fit.se.is_finite() {
         return Err(SkipReason::NotFinite);
     }
-    let unit_count = prepared.position_count();
     let scale =
-        crate::util::usize_to_f64(unit_count) / crate::util::usize_to_f64(scratch.rows.len());
-    let mut folded = vec![0.0; unit_count];
-    for (&unit, value) in scratch.positions.iter().zip(&fit.influence_function) {
+        crate::util::usize_to_f64(folded.len()) / crate::util::usize_to_f64(pair_rows.len());
+    for (&unit, value) in positions.iter().zip(&fit.influence_function) {
         folded[unit] += value * scale;
     }
-    let se = standard_error_from_influence(&folded);
-    let ci = crate::methods::drdid::confidence_interval(fit.att, se, &folded, config.drdid);
-    Ok((cell_fit(&fit, se, ci), folded))
+    let se = standard_error_from_influence(folded);
+    let ci = crate::methods::drdid::confidence_interval(fit.att, se, folded, config.drdid);
+    Ok(cell_fit(&fit, se, ci))
 }
 
 /// Panel $\mathrm{ATT}(g,t)$ of each of `outcomes`, `did::att_gt(..., panel =
@@ -767,27 +743,9 @@ fn estimate_as_repeated(
     config: Config,
     estimator: Estimator,
 ) -> Result<Output, Error> {
-    let mut attempts = Vec::new();
-    let mut influence = Vec::new();
-    let mut scratch = RepeatedScratch {
-        rows: Vec::new(),
-        positions: Vec::new(),
-    };
-    for &group in &prepared.sample.cohorts {
-        for (time, baseline_time) in cell_grid(&prepared.sample.periods, group, config) {
-            let cell = (group, time, baseline_time);
-            let mut overlap = None;
-            let fitted = estimate_repeated_cell(
-                rows,
-                prepared,
-                cell,
-                config,
-                estimator,
-                &mut scratch,
-                &mut overlap,
-            );
-            attempts.push(super::record(cell, fitted, overlap, &mut influence));
-        }
-    }
+    let (attempts, influence) =
+        super::pair_estimators::fit_cells(prepared, config, |cell, overlap, influence| {
+            estimate_repeated_cell(rows, prepared, cell, config, estimator, overlap, influence)
+        });
     super::finish(attempts, influence, prepared.sample.clone(), Vec::new())
 }

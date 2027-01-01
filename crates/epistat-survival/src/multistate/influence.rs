@@ -90,6 +90,8 @@ use rayon::prelude::*;
 use crate::error::Result;
 use crate::order::{par_sort_by_key, sort_by_key};
 
+mod moments;
+
 /// The clusters in one block. A block is the unit of parallel work and of the
 /// order of the sums, so changing it changes the last bits of a variance.
 pub(crate) const BLOCK: usize = 256;
@@ -175,20 +177,35 @@ struct Global {
     h: Vec<Hentry>,
 }
 
-/// Runs the recursion for one curve.
-#[expect(
-    clippy::redundant_closure_for_method_calls,
-    reason = "the method path does not take the closure's lifetimes"
-)]
+/// The most steps of a cluster over a time for which the recursion runs over
+/// every cluster. Beyond it the sums of squares come from [`moments`].
+const RECURSION_MAX: usize = 1 << 22;
+
+/// Runs one curve.
 pub(crate) fn run(process: &Process<'_>, req: &Request<'_>) -> Output {
-    run_with(process, req, |shared, g0, out| shared.block(g0, out))
+    let steps = req.n_clusters.saturating_mul(req.times.len());
+    // The sums of products hold the square of the states, so few clusters
+    // over many times are taken one by one.
+    let few = req.n_clusters < 16 * req.states * req.states;
+    if steps <= RECURSION_MAX || few {
+        run_with(process, req, recursion)
+    } else {
+        run_with(process, req, moments::sums_of_squares)
+    }
 }
 
-/// [`run`] with the recursion of one block given.
+/// The sums of squares by the recursion over every cluster.
+fn recursion(shared: &Shared<'_>, influence: &mut [f64]) -> Vec<f64> {
+    in_blocks(shared, influence, |g0, out| shared.block(g0, out))
+}
+
+/// [`run`] with the sums of squares given: a function that returns them in the
+/// order of [`Shared::block`] and writes the influence values of the
+/// snapshots.
 fn run_with(
     process: &Process<'_>,
     req: &Request<'_>,
-    block: impl Fn(&Shared<'_>, usize, &mut [f64]) -> Vec<f64> + Sync,
+    squares: impl Fn(&Shared<'_>, &mut [f64]) -> Vec<f64>,
 ) -> Output {
     let s = req.states;
     let n = process.stop.len();
@@ -333,46 +350,23 @@ fn run_with(
         fill[g as usize] += 1;
     }
 
-    let n_snap = req.snapshots.len();
     let per_time = 2 * s + h_count;
     let horizon_base = t_count * per_time;
     let init_base = horizon_base + req.horizons.len() * s;
-    let total_len = init_base + s;
-
-    let n_blocks = g_count.div_ceil(BLOCK);
-    let mut influence = vec![0.0f64; g_count * n_snap * s];
-    let per_block_influence = BLOCK * n_snap * s;
-    let slices: Vec<&mut [f64]> = if per_block_influence > 0 {
-        influence.chunks_mut(per_block_influence).collect()
-    } else {
-        (0..n_blocks).map(|_| <&mut [f64]>::default()).collect()
-    };
-    let mut slices = slices;
-    let wave = (rayon::current_num_threads() * 2).max(1);
-
+    let mut influence = vec![0.0f64; g_count * req.snapshots.len() * s];
+    let from_of: Vec<u32> = transitions.iter().map(|&(from, _)| from).collect();
     let shared = Shared {
         process,
         req,
         global: &global,
         h_count,
+        from_of: &from_of,
         ev_pos: &ev_pos,
         ev_jk: &ev_jk,
         cluster_offset: &cluster_offset,
         cluster_rows: &cluster_rows,
     };
-    let mut totals = vec![0.0f64; total_len];
-    for (wave_index, group) in slices.chunks_mut(wave).enumerate() {
-        let partials: Vec<Vec<f64>> = group
-            .par_iter_mut()
-            .enumerate()
-            .map(|(offset, slice)| block(&shared, (wave_index * wave + offset) * BLOCK, slice))
-            .collect();
-        for partial in &partials {
-            for (total, value) in totals.iter_mut().zip(partial) {
-                *total += value;
-            }
-        }
-    }
+    let totals = squares(&shared, &mut influence);
 
     let root = |values: &[f64]| values.iter().map(|v| v.sqrt()).collect::<Vec<_>>();
     let mut std_p = Vec::with_capacity(t_count * s);
@@ -397,12 +391,48 @@ fn run_with(
     }
 }
 
-/// Everything a block reads.
+/// The sums of squares of `block`, over blocks of clusters in parallel and
+/// added in block order.
+fn in_blocks(
+    shared: &Shared<'_>,
+    influence: &mut [f64],
+    block: impl Fn(usize, &mut [f64]) -> Vec<f64> + Sync,
+) -> Vec<f64> {
+    let req = shared.req;
+    let s = req.states;
+    let n_blocks = req.n_clusters.div_ceil(BLOCK);
+    let per_block = BLOCK * req.snapshots.len() * s;
+    let mut slices: Vec<&mut [f64]> = if per_block > 0 {
+        influence.chunks_mut(per_block).collect()
+    } else {
+        (0..n_blocks).map(|_| <&mut [f64]>::default()).collect()
+    };
+    let per_time = 2 * s + shared.h_count;
+    let mut totals = vec![0.0f64; req.times.len() * per_time + (req.horizons.len() + 1) * s];
+    let wave = (rayon::current_num_threads() * 2).max(1);
+    for (wave_index, group) in slices.chunks_mut(wave).enumerate() {
+        let partials: Vec<Vec<f64>> = group
+            .par_iter_mut()
+            .enumerate()
+            .map(|(offset, slice)| block((wave_index * wave + offset) * BLOCK, slice))
+            .collect();
+        for partial in &partials {
+            for (total, value) in totals.iter_mut().zip(partial) {
+                *total += value;
+            }
+        }
+    }
+    totals
+}
+
+/// Everything the sums of squares read.
 struct Shared<'a> {
     process: &'a Process<'a>,
     req: &'a Request<'a>,
     global: &'a Global,
     h_count: usize,
+    /// The state each transition leaves.
+    from_of: &'a [u32],
     ev_pos: &'a [u32],
     ev_jk: &'a [u32],
     cluster_offset: &'a [usize],
@@ -449,6 +479,34 @@ impl States for AnyStates {
 }
 
 impl Shared<'_> {
+    /// The weight at risk in each state at time `i`.
+    fn risk(&self, i: usize) -> &[f64] {
+        let s = self.req.states;
+        &self.global.risk[i * s..(i + 1) * s]
+    }
+
+    /// The probabilities before time `i`.
+    fn before(&self, i: usize) -> &[f64] {
+        let s = self.req.states;
+        &self.global.phat_before[i * s..(i + 1) * s]
+    }
+
+    /// The transitions at time `i`.
+    fn moves(&self, i: usize) -> &[Tr] {
+        &self.global.tr[self.global.tr_off[i]..self.global.tr_off[i + 1]]
+    }
+
+    /// The entries of `H` at time `i`.
+    fn hazards(&self, i: usize) -> &[Hentry] {
+        &self.global.h[self.global.h_off[i]..self.global.h_off[i + 1]]
+    }
+
+    /// Whether every row has left by the last time.
+    fn all_leave(&self) -> bool {
+        let last = self.req.times.last().copied().unwrap_or(f64::NEG_INFINITY);
+        self.process.stop.iter().all(|&stop| stop <= last)
+    }
+
     /// The whole recursion for the clusters from `g0` on, one block. Returns
     /// the sums of squares: per time the states of $U$, the transitions of $C$
     /// and the states of $A$, then per horizon the states, then the initial $U$. The
@@ -933,7 +991,7 @@ pub(crate) fn per_cluster(
 
 #[cfg(test)]
 mod tests {
-    use super::{BLOCK, Output, Process, Request, run, run_with};
+    use super::{BLOCK, Output, Process, Request, in_blocks, moments, recursion, run_with};
     use epistat_core::Seed;
     use epistat_rng::Stream;
 
@@ -1049,11 +1107,76 @@ mod tests {
                         horizons: &[0.0, 10.5, 30.0, 200.0],
                         snapshots: &snapshots,
                     };
-                    let reference = run_with(&process, &req, |shared, g0, out| {
-                        shared.block_reference(g0, out)
+                    let reference = run_with(&process, &req, |shared, influence| {
+                        in_blocks(shared, influence, |g0, out| shared.block_reference(g0, out))
                     });
-                    for out in epistat_testkit::on_threads(&[1, 4], || run(&process, &req)) {
+                    for out in
+                        epistat_testkit::on_threads(&[1, 4], || run_with(&process, &req, recursion))
+                    {
                         same(&out, &reference);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The sums of products give the standard errors and the influence values
+    /// of the recursion up to rounding, and the same bits on 1 and 4 threads.
+    #[test]
+    fn the_sums_of_products_are_the_squares_of_the_recursion() {
+        for states in 2..=5 {
+            for (seed, clusters) in [(1u64, 2000), (2, 40)] {
+                let r = rows(states, clusters, seed + 10 * states as u64);
+                let process = Process {
+                    start: &r.start,
+                    stop: &r.stop,
+                    from: &r.from,
+                    to: &r.to,
+                    weight: &r.weight,
+                    cluster: &r.cluster,
+                };
+                let mut every = r.stop.clone();
+                every.sort_by(f64::total_cmp);
+                every.dedup();
+                // A list that ends while rows are at risk, too.
+                for times in [&every[..], &every[..every.len().div_ceil(2)]] {
+                    let p0 = vec![1.0 / states as f64; states];
+                    let u0: Vec<f64> = (0..clusters * states)
+                        .map(|i| 1e-3 * ((i * 7 % 11) as f64 - 5.0) / clusters as f64)
+                        .collect();
+                    let snapshots = [None, Some(0), Some(times.len() / 2), Some(times.len() - 1)];
+                    for with_u0 in [false, true] {
+                        let req = Request {
+                            states,
+                            n_clusters: clusters,
+                            times,
+                            p0: &p0,
+                            u0: with_u0.then_some(&u0[..]),
+                            origin: 0.0,
+                            horizons: &[0.0, 10.5, 30.0, 200.0],
+                            snapshots: &snapshots,
+                        };
+                        let reference = run_with(&process, &req, recursion);
+                        let runs = epistat_testkit::on_threads(&[1, 4], || {
+                            run_with(&process, &req, moments::sums_of_squares)
+                        });
+                        same(&runs[0], &runs[1]);
+                        for (name, x, y) in [
+                            ("std_p", &runs[0].std_p, &reference.std_p),
+                            ("std_c", &runs[0].std_c, &reference.std_c),
+                            ("std_a", &runs[0].std_a, &reference.std_a),
+                            ("std_initial", &runs[0].std_initial, &reference.std_initial),
+                            ("std_h", &runs[0].std_h, &reference.std_h),
+                            ("influence", &runs[0].influence, &reference.influence),
+                        ] {
+                            let largest = y.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+                            for (i, (x, y)) in x.iter().zip(y).enumerate() {
+                                assert!(
+                                    (x - y).abs() <= 1e-10 * y.abs() + 1e-9 * largest,
+                                    "{name} {i} of {states} states, {clusters} clusters: {x} {y}"
+                                );
+                            }
+                        }
                     }
                 }
             }

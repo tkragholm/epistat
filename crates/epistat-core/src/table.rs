@@ -34,7 +34,7 @@
 //! ```
 
 use core::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::check::InputError;
 use crate::col::Col;
@@ -65,8 +65,48 @@ macro_rules! read {
 /// value as [`Column`] says, in the same order.
 #[derive(Clone, PartialEq)]
 pub struct Table<'a> {
-    columns: Vec<(Arc<str>, Column<'a>)>,
+    columns: Vec<(Arc<str>, Held<'a>)>,
     n_rows: usize,
+}
+
+/// A column of a table, or the rows of one that are copied when it is read.
+#[derive(Clone)]
+enum Held<'a> {
+    Column(Column<'a>),
+    Rows(Arc<LaterRows<'a>>),
+}
+
+/// The rows `rows` of `source`, and the column they make once it is read.
+struct LaterRows<'a> {
+    source: Column<'a>,
+    rows: Arc<[usize]>,
+    /// Free of any borrow, so that a table of a longer borrow is also one of
+    /// a shorter.
+    column: OnceLock<Column<'static>>,
+}
+
+impl<'a> Held<'a> {
+    fn column(&self) -> &Column<'a> {
+        match self {
+            Self::Column(column) => column,
+            Self::Rows(later) => later
+                .column
+                .get_or_init(|| later.source.take(&later.rows).into_static()),
+        }
+    }
+
+    fn into_column(self) -> Column<'a> {
+        match self {
+            Self::Column(column) => column,
+            Self::Rows(_) => self.column().clone(),
+        }
+    }
+}
+
+impl PartialEq for Held<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.column() == other.column()
+    }
 }
 
 impl<'a> Table<'a> {
@@ -107,6 +147,10 @@ impl<'a> Table<'a> {
                 });
             }
         }
+        let columns = columns
+            .into_iter()
+            .map(|(name, column)| (name, Held::Column(column)))
+            .collect();
         Ok(Self { columns, n_rows })
     }
 
@@ -129,7 +173,9 @@ impl<'a> Table<'a> {
 
     /// The columns with their names, in order.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &Column<'a>)> + '_ {
-        self.columns.iter().map(|(name, column)| (&**name, column))
+        self.columns
+            .iter()
+            .map(|(name, held)| (&**name, held.column()))
     }
 
     /// The column `name`, `None` when the table has none.
@@ -138,7 +184,7 @@ impl<'a> Table<'a> {
         self.columns
             .iter()
             .find(|(own, _)| &**own == name)
-            .map(|(_, column)| column)
+            .map(|(_, held)| held.column())
     }
 
     /// The column `name` that the role `role` reads.
@@ -158,7 +204,7 @@ impl<'a> Table<'a> {
     /// Whether the table has a column `name`.
     #[must_use]
     pub fn contains(&self, name: &str) -> bool {
-        self.get(name).is_some()
+        self.names().any(|own| own == name)
     }
 
     /// This table with `column` added as `name`, last. The other columns are
@@ -189,7 +235,7 @@ impl<'a> Table<'a> {
             self.n_rows
         };
         let mut columns = self.columns.clone();
-        columns.push((name, column));
+        columns.push((name, Held::Column(column)));
         Ok(Self { columns, n_rows })
     }
 
@@ -217,7 +263,7 @@ impl<'a> Table<'a> {
             })?;
         self.check_length(name, &column)?;
         let mut columns = self.columns.clone();
-        columns[at].1 = column;
+        columns[at].1 = Held::Column(column);
         Ok(Self {
             columns,
             n_rows: self.n_rows,
@@ -288,9 +334,9 @@ impl<'a> Table<'a> {
     pub fn renamed(&self, from: &str, to: impl Into<Arc<str>>) -> Result<Self, InputError> {
         self.column("renamed column", from)?;
         let to = to.into();
-        Self::new(self.columns.iter().map(|(name, column)| {
+        Self::new(self.columns.iter().map(|(name, held)| {
             let name = if &**name == from { &to } else { name };
-            (Arc::clone(name), column.clone())
+            (Arc::clone(name), held.column().clone())
         }))
     }
 
@@ -315,7 +361,7 @@ impl<'a> Table<'a> {
             columns: self
                 .columns
                 .into_iter()
-                .map(|(name, column)| (name, column.into_static()))
+                .map(|(name, held)| (name, Held::Column(held.into_column().into_static())))
                 .collect(),
             n_rows: self.n_rows,
         }
@@ -364,6 +410,41 @@ impl<'a> Table<'a> {
     /// [`InputError::Domain`] for a row that is not below
     /// [`n_rows`](Self::n_rows), with its position in `rows`.
     pub fn select(&self, rows: &[usize]) -> Result<Self, InputError> {
+        self.check_rows(rows)?;
+        Ok(self.taken(rows.len(), |held| Held::Column(held.column().take(rows))))
+    }
+
+    /// As [`select`](Self::select), with the rows of a column copied the
+    /// first time the column is read. A column that is never read takes no
+    /// time and no memory. Until the table is dropped it keeps the columns it
+    /// was made from.
+    ///
+    /// ```
+    /// use epistat_core::Table;
+    ///
+    /// let data = Table::builder().col("age", &[40.0, 61.0]).col("id", &[1, 2]).build()?;
+    /// let kept = data.select_when_read(&[1])?;
+    /// assert_eq!(kept.f64("age")?.values(), [61.0]);
+    /// assert_eq!(kept, data.select(&[1])?);
+    /// # Ok::<(), epistat_core::InputError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`select`](Self::select).
+    pub fn select_when_read(&self, rows: &[usize]) -> Result<Self, InputError> {
+        self.check_rows(rows)?;
+        let shared: Arc<[usize]> = rows.into();
+        Ok(self.taken(rows.len(), |held| {
+            Held::Rows(Arc::new(LaterRows {
+                source: held.column().clone(),
+                rows: Arc::clone(&shared),
+                column: OnceLock::new(),
+            }))
+        }))
+    }
+
+    fn check_rows(&self, rows: &[usize]) -> Result<(), InputError> {
         if let Some(position) = rows.iter().position(|&row| row >= self.n_rows) {
             return Err(InputError::Domain {
                 what: "selected row",
@@ -372,17 +453,19 @@ impl<'a> Table<'a> {
                 row: Some(position),
             });
         }
-        let columns = self
-            .columns
-            .iter()
-            .map(|(name, column)| (Arc::clone(name), column.take(rows)))
-            .collect();
-        let n_rows = if self.columns.is_empty() {
-            0
-        } else {
-            rows.len()
-        };
-        Ok(Self { columns, n_rows })
+        Ok(())
+    }
+
+    /// A table of what `take` makes of each column, of `n_rows` rows.
+    fn taken(&self, n_rows: usize, take: impl Fn(&Held<'a>) -> Held<'a>) -> Self {
+        Self {
+            columns: self
+                .columns
+                .iter()
+                .map(|(name, held)| (Arc::clone(name), take(held)))
+                .collect(),
+            n_rows: if self.columns.is_empty() { 0 } else { n_rows },
+        }
     }
 
     /// The rows at which every column of `names` has a value, in order.
@@ -500,7 +583,9 @@ impl<'a> Table<'a> {
 
     /// The columns with their names, in order, consuming the table.
     pub fn into_columns(self) -> impl ExactSizeIterator<Item = (Arc<str>, Column<'a>)> {
-        self.columns.into_iter()
+        self.columns
+            .into_iter()
+            .map(|(name, held)| (name, held.into_column()))
     }
 
     fn check_length(&self, name: &str, column: &Column<'a>) -> Result<(), InputError> {
@@ -518,9 +603,9 @@ impl<'a> Table<'a> {
 impl fmt::Debug for Table<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut map = f.debug_map();
-        for (name, column) in &self.columns {
+        for (name, column) in self.iter() {
             map.entry(
-                &&**name,
+                &name,
                 &format_args!("{} ({} null)", column.kind(), column.null_count()),
             );
         }
@@ -570,7 +655,6 @@ impl fmt::Display for Table<'_> {
         };
         let precision = f.precision();
         let cells: Vec<Vec<String>> = self
-            .columns
             .iter()
             .map(|(name, column)| {
                 let mut cells = vec![

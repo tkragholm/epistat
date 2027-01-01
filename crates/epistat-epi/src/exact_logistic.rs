@@ -1091,7 +1091,7 @@ impl ExactLogistic {
         let table = if kept.len() == data.n_rows() {
             data
         } else {
-            selected = data.select(&kept)?;
+            selected = data.select_when_read(&kept)?;
             &selected
         };
         let multiplier = |row: usize| counts.map_or(1.0, |counts| f64::from(counts[kept[row]]));

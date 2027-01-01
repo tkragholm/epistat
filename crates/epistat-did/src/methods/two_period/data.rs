@@ -161,10 +161,17 @@ impl<'a> TwoPeriodData<'a> {
         (flat, columns)
     }
 
-    /// The covariates of row `i`, without an intercept.
-    pub(crate) fn covariate_row(&self, i: usize) -> Vec<f64> {
-        self.covariates
-            .map_or_else(Vec::new, |x| (0..x.ncols()).map(|j| x[(i, j)]).collect())
+    /// The covariates of every row, row after row without an intercept, and
+    /// how many a row has.
+    pub(crate) fn covariates_flat(&self) -> (Vec<f64>, usize) {
+        let Some(x) = self.covariates else {
+            return (Vec::new(), 0);
+        };
+        let mut flat = Vec::with_capacity(x.nrows() * x.ncols());
+        for i in 0..x.nrows() {
+            flat.extend((0..x.ncols()).map(|j| x[(i, j)]));
+        }
+        (flat, x.ncols())
     }
 
     /// The weight of row `i`.

@@ -133,7 +133,7 @@ impl CaseMixContrast {
             .filter(|&row| level_of.codes().get(row).is_some())
             .collect();
         let selected = (with_level.len() < data.n_rows())
-            .then(|| data.select(&with_level))
+            .then(|| data.select_when_read(&with_level))
             .transpose()?;
         let of_levels = selected.as_ref().unwrap_or(data);
         let roles = Roles {

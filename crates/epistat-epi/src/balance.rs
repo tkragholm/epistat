@@ -228,7 +228,7 @@ impl KolmogorovSmirnov {
         let kept;
         let data = match self.missing {
             Missing::DropRows => {
-                kept = data.select(&data.complete_rows(&[outcome, treatment])?)?;
+                kept = data.select_when_read(&data.complete_rows(&[outcome, treatment])?)?;
                 &kept
             }
             Missing::Error => data,
@@ -444,7 +444,7 @@ impl BalanceTable {
     /// [`Missing::DropRows`].
     fn complete<'a>(&self, data: &Table<'a>, read: &[&str]) -> Result<Table<'a>, Error> {
         Ok(match self.missing {
-            Missing::DropRows => data.select(&data.complete_rows(read)?)?,
+            Missing::DropRows => data.select_when_read(&data.complete_rows(read)?)?,
             Missing::Error => data.clone(),
         })
     }

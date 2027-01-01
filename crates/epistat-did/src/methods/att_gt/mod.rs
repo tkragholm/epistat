@@ -1477,28 +1477,6 @@ fn skipped_cell(group: i64, time: i64, reason: SkipReason) -> SkippedCell {
     )
 }
 
-/// The attempt of cell `(group, time, base)`, with its influence vector
-/// appended to `influence` when it was fitted.
-pub(super) fn record(
-    (group, time, base): (i64, i64, i64),
-    fitted: Result<(CellFit, Vec<f64>), SkipReason>,
-    overlap: Option<Overlap>,
-    influence: &mut Vec<f64>,
-) -> Attempt {
-    let result = fitted.map(|(fit, psi)| {
-        influence.extend_from_slice(&psi);
-        fit
-    });
-    Attempt {
-        group,
-        time,
-        base,
-        result,
-        overlap,
-        efficient: None,
-    }
-}
-
 /// The output of a route, or [`Error::NoEstimableCells`] with every cell
 /// and baseline pair that failed when no cell was fitted.
 pub(super) fn finish(

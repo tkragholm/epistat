@@ -1056,7 +1056,7 @@ impl KitagawaContrast {
         let kept = match &self.weights {
             Some(weights) => {
                 let weights = weights.read(data)?;
-                Some(data.select(&row_positions(weights.values(), |w| w > 0.0))?)
+                Some(data.select_when_read(&row_positions(weights.values(), |w| w > 0.0))?)
             }
             None => None,
         };

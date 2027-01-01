@@ -224,7 +224,7 @@ impl<'t> Kept<'t> {
         if kept.dropped > 0 {
             // The kept rows are given back as `u32` rows of the whole table.
             crate::check::check_row_count(data.n_rows())?;
-            kept.selected = Some(data.select(&rows)?);
+            kept.selected = Some(data.select_when_read(&rows)?);
             kept.counts = counts.map(|counts| rows.iter().map(|&row| counts[row]).collect());
             kept.rows = Some(rows);
         }

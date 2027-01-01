@@ -86,7 +86,7 @@ use epistat_rng::dirichlet_weights;
 use epistat_stats::sum::Exact;
 use rayon::prelude::*;
 
-use super::{ClusterSums, Replicated, mean_difference};
+use super::{CompactSums, Replicated, mean_difference};
 use crate::{Error, check_length};
 
 /// The per-cluster sums of one statistic, in the order of
@@ -288,19 +288,14 @@ fn differences_of<V: Columns + ?Sized>(
             n_statistics
         ]);
     }
-    let mut buffer = vec![0.0; n_statistics * ARM_SUMS * clusters];
-    buffer
-        .par_chunks_mut(ARM_SUMS * clusters)
-        .enumerate()
-        .for_each(|(statistic, columns)| {
-            rows.accumulate(
-                columns,
-                windows[statistic % n_windows],
-                values,
-                statistic / n_windows,
-            );
-        });
-    let sums = ClusterSums::from_column_major(clusters, n_statistics * ARM_SUMS, buffer)?;
+    let sums = CompactSums::from_groups(clusters, n_statistics, ARM_SUMS, |statistic, sums| {
+        rows.accumulate(
+            sums,
+            windows[statistic % n_windows],
+            values,
+            statistic / n_windows,
+        );
+    })?;
     let differences = |totals: &[f64]| -> Vec<Option<f64>> {
         totals
             .as_chunks::<ARM_SUMS>()
@@ -309,8 +304,8 @@ fn differences_of<V: Columns + ?Sized>(
             .map(|&arms| mean_difference(arms))
             .collect()
     };
-    let per_replicate = sums.map_replicates(seeds, differences)?;
-    let points = differences(&sums.totals(&vec![1.0; clusters])?);
+    let per_replicate = sums.map_replicates(seeds, differences);
+    let points = differences(&sums.totals());
     Ok(points
         .into_iter()
         .enumerate()
@@ -776,6 +771,7 @@ pub fn pooled_contrast(windows: &[&MeanContrast]) -> Result<PooledContrast, Erro
 )]
 mod tests {
     use super::*;
+    use crate::bootstrap::ClusterSums;
     use epistat_kernels::math;
     use epistat_rng::{Stream, dirichlet_scale, replicate_seed};
     use epistat_testkit::assert_same_on_threads;

@@ -567,7 +567,7 @@ impl IpwFit {
         let selected;
         let table = match self.rows() {
             Some(rows) => {
-                selected = data.select(rows)?;
+                selected = data.select_when_read(rows)?;
                 &selected
             }
             None => data,

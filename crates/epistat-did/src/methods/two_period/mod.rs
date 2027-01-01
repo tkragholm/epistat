@@ -122,6 +122,7 @@ use crate::methods::bind::{Arms, BoundTwoPeriods, TwoPeriodRoles, required};
 use crate::methods::drdid;
 use crate::types::{
     DrDidConfig, DrDidError, DrDidEstimate, DrDidObservation, DrDidRepeatedObservation,
+    RowCovariates,
 };
 
 /// The two-period estimator, `DRDID`'s estimator functions.
@@ -754,13 +755,15 @@ pub(crate) fn repeated_rows(
     post: &[bool],
     outcome: &[f64],
 ) -> Vec<DrDidRepeatedObservation> {
+    let (values, width) = data.covariates_flat();
     (0..data.len())
-        .map(|i| DrDidRepeatedObservation {
+        .zip(RowCovariates::rows(values, width))
+        .map(|(i, covariates)| DrDidRepeatedObservation {
             treated: data.treated()[i],
             post_period: post[i],
             outcome: outcome[i],
             weight: data.weight(i),
-            covariates: data.covariate_row(i),
+            covariates,
         })
         .collect()
 }

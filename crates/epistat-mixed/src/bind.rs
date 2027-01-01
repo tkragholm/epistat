@@ -73,7 +73,7 @@ impl Roles<'_> {
         if dropped == 0 {
             return Ok(None);
         }
-        Ok(Some((data.select(&rows)?, dropped)))
+        Ok(Some((data.select_when_read(&rows)?, dropped)))
     }
 
     /// The roles read from `table` and the design built from the terms.

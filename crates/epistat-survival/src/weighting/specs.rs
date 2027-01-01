@@ -234,7 +234,7 @@ impl CoxphResponse {
         let complete: Vec<usize> = (0..data.n_rows())
             .filter(|&i| response.complete()[i])
             .collect();
-        let persons = data.select(&complete).map_err(Error::from)?;
+        let persons = data.select_when_read(&complete).map_err(Error::from)?;
         let roles = Roles {
             surv: Some(self.get_surv()),
             strata: self.get_strata().map(String::as_str),

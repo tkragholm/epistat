@@ -103,7 +103,7 @@ impl<'t> Kept<'t> {
         let rows = data.complete_rows(columns)?;
         kept.dropped = data.n_rows() - rows.len();
         if kept.dropped > 0 {
-            kept.selected = Some(data.select(&rows)?);
+            kept.selected = Some(data.select_when_read(&rows)?);
             kept.counts = counts.map(|counts| rows.iter().map(|&row| counts[row]).collect());
             kept.rows = Some(rows);
         }

@@ -244,7 +244,7 @@ impl TTest {
                     .into_iter()
                     .flatten()
                     .collect();
-                kept = data.select(&data.complete_rows(&names)?)?;
+                kept = data.select_when_read(&data.complete_rows(&names)?)?;
                 &kept
             }
             Missing::Error => data,

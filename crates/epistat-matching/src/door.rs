@@ -399,7 +399,7 @@ pub(crate) fn kept_rows<'t>(
     if dropped == 0 {
         return Ok((None, 0));
     }
-    Ok((Some(table.select(&rows)?), dropped))
+    Ok((Some(table.select_when_read(&rows)?), dropped))
 }
 
 /// `matched` with, under [`Missing::DropRows`], the rows left out and the
