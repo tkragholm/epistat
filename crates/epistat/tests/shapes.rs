@@ -16,11 +16,18 @@
 //! - A second stage runs over a first stage given as its `model` and reads
 //!   rows by that model's `missing`, so it takes no `missing` of its own.
 //!
+//! Every specification written in the crates' sources stands in a list here
+//! or in [`EXEMPT`] with the reason it has none of these shapes, so a new one
+//! that does neither fails.
+//!
 //! A list here that names a type the crates do not have, or a type without
 //! the bound, does not compile: that is the failure.
 #![cfg(feature = "all")]
 
+mod common;
+
 use core::fmt::Display;
+use std::collections::BTreeSet;
 
 use epistat::core::spec::{Setter, Specification};
 use epistat::core::{Curve, Estimator, Fitted, Table, Test};
@@ -113,7 +120,10 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
         epistat::did::TwoByTwo,
         epistat::did::TwoPeriod,
         epistat::did::TwoStage,
+        epistat::epi::decomposition::KitagawaContrast,
         epistat::epi::exact_logistic::ExactLogistic,
+        epistat::epi::excess_contrast::ExcessContrast,
+        epistat::epi::standardisation::StandardisedExcess,
         epistat::glm::ConditionalPoisson,
         epistat::glm::ElasticNet,
         epistat::glm::Feols,
@@ -130,6 +140,8 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
         epistat::glm::Within,
         epistat::glm::ZeroInfl,
         epistat::glm::firth::Firth,
+        epistat::inference::bootstrap::arms::ArmContrast,
+        epistat::inference::bootstrap::arms::TwoPartContrast,
         epistat::matching::MatchGroups,
         epistat::matching::abadie_imbens::AbadieImbens,
         epistat::matching::RiskSet,
@@ -139,6 +151,7 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
         epistat::semicontinuous::LogNormal,
         epistat::semicontinuous::Tweedie,
         epistat::semicontinuous::TwoPart,
+        epistat::semicontinuous::contrast::CostContrast,
         epistat::semicontinuous::mtp::Mtp,
         epistat::survival::AalenJohansen,
         epistat::survival::AipwSurvival,
@@ -157,6 +170,7 @@ fn estimators() -> Vec<(&'static str, &'static [Setter])> {
         epistat::survival::Sccs,
         epistat::survival::Survfit,
         epistat::survival::Survreg,
+        epistat::survival::aalen_johansen::StratumWeightContrast,
     ]
 }
 
@@ -224,6 +238,9 @@ fn data_operations() -> Vec<(&'static str, &'static [Setter])> {
         data_operation!(epistat::register::Lexis => epistat::register::lexis::Pieces),
         data_operation!(epistat::register::MergeSpans => epistat::register::Spans),
         data_operation!(epistat::register::YearOverlaps => epistat::register::person_time::Years),
+        data_operation!(
+            epistat::register::YearsOfLife => epistat::register::years_of_life::LifeYears
+        ),
         data_operation!(epistat::survival::Condense => epistat::survival::Condensed),
         data_operation!(epistat::survival::Crossover => epistat::survival::crossover::Windows),
         data_operation!(epistat::survival::SplitTimes => epistat::survival::Split),
@@ -323,6 +340,103 @@ fn with_nuisance_models() -> Vec<(&'static str, &'static [Setter])> {
         epistat::survival::Initiators,
         epistat::survival::IptwKm,
     ]
+}
+
+/// The reasons of [`EXEMPT`].
+const OPTIONS: &str = "options that another specification or a function takes";
+const OF_A_FIT: &str = "reads a fit, an event study or counts in place of a table";
+const SELECTION: &str = "chooses terms, and the models it fits read the nulls";
+const TWO_TABLES: &str = "joins two tables of its own roles";
+const NO_PRINTED_ROWS: &str = "a data operation whose rows do not print";
+
+/// The specifications with none of the shapes, each with the reason.
+const EXEMPT: &[(&str, &str)] = &[
+    ("Aggregation", OF_A_FIT),
+    ("Anova", "compares fits, with the table they were fitted to"),
+    ("AsOfRule", OPTIONS),
+    (
+        "BranchAndBound",
+        "an exact search with limits of its own, so it takes no `policy`",
+    ),
+    ("ClassMarks", NO_PRINTED_ROWS),
+    ("CumulativeDose", TWO_TABLES),
+    ("Elimination", SELECTION),
+    ("ExposedOn", "joins exposure periods with a table of days"),
+    ("Fisher", OF_A_FIT),
+    (
+        "FixedBaseline",
+        "a panel estimator whose fit is its own and not a `Fitted`",
+    ),
+    (
+        "Impute",
+        "its nulls are the cells it fills in, so it takes no `missing`",
+    ),
+    ("IncomeBefore", TWO_TABLES),
+    ("JointPath", OF_A_FIT),
+    ("ListedDiagnoses", NO_PRINTED_ROWS),
+    ("MScore", OPTIONS),
+    ("MoreThuente", OPTIONS),
+    ("Msfit", OF_A_FIT),
+    ("NuisanceOptions", OPTIONS),
+    (
+        "Overdispersion",
+        "tests a fit, with the table it was fitted to",
+    ),
+    ("Pretrends", OF_A_FIT),
+    ("ProbOptions", OPTIONS),
+    ("Probtrans", OF_A_FIT),
+    ("PupilYears", NO_PRINTED_ROWS),
+    ("RealIncome", NO_PRINTED_ROWS),
+    ("ResidentAt", TWO_TABLES),
+    ("Rule", OPTIONS),
+    ("Sensitivity", OF_A_FIT),
+    ("SolveOptions", OPTIONS),
+    ("SpellColumns", "the column roles of a second table"),
+    ("StayColumns", "the column roles of the records it reads"),
+    ("Step", SELECTION),
+    (
+        "TermScreen",
+        "chooses covariates of a panel and returns their names",
+    ),
+    ("ValidationOptions", OPTIONS),
+    ("YearOverlapOptions", OPTIONS),
+];
+
+#[test]
+fn every_specification_has_a_shape_or_a_reason() {
+    let listed: BTreeSet<&str> = [
+        estimators(),
+        table_readers(),
+        data_operations(),
+        second_stages(),
+        iterative(),
+        with_nuisance_models(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|(name, _)| name)
+    .collect();
+    let exempt: BTreeSet<&str> = EXEMPT.iter().map(|(name, _)| *name).collect();
+    assert_eq!(exempt.len(), EXEMPT.len(), "a name is in EXEMPT twice");
+    let both: Vec<&&str> = exempt.intersection(&listed).collect();
+    assert!(both.is_empty(), "exempt and in a list: {both:?}");
+    let written = common::written_specifications();
+    let neither: Vec<&String> = written
+        .iter()
+        .filter(|name| !listed.contains(name.as_str()) && !exempt.contains(name.as_str()))
+        .collect();
+    assert!(
+        neither.is_empty(),
+        "no shape and no reason for none: {neither:?}"
+    );
+    let gone: Vec<&&str> = exempt
+        .iter()
+        .filter(|name| !written.contains(**name))
+        .collect();
+    assert!(
+        gone.is_empty(),
+        "exempt, but no such specification: {gone:?}"
+    );
 }
 
 #[test]
