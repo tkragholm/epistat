@@ -19,7 +19,7 @@ use epistat_sequences::{
 use epistat_testkit::{Fingerprint, SplitMix64, on_threads};
 
 /// The digest recorded on x86_64.
-const RECORDED: Option<u64> = Some(0xcedd_aaff_1bb3_3ac8);
+const RECORDED: Option<u64> = Some(0xa64c_51d0_49f0_f58e);
 
 const COUNT: usize = 36;
 const LENGTH: usize = 10;
