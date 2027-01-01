@@ -37,8 +37,8 @@ pub(crate) fn coefficient_table(table: &Coefficients) -> Table<'static> {
 /// The long table of `fit`'s default coefficient table, with no rows when
 /// the fit has none.
 pub(crate) fn tidy_table<T: Tidy>(fit: &T) -> Table<'static> {
-    fit.tidy().map_or_else(
-        |_| {
+    fit.default_table().map_or_else(
+        || {
             Table::builder()
                 .col("term", Vec::<String>::new())
                 .col("estimate", Vec::<f64>::new())

@@ -500,16 +500,12 @@ impl Fitted for PooledFit {
     /// column and a last column `fmi`, the fraction of missing information
     /// of each coefficient. An undefined number is a null.
     fn to_table(&self) -> Table<'static> {
-        let table = self.tidy_table();
-        if table.n_rows() != self.pooled.len() {
-            return table;
-        }
         let fmi: Vec<Option<f64>> = self
             .pooled
             .iter()
             .map(epistat_inference::pooling::Pooled::fmi)
             .collect();
-        table
+        self.tidy_table()
             .with_column("fmi", Col::from_options(&fmi))
             .expect("a column of the table's length and a new name")
     }

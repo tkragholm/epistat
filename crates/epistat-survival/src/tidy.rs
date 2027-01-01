@@ -97,7 +97,10 @@ fn defined(values: &[f64]) -> Vec<Option<f64>> {
 }
 
 fn no_robust(what: &str) -> Error {
-    Error::not_applicable(format!("{what}: the fit has no robust covariance"))
+    Error::unsupported(
+        "variance",
+        format!("{what}: the fit has no robust covariance"),
+    )
 }
 
 impl Tidy for SurvregFit {
@@ -150,7 +153,8 @@ impl SurvregFit {
 }
 
 fn no_model_based() -> Error {
-    Error::not_applicable(
+    Error::unsupported(
+        "variance",
         "the fit has sampling weights, which have no model-based variance; use the robust one",
     )
 }
@@ -463,19 +467,24 @@ impl Tidy for FlexParFit {
     /// The coefficients of the columns of `x`, `beta`, on the scale of the
     /// model: log hazard ratios on the hazard scale, log odds ratios on the
     /// odds scale and the identity on the probit scale. The baseline spline
-    /// and the time-varying terms are left out; they are in the fit.
+    /// and the time-varying terms are left out; they are in the fit. The
+    /// standard errors are `None` when the observed information is not
+    /// positive definite.
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         let g = self.gamma.len();
         let positions: Vec<usize> = (g..g + self.beta.len()).collect();
-        let source = match variance {
-            VarianceKind::Robust => self
-                .robust_covariance
-                .as_ref()
-                .ok_or_else(|| no_robust("flexpar"))?,
+        let covariance = match variance {
+            VarianceKind::Robust => block(
+                self.robust_covariance
+                    .as_ref()
+                    .ok_or_else(|| no_robust("flexpar"))?,
+                &positions,
+            )?,
             _ if self.sampling => return Err(no_model_based()),
-            _ => self.covariance.as_ref().ok_or_else(|| {
-                Error::not_applicable("flexpar: the observed information is not positive definite")
-            })?,
+            _ => match &self.covariance {
+                Some(covariance) => block(covariance, &positions)?,
+                None => undefined(positions.len())?,
+            },
         };
         let effect = match self.scale {
             FlexparScale::Hazard => EffectScale::LogHazardRatio,
@@ -485,7 +494,7 @@ impl Tidy for FlexParFit {
         named(
             &self.naming,
             &self.beta,
-            block(source, &positions)?,
+            covariance,
             level,
             variance,
             effect,

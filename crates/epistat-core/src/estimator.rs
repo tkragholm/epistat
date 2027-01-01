@@ -92,7 +92,7 @@ use core::fmt;
 
 use crate::coefficients::{CoefficientError, Coefficients, Glance, VarianceKind};
 use crate::diagnostics::Diagnostics;
-use crate::error::Classify;
+use crate::error::{Classify, ErrorKind};
 use crate::estimate::Estimate;
 use crate::level::Level;
 use crate::refusal::FitError;
@@ -152,7 +152,13 @@ pub trait Fitted: fmt::Display {
     fn glance(&self) -> Glance;
 
     /// The fit as one long, owned table, the form the bindings export.
-    /// Undefined numbers are nulls, never NaN.
+    /// Undefined numbers are nulls, never NaN. A fit that has no coefficient
+    /// table gives one without rows.
+    ///
+    /// # Panics
+    ///
+    /// For a fit whose table is its coefficients, when they cannot be
+    /// formed into one, as [`Tidy::default_table`].
     fn to_table(&self) -> Table<'static>;
 }
 
@@ -228,8 +234,9 @@ pub trait Tidy: Fitted {
     ///
     /// # Errors
     ///
-    /// When the fit has no such covariance, such as a robust variance for a
-    /// fit without one, or the table cannot be built.
+    /// An error of the kind [`ErrorKind::Unsupported`] when the fit has no
+    /// such covariance, such as a robust variance for a fit without one, and
+    /// of another kind when the table cannot be built.
     fn coefficients(
         &self,
         level: Level,
@@ -255,14 +262,35 @@ pub trait Tidy: Fitted {
         self.coefficients(self.level(), self.default_variance())
     }
 
-    /// The long form of [`tidy`](Self::tidy), as
+    /// The table of [`tidy`](Self::tidy), `None` for a fit that has none:
+    /// one whose default covariance was not computed, for which `tidy` gives
+    /// an error of the kind [`ErrorKind::Unsupported`].
+    ///
+    /// # Panics
+    ///
+    /// With the message of the error when `tidy` fails for any other reason,
+    /// such as a coefficient that is not finite or two with one name. Call
+    /// `tidy` to have the error itself.
+    fn default_table(&self) -> Option<Coefficients> {
+        match self.tidy() {
+            Ok(table) => Some(table),
+            Err(error) if error.kind() == ErrorKind::Unsupported => None,
+            Err(error) => panic!("the coefficient table of a fit could not be formed: {error}"),
+        }
+    }
+
+    /// The long form of [`default_table`](Self::default_table), as
     /// [`Coefficients::to_table`] gives it, and the same columns without
     /// rows when the fit has no coefficient table. A fit's
     /// [`Fitted::to_table`] returns it when the coefficients are the whole
     /// result.
+    ///
+    /// # Panics
+    ///
+    /// As [`default_table`](Self::default_table).
     fn tidy_table(&self) -> Table<'static> {
-        self.tidy()
-            .map_or_else(|_| Coefficients::empty_table(), |table| table.to_table())
+        self.default_table()
+            .map_or_else(Coefficients::empty_table, |table| table.to_table())
     }
 
     /// The coefficient named `name` on the scale it was fitted on, from
@@ -336,4 +364,113 @@ pub trait Predict: Fitted {
     /// When a column the fit needs is missing or of the wrong kind, or
     /// `new` holds a factor level the fit did not see.
     fn predict(&self, new: &Table<'_>, what: Prediction) -> Result<Table<'static>, Self::Error>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Acceptances, Concept, Covariance, EffectScale, Term};
+
+    /// The error of a fit whose table cannot be given, with its concept.
+    #[derive(Debug)]
+    struct Failure(Concept);
+
+    impl fmt::Display for Failure {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("no table")
+        }
+    }
+
+    impl core::error::Error for Failure {}
+
+    impl Classify for Failure {
+        fn code(&self) -> Concept {
+            self.0
+        }
+
+        fn origin(&self) -> &'static str {
+            "test"
+        }
+    }
+
+    /// A fit of one coefficient, or one whose table fails.
+    struct Fit {
+        failure: Option<Concept>,
+        diagnostics: Diagnostics,
+    }
+
+    impl Fit {
+        fn new(failure: Option<Concept>) -> Self {
+            Self {
+                failure,
+                diagnostics: Diagnostics::new(Acceptances::none()),
+            }
+        }
+    }
+
+    impl fmt::Display for Fit {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a fit")
+        }
+    }
+
+    impl Fitted for Fit {
+        type Error = Failure;
+
+        fn diagnostics(&self) -> &Diagnostics {
+            &self.diagnostics
+        }
+
+        fn glance(&self) -> Glance {
+            Glance::new(1, 1)
+        }
+
+        fn to_table(&self) -> Table<'static> {
+            self.tidy_table()
+        }
+    }
+
+    impl Tidy for Fit {
+        fn coefficients(
+            &self,
+            level: Level,
+            variance: VarianceKind,
+        ) -> Result<Coefficients, Failure> {
+            if let Some(concept) = self.failure {
+                return Err(Failure(concept));
+            }
+            let term = Term::new("x", Some(Estimate::point(1.0)), None);
+            let covariance = Covariance::new(1, vec![None]).unwrap();
+            Ok(Coefficients::new(
+                vec![term],
+                covariance,
+                level,
+                variance,
+                EffectScale::Identity,
+            )
+            .unwrap())
+        }
+
+        fn default_variance(&self) -> VarianceKind {
+            VarianceKind::ModelBased
+        }
+
+        fn level(&self) -> Level {
+            Level::P95
+        }
+    }
+
+    #[test]
+    fn a_fit_without_a_covariance_has_a_table_without_rows() {
+        assert_eq!(Fit::new(None).to_table().n_rows(), 1);
+        let none = Fit::new(Some(Concept::UnsupportedOption));
+        assert!(none.default_table().is_none());
+        assert_eq!(none.to_table().n_rows(), 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "the coefficient table of a fit could not be formed: no table")]
+    fn a_table_that_cannot_be_formed_is_not_an_empty_one() {
+        let _ = Fit::new(Some(Concept::NotFinite)).to_table();
+    }
 }

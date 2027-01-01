@@ -34,6 +34,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - A standard error that needs an undefined covariance of the coefficients, as the robust one of a Cox fit on a single cluster, is undefined. `CoxPrediction::se`, `TermsPrediction::se`, `RowCurve::se` and `PathCurve::se` hold an `Option` per value, a prediction from a table has null `se`, `lower` and `upper`, and `msfit` leaves the covariance entry `None`. An aliased coefficient still counts as 0.
 - `CoxphWeightit`, `CoxphResponse` and a fit that drops rows refuse a table of more rows than `u32` codes can number.
 - `weighting::WeightSummary` is `epistat_stats::weighted::WeightSummary`, whose `effective_sample_size` is an `Option`.
+- A covariance that a fit does not have is `Error::Unsupported`. A `Flexpar` fit whose observed information is not positive definite has a table of its coefficients, without standard errors.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.4.0] - unreleased

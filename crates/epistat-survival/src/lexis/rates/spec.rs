@@ -288,7 +288,8 @@ impl Tidy for LexisRatesFit {
     /// of [`rates`](super).
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients> {
         if variance == VarianceKind::Robust {
-            return Err(Error::not_applicable(
+            return Err(Error::unsupported(
+                "variance",
                 "a Lexis rate model has the model-based variance only",
             ));
         }

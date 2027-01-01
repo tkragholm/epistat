@@ -544,13 +544,15 @@ impl CoxModelFit {
 }
 
 fn no_model_based() -> Error {
-    Error::not_applicable(
+    Error::unsupported(
+        "variance",
         "the fit has sampling weights, which have no model-based variance; use the robust one",
     )
 }
 
 fn no_robust() -> Error {
-    Error::not_applicable(
+    Error::unsupported(
+        "variance",
         "the fit has no robust covariance: a Cox fit has one with a cluster column, and a fit \
          with exact ties has none",
     )

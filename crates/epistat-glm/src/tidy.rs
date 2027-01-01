@@ -675,7 +675,7 @@ impl epistat_core::Fitted for MultinomFit {
     /// One row per class after the baseline and column, with the class in
     /// a first column `level` and the column's name in `term`.
     fn to_table(&self) -> epistat_core::Table<'static> {
-        let Ok(table) = self.tidy() else {
+        let Some(table) = self.default_table() else {
             return Coefficients::empty_table();
         };
         let p = self.names.len();
@@ -686,20 +686,17 @@ impl epistat_core::Fitted for MultinomFit {
                 .iter()
                 .map(|&i| table.term(i).and_then(|t| t.estimate).map(|e| e.estimate))
                 .collect();
-            let block = table.sub_covariance(&positions).and_then(|covariance| {
-                table_of(
-                    self.names.clone(),
-                    &estimates,
-                    covariance,
-                    table.level(),
-                    table.variance(),
-                    table.effect(),
-                )
-                .ok()
-            });
-            let Some(block) = block else {
-                return Coefficients::empty_table();
-            };
+            let block = table_of(
+                self.names.clone(),
+                &estimates,
+                table
+                    .sub_covariance(&positions)
+                    .expect("the positions are those of the table's terms"),
+                table.level(),
+                table.variance(),
+                table.effect(),
+            )
+            .expect("the terms of one class of a table that was formed");
             parts.push((self.class_name(class), block));
         }
         let parts: Vec<(&str, &Coefficients)> = parts

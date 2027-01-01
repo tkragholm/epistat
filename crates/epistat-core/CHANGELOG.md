@@ -17,6 +17,7 @@ The shared surface every crate builds on.
 - `Concept`, one code per failure such as `input.no_column` or `fit.not_converged`, with `Concept::ALL`; `Classify::code` reads it from any error.
 - `Test`, `NullDistribution` and `Curve` read through accessors. `Point::new` builds the point of a series for a result that reads its own series. `Coefficients::stacked_table` takes the name of the column that tells its parts apart.
 - `codes::position_of` and `codes::code_in` look a value up among the sorted distinct values of its own column, and panic when it is not there.
+- `Tidy::default_table` is the coefficient table of a fit, `None` when the fit has none. `tidy_table` is without rows only then, and panics with the error when a table cannot be formed.
 
 ## [0.1.0] - unreleased
 

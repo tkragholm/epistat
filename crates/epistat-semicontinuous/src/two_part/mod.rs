@@ -489,12 +489,13 @@ impl Fitted for TwoPartFit {
     }
 
     /// The coefficient tables of both parts, the logit part first, with a
-    /// first column `part` that is `logit` or `gamma`.
+    /// first column `part` that is `logit` or `gamma`. A part without a
+    /// coefficient table has no rows.
     fn to_table(&self) -> Table<'static> {
-        let (logit, gamma) = (self.logit.tidy(), self.gamma.tidy());
+        let (logit, gamma) = (self.logit.default_table(), self.gamma.default_table());
         let parts: Vec<(&str, &Coefficients)> = [("logit", &logit), ("gamma", &gamma)]
             .into_iter()
-            .filter_map(|(label, table)| table.as_ref().ok().map(|table| (label, table)))
+            .filter_map(|(label, table)| table.as_ref().map(|table| (label, table)))
             .collect();
         Coefficients::stacked_table("part", &parts)
     }
