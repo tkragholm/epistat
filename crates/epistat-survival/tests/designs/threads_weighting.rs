@@ -132,7 +132,7 @@ fn weighting_is_the_same_on_every_pool() {
                     g.max(),
                     g.mean(),
                     g.coefficient_of_variation().unwrap(),
-                    g.effective_sample_size(),
+                    g.effective_sample_size().unwrap(),
                 ]);
             }
             let cox = engine::weighting::cox::fit(

@@ -186,7 +186,6 @@ pub mod pooled;
 pub mod response;
 mod specs;
 mod stack;
-mod summary;
 pub mod trials;
 
 pub use adjust::WeightAt;
@@ -194,5 +193,4 @@ pub use clone::{CloneCensorWeight, CloneCensorWeightFit};
 pub use epistat_glm::propensity::{OptimalSubset, Propensity, PropensityWeights, Stabilisation};
 pub use estimated::{OutcomeCensoring, OutcomeWeights};
 pub use specs::{CoxphResponse, CoxphWeightit, IptwKm, IptwKmFit};
-pub use summary::WeightSummary;
 pub use trials::{Initiators, InitiatorsFit};

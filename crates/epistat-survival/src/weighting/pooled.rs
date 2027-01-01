@@ -107,10 +107,9 @@ use epistat_glm::{Family, Glm, Link};
 use epistat_linalg::design::{Design, Intercept, Terms};
 use epistat_linalg::{Mat, MatRef};
 use epistat_stats::weighted::{
-    ProbabilityBounds, QuantileLimit, quantile_limits, running_products,
+    ProbabilityBounds, QuantileLimit, WeightSummary, quantile_limits, running_products,
 };
 
-use super::summary::WeightSummary;
 use crate::bind::{self, Kept, Roles};
 use crate::check::refuse_non_finite_matrix;
 use crate::error::{Error, Result};
@@ -300,9 +299,14 @@ impl fmt::Display for PooledIpcw {
         if let Some(summary) = &self.summary {
             write!(
                 f,
-                "\nweights: mean {:.4}, from {:.4} to {:.4}, effective sample size {:.1}",
-                summary.mean, summary.min, summary.max, summary.effective_sample_size
+                "\nweights: mean {:.4}, from {:.4} to {:.4}",
+                summary.mean(),
+                summary.min(),
+                summary.max()
             )?;
+            if let Some(ess) = summary.effective_sample_size() {
+                write!(f, ", effective sample size {ess:.1}")?;
+            }
         }
         Ok(())
     }

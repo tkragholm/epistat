@@ -190,7 +190,7 @@ use epistat_glm::{Family, Glm, Link};
 use epistat_inference::{ClusterRule, Influence, InfluenceScale, Keys};
 use epistat_kernels::math;
 use epistat_linalg::{Mat, MatRef};
-use epistat_stats::weighted::ProbabilityBounds;
+use epistat_stats::weighted::{ProbabilityBounds, WeightSummary};
 use rayon::prelude::*;
 
 use crate::absrisk::EventFree;
@@ -206,7 +206,6 @@ use crate::standardise::{Counterfactual, Standardised};
 use crate::step::Steps;
 use crate::surv::{SurvBuf, SurvData};
 use crate::timefix::TimeFix;
-use crate::weighting::WeightSummary;
 
 mod nuisance;
 

@@ -229,7 +229,7 @@ fn weights_and_summaries_match_weightit() {
                 (mine.min(), theirs.min, "min"),
                 (mine.max(), theirs.max, "max"),
                 (mine.coefficient_of_variation().unwrap(), theirs.cv, "cv"),
-                (mine.effective_sample_size(), theirs.ess, "ess"),
+                (mine.effective_sample_size().unwrap(), theirs.ess, "ess"),
             ] {
                 assert!(
                     (m - t).abs() <= rel * t.abs().max(1e-300) + 4.0 * EPS,
@@ -240,7 +240,7 @@ fn weights_and_summaries_match_weightit() {
         }
         // The summary of R's own weights is R's summary to the rounding of the sums.
         let rw = |treated: bool| {
-            epistat_survival::weighting::WeightSummary::new(
+            epistat_stats::weighted::WeightSummary::new(
                 r.weights
                     .iter()
                     .zip(&treat)
@@ -257,7 +257,7 @@ fn weights_and_summaries_match_weightit() {
                 (mine.min(), theirs.min),
                 (mine.max(), theirs.max),
                 (mine.coefficient_of_variation().unwrap(), theirs.cv),
-                (mine.effective_sample_size(), theirs.ess),
+                (mine.effective_sample_size().unwrap(), theirs.ess),
             ] {
                 assert!(
                     (m - t).abs() <= tight * t.abs(),
@@ -271,8 +271,8 @@ fn weights_and_summaries_match_weightit() {
         // controls for the second.
         let tight_ess = tight;
         let (ess_t, ess_c) = (
-            rw(true).effective_sample_size(),
-            rw(false).effective_sample_size(),
+            rw(true).effective_sample_size().unwrap(),
+            rw(false).effective_sample_size().unwrap(),
         );
         assert!((ess_c - r.weightit_ess[0]).abs() <= tight_ess * ess_c);
         assert!((ess_t - r.weightit_ess[1]).abs() <= tight_ess * ess_t);

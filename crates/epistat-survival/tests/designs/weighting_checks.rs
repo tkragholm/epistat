@@ -106,7 +106,7 @@ fn weights_of_each_estimand() {
     // The weights of the treated and of the controls each sum to the size of the sample in the
     // average treatment effect, as the sums of the inverse of a propensity score do.
     let treated = ate.treated().unwrap();
-    assert!(treated.effective_sample_size() < treated.n() as f64);
+    assert!(treated.effective_sample_size().unwrap() < treated.n() as f64);
 }
 
 #[test]

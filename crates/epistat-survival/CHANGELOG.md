@@ -33,6 +33,7 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - A Cox, Fine-Gray or conditional logistic fit whose likelihood is monotone in a column reports the estimates and standard errors of the other columns, as `coxph` and `clogit` do; the diverging column stays `None`, and predictions, residuals and `zph` of such a fit are refused, as is a case-cohort fit, whose variance comes from the residuals.
 - A standard error that needs an undefined covariance of the coefficients, as the robust one of a Cox fit on a single cluster, is undefined. `CoxPrediction::se`, `TermsPrediction::se`, `RowCurve::se` and `PathCurve::se` hold an `Option` per value, a prediction from a table has null `se`, `lower` and `upper`, and `msfit` leaves the covariance entry `None`. An aliased coefficient still counts as 0.
 - `CoxphWeightit`, `CoxphResponse` and a fit that drops rows refuse a table of more rows than `u32` codes can number.
+- `weighting::WeightSummary` is `epistat_stats::weighted::WeightSummary`, whose `effective_sample_size` is an `Option`.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.4.0] - unreleased

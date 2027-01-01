@@ -154,7 +154,7 @@ fn check(spec: &Initiators, data: &Table<'_>, a: &Analysis) {
         "coefficient of variation",
     );
     close(
-        w.effective_sample_size(),
+        w.effective_sample_size().unwrap(),
         r.ess,
         4.0 * DELTA + 2.0 * n * EPS,
         "effective sample size",

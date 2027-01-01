@@ -19,6 +19,7 @@ use epistat_core::{
 };
 use epistat_linalg::Mat;
 use epistat_linalg::design::{Design, Intercept, Terms};
+use epistat_stats::weighted::WeightSummary;
 
 use super::{
     Msm, PersonPeriod, Population, ProtocolPanel, RowWeights, TrialDesign, TrialSpans,
@@ -27,7 +28,6 @@ use super::{
 };
 use crate::bind::{self, Kept};
 use crate::error::{Error, Result};
-use crate::weighting::WeightSummary;
 use crate::weighting::panel::{LongPanel, binary};
 
 /// The analysis of the trials, R's `estimand_type`.

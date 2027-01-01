@@ -72,6 +72,9 @@
 //! given; when the squares would overflow or lose precision, the weights are
 //! divided by the largest first.
 //!
+//! [`WeightSummary`] is the number, sum, range, mean, coefficient of variation
+//! and effective sample size of the weights of one group.
+//!
 //! [`WeightLimits`] cuts weights at fixed values or at R's type 1 quantiles of
 //! the weights, as `TrialEmulation`'s `limit_weight` does, and
 //! [`ProbabilityBounds`] keeps a fitted probability, such as a propensity
@@ -97,7 +100,7 @@
 use epistat_core::{CaseWeights, InputError, Probability, WeightKind};
 
 use crate::Error;
-use crate::sum::{blocked, exact};
+use crate::sum::{blocked, compensated, exact};
 
 /// The rows with a positive weight, as values and weights, or the reason
 /// there are none to use. Without weights every row stays and `weights` is
@@ -357,6 +360,94 @@ pub fn effective_sample_size(weights: &[f64]) -> Result<Option<f64>, Error> {
         (sum, sum_sq) = sums(largest);
     }
     Ok(Some((sum * sum) / sum_sq))
+}
+
+/// The summary of the weights of one group, as `summary` of R's `WeightIt`
+/// reports it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WeightSummary {
+    n: usize,
+    sum: f64,
+    min: f64,
+    max: f64,
+    mean: f64,
+    coefficient_of_variation: Option<f64>,
+    effective_sample_size: Option<f64>,
+}
+
+impl WeightSummary {
+    /// The summary of `weights`, `None` when there are none. The sums are
+    /// compensated and added in the order given.
+    #[must_use]
+    pub fn new(weights: impl IntoIterator<Item = f64>) -> Option<Self> {
+        let weights: Vec<f64> = weights.into_iter().collect();
+        let n = weights.len();
+        if n == 0 {
+            return None;
+        }
+        let sum = compensated(weights.iter().copied());
+        let sum_sq = compensated(weights.iter().map(|w| w * w));
+        let mean = sum / n as f64;
+        let coefficient_of_variation = (n > 1 && sum_sq > 0.0).then(|| {
+            let ss = compensated(weights.iter().map(|w| (w - mean) * (w - mean)));
+            (ss / (n - 1) as f64).sqrt() / mean
+        });
+        Some(Self {
+            n,
+            sum,
+            min: weights.iter().copied().fold(f64::INFINITY, f64::min),
+            max: weights.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+            mean,
+            coefficient_of_variation,
+            effective_sample_size: (sum_sq > 0.0).then(|| sum * sum / sum_sq),
+        })
+    }
+
+    /// The number of weights.
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
+
+    /// The sum of the weights.
+    #[must_use]
+    pub const fn sum(&self) -> f64 {
+        self.sum
+    }
+
+    /// The smallest weight.
+    #[must_use]
+    pub const fn min(&self) -> f64 {
+        self.min
+    }
+
+    /// The largest weight.
+    #[must_use]
+    pub const fn max(&self) -> f64 {
+        self.max
+    }
+
+    /// The mean weight.
+    #[must_use]
+    pub const fn mean(&self) -> f64 {
+        self.mean
+    }
+
+    /// The standard deviation, with divisor $n - 1$, over the mean. `None`
+    /// for fewer than two weights and when every weight is 0.
+    #[must_use]
+    pub const fn coefficient_of_variation(&self) -> Option<f64> {
+        self.coefficient_of_variation
+    }
+
+    /// Kish's effective sample size $(\sum_i w_i)^2 / \sum_i w_i^2$, the size
+    /// of an unweighted sample with the same variance of its mean. `None` when
+    /// every weight is 0.
+    #[must_use]
+    pub const fn effective_sample_size(&self) -> Option<f64> {
+        self.effective_sample_size
+    }
 }
 
 /// Where weights are cut.
@@ -864,6 +955,17 @@ mod tests {
                 assert_eq!(g.to_bits(), e, "n = {n}");
             }
         }
+    }
+
+    #[test]
+    fn a_summary_of_zero_weights_has_no_effective_sample_size() {
+        let none = WeightSummary::new([0.0, 0.0]).unwrap();
+        assert_eq!((none.n(), none.sum()), (2, 0.0));
+        assert_eq!(none.effective_sample_size(), None);
+        assert_eq!(none.coefficient_of_variation(), None);
+        let some = WeightSummary::new([1.0, 3.0, 0.0]).unwrap();
+        assert_eq!(some.effective_sample_size(), Some(1.6));
+        assert_eq!(WeightSummary::new([]), None);
     }
 
     #[test]

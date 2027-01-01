@@ -198,7 +198,7 @@ fn weights_match_weightit_and_psweight() {
                 (mine.min(), theirs.min, "min"),
                 (mine.max(), theirs.max, "max"),
                 (mine.coefficient_of_variation().unwrap(), theirs.cv, "cv"),
-                (mine.effective_sample_size(), theirs.ess, "ess"),
+                (mine.effective_sample_size().unwrap(), theirs.ess, "ess"),
             ] {
                 assert!(
                     (m - t).abs() <= rel * t.abs() + 4.0 * EPS,
