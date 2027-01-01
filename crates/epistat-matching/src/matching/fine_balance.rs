@@ -132,6 +132,7 @@ use super::records::MatchingRecord;
 use crate::Error;
 use crate::constraints::ConstraintGroup;
 use crate::types::PassOutcome;
+use epistat_core::codes::position_of;
 use epistat_kernels::math;
 use epistat_optim::Error as OptimError;
 use epistat_optim::min_cost_flow::{Basis, FlowSolution, MinCostFlow};
@@ -281,7 +282,7 @@ fn ranks(mut values: Vec<usize>) -> Vec<usize> {
     distinct.sort_unstable();
     distinct.dedup();
     for value in &mut values {
-        *value = distinct.binary_search(value).unwrap_or(0);
+        *value = position_of(&distinct, value);
     }
     values
 }
@@ -308,7 +309,7 @@ fn level_data<R: MatchingRecord>(
         let joined: Vec<usize> = values
             .iter()
             .zip(&of_unit)
-            .map(|(value, rank)| rank * width + distinct.binary_search(value).unwrap_or(0))
+            .map(|(value, rank)| rank * width + position_of(&distinct, value))
             .collect();
         of_unit = ranks(joined);
     }
@@ -606,15 +607,15 @@ impl Block {
         leaf.dedup();
         let entry_of: Vec<u32> = candidates
             .iter()
-            .map(|&c| index(leaf.binary_search(&leaf_of[c]).unwrap_or(0)))
+            .map(|&c| index(position_of(&leaf, &leaf_of[c])))
             .collect();
         let from: Vec<u32> = arcs
             .iter()
-            .map(|pair| index(candidates.binary_search(&pair.candidate).unwrap_or(0)))
+            .map(|pair| index(position_of(&candidates, &pair.candidate)))
             .collect();
         let to: Vec<u32> = arcs
             .iter()
-            .map(|pair| index(anchors.binary_search(&pair.anchor).unwrap_or(0)))
+            .map(|pair| index(position_of(&anchors, &pair.anchor)))
             .collect();
         let entry_candidates = Lists::new(
             leaf.len(),
@@ -685,7 +686,7 @@ impl Block {
         }
         for (c, &candidate) in self.candidates.iter().enumerate() {
             if self.taken[c] {
-                let local = block.candidates.binary_search(&candidate).unwrap_or(0);
+                let local = position_of(&block.candidates, &candidate);
                 block.taken[local] = true;
                 block.count[block.entry_of[local] as usize] += 1;
             }
@@ -1250,8 +1251,8 @@ impl Coupled {
                 }
                 Step::Exchange { block, from, to } => {
                     let b = &self.blocks[block];
-                    let entry = b.leaf.binary_search(&from).unwrap_or(0);
-                    let exit = b.leaf.binary_search(&to).unwrap_or(0);
+                    let entry = position_of(&b.leaf, &from);
+                    let exit = position_of(&b.leaf, &to);
                     let search = b.search(&[(entry, 0)]);
                     let inner = Block::path(&search, exit);
                     push(

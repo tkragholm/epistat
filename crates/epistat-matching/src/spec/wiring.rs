@@ -14,6 +14,7 @@ use crate::matching::{
     encode_covariates_pooled, match_cardinality,
 };
 use crate::types::{Estimand, MatchDiagnostics, MatchedPair, MatchingCriteria, PassOutcome};
+use epistat_core::codes::position_of;
 use epistat_core::{Seed, Solver};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -487,9 +488,8 @@ pub(super) fn run_genetic<R: MatchingRecord + CovariateRecord>(
     for (option, key) in keys {
         let values = strata_values(option, key, anchors, candidates)?;
         let levels: BTreeSet<&String> = values.iter().collect();
-        let code = |value: &String| {
-            levels.iter().position(|level| *level == value).unwrap_or(0) as f64 + 1.0
-        };
+        let levels: Vec<&String> = levels.into_iter().collect();
+        let code = |value: &String| position_of(&levels, &value) as f64 + 1.0;
         variables.push(values.iter().map(code).collect());
         calipers.push(None);
         exact.push(true);
@@ -642,10 +642,11 @@ pub(super) fn run_cardinality<R: MatchingRecord + CovariateRecord>(
             .map(|unit| per_key.iter().map(|values| &values[unit]).collect())
             .collect();
         let levels: BTreeSet<&Vec<&String>> = tuples.iter().collect();
+        let levels: Vec<&Vec<&String>> = levels.into_iter().collect();
         Some(
             tuples
                 .iter()
-                .map(|tuple| levels.iter().position(|level| *level == tuple).unwrap_or(0) as u64)
+                .map(|tuple| position_of(&levels, &tuple) as u64)
                 .collect(),
         )
     };
