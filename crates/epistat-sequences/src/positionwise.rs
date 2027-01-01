@@ -79,7 +79,7 @@ use epistat_core::{FitError, FitPolicy, InputError};
 
 use crate::error::{check_symbols, length as length_check, positive};
 use crate::fit::{
-    FitDistance, check_lengths, check_partition, check_types, check_weights, fit, refuse,
+    FitDistance, LANES, check_lengths, check_partition, check_types, check_weights, fit, refuse,
 };
 use crate::silhouette::{rank_labels, weighted_average};
 use crate::{Error, KMedoidsFit, Restarts};
@@ -522,18 +522,24 @@ impl<const LANES: usize> MedoidTable<LANES> {
         }
     }
 
+    /// The distances of `sequence` to the medoids of `group`.
+    fn sums(group: &[[f64; LANES]], alphabet: usize, sequence: &[u8]) -> [f64; LANES] {
+        let mut sums = [0.0; LANES];
+        for (position, &symbol) in sequence.iter().enumerate() {
+            let row = &group[position * alphabet + usize::from(symbol)];
+            for (sum, cost) in sums.iter_mut().zip(row) {
+                *sum += cost;
+            }
+        }
+        sums
+    }
+
     /// As [`SequenceSet::nearest`]: the rank of the closest medoid, the
     /// earliest on a tie, and the distance to it.
     fn nearest(&self, alphabet: usize, sequence: &[u8]) -> (usize, f64) {
         let mut best = (0usize, f64::INFINITY);
         for (group, rows) in self.groups.iter().enumerate() {
-            let mut sums = [0.0; LANES];
-            for (position, &symbol) in sequence.iter().enumerate() {
-                let row = &rows[position * alphabet + usize::from(symbol)];
-                for (sum, cost) in sums.iter_mut().zip(row) {
-                    *sum += cost;
-                }
-            }
+            let sums = Self::sums(rows, alphabet, sequence);
             let first = group * LANES;
             for (lane, &distance) in sums[..LANES.min(self.medoids - first)].iter().enumerate() {
                 if distance < best.1 {
@@ -586,6 +592,34 @@ impl FitDistance for SequenceSet<'_> {
         } else {
             let table = MedoidTable::<8>::new(self, costs, medoids);
             table.each_nearest(self, count, f)
+        }
+    }
+
+    fn each_distance(
+        &self,
+        count: usize,
+        candidates: &[u32],
+        mut visit: impl FnMut(usize, &[f64; LANES]),
+    ) {
+        let Some(costs) = self.costs else {
+            let mut to = [0.0; LANES];
+            for index in 0..count {
+                let sequence = self.at(index);
+                for (to, &candidate) in to.iter_mut().zip(candidates) {
+                    *to = self.distance(sequence, self.at(candidate as usize));
+                }
+                visit(index, &to);
+            }
+            return;
+        };
+        let table = MedoidTable::<LANES>::new(self, costs, candidates);
+        for rows in &table.groups {
+            for index in 0..count {
+                visit(
+                    index,
+                    &MedoidTable::sums(rows, self.alphabet, self.at(index)),
+                );
+            }
         }
     }
 

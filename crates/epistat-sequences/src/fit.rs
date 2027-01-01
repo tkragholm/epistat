@@ -39,6 +39,8 @@ use crate::{Error, KMedoidsFit, Restarts, best_attempt};
 
 /// The most sequences tried as a medoid in the swap phase.
 const CANDIDATES: usize = 1000;
+/// The candidates evaluated in one pass over the sequences.
+pub(crate) const LANES: usize = 8;
 /// The part of the objective an exchange has to gain, so that rounding in the
 /// sums cannot make one.
 const LEAST_GAIN: f64 = 1e-12;
@@ -64,6 +66,24 @@ pub(crate) trait FitDistance: Sync {
             .into_par_iter()
             .map(|index| f(index, self.nearest(index, medoids)))
             .collect()
+    }
+
+    /// `visit(index, distances)` for every sequence `0..count` in turn, with
+    /// its distance to each of `candidates`. Lanes beyond them hold nothing
+    /// of use.
+    fn each_distance(
+        &self,
+        count: usize,
+        candidates: &[u32],
+        mut visit: impl FnMut(usize, &[f64; LANES]),
+    ) {
+        let mut to = [0.0; LANES];
+        for index in 0..count {
+            for (to, candidate) in to.iter_mut().zip(candidates) {
+                (_, *to) = self.nearest(index, std::slice::from_ref(candidate));
+            }
+            visit(index, &to);
+        }
     }
 
     /// The most central member of each cluster of `labels`, as positions, the
@@ -252,32 +272,55 @@ impl<D: FitDistance> Problem<'_, D> {
         {
             leaving[label as usize] += weight * (second - first);
         }
-        let best_of = |&candidate: &u32| {
-            if medoids.contains(&candidate) {
-                return None;
-            }
-            let mut change = leaving.clone();
-            let mut common = 0.0;
-            for (index, &(first, second)) in nearest.iter().enumerate() {
-                let (_, to) = self.distance.nearest(index, &[candidate]);
-                let weight = self.weights[index];
-                if to < first {
-                    common += weight * (to - first);
-                    change[attempt.labels[index] as usize] += weight * (first - second);
-                } else if to < second {
-                    change[attempt.labels[index] as usize] += weight * (to - second);
-                }
-            }
-            let (rank, change) = (0..self.k)
-                .map(|rank| (rank, change[rank] + common))
-                .min_by(|a, b| a.1.total_cmp(&b.1))?;
-            (change < -LEAST_GAIN * attempt.objective).then_some((change, rank, candidate))
-        };
-        let found: Vec<(f64, usize, u32)> = candidates.par_iter().filter_map(best_of).collect();
+        let found: Vec<(f64, usize, u32)> = candidates
+            .par_chunks(LANES)
+            .flat_map_iter(|group| {
+                let change = self.changes(group, attempt, &nearest, &leaving);
+                let better = move |(lane, &candidate): (usize, &u32)| {
+                    let (rank, change) = (0..self.k)
+                        .map(|rank| (rank, change[rank][lane]))
+                        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+                    (change < -LEAST_GAIN * attempt.objective && !medoids.contains(&candidate))
+                        .then_some((change, rank, candidate))
+                };
+                group.iter().enumerate().filter_map(better)
+            })
+            .collect();
         found
             .into_iter()
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, rank, candidate)| (rank, candidate))
+    }
+
+    /// The change of the objective when each medoid leaves, by rank, and each
+    /// of `group` takes its place, by lane. With $d$ the distance to the
+    /// candidate, $\min(d - d_1, 0)$ counts whichever medoid leaves, and a
+    /// sequence of the medoid that leaves adds $d$ held between $d_1$ and
+    /// $d_2$, less $d_2$.
+    fn changes(
+        &self,
+        group: &[u32],
+        attempt: &KMedoidsFit,
+        nearest: &[(f64, f64)],
+        leaving: &[f64],
+    ) -> Vec<[f64; LANES]> {
+        let mut change: Vec<[f64; LANES]> = leaving.iter().map(|&own| [own; LANES]).collect();
+        let mut common = [0.0; LANES];
+        self.distance.each_distance(self.count, group, |index, to| {
+            let (first, second) = nearest[index];
+            let weight = self.weights[index];
+            let own = &mut change[attempt.labels[index] as usize];
+            for lane in 0..LANES {
+                common[lane] += weight * (to[lane].min(first) - first);
+                own[lane] += weight * (to[lane].max(first).min(second) - second);
+            }
+        });
+        for own in &mut change {
+            for (own, common) in own.iter_mut().zip(common) {
+                *own += common;
+            }
+        }
+        change
     }
 
     /// The distance of each sequence to its own medoid and to the nearest of
