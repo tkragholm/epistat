@@ -1,0 +1,18 @@
+[package]
+name = "epistat-scale"
+description = "Time, threads and peak memory of the methods from 10^5 to 10^7 rows"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# A workspace of its own: counting allocations takes unsafe code, which the
+# workspace of the crates forbids.
+[workspace]
+
+[dependencies]
+epistat = { path = "../../crates/epistat", features = ["all", "frame"] }
+rayon = "1.10"
+
+[profile.release]
+# The names of the functions are enough for a sampling profile.
+strip = "none"
