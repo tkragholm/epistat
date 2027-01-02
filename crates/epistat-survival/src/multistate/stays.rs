@@ -8,7 +8,7 @@
 //! that the stays contain are errors there, a return in another state after a
 //! gap in follow-up (a jump) and a stay of zero length. [`Stays::data`] is the
 //! named step that turns the stays into that data, and it repairs exactly
-//! these two patterns, without changing an estimate.
+//! these two patterns.
 //!
 //! # Algorithm
 //!
@@ -27,7 +27,10 @@
 //!   positive length that ends at that instant in the state the instant
 //!   starts in: that stay then ends in the state the instant leads to. An
 //!   instant that ends in censoring changes nothing, and one that no stay
-//!   leads into is left out. With stays $(0, 1]$ from `a` to `b` and $[1, 1]$
+//!   leads into is left out, save for a person seen only at the first time of
+//!   all, who belongs to the distribution the curve starts from. That instant
+//!   becomes a stay that is censored halfway to the next time in the data,
+//!   before any transition, so it is in no risk set. With stays $(0, 1]$ from `a` to `b` and $[1, 1]$
 //!   from `b` to `c`, the data hold $(0, 1]$ from `a` to `c`.
 //! * **A return in another state after a gap** is a delayed entry in the new
 //!   state, not a transition. To the checked data it is a jump, so a row of
@@ -213,6 +216,14 @@ impl Stays<'_> {
                 .then(a.cmp(&b))
         });
 
+        let times = || start.iter().chain(stop).copied();
+        let opening = times().fold(f64::INFINITY, f64::min);
+        let next = times().filter(|&time| time > opening);
+        let next = next.fold(f64::INFINITY, f64::min);
+        let halfway = opening + (next - opening) / 2.0;
+        // The stop of each stay in the data.
+        let mut ends = stop.to_vec();
+
         let mut bridges = Columns::default();
         let mut kept = vec![false; n];
         let mut at = 0;
@@ -226,8 +237,18 @@ impl Stays<'_> {
             // positive length.
             let mut led_to: Option<u32> = None;
             let mut previous: Option<usize> = None;
+            // A person seen at the first time of all and then not before a
+            // gap, if at all.
+            let mut at_opening = order[at..end].iter().filter(|&&row| start[row] == opening);
+            if let Some(&row) = at_opening.next_back()
+                && stop[row] == opening
+                && ends_in[row] == 0
+                && halfway.is_finite()
+            {
+                ends[row] = halfway;
+            }
             for &row in &order[at..end] {
-                if stop[row] == start[row] {
+                if ends[row] == start[row] {
                     let into =
                         previous.filter(|&p| stop[p] == start[row] && led_to == Some(from[row]));
                     if let Some(p) = into
@@ -240,10 +261,10 @@ impl Stays<'_> {
                 }
                 if let (Some(state), Some(p)) = (led_to, previous)
                     && state != from[row]
-                    && start[row] > stop[p]
+                    && start[row] > ends[p]
                 {
                     bridges.push(
-                        stop[p],
+                        ends[p],
                         start[row],
                         i32::try_from(from[row] + 1).unwrap_or(0),
                         state + 1,
@@ -267,7 +288,7 @@ impl Stays<'_> {
         for row in (0..n).filter(|&row| kept[row]) {
             rows.push(
                 start[row],
-                stop[row],
+                ends[row],
                 ends_in[row],
                 from[row] + 1,
                 person[row],
@@ -386,6 +407,30 @@ mod tests {
         let view = data.as_data();
         assert_eq!(view.n_rows(), 2);
         assert_eq!(view.followup().status(), &[2, 0]);
+    }
+
+    #[test]
+    fn a_person_seen_only_at_the_first_time_is_in_the_distribution_there() {
+        // Persons 0 and 1 are in state 0 at 0. Person 0 is not seen again
+        // until 2, in state 1, and person 1 moves to state 1 at 1. Person 2
+        // is in state 1 throughout.
+        let s = stays(
+            &[0, 0, 1, 1, 2],
+            &[0.0, 2.0, 0.0, 1.0, 0.0],
+            &[0.0, 3.0, 1.0, 3.0, 3.0],
+            &[0, 1, 0, 1, 1],
+            &[2, 2, 1, 2, 2],
+        );
+        let data = s.data(2).unwrap();
+        let options = MultistateOptions {
+            start_time: Some(0.0),
+            ..MultistateOptions::default()
+        };
+        let fit = estimate(&data.as_data(), &[1.0, 3.0], &options).unwrap();
+        assert!((fit.initial()[0] - 2.0 / 3.0).abs() < 1e-15);
+        // Everyone at risk in state 0 at 1 moves, and person 0 is not.
+        assert_eq!(fit.at_risk_by_state()[0].to_bits(), 1_f64.to_bits());
+        assert_eq!(fit.probabilities(), [0.0, 1.0, 0.0, 1.0]);
     }
 
     #[test]

@@ -247,9 +247,9 @@ impl StayRecords {
     }
 
     /// The people in each state at each of `times`, ascending: `S` counts per
-    /// time, those censored at a time among them. A person who enters the
-    /// state `absorbing` at the end of their last stay is counted there at
-    /// every later time.
+    /// time, those first seen or censored at a time among them. A person who
+    /// enters the state `absorbing` at the end of their last stay is counted
+    /// there at every later time.
     #[must_use]
     pub fn occupants(&self, times: &[f64], absorbing: Option<&str>) -> Vec<usize> {
         let width = self.states.len();
@@ -315,19 +315,33 @@ impl StayRecords {
         mut each: impl FnMut(u32, usize, usize, usize),
     ) {
         let mut last: Vec<Option<usize>> = vec![None; self.first.len()];
-        for row in (0..self.stop.len()).filter(|&row| self.weight(row) > 0.0) {
+        let mut order: Vec<usize> = (0..self.stop.len())
+            .filter(|&row| self.weight(row) > 0.0)
+            .collect();
+        order.sort_by(|&a, &b| {
+            let person = self.person[a].cmp(&self.person[b]);
+            person
+                .then(self.start[a].total_cmp(&self.start[b]))
+                .then(self.stop[a].total_cmp(&self.stop[b]))
+        });
+        for (at, &row) in order.iter().enumerate() {
             let (person, stop) = (self.person[row], self.stop[row]);
-            let from = times.partition_point(|&time| time <= self.start[row]);
-            // A stay that ends in a move is over at its stop. One that is
-            // censored there is still seen then.
-            let moves = self.within(self.to[row]).is_some();
-            let until = times.partition_point(|&time| time < stop || (!moves && time <= stop));
-            if let Some(state) = self.within(self.from[row])
+            let occupied = self.within(self.from[row]);
+            let from = times.partition_point(|&time| time < self.start[row]);
+            let until = times.partition_point(|&time| time < stop);
+            if let Some(state) = occupied
                 && from < until
             {
                 each(person, state, from, until);
             }
-            if let Some(state) = self.within(self.to[row])
+            // At its stop the person is where the next stay starts, if that
+            // is then, else in the state entered, or still in this one when
+            // none is.
+            let goes_on = order
+                .get(at + 1)
+                .is_some_and(|&next| self.person[next] == person && self.start[next] <= stop);
+            if !goes_on
+                && let Some(state) = self.within(self.to[row]).or(occupied)
                 && let Ok(at) = times.binary_search_by(|time| time.total_cmp(&stop))
             {
                 each(person, state, at, at + 1);
@@ -407,6 +421,37 @@ mod tests {
         assert_eq!(
             records.ever(&times, Some("dead"), &[2.0, 5.0, 9.0]),
             [2, 0, 0, 2, 1, 0, 2, 1, 1]
+        );
+    }
+
+    /// Person a is seen at school at 0 and not again until 2, when they work
+    /// and are lost. Person b is at school until 2 and then works until 3.
+    #[test]
+    fn a_person_seen_at_one_time_only_is_counted_then() {
+        let stays = Table::builder()
+            .col("id", ["a", "a", "b", "b"].map(str::to_owned).to_vec())
+            .col("start", vec![0.0, 2.0, 0.0, 2.0])
+            .col("stop", vec![0.0, 2.0, 2.0, 3.0])
+            .col(
+                "from",
+                ["school", "work", "school", "work"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            )
+            .col(
+                "to",
+                ["lost", "lost", "work", "lost"].map(str::to_owned).to_vec(),
+            )
+            .build()
+            .unwrap();
+        let columns = StayColumns::new("id", "start", "stop", "from", "to")
+            .censored("lost")
+            .states(["school", "work"]);
+        let records = columns.read(&stays).unwrap();
+        assert_eq!(records.starters(0.0), [2, 0]);
+        assert_eq!(
+            records.occupants(&[0.0, 1.0, 2.0, 3.0], None),
+            [2, 0, 1, 0, 0, 2, 0, 1]
         );
     }
 

@@ -36,7 +36,8 @@ To upgrade, put the data in a `Table` (`Table::builder().col("name", values)`), 
 - `weighting::WeightSummary` is `epistat_stats::weighted::WeightSummary`, whose `effective_sample_size` is an `Option`.
 - A covariance that a fit does not have is `Error::Unsupported`. A `Flexpar` fit whose observed information is not positive definite has a table of its coefficients, without standard errors.
 - A `Multistate` curve starts with the people under observation at its start, as `survfit`'s does, and someone first seen later enters then. `MultistateOptions::start_time` sets the start, `survfit`'s `start.time`, and `StayRecords::starters(time)` takes the place of `initial()`.
-- `StayRecords::occupants` counts a person censored at a time in the state they were last seen in.
+- `StayRecords::occupants` counts a person censored at a time in the state they were last seen in, and one first seen at a time in the state they are in then.
+- `Stays::data` keeps a person who is seen only at the first time of all, who belongs to the distribution the curve starts from.
 - Results move in the last bits, because the crate's maths goes through epistat-kernels, which gives the same bits on every platform.
 
 ## [0.4.0] - unreleased
