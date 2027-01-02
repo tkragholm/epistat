@@ -30,9 +30,9 @@ epistat_core::spec! {
     /// assert_eq!(records.states(), ["school", "work"]);
     /// assert_eq!(records.starters(0.0), [2, 0]);
     /// assert_eq!(records.times(), [2.0, 4.0, 5.0]);
-    /// // Person a works from time 2 until the end at 5, and b is last seen
+    /// // Person a works from time 2 and is last seen at 5, and b is last seen
     /// // entering work at 4.
-    /// assert_eq!(records.occupants(&records.times(), None), [1, 1, 0, 2, 0, 0]);
+    /// assert_eq!(records.occupants(&records.times(), None), [1, 1, 0, 2, 0, 1]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     #[derive(Clone, Debug, PartialEq)]
@@ -247,8 +247,9 @@ impl StayRecords {
     }
 
     /// The people in each state at each of `times`, ascending: `S` counts per
-    /// time. A person who enters the state `absorbing` at the end of their
-    /// last stay is counted there at every later time.
+    /// time, those censored at a time among them. A person who enters the
+    /// state `absorbing` at the end of their last stay is counted there at
+    /// every later time.
     #[must_use]
     pub fn occupants(&self, times: &[f64], absorbing: Option<&str>) -> Vec<usize> {
         let width = self.states.len();
@@ -317,7 +318,10 @@ impl StayRecords {
         for row in (0..self.stop.len()).filter(|&row| self.weight(row) > 0.0) {
             let (person, stop) = (self.person[row], self.stop[row]);
             let from = times.partition_point(|&time| time <= self.start[row]);
-            let until = times.partition_point(|&time| time < stop);
+            // A stay that ends in a move is over at its stop. One that is
+            // censored there is still seen then.
+            let moves = self.within(self.to[row]).is_some();
+            let until = times.partition_point(|&time| time < stop || (!moves && time <= stop));
             if let Some(state) = self.within(self.from[row])
                 && from < until
             {
@@ -391,7 +395,8 @@ mod tests {
         assert_eq!(times, [2.0, 3.0, 5.0, 6.0]);
         assert_eq!(
             records.occupants(&times, Some("dead")),
-            [1, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1]
+            [1, 1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 1],
+            "person b is at school when lost at 3"
         );
         assert_eq!(
             records.occupants(&times, None)[9..],
