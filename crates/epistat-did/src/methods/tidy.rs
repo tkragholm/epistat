@@ -438,7 +438,6 @@ fn columns_of(estimated: impl Iterator<Item = bool>) -> Vec<Option<usize>> {
 impl Tidy for AttGtFit {
     fn coefficients(&self, level: Level, variance: VarianceKind) -> Result<Coefficients, Error> {
         robust_only(variance)?;
-        let influence = self.influence().ok_or(Error::NoInfluence)?;
         let cells = self.cells();
         let names = cells
             .iter()
@@ -446,8 +445,15 @@ impl Tidy for AttGtFit {
             .collect();
         let estimates: Vec<Option<f64>> =
             cells.iter().map(|c| value(c.estimate.as_ref())).collect();
-        let column = columns_of(cells.iter().map(|c| c.estimate.is_some()));
-        let covariance = influence_covariance(influence, &column, self.clusters())?;
+        let covariance = if let Some(influence) = self.influence() {
+            let column = columns_of(cells.iter().map(|c| c.estimate.is_some()));
+            influence_covariance(influence, &column, self.clusters())?
+        } else {
+            // The cells keep their standard errors.
+            let se = cells.iter().map(|c| c.estimate.as_ref()?.se);
+            let variances: Vec<Option<f64>> = se.map(|se| Some(se? * se?)).collect();
+            diagonal(&variances)?
+        };
         normal_table(names, &estimates, covariance, level, variance)
     }
 

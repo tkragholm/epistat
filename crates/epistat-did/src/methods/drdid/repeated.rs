@@ -1,11 +1,10 @@
 use epistat_linalg::Mat;
 
 use super::design::{DEPENDENCE_TOLERANCE, prune_design};
+use crate::estimators::common::logit::fit_logit_collapsed;
 use crate::estimators::outcome::linear::LinearOutcome;
 use crate::estimators::outcome::model::OutcomeModel;
 use crate::estimators::propensity::common::logistic_scores;
-use crate::estimators::propensity::logistic::LogisticPS;
-use crate::estimators::propensity::types::{Config as PropensityConfig, PropensityEstimator};
 use crate::inference::{standard_error_from_influence, validate_confidence_level};
 use crate::methods::drdid::moments::{
     RepeatedMomentError, RepeatedMomentEstimate, RepeatedMomentInputs,
@@ -251,26 +250,25 @@ fn fit_repeated_nuisance_models(
     let design_matrix = Mat::from_fn(observation_count, prepared.feature_count, |row, col| {
         prepared.design_matrix_flat[row * prepared.feature_count + col]
     });
-    let treated_target = Mat::from_fn(observation_count, 1, |row, _| {
-        prepared.treated_indicator[row]
-    });
 
-    let propensity_cfg = PropensityConfig {
-        max_iter: u64::try_from(config.max_iter)
-            .map_err(|_| DrDidError::InvalidConfig("max_iter exceeds u64".to_string()))?,
-        tol: config.tol,
-        min_weight: config.propensity_clip,
-        separation: config.nuisance.get_separation(),
-    };
-    let propensity = LogisticPS::new(propensity_cfg);
-    let propensity_params = propensity
-        .fit(design_matrix.as_ref(), treated_target.as_ref())
-        .map_err(|_| DrDidError::PropensityFit)?;
-    let propensity_scores =
-        logistic_scores(design_matrix.as_ref(), propensity_params.beta.as_ref())
-            .into_iter()
-            .map(|score| score.clamp(config.propensity_clip, 1.0 - config.propensity_clip))
-            .collect::<Vec<_>>();
+    let propensity = fit_logit_collapsed(
+        design_matrix.as_ref(),
+        &prepared.treated_indicator,
+        config.tol,
+        config.max_iter,
+        config.nuisance.get_separation(),
+    )
+    .map_err(|error| DrDidError::from_propensity_fit(&error))?;
+    if !propensity.converged {
+        return Err(DrDidError::PropensityFit);
+    }
+    let coefficients = Mat::from_fn(propensity.coefficients.len(), 1, |row, _| {
+        propensity.coefficients[row]
+    });
+    let propensity_scores = logistic_scores(design_matrix.as_ref(), coefficients.as_ref())
+        .into_iter()
+        .map(|score| score.clamp(config.propensity_clip, 1.0 - config.propensity_clip))
+        .collect::<Vec<_>>();
 
     let control_outcome_pre = fit_control_outcome_by_period(
         &design_matrix,

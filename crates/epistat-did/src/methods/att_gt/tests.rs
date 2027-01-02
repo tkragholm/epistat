@@ -378,6 +378,14 @@ fn without_the_influence_function_the_aggregations_refuse() {
     assert!(fit.cells().iter().all(|cell| cell.estimate.is_some()));
     let kept = staggered(0.3).fit(true, &universal()).unwrap();
     assert_eq!(fit.cells(), kept.cells());
+    let tidy = |fit: &AttGtFit| epistat_core::Tidy::tidy(fit).unwrap();
+    let (table, full) = (tidy(&fit), tidy(&kept));
+    assert_eq!(table.to_table().n_rows(), fit.cells().len());
+    for (row, whole) in table.rows().iter().zip(full.rows()) {
+        assert_eq!(row.estimate, whole.estimate);
+        let (se, whole) = (row.std_error.unwrap(), whole.std_error.unwrap());
+        assert!((se - whole).abs() <= 1e-15 * whole);
+    }
     assert_eq!(
         fit.aggregate(&Aggregation::new(AggteType::Group))
             .unwrap_err(),
