@@ -846,8 +846,8 @@ impl Multistate {
         }
         let options = MultistateOptions {
             timefix: TimeFix::Exact,
-            rate_tolerance: None,
             initial: self.get_initial().cloned(),
+            ..MultistateOptions::default()
         };
         let estimate = estimate(&fixed, &times, &options)?;
         let tau = self
@@ -1187,16 +1187,28 @@ impl Replicates {
     }
 }
 
+/// Whether a row from `start` to `stop` is under observation at `time`. A row
+/// that opens at `time` is not, save at the `earliest` start of all, which
+/// nobody precedes.
+fn covers(start: f64, stop: f64, time: f64, earliest: f64) -> bool {
+    let entered = if time > earliest {
+        start < time
+    } else {
+        start <= time
+    };
+    entered && time <= stop
+}
+
 /// What the data give the shared code, once checked: the ranks of the states,
-/// the opening row of each subject and the clusters, for the rows used.
+/// the rows the curve starts from and the clusters, for the rows used.
 struct Prepared<'a> {
     data: SurvData<'a>,
     /// The rows used, or `None` when every row is used.
     index: Option<Vec<u32>>,
     from_states: Vec<u32>,
     to_states: Vec<u32>,
-    /// Positions among the rows used, one per subject whose opening row is
-    /// used, in the order of the subjects' dense ids.
+    /// Positions among the rows used of the subjects under observation at the
+    /// start, in the order of the subjects' dense ids.
     first_positions: Vec<u32>,
     first_states: Vec<i32>,
     clusters: Option<Vec<u32>>,
@@ -1206,8 +1218,8 @@ struct Prepared<'a> {
 impl<'a> Prepared<'a> {
     /// Apply the tie rule, check the follow-up of each subject and read the
     /// states of the rows used.
-    fn new(data: &SurvData<'a>, timefix: TimeFix, clustered: bool) -> Result<Self> {
-        let data = data.clone().with_timefix(timefix)?;
+    fn new(data: &SurvData<'a>, opts: &MultistateOptions, clustered: bool) -> Result<Self> {
+        let data = data.clone().with_timefix(opts.timefix)?;
         let check = crate::survcheck::check(&data)?;
         check.enforce(Policy::for_data(&data))?;
         let surv = data.followup();
@@ -1272,22 +1284,50 @@ impl<'a> Prepared<'a> {
                 position[row as usize] = at as u32;
             }
         }
-        let mut first_positions = Vec::new();
-        let mut first_states = Vec::new();
-        for &row in &opening {
-            let at = if index.is_some() {
-                position[row as usize]
-            } else {
-                row
-            };
-            if at != u32::MAX {
-                first_positions.push(at);
-                let rank = from_states[at as usize];
-                first_states.push(i32::try_from(rank).map_err(|_| {
-                    Error::out_of_range("a state code above the largest i32 is not supported")
-                })?);
+        let opening: Vec<u32> = opening
+            .iter()
+            .map(|&row| {
+                if index.is_some() {
+                    position[row as usize]
+                } else {
+                    row
+                }
+            })
+            .filter(|&at| at != u32::MAX)
+            .collect();
+        let first_positions = match opts.start_time.or_else(|| {
+            let state = |at: u32| from_states[at as usize];
+            let entry = |at: u32| start[rows[at as usize] as usize];
+            let mut pairs = opening.windows(2).map(|two| (two[0], two[1]));
+            let one_state = pairs.clone().all(|(a, b)| state(a) == state(b));
+            if one_state || pairs.all(|(a, b)| entry(a).total_cmp(&entry(b)).is_eq()) {
+                return None;
             }
-        }
+            let events = rows.iter().filter(|&&row| surv.status()[row as usize] != 0);
+            events.map(|&row| stop[row as usize]).min_by(f64::total_cmp)
+        }) {
+            Some(time) => {
+                let earliest = rows.iter().map(|&row| start[row as usize]);
+                let earliest = earliest.fold(f64::INFINITY, f64::min);
+                let mut present: Vec<u32> = (0..rows.len() as u32)
+                    .filter(|&at| {
+                        let row = rows[at as usize] as usize;
+                        covers(start[row], stop[row], time, earliest)
+                    })
+                    .collect();
+                present.sort_by_key(|&at| ids[rows[at as usize] as usize]);
+                present
+            }
+            None => opening,
+        };
+        let first_states = first_positions
+            .iter()
+            .map(|&at| {
+                i32::try_from(from_states[at as usize]).map_err(|_| {
+                    Error::out_of_range("a state code above the largest i32 is not supported")
+                })
+            })
+            .collect::<Result<Vec<i32>>>()?;
 
         let clusters = if clustered {
             let codes = data.cluster().ok_or_else(|| {
@@ -1560,7 +1600,7 @@ pub(crate) fn variance_dfbeta(
     if times.first().is_some_and(|&t| t < v.origin) {
         return Err(Error::value("no time may be before the origin"));
     }
-    let prepared = Prepared::new(data, opts.timefix, false)?;
+    let prepared = Prepared::new(data, opts, false)?;
     let Columns {
         starts,
         stops,
@@ -1818,6 +1858,62 @@ mod tests {
         assert!(refused(0, &[0; 5]), "empty state space");
         assert!(refused(2, &[0, 0, 0, 0, 2]), "cluster code out of range");
         assert!(!refused(2, &[0, 0, 0, 0, 1]));
+    }
+
+    /// Two people from 18 in the first state and one from 20 in the second.
+    /// The shares are those of survival 3.8.13, without and with its
+    /// `start.time`.
+    #[test]
+    fn who_enters_late_is_not_in_the_distribution_at_the_start() {
+        use crate::multistate::{MultistateOptions, Stays, bootstrap, estimate};
+        let close = |got: &[f64], want: &[f64]| {
+            let near = |(got, want): (&f64, &f64)| CLOSE.accepts(*got, *want);
+            assert!(got.iter().zip(want).all(near), "{got:?} {want:?}");
+        };
+        let person = [0, 1, 2];
+        let start = [18.0, 18.0, 20.0];
+        let stop = [21.0, 23.0, 24.0];
+        let stays = Stays {
+            person: &person,
+            start: &start,
+            stop: &stop,
+            from: &[0, 0, 1],
+            to: &[1, 2, 2],
+            weight: None,
+            cluster: Some(&person),
+        };
+        let data = stays.data(2).unwrap();
+        let curve = |start_time| {
+            let options = MultistateOptions {
+                start_time,
+                ..MultistateOptions::default()
+            };
+            estimate(&data.as_data(), &[21.0, 23.0], &options).unwrap()
+        };
+        let at_first_event = curve(None);
+        close(at_first_event.initial(), &[2.0 / 3.0, 1.0 / 3.0]);
+        close(
+            at_first_event.probabilities(),
+            &[1.0 / 3.0, 2.0 / 3.0, 1.0 / 3.0, 2.0 / 3.0],
+        );
+        let at_18 = curve(Some(18.0));
+        close(at_18.initial(), &[1.0, 0.0]);
+        close(at_18.probabilities(), &[0.5, 0.5, 0.5, 0.5]);
+        let options = MultistateOptions {
+            start_time: Some(18.0),
+            ..MultistateOptions::default()
+        };
+        let draws = epistat_core::Bootstrap {
+            replicates: 20,
+            seed: Seed(1),
+        };
+        let replicates = bootstrap(&data.as_data(), &[20.5], &[], 18.0, draws, &options).unwrap();
+        assert!(
+            replicates
+                .values()
+                .chunks(2)
+                .all(|shares| shares == [1.0, 0.0])
+        );
     }
 
     #[test]

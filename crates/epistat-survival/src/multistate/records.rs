@@ -28,7 +28,7 @@ epistat_core::spec! {
     ///     .censored("end")
     ///     .read(&stays)?;
     /// assert_eq!(records.states(), ["school", "work"]);
-    /// assert_eq!(records.starters(), [2, 0]);
+    /// assert_eq!(records.starters(0.0), [2, 0]);
     /// assert_eq!(records.times(), [2.0, 4.0, 5.0]);
     /// // Person a works from time 2 until the end at 5, and b is last seen
     /// // entering work at 4.
@@ -228,32 +228,17 @@ impl StayRecords {
         (rank < self.states.len()).then_some(rank)
     }
 
-    /// The weighted share of each state among the first stays of the people,
-    /// each 0 when none has weight.
+    /// The people under observation in each state at `time`, where a curve
+    /// that starts then begins. A stay that starts at `time` counts only when
+    /// no stay starts before it.
     #[must_use]
-    pub fn initial(&self) -> Vec<f64> {
-        let mut weight = vec![0.0; self.states.len()];
-        for &row in &self.first {
-            if let Some(state) = self.within(self.from[row]) {
-                weight[state] += self.weight(row);
-            }
-        }
-        let total = epistat_stats::sum::exact(weight.iter().copied());
-        if total > 0.0 {
-            for share in &mut weight {
-                *share /= total;
-            }
-        }
-        weight
-    }
-
-    /// The people whose first stay is in each state.
-    #[must_use]
-    pub fn starters(&self) -> Vec<usize> {
+    pub fn starters(&self, time: f64) -> Vec<usize> {
         let mut people = vec![0; self.states.len()];
-        for &row in &self.first {
+        let earliest = self.start.iter().copied().fold(f64::INFINITY, f64::min);
+        for row in 0..self.start.len() {
             if let Some(state) = self.within(self.from[row])
                 && self.weight(row) > 0.0
+                && super::covers(self.start[row], self.stop[row], time, earliest)
             {
                 people[state] += 1;
             }
@@ -285,13 +270,13 @@ impl StayRecords {
         counts
     }
 
-    /// The people who have been in each state, at the origin or at one of
+    /// The people who have been in each state, when first seen or at one of
     /// `times`, ascending, before each of `horizons`: `S` counts per horizon.
     /// `absorbing` is as in [`occupants`](Self::occupants).
     #[must_use]
     pub fn ever(&self, times: &[f64], absorbing: Option<&str>, horizons: &[f64]) -> Vec<usize> {
-        // The first place a person is in a state: 0 at the origin, one more
-        // than the position of a time.
+        // The first place a person is in a state: 0 before the first time, one
+        // more than the position of a time.
         let mut earliest: HashMap<(u32, usize), usize> = HashMap::new();
         let mut seen = |person: u32, state: usize, place: usize| {
             let first = earliest.entry((person, state)).or_insert(place);
@@ -301,7 +286,8 @@ impl StayRecords {
             if let Some(state) = self.within(self.from[row])
                 && self.weight(row) > 0.0
             {
-                seen(self.person[row], state, 0);
+                let place = times.partition_point(|&time| time <= self.start[row]);
+                seen(self.person[row], state, place);
             }
         }
         self.each_presence(times, absorbing, |person, state, from, _| {
@@ -397,8 +383,10 @@ mod tests {
     #[test]
     fn people_are_counted_in_the_state_they_are_in() {
         let records = columns().read(&table()).unwrap();
-        assert_eq!(records.initial(), [1.0, 0.0, 0.0]);
-        assert_eq!(records.starters(), [2, 0, 0]);
+        // Person b is not there from 0, and person a works at 3.
+        assert_eq!(records.starters(0.0), [1, 0, 0]);
+        assert_eq!(records.starters(2.0), [2, 0, 0]);
+        assert_eq!(records.starters(3.0), [1, 1, 0]);
         let times = records.times();
         assert_eq!(times, [2.0, 3.0, 5.0, 6.0]);
         assert_eq!(
@@ -432,8 +420,7 @@ mod tests {
     fn no_stays_have_no_people_and_no_times() {
         let records = columns().read(&table().select(&[]).unwrap()).unwrap();
         assert_eq!(records.times(), [] as [f64; 0]);
-        assert_eq!(records.starters(), [0, 0, 0]);
-        assert_eq!(records.initial(), [0.0, 0.0, 0.0]);
+        assert_eq!(records.starters(0.0), [0, 0, 0]);
         assert_eq!(records.occupants(&[], Some("dead")), [] as [usize; 0]);
     }
 

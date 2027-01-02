@@ -193,13 +193,18 @@ fn estimate_reports_its_rows_and_takes_the_distribution_it_formed() {
 }
 
 #[test]
-fn the_initial_distribution_is_the_weighted_opening_states() {
+fn the_initial_distribution_is_of_the_people_there_from_the_start() {
     let p = process(70, 6, true, true);
     let c = columns(&p);
     let data = data(&p, &c, true);
-    let got = estimate(&data, &event_times(&p), &MultistateOptions::default()).unwrap();
+    let options = MultistateOptions {
+        start_time: Some(0.0),
+        ..MultistateOptions::default()
+    };
+    let got = estimate(&data, &event_times(&p), &options).unwrap();
     let mut expected = [0.0f64; 3];
-    for &row in &p.first {
+    let there = |row: &&u32| p.start[**row as usize] <= 0.0;
+    for &row in p.first.iter().filter(there) {
         expected[p.from[row as usize] as usize] += p.weight[row as usize];
     }
     let total: f64 = expected.iter().sum();

@@ -288,8 +288,8 @@ fn one_stratum(data: &SurvData<'_>, at: &[f64], opts: &StateOptions) -> Result<S
     let beyond: Vec<bool> = at.iter().map(|&t| t > last).collect();
     let ms = MultistateOptions {
         timefix: TimeFix::Exact,
-        rate_tolerance: None,
         initial: opts.initial.clone(),
+        ..MultistateOptions::default()
     };
     if opts.target == StateTarget::CumulativeHazard {
         return hazards(data, &grid, at, beyond);

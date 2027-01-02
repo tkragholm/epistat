@@ -25,9 +25,15 @@ pub struct MultistateOptions {
     /// $(2m + S)\varepsilon$ for $S$ states. $m$ is taken as the number of rows used.
     /// A given value must be finite and not negative.
     pub rate_tolerance: Option<f64>,
+    /// The time the curve starts at, `start.time` of `survfit`. The subjects
+    /// under observation then give the distribution over the states it starts
+    /// from, and those who enter later do not. `None`, the default, is the
+    /// time `survfit` chooses: when all subjects enter together or in one
+    /// state the time they enter, and else the first event time.
+    pub start_time: Option<f64>,
     /// The distribution over the states before the first time, `n_codes`
     /// entries that are not negative and sum to 1. `None`, the default, takes
-    /// it from the opening rows of the subjects, weighted. [`bootstrap`]
+    /// it from the subjects under observation at the start, weighted. [`bootstrap`]
     /// forms it in each replicate from the replicate's weights, so it refuses
     /// a distribution given here.
     pub initial: Option<Vec<f64>>,
@@ -56,7 +62,7 @@ pub fn estimate(
     opts: &MultistateOptions,
 ) -> Result<OccupationEstimate> {
     refuse_non_finite(times, "times")?;
-    let prepared = Prepared::new(data, opts.timefix, false)?;
+    let prepared = Prepared::new(data, opts, false)?;
     let Columns {
         starts,
         stops,
@@ -101,7 +107,7 @@ pub fn estimate(
 /// draws one weight per cluster from `replicate_seed(bootstrap.seed, r)`,
 /// multiplies the
 /// weight of each row used by the weight of its cluster, forms the opening
-/// distribution from the opening rows with those weights and repeats the
+/// distribution from the subjects at the start with those weights and repeats the
 /// estimate of [`estimate`]. The cluster column is required, and `n_clusters`
 /// of the data is the number of weights drawn, so a cluster whose rows all have
 /// weight 0 draws a weight that is not used. The estimate depends on the
@@ -115,7 +121,7 @@ pub fn estimate(
 ///
 /// As [`estimate`], and an input error when the data have no cluster column,
 /// when `opts.initial` is given, when a horizon or the origin is not finite,
-/// or when in some replicate the opening rows carry no weight.
+/// or when in some replicate the subjects at the start carry no weight.
 pub fn bootstrap(
     data: &SurvData<'_>,
     times: &[f64],
@@ -132,7 +138,7 @@ pub fn bootstrap(
     refuse_non_finite(times, "times")?;
     refuse_non_finite(horizons, "horizons")?;
     refuse_non_finite(&[origin], "origin")?;
-    let prepared = Prepared::new(data, opts.timefix, true)?;
+    let prepared = Prepared::new(data, opts, true)?;
     let Columns {
         starts,
         stops,
