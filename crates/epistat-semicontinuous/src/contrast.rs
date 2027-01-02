@@ -33,7 +33,7 @@
 //! on neither the order of the rows nor the number of threads.
 //!
 //! A replicate starts its iterations from the coefficients of the fit. From
-//! 5,000 untreated rows on, a gamma or two-part model of a design of
+//! 500 untreated rows on, a gamma or two-part model of a design of
 //! indicator columns is refitted in the compact form of
 //! [`PreparedCovariates`], eight replicates at a time. Without covariates the
 //! fit is a ratio of weighted sums, which are formed once per cluster. A

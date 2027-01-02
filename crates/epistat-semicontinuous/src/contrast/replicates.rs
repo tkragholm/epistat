@@ -19,9 +19,9 @@ use crate::{Error, Tweedie, TwoPart};
 /// The untreated rows from which the replicates use the compact design, and
 /// for a two-part model the positive ones.
 ///
-/// Below it a replicate's information matrix is more often nearly singular,
-/// where the compact products lose most, and the fits take little time.
-const COMPACT_MIN_ROWS: usize = 5_000;
+/// Below it a replicate's information matrix is often nearly singular, the
+/// compact fit is then refused, and the model's own fit takes little time.
+const COMPACT_MIN_ROWS: usize = 500;
 
 /// The means of a replicate, and the coefficients of a two-part model.
 struct Refit {

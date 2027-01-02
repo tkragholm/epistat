@@ -157,7 +157,7 @@ fn close(a: f64, b: f64, tolerance: f64) -> bool {
 /// form and one without covariates are those of the model's own fit.
 #[test]
 fn every_replicate_is_the_fit_under_its_draws() {
-    for (sets, columns) in [(150, 3), (1_700, 3), (150, 1), (1_700, 1)] {
+    for (sets, columns) in [(150, 3), (200, 3), (1_700, 3), (150, 1), (1_700, 1)] {
         for model in models() {
             let data = cohort(sets, columns, zeros(&model));
             let bootstrap = Bootstrap::new(9, Seed(5));
@@ -188,7 +188,7 @@ fn every_replicate_is_the_fit_under_its_draws() {
 /// the untreated.
 #[test]
 fn a_replicate_leaves_out_an_aliased_column() {
-    for sets in [150, 1_700] {
+    for sets in [150, 200, 1_700] {
         let mut data = cohort(sets, 5, 0.0);
         for row in 0..data.cost.len() {
             data.x[(row, 3)] = data.x[(row, 1)];
